@@ -2,19 +2,24 @@
 
 <!-- Written once with the user by /look, then the reference for every screenshot critique. The "Resolutions:" line is read
      by tools: keep it on one line, comma-separated, the design resolution first. The Palette table is read by `shot`: every
-     #RRGGBB in its rows is a palette colour (put a ramp's shades in one cell, space-separated), and each screenshot reports
-     the share of its pixels in colours off the palette. -->
+     #RRGGBB in its rows is a palette colour (put a ramp's shades in one cell, space-separated, each after its name:
+     "Dark #1A1410 Mid #6E5A4A"), and each screenshot reports the share of its pixels in colours off the palette. The Group
+     column sorts colours by where they are used: UI applies to every screen, any other group to the scenes art.json maps
+     to it (docs/art-checks.md in the kit). The Grading and Type tables are read by tools too. -->
 
 Resolutions: 1920x1080, 1280x720, 3840x2160
 
 ## Palette
 
-| Role | Colour | On Background | Use |
-|---|---|---|---|
-| Background | #1E1E24 | | |
-| Text | #F2F2F2 | 14.8:1 | |
-| Accent | #FF8A5B | 7.1:1 | the one thing to look at |
-| Danger | #F2555A | 4.9:1 | damage, warnings |
+| Group | Role | Colour | On Background | Use |
+|---|---|---|---|---|
+| UI | Background | #1E1E24 | | |
+| UI | Text | #F2F2F2 | 14.8:1 | |
+| UI | Accent | #FF8A5B | 7.1:1 | the one thing to look at |
+| UI | Danger | #F2555A | 4.9:1 | damage, warnings |
+
+A level or area with its own look gets its own group: a `ramp` row with its shades named, darkest first, and the colours
+only it uses (`| World area 1 | ramp | Dark #1A1410 Shadow #3B2E26 Mid #6E5A4A Light #B39A80 Highlight #EFE2CF | | stone |`).
 
 Every colour the game draws with is in this table; anti-aliased edges and translucent blends of two of them are fine.
 `shot` reports each screenshot's share of other colours (`shots[].palette`), and fails over a limit with
@@ -23,8 +28,26 @@ Every colour the game draws with is in this table; anti-aliased edges and transl
 Every text colour is at least 4.5:1 on the backgrounds it is used on (WCAG 1.4.3). Work the ratio out with WCAG's
 formula (`ui-accessibility`); do not judge it by eye.
 
+## Grading
+
+The values the look's settings may take, by group: the Environment, the lights, full-screen shaders. Setting is
+`<Godot class>.<property>` or `Shader:<shader file>.<uniform>`; Allowed is `a to b`, `one of x, y`, `on` or `off`, a
+`#RRGGBB`, or `group <name>` (a colour of that palette group). Leave it empty until a level's look is decided.
+
+| Group | Setting | Allowed | Why |
+|---|---|---|---|
+
 ## Type
 
+| Role | Font | Weight | Size at 1080p | Line spacing | Use |
+|---|---|---|---|---|---|
+| Title | | | | | |
+| Body | | | | | |
+| Button | | | | | |
+| HUD numbers | | | | | |
+| Caption | | | | | |
+
+The Font column names the font's file (`res://fonts/Inter-Bold.ttf`); a `FontVariation` counts as the font it is based on.
 One row per text role (title, heading, body or dialogue, label or button, HUD numbers, caption or subtitle): font, weight,
 size at 1080p, line spacing (120-145% of the size) and, for body text, the line length (45-90 characters). At most two
 families, each with a role; HUD numbers in equal-width (tabular) figures; capitals only under one line, with 5-12%

@@ -4,13 +4,14 @@
 # there is none), and generated pictures: one in the palette with anti-aliased edges blended in sRGB and in linear light
 # passes, one with an extra colour is off by the share it covers, scattered single pixels are not counted, and the marked
 # picture shows where. The second part runs shot -MaxOffPalettePercent on a copy of tests/colorvision-fixture with a
-# docs/STYLE.md and needs Godot (GODOT_BIN, or the kit installs it) and a display (Xvfb :99, DISPLAY=:99); -NoGodot runs
+# docs/STYLE.md, palette groups too (-Palette, art.json "groups"), and needs Godot (GODOT_BIN, or the kit installs it) and a
+# display (Xvfb :99, DISPLAY=:99); -NoGodot runs
 # only the first part.
 param([switch]$NoGodot)
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-foreach ($lib in 'Common', 'Palette') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
+foreach ($lib in 'Common', 'Assets', 'Palette') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
 $kit = Join-Path $root 'ci/godot/hyperdot.ps1'
 $failures = [System.Collections.Generic.List[string]]::new()
 function Assert-True([bool]$Condition, [string]$What) {
@@ -51,6 +52,53 @@ Assert-True ($empty.problem -match 'no #RRGGBB colours' -and $empty.colours.Coun
 Set-Content -LiteralPath $style -Value @('# Game: style guide', '', 'Resolutions: 1920x1080')
 Assert-True ((Read-StylePalette $style).problem -match "no '## Palette' section") 'a style guide without a Palette section is reported'
 Assert-True ((Read-StylePalette (Join-Path $temp 'missing.md')).problem -match 'no docs/STYLE.md') 'a missing style guide is reported'
+
+# --- Palette groups, named ramp steps and the Grading table (docs/art-checks.md section 2) -------------------------------
+Set-Content -LiteralPath $style -Value @(
+    '# Game: style guide', '', '## Palette', '',
+    '| Group | Role | Colour | On Background | Use |', '|---|---|---|---|---|',
+    '| UI | Background | #1E1E24 | | |',
+    '| World area 1 | ramp | Dark #1A1410 Shadow #3B2E26 Mid #6E5A4A | | stone |',
+    '| World area 1 | Danger | #E0533A | | hazards |',
+    '| World area 2 | ramp | #112233 #445566 | | |',
+    '| | Spare | #ABCDEF | | |', '',
+    '## Grading', '',
+    '| Group | Setting | Allowed | Why |', '|---|---|---|---|',
+    '| | Environment.tonemap_exposure | 0.9 to 1.1 | one exposure |',
+    '| default | Environment.tonemap_mode | one of filmic, aces | |',
+    '| default | Environment.glow_enabled | on | |',
+    '| World area 1 | DirectionalLight3D.light_color | group World area 1 | |',
+    '| default | Shader:grade.vignette | 0.5 to 0.7 | |',
+    '| default | CanvasModulate.color | #F2F2F2 | |',
+    '| default | bad setting | 1 to 2 | |',
+    '| default | Environment.fog_density | 2 to 1 | |',
+    '| default | Environment.glow_intensity | maybe | |'
+)
+$rows = Read-StylePaletteRows $style
+Assert-True (($rows.groups -join ';') -eq 'UI;World area 1;World area 2;default') "groups in table order, an empty Group cell is default (got $($rows.groups -join ';'))"
+$named = @($rows.rows | ForEach-Object { "$($_.group)/$($_.role):" + (@($_.colours | ForEach-Object { "$($_.name)=$($_.hex)" }) -join ',') }) -join ' | '
+Assert-True ($named -eq 'UI/Background:Background=#1E1E24 | World area 1/ramp:Dark=#1A1410,Shadow=#3B2E26,Mid=#6E5A4A | World area 1/Danger:Danger=#E0533A | World area 2/ramp:1=#112233,2=#445566 | default/Spare:Spare=#ABCDEF') "rows: a ramp's shades by name or position, a single colour by its role (got $named)"
+Assert-True (((Read-StylePalette $style).colours -join ',') -eq '#1E1E24,#1A1410,#3B2E26,#6E5A4A,#E0533A,#112233,#445566,#ABCDEF') 'the flat list stays every colour, for shot without groups'
+Assert-True (((Get-StylePaletteColours $rows 'World area 1') -join ',') -eq '#1E1E24,#1A1410,#3B2E26,#6E5A4A,#E0533A') "a group's colours are its own and UI's (got $((Get-StylePaletteColours $rows 'World area 1') -join ','))"
+Assert-True (((Get-StylePaletteColours $rows '') -join ',') -eq '#1E1E24,#ABCDEF') 'no group: UI and default'
+$plain = Read-StylePaletteRows (Join-Path $root 'ci/godot/templates/STYLE.md')
+Assert-True (($plain.groups -join ';') -eq 'UI' -and @(Get-StylePaletteColours $plain '').Count -eq 4) "the template is one UI group of four colours (got $($plain.groups -join ';'))"
+$oldStyle = Join-Path $temp 'OLD.md'
+Set-Content -LiteralPath $oldStyle -Value @('## Palette', '', '| Role | Colour |', '|---|---|', '| Ink | #000000 |', '| Paper | #FFFFFF |')
+$old = Read-StylePaletteRows $oldStyle
+Assert-True (($old.groups -join ';') -eq 'default' -and @(Get-StylePaletteColours $old 'Anything').Count -eq 2) 'a table without a Group column is one default group, every colour counts'
+$grading = Read-StyleGrading $style
+$parsed = @($grading.rows | ForEach-Object { "$($_.group)|$($_.setting)|$($_.kind)" }) -join ' '
+Assert-True ($parsed -eq 'default|Environment.tonemap_exposure|range default|Environment.tonemap_mode|oneOf default|Environment.glow_enabled|flag World area 1|DirectionalLight3D.light_color|group default|Shader:grade.vignette|range default|CanvasModulate.color|colour') "Grading rows parse with their kinds (got $parsed)"
+$range = Get-First $grading.rows
+$groupRule = @($grading.rows | Where-Object { $_.kind -eq 'group' })[0]
+Assert-True ($range.min -eq 0.9 -and $range.max -eq 1.1 -and $groupRule.palette -eq 'World area 1' -and $groupRule.group -eq 'World area 1') 'a range keeps its numbers; a group rule names its palette group apart from the row group'
+Assert-True (@($grading.problems).Count -eq 3 -and $grading.problems[0] -match "'bad setting' is not" -and $grading.problems[1] -match 'high to low' -and $grading.problems[2] -match "'maybe' is not") "bad Grading rows are reported with their line (got $($grading.problems -join ' | '))"
+$artProject = Join-Path $temp 'artgame'
+New-Item -ItemType Directory -Force $artProject | Out-Null
+Set-Content -LiteralPath (Join-Path $artProject 'art.json') -Value '{ "groups": { "res://levels/area1/**": "World area 1", "levels/*.tscn": "World area 2" } }'
+Assert-True ((Get-ArtSceneGroup $artProject 'res://levels/area1/cave/Cave.tscn') -eq 'World area 1' -and (Get-ArtSceneGroup $artProject 'res://levels/Hub.tscn') -eq 'World area 2' -and $null -eq (Get-ArtSceneGroup $artProject 'res://ui/Menu.tscn')) 'art.json groups map a scene by its first matching glob, res:// or not'
+Assert-True ($null -eq (Get-ArtSceneGroup $temp 'res://main.tscn')) 'without art.json a scene has no group'
 
 # --- Generated pictures, 320x180, in the template's palette -------------------------------------------------------------
 $bg = 0x1E1E24; $text = 0xF2F2F2; $accent = 0xFF8A5B; $danger = 0xF2555A
@@ -182,6 +230,20 @@ if (-not $NoGodot) {
     Assert-True ($none.ok -and $none.palette.problem -match 'no docs/STYLE.md' -and -not (Get-First $none.shots).PSObject.Properties['palette']) 'without docs/STYLE.md shot passes and says why there is no palette check'
     $gate = Invoke-KitShot 'gate' @('-MaxOffPalettePercent', '1')
     Assert-True ((Get-Code $gate) -eq 'no-palette') "-MaxOffPalettePercent without a palette fails with no-palette (got $(Get-Code $gate))"
+
+    # Palette groups: grey is UI, the four swatches are one world's. Mapped by art.json (or named with -Palette), the picture
+    # is on its palette; unmapped, it is checked against UI and default only, and the swatches are off.
+    Set-Content -LiteralPath $styleFile -Value @('# Swatches: style guide', '', '## Palette', '', '| Group | Role | Colour |', '|---|---|---|',
+        '| UI | Grey | #808080 |', '| World a | ramp | Red #C84610 Green #328200 Blue #377EB8 Orange #FF7F00 |')
+    $unmapped = Invoke-KitShot 'unmapped' @()
+    Assert-True ($unmapped.ok -and (Get-First $unmapped.shots).palette.offPalettePercent -gt 6 -and $null -eq (Get-First $unmapped.shots).palette.group -and ($unmapped.palette.groups -join ';') -eq 'UI;World a') 'a scene in no group is checked against UI only, so the swatches are off'
+    $namedShot = Invoke-KitShot 'named' @('-Palette', 'World a', '-MaxOffPalettePercent', '0.5')
+    Assert-True ($namedShot.ok -and (Get-First $namedShot.shots).palette.offPalettePercent -eq 0 -and (Get-First $namedShot.shots).palette.group -eq 'World a') "-Palette 'World a' checks against that group and UI ($(Get-Code $namedShot))"
+    Set-Content -LiteralPath (Join-Path $project 'art.json') -Value '{ "groups": { "**": "World a" } }'
+    $mapped = Invoke-KitShot 'mapped' @('-MaxOffPalettePercent', '0.5')
+    Assert-True ($mapped.ok -and (Get-First $mapped.shots).palette.group -eq 'World a') "art.json maps the scene to its group ($(Get-Code $mapped))"
+    $unknown = Invoke-KitShot 'unknown' @('-Palette', 'Nowhere')
+    Assert-True ((Get-Code $unknown) -eq 'invalid-arguments' -and $unknown.error.message -match 'groups: UI, World a') "-Palette with an unknown group is refused, naming the groups (got $(Get-Code $unknown))"
 }
 
 Remove-Item -Recurse -Force $temp

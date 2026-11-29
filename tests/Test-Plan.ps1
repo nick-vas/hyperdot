@@ -73,7 +73,7 @@ Assert-True ($trailer -match '(?m)^\| Mechanic \|.*\| On-screen feedback a viewe
 
 # The release timeline (plan.json "release"), on fixed days: Steam's 21 days after the fee, 2 weeks of Coming Soon,
 # 7 business days per review (the store page before the build), the date lock, and the Next Fest demo deadline.
-foreach ($lib in 'Common', 'Detect', 'Report', 'Plan') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
+foreach ($lib in 'Common', 'Detect', 'Report', 'Assets', 'Palette', 'Status', 'Plan') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
 $fields = @($template.release.PSObject.Properties.Name)
 Assert-True (@($script:ReleaseDateFields | Where-Object { $_ -notin $fields }).Count -eq 0 -and $fields -contains 'pressPreview') "the plan template has every release field: $($fields -join ', ')"
 Assert-True ((Get-BusinessDayCount ([datetime]'2027-03-04') ([datetime]'2027-03-15')) -eq 7 -and (Get-BusinessDayBefore ([datetime]'2027-03-15') 7) -eq [datetime]'2027-03-04') 'business days skip the weekend'
@@ -219,6 +219,42 @@ try {
     Assert-True ($lines.Count -eq 2001 -and $lines[0] -eq $old -and (Get-ExportRunGate $runInfo).met -eq $true) "trimming keeps the newest export -Run line: $($lines.Count) lines"
 } finally {
     Remove-Item -LiteralPath $runDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# The style gate (docs/art-checks.md section 4): a palette, and a dated "style target:" line under Choices. The template's
+# "yyyy-mm-dd" example, another Choice, a date that is not real or is in the future, and a line outside Choices do not count.
+$styleDir = Join-Path ([IO.Path]::GetTempPath()) "plan-style-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+try {
+    New-Item -ItemType Directory -Force (Join-Path $styleDir 'docs') | Out-Null
+    Set-Content -LiteralPath (Join-Path $styleDir '.gdignore') -Value ''   # no repository root above the project
+    $styleInfo = [pscustomobject]@{ ProjectDir = $styleDir; Runners = @(); Presets = @() }
+    $styleMd = Join-Path $styleDir 'docs/STYLE.md'
+    $today = [datetime]'2026-12-01'
+    $g = Get-StyleGate $styleInfo $today
+    Assert-True ($g.met -eq $false -and $g.detail -match 'does not exist yet' -and $g.detail -match 'style target') "no STYLE.md: open, saying what to write: $($g.detail)"
+    $palette = "## Palette`n`n| Role | Colour |`n|---|---|`n| Ink | #000000 |`n`n"
+    foreach ($case in @(
+            @("## Choices`n`n- 2026-11-20, style target: B`n", $false, 'no docs/STYLE.md|Palette', 'no palette'),
+            @("$palette## Choices`n`n- yyyy-mm-dd, style target: <direction and why>`n", $false, 'no dated', "the template's example"),
+            @("$palette## Choices`n`n- 2026-11-20, hud: bigger numbers`n", $false, 'no dated', 'another Choice'),
+            @("$palette## Choices`n`n- 2026-02-30, style target: B`n", $false, 'no dated', 'a date that does not exist'),
+            @("$palette## Choices`n`n- 2026-12-24, style target: B`n", $false, 'no dated', 'a date in the future'),
+            @("$palette## Notes`n`n- 2026-11-20, style target: B`n", $false, 'no dated', 'a line outside Choices'),
+            @("$palette## Choices`n`n- 2026-11-29, hud: smaller`n- 2026-11-20, style target: direction B, warm rim light`n", $true, '^Style target chosen on 2026-11-20 \(docs/STYLE.md line 10\)$', 'a real pick under Choices'))) {
+        Set-Content -LiteralPath $styleMd -Value $case[0] -NoNewline
+        $g = Get-StyleGate $styleInfo $today
+        Assert-True ($g.met -eq $case[1] -and $g.detail -match $case[2]) "style, $($case[3]): $($g.detail)"
+    }
+    $styleCheck = [pscustomobject]@{ id = 'slice.style'; check = 'style' }
+    $knownStyle = @(Get-PlanProblems ([pscustomobject]@{ phases = @([pscustomobject]@{ id = 'p'; gates = @($styleCheck) }); tasks = @() }))
+    Assert-True (@($knownStyle | Where-Object { $_ -match 'unknown check' }).Count -eq 0) 'style is a known check'
+    $template = Get-Content -LiteralPath (Join-Path $root 'ci/godot/templates/plan.json') -Raw | ConvertFrom-Json
+    $ids = @($template.phases | ForEach-Object { $_.gates } | ForEach-Object { "$($_.id)=$($_.check)" })
+    Assert-True ($ids -contains 'slice.style=style' -and $ids -contains 'beta.artlock=manual') "the template has the style and art-lock gates: $(@($ids | Where-Object { $_ -match 'style|artlock' }) -join ', ')"
+    $jam = Get-Content -LiteralPath (Join-Path $root 'ci/godot/templates/plan-jam.json') -Raw
+    Assert-True ($jam -notmatch 'slice\.style|beta\.artlock') 'the jam plan has neither'
+} finally {
+    Remove-Item -LiteralPath $styleDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 # The verdict gate (#289): only a line recording one verdict counts; the template's wording, a placeholder in parentheses,

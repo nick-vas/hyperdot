@@ -368,6 +368,22 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
                 'Project Settings > Display > Window > Stretch > Aspect: expand (or keep_width, keep_height) to design for them, or drop them from the Resolutions line of docs/STYLE.md (look)'
         }
     }
+    # STYLE.md's tables that tools read (docs/art-checks.md): a Grading row the checks cannot read, and an art.json group
+    # the Palette table does not have, say so here, before a shot or the art runner reads them.
+    $styleGuide = Get-StyleGuidePath $Info
+    if ($styleGuide) {
+        foreach ($gradingProblem in @((Read-StyleGrading $styleGuide).problems)) { Add-Check WARN "docs/STYLE.md: $gradingProblem" 'Write the row as docs/art-checks.md section 2 shows (look)' }
+        $artFile = Join-Path $project 'art.json'
+        if (Test-Path -LiteralPath $artFile) {
+            $art = $null
+            try { $art = Get-Content -LiteralPath $artFile -Raw | ConvertFrom-Json -AsHashtable } catch { Add-Check WARN "art.json is not valid JSON: $($_.Exception.Message)" 'Fix the file (docs/art-checks.md section 3)' }
+            if ($art -is [System.Collections.IDictionary] -and $art['groups'] -is [System.Collections.IDictionary]) {
+                $known = @((Read-StylePaletteRows $styleGuide).groups)
+                $unknown = @($art['groups'].Values | ForEach-Object { "$_" } | Where-Object { $_ -cnotin $known } | Sort-Object -Unique)
+                if ($unknown.Count) { Add-Check WARN "art.json maps scenes to palette groups that docs/STYLE.md's Palette table does not have: $($unknown -join ', ')" "Add the group's rows to the Palette table (Group column), or fix the name in art.json; groups there: $($known -join ', ')" }
+            }
+        }
+    }
     # Without modify_resources, a Windows exe keeps the export template's version and icon (Godot's own 4.7.2).
     $presetsFile = Join-Path $project 'export_presets.cfg'
     if ((Test-Path -LiteralPath $presetsFile) -and (Get-Content -LiteralPath $presetsFile -Raw) -match '(?m)^application/modify_resources=false') {

@@ -283,7 +283,7 @@ function Get-ShotBaselineFile([string]$BaselineDir, [string]$File) {
 
 function Invoke-Shot {
     param($Info, [string[]]$Scene, [int]$Frames, [string]$Resolution, [string]$OutputDir, [string[]]$GameArgs, [string]$Baseline, [string[]]$Locale, [switch]$Pseudo,
-        [string[]]$ColorVision, [double]$MaxChangedPercent = -1, [double]$MaxOffPalettePercent = -1, [double]$PaletteTolerance = 3, [switch]$GpuValidation, [switch]$RequireResolution, [switch]$NameBySize)
+        [string[]]$ColorVision, [double]$MaxChangedPercent = -1, [double]$MaxOffPalettePercent = -1, [double]$PaletteTolerance = 3, [switch]$GpuValidation, [switch]$RequireResolution, [switch]$NameBySize, [string]$Palette)
     if ($RequireResolution -and -not $Resolution) { Stop-GodotCi '-RequireResolution checks the pictures against -Resolution: give the size, e.g. -Resolution 2560x1080' 'invalid-arguments' }
     if ($MaxChangedPercent -ge 0 -and -not $Baseline) { Stop-GodotCi '-MaxChangedPercent compares with -Baseline: give the folder of the earlier screenshots' 'invalid-arguments' }
     if ($MaxChangedPercent -gt 100) { Stop-GodotCi "-MaxChangedPercent is a percentage of pixels (0 to 100), not $MaxChangedPercent" 'invalid-arguments' }
@@ -293,6 +293,14 @@ function Invoke-Shot {
     $style = Read-StylePalette (Get-StyleGuidePath $Info)
     if ($MaxOffPalettePercent -ge 0 -and $style.problem) {
         Stop-GodotCi "-MaxOffPalettePercent checks the screenshots against the palette in docs/STYLE.md, but $($style.problem)" 'no-palette'
+    }
+    # Palette groups (docs/art-checks.md): each picture is checked against UI and its own group, from -Palette or art.json.
+    $styleRows = Read-StylePaletteRows (Get-StyleGuidePath $Info)
+    if ($Palette) {
+        if ($style.problem) { Stop-GodotCi "-Palette $Palette names a group of the palette in docs/STYLE.md, but $($style.problem)" 'no-palette' }
+        if ($Palette -cnotin @($styleRows.groups)) {
+            Stop-GodotCi "-Palette $Palette is not a group of the Palette table in docs/STYLE.md (groups: $(@($styleRows.groups) -join ', '))" 'invalid-arguments'
+        }
     }
     $kinds = @($ColorVision | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ } | Select-Object -Unique)
     foreach ($kind in $kinds) {
@@ -350,13 +358,22 @@ function Invoke-Shot {
     }
     # Every picture against the palette in docs/STYLE.md, when it has one.
     Set-JsonField palette ([ordered]@{
-        source = $style.source; colours = $style.colours; toleranceDeltaE = $PaletteTolerance; minColourPercent = $script:PaletteMinColourPercent
+        source = $style.source; colours = $style.colours; groups = @($styleRows.groups); toleranceDeltaE = $PaletteTolerance; minColourPercent = $script:PaletteMinColourPercent
         maxOffPalettePercent = $(if ($MaxOffPalettePercent -ge 0) { $MaxOffPalettePercent } else { $null }); problem = $style.problem
     })
     if ($style.problem) { Write-CiLog "No palette check: $($style.problem)" }
     else {
         foreach ($shot in $shots) {
-            try { $shot['palette'] = Measure-ShotPalette $shot.file $style.colours $PaletteTolerance ([System.IO.Path]::ChangeExtension($shot.file, '.palette.png')) }
+            $group = if ($Palette) { $Palette } else { Get-ArtSceneGroup $Info.ProjectDir $shot.scene }
+            if ($group -and $group -cnotin @($styleRows.groups)) { $problems += "art.json maps $($shot.scene) to the palette group '$group', which the Palette table in docs/STYLE.md does not have"; continue }
+            if (-not $group -and @($styleRows.groups | Where-Object { $_ -notin 'UI', 'default' }).Count) {
+                Write-CiLog "$($shot.scene) is in no palette group (art.json ""groups"", or -Palette): checked against UI and default only"
+            }
+            $colours = @(Get-StylePaletteColours $styleRows $group)
+            try {
+                $shot['palette'] = Measure-ShotPalette $shot.file $colours $PaletteTolerance ([System.IO.Path]::ChangeExtension($shot.file, '.palette.png'))
+                $shot.palette['group'] = $group
+            }
             catch { $problems += "palette check of $($shot.file): $($_.Exception.GetBaseException().Message)" }
         }
     }

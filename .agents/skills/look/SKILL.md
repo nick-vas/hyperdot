@@ -1,6 +1,6 @@
 ---
 name: look
-description: Use when the user asks how the game looks, wants its screens critiqued, or is choosing between a visual change and how it was before.
+description: Use when the user asks how the game looks, is choosing a visual style, wants its screens critiqued, or is choosing between a visual change and how it was before.
 disable-model-invocation: true
 ---
 
@@ -15,14 +15,43 @@ the visual calls; you show them evidence and record their choices.
 with the user, one multiple-choice question per section: target resolutions (design resolution first), palette (offer the
 colours the game already uses, read from its themes and scenes), type (the roles and the one font, size and line spacing of
 each, from `typography`) and smallest text size, readability rules, motion rules.
-Keep the `Resolutions:` line on one line; tools read it.
+Keep the `Resolutions:` line on one line; tools read it. Tools read the Palette, Type and Grading tables too, in the
+template's shapes: a level or area with its own look gets its own palette group (a `ramp` row with its shades named,
+darkest first), and Grading stays empty until a level's look is decided. Write `art.json` next to `project.godot` as `{}`
+if there is none; its `"groups"` maps scenes to palette groups (`{ "groups": { "levels/cave/**": "World cave" } }`), so
+`shot` checks each screen against its own group and UI.
 
 Before art agents start, gather real reference (photos or video of the places and objects, in `docs/reference/`) and
 link it from STYLE.md: before OutRun, Yu Suzuki and Yoji Ishii took a road trip across a continent with a video
 camera. The user's rough sketches or photos are source material: agents clean, colour and add effects, keeping the
 original beside the result (Hitoshi Yoneda draws by hand, scans, then adds effects; *Untold History*).
 
-## 2. Critique
+## 2. Choosing the style (decide mode)
+
+Before the vertical slice is built out, the style is picked once, then copied into every asset. Start from what the team
+can produce at the volume the scope needs, not from one hero image. Write three adjectives for the style and a "never"
+list, and gather reference that says what to take from each picture ("this rim light", not "this vibe").
+
+Build one style-target scene at the gameplay camera: the player, one enemy, a pickup, a tile set, a background and the
+HUD. Make two or three directions of that same scene, as separate scenes (`res://style/target_a.tscn`, `_b`) or as one
+scene with a flag the game reads (`-GameArgs '--style=b'`), and shoot each at the design resolution:
+
+```powershell
+pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 shot -Json -Quiet -Scene res://style/target_a.tscn,res://style/target_b.tscn -Resolution 1920x1080 -Output screenshots/style
+```
+
+Judge them at real size and in motion, never zoomed in. Ask one multiple-choice question with each picture's path: which
+direction, or one named change to one of them. Log the pick under Choices exactly as
+
+    - 2026-12-01, style target: direction B (warm rim light, flat shading); A was too busy at 1280x800.
+
+with today's date: the plan's `slice.style` gate reads that line. Then write the pick's rules into STYLE.md: its colours
+into the Palette table, any lighting or grade values into Grading. A later Choice that applies to the whole game (one font
+for numbers, one exposure) is promoted the same way: its value into a STYLE.md table, its scope into `art.json`. Keep one
+finished example of each kind of asset in `docs/style/golden/` and compare new work with it, not with memory. The style is
+locked at the end of the vertical slice; at the `beta.artlock` gate the content is, and after it art changes are fixes.
+
+## 3. Critique
 
 Hand the screenshots to the `godot-verifier` subagent so the images stay out of this conversation: every screen the user named
 (or the main scenes from `status` `inventory.scenes`), at every resolution in `look.resolutions`:
@@ -54,7 +83,7 @@ effects, the current goal) drawn smaller than decoration, and screens where the 
 Report the problems as a table:
 screen | resolution | problem | rule it breaks | screenshot path. Do not fix anything the user has not chosen to fix.
 
-## 3. Before and after
+## 4. Before and after
 
 For a visual change, take the "before" pictures first, at the design resolution:
 
@@ -76,6 +105,6 @@ of 0% means the edit did not reach that screen; say so instead of asking.
 Revert or keep the change as chosen, and add the decision under "Choices" in `docs/STYLE.md`
 (`yyyy-mm-dd, screen: what was chosen and why`), so later critiques respect it.
 
-## 4. Feel
+## 5. Feel
 
 How the game feels in motion is `game-juice`: offer it when the critique is about responsiveness rather than layout.
