@@ -1,0 +1,1 @@
+Added: `art.json` classes take `"import"` rules (`mipmaps`, `compress`, `detect3d`, `maxSize`, `filter`), checked by the `art` runner against each image's `.import` file and the `texture_filter` of the nodes that draw it; `"style": "pixel"` applies doctor's pixel-art rules to every class and checks the defaults of new imports. doctor's pixel-art check is unchanged (#331).

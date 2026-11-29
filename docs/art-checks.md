@@ -86,7 +86,7 @@ in `architecture.json`.
   "lineup": "style/lineup.tscn",
   "reference": { "scene": "props/door.tscn", "height": 2.1 },
   "checks": { "sources": false },
-  "exceptions": { "wholeScale": ["levels/parallax/**"], "palette": ["ui/legacy/**"] },
+  "exceptions": { "wholeScale": ["levels/parallax/**"], "palette": ["ui/legacy/**"], "source": ["art/imported/**"] },
   "strict": false
 }
 ```
@@ -107,7 +107,8 @@ in `architecture.json`.
 - **`checks`**: a check runs when what it needs exists (a Palette table for colours, a Type table for fonts, a `lineup`
   key for the lineup, classes with the rule for the rest). `checks` only turns one off: `colours`, `fonts`, `lineup`,
   `imports`, `sources`, `environment`, `budgets`.
-- **`exceptions`**: globs a rule skips, by rule name.
+- **`exceptions`**: globs a rule skips, by rule name (`palette` for colours in scenes and resources, `source` for source
+  images, `wholeScale`, `import`, `filter`, `font`, `override`, `lineup`).
 - **`strict`**: only for a game without `plan.json` (section 5).
 
 The art runner runs when `art.json` exists, like `juice`, `layout` and `textsize`. `/look` writes `{}` when it writes
@@ -156,10 +157,34 @@ STYLE.md, which turns on the checks the tables allow, and `doctor` says once whe
   calls both for the whole project, as today; the art runner calls the second per class, with the pixel defaults when
   `"style": "pixel"`.
 - **Filtering.** In Godot 4 texture filtering is set in `project.godot` and on each node (`texture_filter`), not in
-  `.import` files, so a class's filter rule reads scenes.
+  `.import` files, so a class's filter rule reads scenes. The nodes it sees draw through `texture` (Sprite2D, TextureRect,
+  NinePatchRect, Sprite3D), `texture_normal` and the other TextureButton and TextureProgressBar textures,
+  `sprite_frames` (AnimatedSprite2D) and `tile_set` (TileMapLayer), directly or through a resource or sub-resource. The
+  filter is worked out as Godot does: the node's own, else its parent's through CanvasItems only (a CanvasLayer, a plain
+  Node or `top_level` ends the chain at the viewport's default: a SubViewport's, else the project's), across every scene
+  that instances this one, each giving its own answer. Sprite3D uses its own numbering and inherits nothing. A
+  StyleBoxTexture in a Theme is not followed.
+- **Import rules** (#331). A class's `"import"` takes `mipmaps` (true or false), `detect3d` (false: a texture used in 3D
+  is not switched to VRAM compression), `compress` (one or a list of `lossless`, `lossy`, `vram`, `vram-uncompressed`,
+  `basis`), `maxSize` (the imported size in pixels: a PNG's own size, capped by `process/size_limit`; other formats only
+  through the limit) and `filter` (`nearest` or `linear`); `null` takes a rule away. It judges `.png`, `.webp`, `.jpg`,
+  `.jpeg`, `.svg`, `.tga` and `.bmp` files. `"style": "pixel"` gives every class doctor's pixel-art rules and `nearest`,
+  which its own `"import"` can change or take away, and checks `[importer_defaults]` in `project.godot`.
 - **Speed.** The art runner runs with every `test`. Reading scenes is fast; decoding hundreds of PNGs (#335) is not.
-  Results are cached per file (path, size, modification time) under `.godot/`. A fresh CI checkout starts with no cache, so
-  the cost is measured both ways, cold and warm, on a benchmark game before the runner is on by default.
+  Results are cached per file (path, size, modification time, and the palette and tolerance it was checked against) in
+  `.godot/hyperdot-art-cache.json`. Measured on 300 generated 64x64 sprites in one class: 0.86 s cold (a fresh CI
+  checkout) and 0.32 s warm, scenes included.
+- **Source images** (#335). A class's `"palette"` is `true` (the image's group when a `"groups"` glob matches its path,
+  else every colour of the table: sprites usually live apart from the scenes the groups map, so name the group to hold a
+  class to one) or a group's name (that group and `UI`; a name the table lacks is a finding); `"grid"` is in pixels, and the image's width and height
+  must be multiples of it (a sheet of grid-sized frames passes). Only PNGs are decoded. Fully transparent pixels are not
+  looked at; semi-transparent ones are reported in a pixel-art style; only opaque pixels are matched, with no blend class.
+  `Palette.cs` reads `tRNS` (palette and colour-key transparency), and an interlaced PNG is a finding. In a pixel-art
+  style, a Sprite2D, AnimatedSprite2D or TileMapLayer whose `scale` is not whole numbers is reported, except under
+  `exceptions.wholeScale`. `"checks": { "sources": false }` turns both off. Results that depend only on the file (its
+  pixels, or a fault in it such as interlacing) are cached; an error that is not the file's (a file locked while it is
+  saved) is reported once and tried again next run. The cache key includes a hash of `Palette.cs`, so a fix to the
+  decoder re-reads every image.
 - **Add-ons and tests.** Every scan skips `addons/` and `tests/`, as the `architecture` runner does: GUT ships its own Themes,
   full of colours that are not the game's.
 - **The renderer.** Without Vulkan (a cloud session, most CI runners) Godot falls back to Compatibility, which `shot` reports

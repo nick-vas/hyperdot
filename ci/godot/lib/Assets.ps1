@@ -99,21 +99,92 @@ function Get-AssetManifestReport([string]$ProjectDir) {
     return $report
 }
 
-# Pixel art (the project's default canvas filter is Nearest): texture imports that blur or smear it. A sprite once used on a
-# 3D material is switched to VRAM compression with mipmaps for good by "Detect 3D", which writes into its .import file.
+# Texture import rules (asset-pipeline, docs/art-checks.md section 6): compress is one or more of lossless, lossy, vram,
+# vram-uncompressed, basis (compress/mode 0 to 4); mipmaps is mipmaps/generate; detect3d false wants detect_3d/compress_to=0
+# (a texture used in 3D is otherwise switched to VRAM compression); maxSize caps process/size_limit, or the PNG's own size
+# when there is no limit. The pixel-art rules are doctor's, and art.json's "style": "pixel".
+$script:TextureCompressModes = @('lossless', 'lossy', 'vram', 'vram-uncompressed', 'basis')
+$script:PixelArtImportRules = [ordered]@{ mipmaps = $false; compress = @('lossless', 'vram-uncompressed'); detect3d = $false }
+
+# Whether the project draws pixel art: Nearest as the default canvas texture filter.
+function Test-PixelArtProject([string]$ProjectGodot) {
+    return $ProjectGodot -match '(?m)^textures/canvas_textures/default_texture_filter=0\s*$'
+}
+
+# The [params] of a texture's .import file, or $null when it is not a texture import.
+function Read-TextureImport([string]$Path) {
+    $text = [System.IO.File]::ReadAllText($Path)
+    if ($text -notmatch '(?m)^importer="texture"') { return $null }
+    $params = @{}
+    foreach ($m in [regex]::Matches($text, '(?m)^(?<k>(compress|mipmaps|process|detect_3d)/[a-z_/]+)=(?<v>.*?)\s*$')) { $params[$m.Groups['k'].Value] = $m.Groups['v'].Value }
+    return $params
+}
+
+# The width and height of a PNG from its header, or $null for another format or a file too short.
+function Get-PngSize([string]$Path) {
+    if (-not $Path.EndsWith('.png', [System.StringComparison]::OrdinalIgnoreCase)) { return $null }
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        $header = [byte[]]::new(24)
+        if ($stream.Read($header, 0, 24) -lt 24) { return $null }
+    } finally { $stream.Dispose() }
+    $width = ([int]$header[16] -shl 24) -bor ([int]$header[17] -shl 16) -bor ([int]$header[18] -shl 8) -bor [int]$header[19]
+    $height = ([int]$header[20] -shl 24) -bor ([int]$header[21] -shl 16) -bor ([int]$header[22] -shl 8) -bor [int]$header[23]
+    return [pscustomobject]@{ Width = $width; Height = $height }
+}
+
+# Each texture import ($Files: the source files' paths relative to the project, each with a .import beside it) against
+# $Rules: a list of @{ file; rule; message }. A file without a .import (not imported yet) is skipped.
+function Get-TextureImportProblems([string]$ProjectDir, [string[]]$Files, $Rules) {
+    $problems = [System.Collections.Generic.List[object]]::new()
+    foreach ($file in $Files) {
+        $importPath = Join-Path $ProjectDir "$file.import"
+        if (-not (Test-Path -LiteralPath $importPath)) { continue }
+        $params = Read-TextureImport $importPath
+        if ($null -eq $params) { continue }
+        $mode = if ($params.ContainsKey('compress/mode') -and $params['compress/mode'] -match '^\d+$') { [int]$params['compress/mode'] } else { $null }
+        $add = { param([string]$Rule, [string]$Message) $problems.Add([pscustomobject]@{ file = $file; rule = $Rule; message = $Message; mode = $mode }) }
+        if ($Rules.Contains('mipmaps') -and $params.ContainsKey('mipmaps/generate') -and ($params['mipmaps/generate'] -eq 'true') -ne [bool]$Rules['mipmaps']) {
+            & $add 'mipmaps' "mipmaps/generate is $($params['mipmaps/generate']), the class wants $(([bool]$Rules['mipmaps']).ToString().ToLowerInvariant())"
+        }
+        if ($Rules.Contains('compress') -and $null -ne $mode) {
+            $name = if ($mode -ge 0 -and $mode -lt $script:TextureCompressModes.Count) { $script:TextureCompressModes[$mode] } else { "mode $mode" }
+            if ($name -notin @($Rules['compress'])) { & $add 'compress' "compress/mode is $name, the class wants $(@($Rules['compress']) -join ' or ')" }
+        }
+        if ($Rules.Contains('detect3d') -and -not $Rules['detect3d'] -and $params.ContainsKey('detect_3d/compress_to') -and $params['detect_3d/compress_to'] -ne '0') {
+            & $add 'detect3d' 'detect_3d/compress_to is on: used in 3D, the texture is switched to VRAM compression'
+        }
+        if ($Rules.Contains('maxSize')) {
+            # The imported size: the image's own (PNG), capped by process/size_limit when there is one (0 is no limit).
+            $limit = if ($params.ContainsKey('process/size_limit') -and $params['process/size_limit'] -match '^\d+$') { [int]$params['process/size_limit'] } else { 0 }
+            $size = Get-PngSize (Join-Path $ProjectDir $file)
+            $own = if ($size) { [math]::Max($size.Width, $size.Height) } else { 0 }
+            $largest = if ($limit -gt 0 -and $own -gt 0) { [math]::Min($limit, $own) } elseif ($limit -gt 0) { $limit } else { $own }
+            if ($largest -gt [int]$Rules['maxSize']) {
+                $what = if ($size) { "the image is $($size.Width)x$($size.Height)$(if ($limit -gt 0) { " with process/size_limit $limit" } else { ' with no process/size_limit' })" } else { "process/size_limit is $limit" }
+                & $add 'maxSize' "$what, so it imports at $largest px; the class allows $($Rules['maxSize'])"
+            }
+        }
+    }
+    return , $problems
+}
+
+# Pixel art (Nearest filtering by default): imports that blur or smear it, and stretch settings that give uneven pixels.
 function Get-PixelArtImportReport([string]$ProjectDir, [string]$ProjectGodot) {
     $report = [ordered]@{ pixelArt = $false; textures = 0; mipmaps = @(); lossy = @(); vram = @(); stretch = @() }
-    if ($ProjectGodot -notmatch '(?m)^textures/canvas_textures/default_texture_filter=0\s*$') { return $report }
+    if (-not (Test-PixelArtProject $ProjectGodot)) { return $report }
     $report.pixelArt = $true
     $imports = @(foreach ($pattern in '*.png.import', '*.webp.import', '*.jpg.import', '*.svg.import') { Find-ProjectFiles -Root $ProjectDir -Filter $pattern })
-    foreach ($file in $imports) {
-        $text = Get-Content -LiteralPath $file.FullName -Raw
-        if ($text -notmatch '(?m)^importer="texture"') { continue }
-        $report.textures++
-        $name = ([System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName) -replace '\\', '/') -replace '\.import$', ''
-        if ($text -match '(?m)^mipmaps/generate=true') { $report.mipmaps += $name }
-        if ($text -match '(?m)^compress/mode=1\s*$') { $report.lossy += $name }
-        if ($text -match '(?m)^compress/mode=[24]\s*$') { $report.vram += $name }
+    $files = @(foreach ($file in $imports) {
+        if ($null -eq (Read-TextureImport $file.FullName)) { continue }
+        ([System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName) -replace '\\', '/') -replace '\.import$', ''
+    })
+    $report.textures = $files.Count
+    # Lossy is mode 1; VRAM compressed (2) and Basis (4) smear colours alike.
+    foreach ($problem in (Get-TextureImportProblems $ProjectDir $files ([ordered]@{ mipmaps = $false; compress = @('lossless', 'vram-uncompressed') }))) {
+        if ($problem.rule -eq 'mipmaps') { $report.mipmaps += $problem.file }
+        elseif ($problem.mode -eq 1) { $report.lossy += $problem.file }
+        elseif ($problem.mode -in 2, 4) { $report.vram += $problem.file }
     }
     if ($ProjectGodot -notmatch '(?m)^window/stretch/mode="(viewport|canvas_items)"') { $report.stretch += 'window/stretch/mode is neither viewport nor canvas_items' }
     if ($ProjectGodot -notmatch '(?m)^window/stretch/scale_mode="integer"') { $report.stretch += 'window/stretch/scale_mode is not integer' }
