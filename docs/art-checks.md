@@ -1,7 +1,7 @@
 # Art consistency checks: design
 
-**Status: proposed, not built.** This note settles how the art checks in issues #328 to #339 fit together, before any of
-them is built (tracked in #340). Each issue has its own review comment; this page is what they share. The research behind
+**Status: proposed, not built.** This note settles how the art checks in issues #328 to #339, #342 and #343 fit together,
+before any of them is built (tracked in #340). Each issue has its own review comment; this page is what they share. The research behind
 the art skills is in [art.md](art.md).
 
 Drift in a game's look comes from several places at once: asset packs from different artists, art made by agents, each
@@ -17,7 +17,7 @@ are, where they live and when they bite.
 
 | Goes in STYLE.md (what the user decides, in words they read) | Goes in art.json (where to look and how strictly) |
 |---|---|
-| Palette, with roles and ramps | The asset classes and their globs |
+| Palette, with roles, ramps, named ramp steps and groups (#343) | The asset classes and their globs, and which palette group each scene uses (#343) |
 | Type table: role, font file, size, line spacing (#334) | Tolerances (the palette's CIEDE2000 tolerance, a default of 3 as `shot`) |
 | Value, saturation and light rules, in prose | Exceptions: files, nodes or scenes a rule skips |
 | Grading ranges: exposure, glow, fog, adjustments (#330) | Which checks are on, and `strict` (section 5) |
@@ -77,11 +77,19 @@ PowerShell side, so the two numbers can never disagree.
 **Files and screenshots (#329 and `shot`).** The `art` runner's colour inventory maps each colour to the files that set it.
 When `shot` reports an off-palette colour, the finding names where that colour is set, which a screenshot alone cannot.
 
+**Palette groups (#343, with `shot`, #329, #332 and #338).** A game with a look per act or area puts each ramp in STYLE.md
+as its own group (`UI`, `World act 1`, …), with its steps named (`Ink, Shade, Mid, Light, Paper`). `art.json` says which
+group a scene uses, and every check that reads the palette reads the group: `shot` checks a screen against its group plus
+`UI` (one flat set would let an act-1 screen pass in act 3's ramp), #332 writes one named ramp per group, and #338 compares
+a screen with the other screens of its group, not with every screen of the run (acts are meant to differ).
+
 ## 4. Gaps the issues leave, closed here
 
 - **Colours in code.** The `art` runner reads `.tscn` and `.tres` only; `Color("#ff00ff")` or `modulate = Color(…)` in a
-  script bypasses it. Once #332 writes a `Palette` class, an `architecture` rule warns about colour literals in `.gd` and
-  `.cs` outside it.
+  script bypasses it. An `architecture` rule warns about colour literals in `.gd` and `.cs` outside the files that own
+  colour: the class #332 writes, and the game's own colour function if it has one, named in `art.json`
+  (`"colourOwner": ["Scripts/Style/Colours.cs"]`). `architecture.json` only sets the severity of the kit's rules, so the owner
+  list lives in `art.json`.
 - **When findings bite.** Every art finding starts as a warning: in production, art changes daily. The art lock gate (#336,
   in the alpha-beta phase) is when they become failures: `/look` sets `"strict": true` in `art.json` when the gate passes,
   as placeholders already turn from warnings into failures past their due date.
@@ -100,15 +108,42 @@ When `shot` reports an off-palette colour, the finding names where that colour i
   palette but there is no `art.json`.
 - **Add-ons and tests.** Every scan skips `addons/` and `tests/`, as the `architecture` runner does: GUT ships its own Themes,
   full of colours that are not the game's.
+- **The renderer.** Without Vulkan (a cloud session, most CI runners) Godot falls back to Compatibility, which `shot` reports
+  as `renderer.fallbackFromVulkan`. A grade judged there may not be what Forward+ or Mobile shows: colour correction,
+  glow and tonemapping differ by renderer. Any check of the grade warns when its pictures came from a fallback, and a
+  grading decision is made on pictures from the game's own renderer.
+- **Texture effects.** Hatching, grain, posterise and dithering scatter small off-ramp pixels. `shot`'s palette check
+  already counts those apart (`scattered`, not `off`); a style built on such effects reads that number, not the
+  off-palette share, as its noise.
 
-## 6. Order
+## 6. Looks built in code
+
+Everything above reads files. Some games build their look at runtime instead: palette swatches, lights, fog and a
+full-screen grade set in C# and in a canvas shader. A real case (2026-11) had colours typed in four places, lights set in
+code, and a grade preset applied after the per-act values, so several of them had no effect and each new colour got a
+multiplier to survive the grade. Static checks see none of that. What the kit does for such a game:
+
+- **The values that win (#342).** `shot` records, per picture, the Environment, the lights and the uniforms of full-screen
+  shaders in effect when it was taken (`shots[].look`), and compares them with STYLE.md's Grading table. A value edited
+  where it reads as the setting while something else wins shows up at once.
+- **One owner of colour.** The colour-in-code rule (section 4) with the game's colour function as its owner keeps colour
+  literals from coming back after a refactor.
+- **Swatches from STYLE.md.** With named ramp steps (#343), #332 writes the ramps as code, so the game derives fog and light
+  from them and needs no test that code and STYLE.md agree.
+- **Deciding.** A question such as "do signal colours keep their hue through the grade, or take the act's ramp?" is a
+  `/look` decide-mode choice (#328): both versions rendered, in greyscale too (#333), one picked and logged.
+
+What stays the game's: the decision to put colour in one function. The kit checks that it stays there.
+
+## 7. Order
 
 0. This note, agreed.
 1. The Type table in the template (#334, part one); `/look`'s decide mode (#328); the two plan gates and the `style` check
-   (#336); the greyscale view (#333, step one).
+   (#336); the greyscale view (#333, step one); palette groups and named ramp steps (#343), since every later check reads
+   the palette.
 2. The `art` runner: Theme and UI colours (#329), fonts (#334, part two), the colour inventory, the lineup check (#337),
-   `strict`.
+   `strict`; and the values that win in `shot` (#342).
 3. Import rules (#331) and source PNG checks (#335) on the class list, with `Palette.cs` reading alpha and `tRNS`, and the
    cache.
-4. Environment and grading (#330); palette files and the colour-in-code rule (#332); histograms (#338); 3D density, scale and
-   budgets from imported meshes (#339).
+4. Environment and grading (#330); palette files and the colour-in-code rule with its owner list (#332); histograms per group
+   (#338); 3D density, scale and budgets from imported meshes (#339).
