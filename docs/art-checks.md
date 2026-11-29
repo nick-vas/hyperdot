@@ -77,19 +77,18 @@ PowerShell side, so the two numbers can never disagree.
 **Files and screenshots (#329 and `shot`).** The `art` runner's colour inventory maps each colour to the files that set it.
 When `shot` reports an off-palette colour, the finding names where that colour is set, which a screenshot alone cannot.
 
-**Palette groups (#343, with `shot`, #329, #332 and #338).** A game with a look per act or area puts each ramp in STYLE.md
-as its own group (`UI`, `World act 1`, …), with its steps named (`Ink, Shade, Mid, Light, Paper`). `art.json` says which
+**Palette groups (#343, with `shot`, #329, #332 and #338).** A game with a look per level or area puts each ramp in STYLE.md
+as its own group (`UI`, `World area 1`, …), with its steps named (`Dark, Shadow, Mid, Light, Highlight`). `art.json` says which
 group a scene uses, and every check that reads the palette reads the group: `shot` checks a screen against its group plus
-`UI` (one flat set would let an act-1 screen pass in act 3's ramp), #332 writes one named ramp per group, and #338 compares
-a screen with the other screens of its group, not with every screen of the run (acts are meant to differ).
+`UI` (one flat set would let an area-1 screen pass in area 3's ramp), #332 writes one named ramp per group, and #338 compares
+a screen with the other screens of its group, not with every screen of the run (areas are meant to differ).
 
 ## 4. Gaps the issues leave, closed here
 
 - **Colours in code.** The `art` runner reads `.tscn` and `.tres` only; `Color("#ff00ff")` or `modulate = Color(…)` in a
   script bypasses it. An `architecture` rule warns about colour literals in `.gd` and `.cs` outside the files that own
   colour: the class #332 writes, and the game's own colour function if it has one, named in `art.json`
-  (`"colourOwner": ["Scripts/Style/Colours.cs"]`). `architecture.json` only sets the severity of the kit's rules, so the owner
-  list lives in `art.json`.
+  (`"colourOwner": ["res://style/colours.gd"]`).
 - **When findings bite.** Every art finding starts as a warning: in production, art changes daily. The art lock gate (#336,
   in the alpha-beta phase) is when they become failures: `/look` sets `"strict": true` in `art.json` when the gate passes,
   as placeholders already turn from warnings into failures past their due date.
@@ -119,9 +118,9 @@ a screen with the other screens of its group, not with every screen of the run (
 ## 6. Looks built in code
 
 Everything above reads files. Some games build their look at runtime instead: palette swatches, lights, fog and a
-full-screen grade set in C# and in a canvas shader. A real case (2026-11) had colours typed in four places, lights set in
-code, and a grade preset applied after the per-act values, so several of them had no effect and each new colour got a
-multiplier to survive the grade. Static checks see none of that. What the kit does for such a game:
+full-screen grade set in C# and in a canvas shader. In a real case, colours were set in several places in code, and
+a grade preset overrode values set elsewhere, so edits had no effect and new colours got multipliers to survive the grade.
+Static checks see none of that. What the kit does for such a game:
 
 - **The values that win (#342).** `shot` records, per picture, the Environment, the lights and the uniforms of full-screen
   shaders in effect when it was taken (`shots[].look`), and compares them with STYLE.md's Grading table. A value edited
@@ -130,8 +129,8 @@ multiplier to survive the grade. Static checks see none of that. What the kit do
   literals from coming back after a refactor.
 - **Swatches from STYLE.md.** With named ramp steps (#343), #332 writes the ramps as code, so the game derives fog and light
   from them and needs no test that code and STYLE.md agree.
-- **Deciding.** A question such as "do signal colours keep their hue through the grade, or take the act's ramp?" is a
-  `/look` decide-mode choice (#328): both versions rendered, in greyscale too (#333), one picked and logged.
+- **Deciding.** An open style question, such as whether highlight colours keep their hue through the grade, is a `/look`
+  decide-mode choice (#328): both versions rendered, in greyscale too (#333), one picked and logged.
 
 What stays the game's: the decision to put colour in one function. The kit checks that it stays there.
 
