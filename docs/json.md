@@ -391,6 +391,20 @@ column's groups in table order; `default` for a table without one), `toleranceDe
 `maxOffPalettePercent` (`null` without the flag) and `problem` (why there is no check, or `null`). Without
 `-MaxOffPalettePercent` an off-palette share is a warning in the log; with it, `shot-off-palette`. The method and its
 measurements are in [art.md](art.md#palette-check-shot).
+Every shot also has `look` ([art-checks.md](art-checks.md) section 7): `file` (`<name>.look.json`, the values in effect
+when the picture was taken: the Environment that won, from the camera, a WorldEnvironment or, for a 3D view, the project
+default; the camera attributes; the visible lights; CanvasModulate; the uniforms of shaders on Controls covering the
+window, named by the shader's file, or by the node for a shader saved inside a scene; the 3D view is the root's, or the first
+SubViewport with a camera), `environment` (where the Environment came from, or `null`) and `checks[]`, one per Grading
+row of `docs/STYLE.md` that applies to the picture's palette group (the group's rows, then `default` rows for other
+settings): `setting`, `allowed`, `line`, `values[]` (`where`, `value`: enums by name in lower case, colours as `#RRGGBB`,
+`#RRGGBBAA` when translucent, HDR clamped) and `ok` (`false` also when the picture has no such object). Pictures in other
+locales (`-Locale`, `-Pseudo`) give only `file`, with empty `checks[]`: the look does not change with the language. The
+top-level `look` has `source` (the style guide, or `null` without Grading rows), `rows`, `problems[]` (a value outside
+its row, and a setting whose set of values differs between scenes of one palette group), `unrecorded[]` (rows naming a
+class `shot` does not record, or a property the object does not have), `gradingProblems[]` (rows the table could not be
+read from, which are not checked) and `note` (pictures from the OpenGL fallback, when there are Grading rows). The look is
+reported before any other check can fail the run; its findings are warnings in the log and never fail it.
 
 **audio**: `audio` with `targetLufs`, `toleranceLu` (2), `truePeakMaxDbtp` (-1), `files[]` (`file`, `category`: music, voice,
 ambience, ui or sfx from the folder or file name; `seconds`, `integratedLufs`, `truePeakDbtp`, `rangeLu`; `integratedLufs` is

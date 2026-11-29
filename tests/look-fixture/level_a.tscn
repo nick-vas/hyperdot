@@ -1,0 +1,36 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Shader" path="res://grade.gdshader" id="1_grade"]
+[ext_resource type="Script" path="res://grade_preset.gd" id="2_preset"]
+
+[sub_resource type="Environment" id="Environment_look"]
+background_mode = 1
+background_color = Color(0.2, 0.2, 0.25, 1)
+tonemap_mode = 2
+tonemap_exposure = 1.0
+glow_enabled = true
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_grade"]
+shader = ExtResource("1_grade")
+shader_parameter/vignette = 0.9
+
+[node name="Level" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_look")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+light_color = Color(1, 0.956863, 0.878431, 1)
+
+[node name="Camera3D" type="Camera3D" parent="."]
+
+[node name="GradePreset" type="Node" parent="."]
+script = ExtResource("2_preset")
+exposure = 2.0
+
+[node name="Grade" type="ColorRect" parent="."]
+material = SubResource("ShaderMaterial_grade")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2

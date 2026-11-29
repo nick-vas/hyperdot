@@ -8,6 +8,9 @@
 # the visible labels and buttons are checked for text that is cut off, off screen, or missing glyphs.
 # With --shot-colorvision=protan,deutan,tritan, every picture is also saved as a protanope, deuteranope or tritanope would see
 # it (<name>.<kind>.png), for a person or an agent to check that nothing is told apart by colour alone.
+# Every picture also gets <name>.look.json: the look values in effect when it was taken (the Environment that wins, the camera
+# attributes, the visible lights, CanvasModulate, and the uniforms of shaders on Controls covering the screen), which
+# `shot` compares with the Grading table of docs/STYLE.md. Prints "@@shot look <png>|<look json>".
 extends SceneTree
 
 # A pixel counts as changed when a colour channel moves by more than this (0..1); small enough for a recoloured label,
@@ -104,6 +107,7 @@ func _initialize() -> void:
 						if not FileAccess.file_exists(baseline_file):
 							baseline_file = baseline_dir.path_join(stem + ".png")
 						_compare(scene_path, image, baseline_file, file.get_basename() + ".compare.png")
+					_save_look(file)
 					_check_text(scene)
 					if not kinds.is_empty():
 						await _save_color_vision(scene_path, image, file, kinds)
@@ -221,6 +225,122 @@ func _save_color_vision(scene_path: String, image: Image, file: String, kinds: P
 		else:
 			print("@@shot vision %s|%s|%s" % [scene_path, out, kinds[i]])
 		views[i].queue_free()
+
+
+# The values that decide the look of this frame, whoever set them: a value a scene sets and a script or a grade preset
+# later overrides shows here with the value that won. Saved as <png name>.look.json.
+func _save_look(file: String) -> void:
+	var look := {}
+	# The 3D view: the root's, or the first SubViewport with a camera (3D drawn into a SubViewport, as pixel-art 3D is).
+	var view: Viewport = root
+	if root.get_camera_3d() == null:
+		for sub in root.find_children("*", "SubViewport", true, false):
+			if (sub as SubViewport).get_camera_3d() != null:
+				view = sub
+				break
+	var camera := view.get_camera_3d()
+	var world := view.find_world_3d()
+	var environment: Environment = null
+	var source := ""
+	if camera != null and camera.environment != null:
+		environment = camera.environment
+		source = "Camera3D %s" % root.get_path_to(camera)
+	elif world != null and world.environment != null:
+		environment = world.environment
+		source = "WorldEnvironment"
+	elif camera != null and world != null and world.fallback_environment != null:
+		# The project's default environment applies to a 3D view; a 2D picture with no WorldEnvironment has none.
+		environment = world.fallback_environment
+		source = "the project's default environment"
+	look["environment"] = {"source": source, "values": _look_values(environment)} if environment != null else null
+	var attributes: CameraAttributes = null
+	if camera != null and camera.attributes != null:
+		attributes = camera.attributes
+	elif world != null and world.camera_attributes != null:
+		attributes = world.camera_attributes
+	look["cameraAttributes"] = {"class": attributes.get_class(), "values": _look_values(attributes)} if attributes != null else null
+	var lights := []
+	for light in root.find_children("*", "Light3D", true, false) + root.find_children("*", "Light2D", true, false):
+		if light.is_visible_in_tree():
+			lights.append({"class": light.get_class(), "path": str(root.get_path_to(light)), "values": _look_values(light)})
+	look["lights"] = lights
+	var modulates := []
+	for modulate in root.find_children("*", "CanvasModulate", true, false):
+		if modulate.is_visible_in_tree():
+			modulates.append({"path": str(root.get_path_to(modulate)), "values": {"color": _look_value(modulate.color, 0, "")}})
+	look["canvasModulate"] = modulates
+	# A shader on a Control that covers the whole window is a full-screen pass: a grade, a vignette, a palette shift. Controls
+	# are placed in the visible rect (the base size under a stretch mode), not in window pixels.
+	var screen := root.get_visible_rect()
+	var shaders := []
+	for item in root.find_children("*", "Control", true, false):
+		var material := (item as Control).material as ShaderMaterial
+		if material == null or material.shader == null or not item.is_visible_in_tree():
+			continue
+		if not (item as Control).get_global_rect().grow(1.0).encloses(screen):
+			continue
+		var shader_path := material.shader.resource_path
+		var uniforms := {}
+		for uniform in material.shader.get_shader_uniform_list():
+			if int(uniform.get("usage", 0)) & (PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP | PROPERTY_USAGE_CATEGORY):
+				continue
+			var value = material.get_shader_parameter(uniform["name"])
+			if value == null:
+				value = RenderingServer.shader_get_parameter_default(material.shader.get_rid(), uniform["name"])
+			var encoded = _look_value(value, int(uniform.get("hint", 0)), str(uniform.get("hint_string", "")))
+			if encoded != null:
+				uniforms[uniform["name"]] = encoded
+		# A shader saved inside a scene has no file name of its own: it is named by its node, as Shader:<node name>.<uniform>.
+		var shader_name := shader_path.get_file().get_basename() if shader_path != "" and not shader_path.contains("::") else str(item.name)
+		shaders.append({"shader": shader_name, "file": shader_path, "path": str(root.get_path_to(item)), "uniforms": uniforms})
+	look["shaders"] = shaders
+	var out := file.get_basename() + ".look.json"
+	var handle := FileAccess.open(out, FileAccess.WRITE)
+	if handle == null:
+		print("@@shot error %s: cannot write %s" % [file, out])
+		return
+	handle.store_string(JSON.stringify(look))
+	handle.close()
+	print("@@shot look %s|%s" % [file, out])
+
+
+# The stored properties of an object that a Grading row can name: numbers, flags, enums (by name, lower case), colours
+# (#RRGGBB, or #RRGGBBAA when not opaque; an HDR colour is clamped) and resources (their path).
+func _look_values(object: Object) -> Dictionary:
+	var values := {}
+	for property in object.get_property_list():
+		var name: String = property["name"]
+		if not (int(property["usage"]) & PROPERTY_USAGE_STORAGE) or name.begins_with("resource_") or name == "script":
+			continue
+		var encoded = _look_value(object.get(name), int(property["hint"]), str(property["hint_string"]))
+		if encoded != null:
+			values[name] = encoded
+	return values
+
+
+func _look_value(value, hint: int, hint_string: String):
+	match typeof(value):
+		TYPE_BOOL:
+			return value
+		TYPE_FLOAT:
+			# Stored as 32-bit floats: 0.01 reads back as 0.00999999977648258.
+			return snappedf(value, 0.000001)
+		TYPE_INT:
+			if hint == PROPERTY_HINT_ENUM:
+				var next := 0
+				for entry in hint_string.split(","):
+					var parts := entry.split(":")
+					var number := int(parts[1]) if parts.size() > 1 else next
+					if number == value:
+						return parts[0].strip_edges().to_lower()
+					next = number + 1
+			return value
+		TYPE_COLOR:
+			return "#" + (value as Color).to_html((value as Color).a < 1.0).to_upper()
+		TYPE_OBJECT:
+			if value is Resource:
+				return (value as Resource).resource_path if (value as Resource).resource_path != "" else (value as Resource).get_class()
+	return null
 
 
 # A locale ("fr", "ar_EG") or "pseudo": the project's text accented, 40% longer (German and Finnish run about 30% longer than

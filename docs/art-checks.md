@@ -176,7 +176,8 @@ a grade preset overrode values set elsewhere, so edits had no effect and new col
 Static checks see none of that. What the kit does for such a game:
 
 - **The values that win (#342).** `shot` records, per picture, the Environment, the lights and the uniforms of full-screen
-  shaders in effect when it was taken (`shots[].look`), and compares them with the Grading table. A value edited where it
+  shaders in effect when it was taken (`<name>.look.json`, `shots[].look`), and compares them with the Grading table. A
+  game's own style data (a class of per-area values) shows only once it reaches one of those objects. A value edited where it
   reads as the setting while something else wins shows up at once.
 - **One owner of colour.** The `colour-literal` rule with the game's colour function in `colourOwner` keeps colour literals
   from coming back after a refactor.
