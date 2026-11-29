@@ -1,7 +1,7 @@
 # Art consistency checks: design
 
-**Status: being built in the order of section 10.** This note settles how the art checks in issues #328 to #339, #342 and #343 fit together,
-before any of them is built (tracked in #340). Where an issue and this note disagree, this note wins; each issue has its
+**Status: built** (steps 1 to 4 of section 10: #344, #345, #346, #348, #349, #350). This note settled how the art checks in
+issues #328 to #339, #342 and #343 fit together before they were built (tracked in #340), and now describes them. Where an issue and this note disagree, this note wins; each issue has its
 own review comment for the details only it needs. The research behind the art skills is in [art.md](art.md).
 
 Drift in a game's look comes from several places at once: asset packs from different artists, art made by agents, each
@@ -248,12 +248,16 @@ What stays the game's: the decision to put colour in one function. The kit check
 - **`shot -Palette <group>`** (#343) checks the pictures against one group plus `UI`, for a scene `art.json` does not map.
 - **`shot -ColorVision achroma`** (#333) adds the greyscale picture.
 
-## 9. Not verified here
+## 9. Verified, and not
 
-Checked in the kit's code but not in Godot or Aseprite themselves, so to confirm when the issue that relies on it is built:
-that texture filtering is not an import setting in Godot 4 (#331); that auto-exposure lives in `CameraAttributes` (#330,
-#342); how colour correction, glow and tonemapping differ between Forward+, Mobile and Compatibility (section 6); and that
-Aseprite opens `.hex` palettes (#332; `.gpl` is the safe format).
+Checked in Godot 4.7.2 while building: texture filtering is not an import setting (a texture `.import` has no filter
+key; nodes carry `texture_filter`, the project `default_texture_filter`; #331); auto-exposure is a `CameraAttributes`
+property, recorded from the camera or the world by `shot` (#342) and read from scenes by the art runner (#330); the
+Environment, light and enum names and defaults the checks use (from Godot's own property lists, by `tools/shot.gd`);
+the generated `palette.gd` loads and `Palette.cs` compiles (#332); and texel density and heights measured from meshes of
+known size (#339). Not checked here: how colour correction, glow and tonemapping differ between Forward+, Mobile and
+Compatibility (section 6; the checks warn when pictures come from the fallback), and that Aseprite opens `.hex` palettes
+(#332; `.gpl` is the safe format).
 
 ## 10. Order
 
