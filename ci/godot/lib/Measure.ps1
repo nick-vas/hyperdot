@@ -304,7 +304,7 @@ function Invoke-Shot {
     }
     $kinds = @($ColorVision | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ } | Select-Object -Unique)
     foreach ($kind in $kinds) {
-        if ($kind -notin 'protan', 'deutan', 'tritan') { Stop-GodotCi "-ColorVision takes protan, deutan and tritan, not '$kind'" 'invalid-arguments' }
+        if ($kind -notin 'protan', 'deutan', 'tritan', 'achroma') { Stop-GodotCi "-ColorVision takes protan, deutan, tritan and achroma, not '$kind'" 'invalid-arguments' }
     }
     Assert-Display 'shot'
     $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/shot.gd')).Path -replace '\\', '/'
@@ -322,7 +322,9 @@ function Invoke-Shot {
         $(if ($baselineDir) { "--shot-baseline=$($baselineDir -replace '\\', '/')" }) + $(if ($NameBySize) { '--shot-name-by-size=1' }) + @(Split-GameArgs $GameArgs)
     $locales = @(@($Locale | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) + @(if ($Pseudo) { 'pseudo' }))
     if ($locales) { $user = @("--shot-locales=$($locales -join ',')") + @($user) }
-    if ($kinds) { $user = @("--shot-colorvision=$($kinds -join ',')") + @($user) }
+    # shot.gd simulates the three colour-blind views; achroma (greyscale) is made from the saved picture, in the picture pass.
+    $godotKinds = @($kinds | Where-Object { $_ -ne 'achroma' })
+    if ($godotKinds) { $user = @("--shot-colorvision=$($godotKinds -join ',')") + @($user) }
 
     $log = Join-Path $dir 'shot.log'
     Start-LogGroup "Screenshots after $Frames frames$(if ($Resolution) { " at $Resolution" })"
@@ -362,20 +364,38 @@ function Invoke-Shot {
         maxOffPalettePercent = $(if ($MaxOffPalettePercent -ge 0) { $MaxOffPalettePercent } else { $null }); problem = $style.problem
     })
     if ($style.problem) { Write-CiLog "No palette check: $($style.problem)" }
-    else {
-        foreach ($shot in $shots) {
-            $group = if ($Palette) { $Palette } else { Get-ArtSceneGroup $Info.ProjectDir $shot.scene }
-            if ($group -and $group -cnotin @($styleRows.groups)) { $problems += "art.json maps $($shot.scene) to the palette group '$group', which the Palette table in docs/STYLE.md does not have"; continue }
-            if (-not $group -and @($styleRows.groups | Where-Object { $_ -notin 'UI', 'default' }).Count) {
-                Write-CiLog "$($shot.scene) is in no palette group (art.json ""groups"", or -Palette): checked against UI and default only"
-            }
-            $colours = @(Get-StylePaletteColours $styleRows $group)
+    # The picture pass (docs/art-checks.md section 4): each picture is decoded once, in C#, for the greyscale view and the
+    # palette check, whichever are wanted; the greyscale view does not wait for a palette. One picture is held at a time,
+    # and its pixels never reach shots[] or the JSON.
+    $wantGrey = $kinds -contains 'achroma'
+    $unread = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    if ($wantGrey -or -not $style.problem) { Import-PaletteCheck }
+    foreach ($shot in $shots) {
+        if (-not $wantGrey -and $style.problem) { continue }
+        $image = $null
+        try { $image = [GodotCi.PngImage]::Read($shot.file) }
+        catch { $problems += "reading $($shot.file): $($_.Exception.GetBaseException().Message)"; [void]$unread.Add($shot.file); continue }
+        if ($wantGrey) {
+            $grey = [System.IO.Path]::ChangeExtension($shot.file, '.achroma.png')
             try {
-                $shot['palette'] = Measure-ShotPalette $shot.file $colours $PaletteTolerance ([System.IO.Path]::ChangeExtension($shot.file, '.palette.png'))
-                $shot.palette['group'] = $group
+                [GodotCi.ColorMath]::Achroma($image).Write($grey)
+                if (-not $shot.Contains('colorVision')) { $shot['colorVision'] = [ordered]@{} }
+                $shot.colorVision['achroma'] = $grey
             }
-            catch { $problems += "palette check of $($shot.file): $($_.Exception.GetBaseException().Message)" }
+            catch { $problems += "writing $grey`: $($_.Exception.GetBaseException().Message)"; [void]$unread.Add($shot.file) }
         }
+        if ($style.problem) { continue }
+        $group = if ($Palette) { $Palette } else { Get-ArtSceneGroup $Info.ProjectDir $shot.scene }
+        if ($group -and $group -cnotin @($styleRows.groups)) { $problems += "art.json maps $($shot.scene) to the palette group '$group', which the Palette table in docs/STYLE.md does not have"; continue }
+        if (-not $group -and @($styleRows.groups | Where-Object { $_ -notin 'UI', 'default' }).Count) {
+            Write-CiLog "$($shot.scene) is in no palette group (art.json ""groups"", or -Palette): checked against UI and default only"
+        }
+        $colours = @(Get-StylePaletteColours $styleRows $group)
+        try {
+            $shot['palette'] = Measure-ShotPalette $shot.file $colours $PaletteTolerance ([System.IO.Path]::ChangeExtension($shot.file, '.palette.png')) $image
+            $shot.palette['group'] = $group
+        }
+        catch { $problems += "palette check of $($shot.file): $($_.Exception.GetBaseException().Message)" }
     }
     # A picture of another size than asked for: the engine renders at the project's base size when its stretch aspect is
     # keep (or ignore), with bars around it, so a wide or 4:3 window shows the same pixels as 16:9. Say so, never silently.
@@ -417,7 +437,10 @@ function Invoke-Shot {
     if ($RequireResolution -and $sizeOff) {
         Stop-GodotCi "-RequireResolution: $(@($sizeOff | ForEach-Object { "$(Split-Path $_.file -Leaf) is $($_.width)x$($_.height)" }) -join '; ') instead of $Resolution ($why): with aspect keep the game renders its base size with bars, so that layout is not shown at $Resolution; set the aspect to expand (or keep_width, keep_height), or take the picture at the base size" 'shot-size'
     }
-    $missing = @(foreach ($shot in $shots) { foreach ($kind in $kinds) { if (-not $shot.Contains('colorVision') -or -not $shot.colorVision.Contains($kind)) { "$($shot.file) has no $kind picture" } } })
+    $missing = @(foreach ($shot in $shots) {
+        if ($unread.Contains($shot.file)) { continue }  # its problem is reported already
+        foreach ($kind in $kinds) { if (-not $shot.Contains('colorVision') -or -not $shot.colorVision.Contains($kind)) { "$($shot.file) has no $kind picture" } }
+    })
     $problems += $missing
     if ($problems.Count -gt 0 -or $shots.Count -eq 0) {
         Stop-GodotCi "Screenshots failed: $(if ($problems) { $problems -join '; ' } else { 'no scene produced an image' })" 'shot-failed'

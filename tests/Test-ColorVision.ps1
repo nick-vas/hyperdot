@@ -2,7 +2,7 @@
 # Self-test of shot -ColorVision on tests/colorvision-fixture: four swatches on grey, a brick red and a leaf green of about the
 # same lightness, the ColorBrewer blue and orange. Reads the PNGs back here and checks them against the Machado, Oliveira and
 # Fernandes (2009) matrices computed in PowerShell: red and green collapse for protanopes and deuteranopes, blue and orange
-# stay apart for all three. Needs Godot (GODOT_BIN, or the kit installs it) and a display (Xvfb :99, DISPLAY=:99).
+# stay apart for all three; achroma (greyscale) keeps each swatch's luminance. Needs Godot (GODOT_BIN, or the kit installs it) and a display (Xvfb :99, DISPLAY=:99).
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -146,13 +146,32 @@ foreach ($kind in 'protan', 'deutan', 'tritan') {
     Assert-True (($seen[$kind].grey -join ',') -eq ($seen.original.grey -join ',')) "${kind}: the grey background stays $($seen.original.grey -join ',')"
 }
 
+# achroma: the greyscale (value) view, made from the saved picture in C#, also without a palette (the fixture has no
+# STYLE.md). Each swatch is a true grey of the same relative luminance, so of the same CIE L*.
+$grey = pwsh -NoProfile -NonInteractive -File $kit shot -Json -Project $fixture -Resolution 480x270 -Frames 5 -ColorVision protan,achroma -Output "$output-achroma" 2>$null | ConvertFrom-Json
+$greyShot = if ($grey -and $grey.PSObject.Properties['ok'] -and $grey.ok) { @($grey.shots)[0] } else { $null }
+$greyFile = if ($greyShot -and $greyShot.PSObject.Properties['colorVision']) { $greyShot.colorVision.achroma } else { $null }
+Assert-True ($greyFile -and (Test-Path -LiteralPath $greyFile) -and (Split-Path $greyFile -Leaf) -eq 'swatches.achroma.png' -and -not $greyShot.PSObject.Properties['palette'] -and (Split-Path $greyShot.colorVision.protan -Leaf) -eq 'swatches.protan.png') "achroma picture is swatches.achroma.png, made without a palette, beside the protan one$(if ($grey -and -not $greyShot) { ": $($grey.error.message)" })"
+if ($greyFile) {
+    $pixels = Get-PngPixels $greyFile $points
+    $names = @('red', 'green', 'blue', 'orange', 'grey')
+    $linear = { param($c) $v = $c / 255.0; if ($v -le 0.04045) { $v / 12.92 } else { [math]::Pow(($v + 0.055) / 1.055, 2.4) } }
+    for ($i = 0; $i -lt 5; $i++) {
+        $source = if ($i -lt 4) { $swatches[$names[$i]] } else { $seen.original.grey }
+        $y = 0.2126729 * (& $linear $source[0]) + 0.7151522 * (& $linear $source[1]) + 0.0721750 * (& $linear $source[2])
+        $want = [int][math]::Round(255 * $(if ($y -le 0.0031308) { 12.92 * $y } else { 1.055 * [math]::Pow($y, 1 / 2.4) - 0.055 }))
+        $got = $pixels[$i]
+        Assert-True ($got[0] -eq $got[1] -and $got[1] -eq $got[2] -and [math]::Abs($got[0] - $want) -le 1) "achroma: $($names[$i]) is grey $($got -join ',') and its luminance says $want"
+    }
+}
+
 # Without the switch nothing extra is written or reported; a kind that does not exist is refused.
 $plain = pwsh -NoProfile -NonInteractive -File $kit shot -Json -Project $fixture -Resolution 480x270 -Frames 5 -Output "$output-plain" 2>$null | ConvertFrom-Json
 Assert-True ($plain.ok -and -not @($plain.shots)[0].PSObject.Properties['colorVision'] -and @(Get-ChildItem "$output-plain" -Filter '*.*an.png').Count -eq 0) 'without -ColorVision there are no simulated pictures'
 $bad = pwsh -NoProfile -NonInteractive -File $kit shot -Json -Project $fixture -Resolution 480x270 -Frames 5 -ColorVision deutan,achromat -Output "$output-bad" 2>$null | ConvertFrom-Json
 Assert-True (-not $bad.ok -and $bad.error.code -eq 'invalid-arguments') "an unknown kind is refused with invalid-arguments: $($bad.error.code)"
 } finally {
-    foreach ($temp in $output, "$output-plain", "$output-bad") { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+    foreach ($temp in $output, "$output-plain", "$output-bad", "$output-achroma") { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 if ($failures.Count) { throw "$($failures.Count) colour-vision check(s) failed" }

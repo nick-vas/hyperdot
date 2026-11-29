@@ -149,7 +149,8 @@ param(
     # shot: put each picture's own size in its name (main.1920x1080.png, with a locale main.fr.1920x1080.png), so the pictures of one scene at several
     # sizes sit side by side. A -Baseline taken before the names carried the size is still found under its old name.
     [switch]$NameBySize,
-    # shot: also save each picture as people with colour blindness see it: protan, deutan, tritan (scene.<kind>.png).
+    # shot: also save each picture as people with colour blindness see it: protan, deutan, tritan, or achroma (no colour at all, the
+    # greyscale value view) (scene.<kind>.png).
     [string[]]$ColorVision,
     # shot: every picture is checked against the palette table in docs/STYLE.md when there is one (a warning only); fail
     # (shot-off-palette) when more than this share of a picture is in colours off the palette. -PaletteTolerance: how far

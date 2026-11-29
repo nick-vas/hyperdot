@@ -15,7 +15,7 @@ Each runs as `pwsh tests/<script>`. "Godot" means the kit downloads or finds God
 | `Test-Audio.ps1` | `audio`'s loudness checks (`audio-fixture`, sounds it generates); `-Mix` records the mix | ffmpeg; `-Mix` a display |
 | `Test-AssetManifest.ps1` | the asset manifest (`assets-fixture`) | - |
 | `Test-Localization.ps1` | the `l10n` runner and `shot -Locale` (`l10n-fixture`) | Godot for glyphs; `-NoGodot` for the rest |
-| `Test-ColorVision.ps1` | `shot -ColorVision` (`colorvision-fixture`) | Godot, display |
+| `Test-ColorVision.ps1` | `shot -ColorVision`, `achroma` too (`colorvision-fixture`) | Godot, display |
 | `Test-Palette.ps1` | `shot`'s palette check against a style guide, with palette groups (`-Palette`, `art.json` "groups"), named ramp steps and the Grading table's reader | Godot, display; `-NoGodot` for the synthetic part |
 | `Test-Soak.ps1` | `soak` (`soak-fixture`, an ENet game; `soak-fixture-cs`, a C# server that catches SIGTERM), with `-PlayersPerClient`, the heap hint of `soak-leak`, each metric's growth and `-MaxMetricGrowth` (`--grow`) | Godot |
 | `Test-Data.ps1` | the `data` runner (`data-fixture`) | - |
