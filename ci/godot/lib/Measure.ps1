@@ -336,7 +336,7 @@ function Invoke-Shot {
     $code = Invoke-Logged $env:GODOT_BIN (@($engine) + @('-s', $tool, '--') + @($user)) $log
     Stop-LogGroup
     if ($code -ne 0) { Stop-GodotCi "Godot exited with $code while taking screenshots" 'shot-failed' }
-    $shots = @(); $problems = @()
+    $shots = @(); $problems = @(); $lookFiles = @{}
     foreach ($line in Get-Content -LiteralPath $log) {
         if ($line -match '^@@shot ok (?<scene>[^|]+)\|(?<file>[^|]+)\|(?<w>\d+)\|(?<h>\d+)\|(?<locale>[^|]*)$') {
             $shots += [ordered]@{ scene = $Matches.scene; file = [System.IO.Path]::GetFullPath($Matches.file); width = [int]$Matches.w; height = [int]$Matches.h
@@ -359,6 +359,8 @@ function Invoke-Shot {
                     image = $found ? [System.IO.Path]::GetFullPath($Matches.file) : $null
                 }
             }
+        } elseif ($line -match '^@@shot look (?<file>[^|]+)\|(?<look>.+)$') {
+            $lookFiles[[System.IO.Path]::GetFullPath($Matches.file)] = [System.IO.Path]::GetFullPath($Matches.look)
         } elseif ($line -match '^@@shot error (?<msg>.+)$') {
             $problems += $Matches.msg
         }
@@ -439,6 +441,15 @@ function Invoke-Shot {
         $why = "the project's stretch is mode $($stretch.mode), aspect $($stretch.aspect)$(if ($stretch.baseSize) { ', base size ' + $stretch.baseSize })"
         Write-CiLog "WARN: $($sizeOff.Count) picture(s) are not $Resolution (for example $(Split-Path $sizeOff[0].file -Leaf) is $($sizeOff[0].width)x$($sizeOff[0].height)): $why. With aspect keep the game renders at its base size with bars, so this layout is not shown at $Resolution; set Project Settings > Display > Window > Stretch > Aspect to expand (or use a window with the base aspect) to judge it"
     }
+    # The renderer the pictures were drawn with: Godot falls back to OpenGL 3 on a machine without Vulkan, and those pictures
+    # differ from the project's own renderer in colour, lighting and anti-aliasing.
+    $rendering = Get-RenderingInfo @(Get-Content -LiteralPath $log)
+    Set-JsonField renderer $rendering
+    if ($rendering.fallbackFromVulkan) {
+        Write-CiLog 'This machine has no Vulkan, so Godot drew these pictures with OpenGL 3 (the Compatibility renderer): colours, lighting and anti-aliasing can differ from the project''s own renderer. Compare them only with pictures taken the same way.'
+    }
+    # The look values are reported before any gate below can stop the run.
+    Set-ShotLook $Info $shots $lookFiles $Palette $PaletteTolerance $styleRows ([bool]$rendering.fallbackFromVulkan)
     # The pictures are reported first; then GPU validation, whose errors fail the run before any picture check does.
     $validation = if ($GpuValidation) { Get-GpuValidation @(Get-Content -LiteralPath $log) } else { $null }
     if ($validation) { Set-JsonField gpuValidation $validation.Report; Assert-GpuValidation $validation.Report 'The screenshot run' }
@@ -478,13 +489,6 @@ function Invoke-Shot {
             Stop-GodotCi "$($over -join '; ') (allowed: $MaxOffPalettePercent%); see each shots[].palette.image, and add a colour to the palette in docs/STYLE.md only when it is wanted" 'shot-off-palette'
         }
     }
-    # The renderer the pictures were drawn with: Godot falls back to OpenGL 3 on a machine without Vulkan, and those pictures
-    # differ from the project's own renderer in colour, lighting and anti-aliasing.
-    $rendering = Get-RenderingInfo @(Get-Content -LiteralPath $log)
-    Set-JsonField renderer $rendering
-    if ($rendering.fallbackFromVulkan) {
-        Write-CiLog 'This machine has no Vulkan, so Godot drew these pictures with OpenGL 3 (the Compatibility renderer): colours, lighting and anti-aliasing can differ from the project''s own renderer. Compare them only with pictures taken the same way.'
-    }
     # After reporting the pictures: a scene that printed errors while it ran still fails the run.
     Assert-GodotLogClean $log 'The screenshot run' -Expected $(if ($validation) { $validation.Lines } else { @() })
 }
@@ -502,4 +506,37 @@ function Get-StretchSetting($Info) {
         $m = [regex]::Match($text, '(?m)^window/size/viewport_height=(?<v>\d+)'); if ($m.Success) { $height = $m.Groups['v'].Value }
     }
     return [ordered]@{ mode = $mode; aspect = $aspect; baseSize = $(if ($width -and $height) { "${width}x${height}" } else { $null }) }
+}
+
+# The look values that won in each picture (shot.gd's <name>.look.json, docs/art-checks.md section 7) against the Grading
+# table of docs/STYLE.md: shots[].look (file, environment, checks[]) and the top-level look (problems, unrecorded). Warnings:
+# a value outside its row, or one that differs between scenes of one palette group. Pictures from the OpenGL fallback say so.
+function Set-ShotLook($Info, [object[]]$Shots, [hashtable]$LookFiles, [string]$Palette, [double]$Tolerance, $StyleRows, [bool]$Fallback) {
+    $styleGuide = Get-StyleGuidePath $Info
+    $grading = Read-StyleGrading $styleGuide
+    foreach ($problem in @($grading.problems)) { Write-CiLog "WARN: look: docs/STYLE.md: $problem (that row is not checked)" }
+    # The look does not change with the language: the pictures in other locales name their look file and are not compared.
+    foreach ($shot in $Shots) {
+        if ($shot.locale -and $LookFiles.ContainsKey($shot.file)) { $shot['look'] = [ordered]@{ file = $LookFiles[$shot.file]; environment = $null; checks = @() } }
+    }
+    $read = @(foreach ($shot in $Shots) {
+        if ($shot.locale -or -not $LookFiles.ContainsKey($shot.file) -or -not (Test-Path -LiteralPath $LookFiles[$shot.file])) { continue }
+        $look = $null
+        try { $look = Get-Content -LiteralPath $LookFiles[$shot.file] -Raw | ConvertFrom-Json }
+        catch { Write-CiLog "WARN: $($LookFiles[$shot.file]) is not valid JSON: $($_.Exception.Message)"; continue }
+        if ($null -eq $look) { Write-CiLog "WARN: $($LookFiles[$shot.file]) is empty"; continue }
+        $group = if ($Palette) { $Palette } else { Get-ArtSceneGroup $Info.ProjectDir $shot.scene }
+        [pscustomobject]@{ Shot = $shot; file = $shot.file; scene = $shot.scene; locale = $shot.locale; look = $look; group = $group }
+    })
+    $compared = Compare-ShotLook @($read | ForEach-Object { $_ }) $grading $StyleRows $Tolerance
+    for ($i = 0; $i -lt $read.Count; $i++) {
+        $environment = $read[$i].look.PSObject.Properties['environment'] -and $read[$i].look.environment ? $read[$i].look.environment.source : $null
+        $read[$i].Shot['look'] = [ordered]@{ file = $LookFiles[$read[$i].file]; environment = $environment; checks = @($compared.Shots[$i].Checks) }
+    }
+    $note = if ($Fallback -and @($grading.rows).Count) { 'These pictures came from the OpenGL fallback (no Vulkan here): judge the grade on pictures from the game''s own renderer' } else { $null }
+    Set-JsonField look ([ordered]@{ source = $(if (@($grading.rows).Count) { $styleGuide } else { $null }); rows = @($grading.rows).Count
+        problems = @($compared.Problems); unrecorded = @($compared.Unrecorded); gradingProblems = @($grading.problems); note = $note })
+    foreach ($problem in $compared.Problems) { Write-CiLog "WARN: look: $problem" }
+    if ($compared.Unrecorded.Count) { Write-CiLog "WARN: look: no value recorded for $($compared.Unrecorded -join ', '): a class shot does not record, or a property the object does not have (Environment, CameraAttributes, lights, CanvasModulate and Shader:<file>.<uniform> are recorded)" }
+    if ($note) { Write-CiLog "WARN: look: $note" }
 }

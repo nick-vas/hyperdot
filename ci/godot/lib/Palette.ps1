@@ -151,6 +151,7 @@ function Read-StyleGrading([string]$Path) {
         } else {
             $problems.Add("${where}: '$allowed' is not 'a to b', 'one of x, y', 'on', 'off', '#RRGGBB' or 'group <name>'"); continue
         }
+        $rule['allowed'] = $allowed
         $rule['group'] = $(if ($row.Contains('Group') -and $row['Group']) { $row['Group'] } else { 'default' })
         $rule['setting'] = $setting
         $rule['line'] = $row.line
@@ -182,3 +183,118 @@ function Measure-ShotPalette([string]$File, [string[]]$Colours, [double]$Toleran
         image = $result.Image
     }
 }
+
+# The values a Grading row names, in one picture's look (shot.gd's <name>.look.json): Values, a list of @{ where; value }, and
+# Missing, true when an object of that class is there but has no such value (a misspelt or unrecorded property); $null when
+# shot does not record that kind of setting. Environment.<p>, CameraAttributes(Practical|Physical).<p>, a light class
+# (Light3D and Light2D take every light of their family), CanvasModulate.<p>, and Shader:<file name>.<uniform> for a shader on
+# a Control covering the screen.
+function Get-LookSettingValues($Look, [string]$Setting) {
+    $result = [pscustomobject]@{ Values = [System.Collections.Generic.List[object]]::new(); Missing = $false }
+    $add = {
+        param($Where, $Bag, [string]$Name)
+        if ($Bag -and $Bag.PSObject.Properties[$Name]) { $result.Values.Add([pscustomobject]@{ where = $Where; value = $Bag.$Name }) } else { $result.Missing = $true }
+    }
+    if ($Setting -match '^Shader:(?<shader>.+)\.(?<uniform>[^.]+)$') {
+        foreach ($shader in @($Look.shaders)) { if ($shader.shader -eq $Matches.shader) { & $add "$($shader.path) ($($shader.file))" $shader.uniforms $Matches.uniform } }
+        return $result
+    }
+    $class, $property = $Setting -split '\.', 2
+    switch -Regex ($class) {
+        '^Environment$' { if ($Look.environment) { & $add $Look.environment.source $Look.environment.values $property } }
+        '^CameraAttributes(Practical|Physical)?$' {
+            if ($Look.cameraAttributes -and ($class -eq 'CameraAttributes' -or $class -eq $Look.cameraAttributes.class)) { & $add $Look.cameraAttributes.class $Look.cameraAttributes.values $property }
+        }
+        '^(Light3D|Light2D|DirectionalLight3D|OmniLight3D|SpotLight3D|DirectionalLight2D|PointLight2D)$' {
+            foreach ($light in @($Look.lights)) {
+                $family = ($class -eq 'Light3D' -and $light.class -like '*3D') -or ($class -eq 'Light2D' -and $light.class -like '*2D')
+                if ($family -or $light.class -eq $class) { & $add "$($light.path) ($($light.class))" $light.values $property }
+            }
+        }
+        '^CanvasModulate$' { foreach ($m in @($Look.canvasModulate)) { & $add $m.path $m.values $property } }
+        default { return $null }
+    }
+    return $result
+}
+
+# Whether one recorded value is allowed by a Grading rule (Read-StyleGrading): numbers in range, a name in the list, a flag,
+# a colour within the tolerance (CIEDE2000) of the one given or of a colour of the palette group named.
+function Test-LookValue($Rule, $Value, $StyleRows, [double]$Tolerance) {
+    switch ($Rule.kind) {
+        'range' { return ($Value -is [double] -or $Value -is [long] -or $Value -is [int] -or $Value -is [decimal]) -and [double]$Value -ge $Rule.min - 1e-6 -and [double]$Value -le $Rule.max + 1e-6 }
+        'oneOf' {
+            # Numbers as numbers (1.0 is one of 1, 2), names without case (filmic, Filmic).
+            $number = 0.0
+            $numeric = ($Value -is [double] -or $Value -is [long] -or $Value -is [int])
+            return @($Rule.values | Where-Object {
+                if ($numeric -and [double]::TryParse($_, [System.Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture, [ref]$number)) { [math]::Abs($number - [double]$Value) -lt 1e-6 }
+                else { $_ -eq "$Value" }
+            }).Count -gt 0
+        }
+        'flag' { return $Value -is [bool] -and $Value -eq $Rule.value }
+        { $_ -in 'colour', 'group' } {
+            # #RRGGBBAA (a translucent colour) is compared by its RGB.
+            if ("$Value" -notmatch '^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$') { return $false }
+            $targets = if ($Rule.kind -eq 'colour') { @($Rule.value) } else {
+                @($StyleRows.rows | Where-Object { $_.group -eq $Rule.palette } | ForEach-Object { $_.colours } | ForEach-Object { $_.hex }) }
+            Import-PaletteCheck
+            $seen = [GodotCi.ColorMath]::FromRgb([Convert]::ToInt32("$Value".Substring(1), 16))
+            foreach ($hex in $targets) {
+                if ([GodotCi.ColorMath]::DeltaE2000($seen, [GodotCi.ColorMath]::FromRgb([Convert]::ToInt32($hex.Substring(1), 16))) -le $Tolerance) { return $true }
+            }
+            return $false
+        }
+    }
+    return $false
+}
+
+# The Grading rows that apply to a picture of palette group $Group: that group's rows, and the default rows for the settings
+# the group does not set itself.
+function Get-GradingRowsFor($Grading, [string]$Group) {
+    $own = @($Grading.rows | Where-Object { $Group -and $_.group -eq $Group })
+    $ownSettings = @($own | ForEach-Object { $_.setting })
+    return @($own) + @($Grading.rows | Where-Object { $_.group -eq 'default' -and $_.setting -notin $ownSettings })
+}
+
+# Each picture's look against the Grading table: checks[] per shot (setting, allowed, line, values with where they came
+# from, ok), the settings shot does not record, and problems: a value outside its row, and a setting whose set of values
+# differs between scenes of one palette group (an area is meant to look one way; two lights of one colour and one light of
+# it are the same). $Shots carry file, scene, locale, look (the parsed look.json) and group; give the project's own
+# locale only, as the look does not change with the language.
+function Compare-ShotLook([object[]]$Shots, $Grading, $StyleRows, [double]$Tolerance) {
+    $problems = [System.Collections.Generic.List[string]]::new()
+    $unrecorded = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $perShot = @(foreach ($shot in $Shots) {
+        $checks = @(foreach ($rule in (Get-GradingRowsFor $Grading $shot.group)) {
+            $lookup = Get-LookSettingValues $shot.look $rule.setting
+            if ($null -eq $lookup) { [void]$unrecorded.Add($rule.setting); continue }
+            $found = @($lookup.Values)
+            if ($lookup.Missing -and $found.Count -eq 0) { [void]$unrecorded.Add($rule.setting) }
+            $bad = @($found | Where-Object { -not (Test-LookValue $rule $_.value $StyleRows $Tolerance) })
+            foreach ($b in $bad) {
+                $problems.Add("$(Split-Path $shot.file -Leaf): $($rule.setting) is $($b.value) ($($b.where)); the Grading table allows $($rule.allowed) (line $($rule.line))")
+            }
+            [ordered]@{ setting = $rule.setting; allowed = $rule.allowed; line = $rule.line; values = @($found | ForEach-Object { [ordered]@{ where = $_.where; value = $_.value } })
+                ok = ($found.Count -gt 0 -and $bad.Count -eq 0) }
+        })
+        [pscustomobject]@{ Shot = $shot; Checks = $checks }
+    })
+    # One area, one look: the same setting with different values in two scenes of a group (the project's own locale only).
+    $byGroup = @($perShot | Where-Object { $_.Shot.group } | Group-Object { $_.Shot.group })
+    foreach ($g in $byGroup) {
+        $scenes = @($g.Group | Group-Object { $_.Shot.scene } | ForEach-Object { $_.Group[0] })
+        if ($scenes.Count -lt 2) { continue }
+        foreach ($setting in @($scenes | ForEach-Object { $_.Checks } | ForEach-Object { $_.setting } | Sort-Object -Unique)) {
+            $seen = @(foreach ($s in $scenes) {
+                foreach ($c in @($s.Checks | Where-Object { $_.setting -eq $setting })) {
+                    [pscustomobject]@{ scene = $s.Shot.scene; value = (@($c.values | ForEach-Object { "$($_.value)" } | Sort-Object -Unique) -join ', ') }
+                }
+            })
+            if (@($seen | Where-Object { $_.value } | ForEach-Object value | Sort-Object -Unique).Count -gt 1) {
+                $problems.Add("$setting differs between scenes of $($g.Name): $(@($seen | ForEach-Object { "$($_.scene) $($_.value)" }) -join '; ')")
+            }
+        }
+    }
+    return [pscustomobject]@{ Shots = $perShot; Problems = @($problems); Unrecorded = @($unrecorded | Sort-Object) }
+}
+
