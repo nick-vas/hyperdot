@@ -12,7 +12,7 @@
 
 $script:ArtKeys = 'style', 'tolerance', 'groups', 'classes', 'lineup', 'reference', 'checks', 'exceptions', 'strict'
 $script:ArtChecks = 'colours', 'fonts', 'lineup', 'imports', 'sources', 'environment', 'budgets'
-$script:ArtClassRules = 'glob', 'lineup', 'grid', 'palette', 'import', 'texelDensity', 'maxTriangles'
+$script:ArtClassRules = 'glob', 'lineup', 'grid', 'palette', 'import', 'texelDensity', 'maxTriangles', 'height'
 $script:ArtRules = [ordered]@{
     'palette'  = 'A colour set in a Theme, a node override, a ColorRect or a StyleBoxFlat that is not in the palette group of the scenes using it (look)'
     'override' = 'A theme colour or font set on one node; put it in the shared Theme, as a type variation if it differs, so every screen changes together (look)'
@@ -22,6 +22,9 @@ $script:ArtRules = [ordered]@{
     'source'   = 'A source image (PNG) of a class with "palette" or "grid": opaque pixels off its palette group, a size not a multiple of the grid, semi-transparent pixels in a pixel-art style, or a file that cannot be read (asset-pipeline)'
     'wholeScale' = 'A Sprite2D, AnimatedSprite2D or TileMapLayer scaled by a fraction in a pixel-art game, so its pixels end up uneven sizes (asset-pipeline)'
     'environment' = 'A grading value written in a scene or resource outside its Grading row of docs/STYLE.md, a value differing between levels of one palette group, or a level that embeds its own Environment when the Grading table sets Environment values (look)'
+    'budget'   = 'A 3D scene or model of a class with "maxTriangles" over its triangle budget (performance)'
+    'density'  = 'A 3D scene or model of a class with "texelDensity" whose textured surfaces fall outside its range of texture pixels per metre, so it looks sharper or blurrier than its neighbours (asset-pipeline)'
+    'scale'    = 'A 3D scene or model of a class with "height" outside its range once scaled by the reference object, or a reference object whose measured height is not the one art.json gives (an import scale is off)'
     'lineup'   = 'A character or prop scene (art.json classes with "lineup": true) not instanced in the lineup scene, so it was never judged beside the others (look)'
 }
 $script:ArtGradingSections = '^(Environment|CameraAttributes(Practical|Physical)?|ShaderMaterial|WorldEnvironment|Camera3D|CanvasModulate|(Directional|Omni|Spot)Light3D|(Directional|Point)Light2D)$'
@@ -90,6 +93,14 @@ function Read-ArtConfig([string]$ProjectDir) {
             if ($class.Contains('import')) { foreach ($p in @(Test-ArtImportRules $name $class['import'])) { $problems.Add($p) } }
             if ($class.Contains('palette') -and -not ($class['palette'] -is [bool] -or ($class['palette'] -is [string] -and $class['palette']))) { $problems.Add("art.json: classes.$name.palette is true (the image's own group, by art.json ""groups"") or a palette group's name") }
             if ($class.Contains('grid') -and -not (($class['grid'] -is [int] -or $class['grid'] -is [long]) -and $class['grid'] -ge 1)) { $problems.Add("art.json: classes.$name.grid is a whole number of pixels") }
+            foreach ($range in 'texelDensity', 'height') {
+                if (-not $class.Contains($range)) { continue }
+                $pair = @($class[$range])
+                if ($pair.Count -ne 2 -or @($pair | Where-Object { -not ($_ -is [int] -or $_ -is [long] -or $_ -is [double]) }).Count -or $pair[0] -gt $pair[1] -or $pair[0] -lt 0) {
+                    $problems.Add("art.json: classes.$name.$range is [low, high] $(if ($range -eq 'height') { 'in metres' } else { 'in texture pixels per metre' })")
+                }
+            }
+            if ($class.Contains('maxTriangles') -and -not (($class['maxTriangles'] -is [int] -or $class['maxTriangles'] -is [long]) -and $class['maxTriangles'] -ge 1)) { $problems.Add("art.json: classes.$name.maxTriangles is a whole number") }
             $entry = [ordered]@{ glob = (ConvertTo-ArtPath $class['glob']) }
             foreach ($rule in $class.Keys) { if ($rule -ne 'glob') { $entry[$rule] = $class[$rule] } }
             $config.classes[$name] = $entry
@@ -100,7 +111,10 @@ function Read-ArtConfig([string]$ProjectDir) {
     }
     if ($art.Contains('reference')) {
         $ref = $art['reference']
-        if ($ref -isnot [System.Collections.IDictionary] -or $ref['scene'] -isnot [string]) { $problems.Add('art.json: "reference" is { "scene": "<path>", "height": <metres> }') } else { $config.reference = $ref }
+        $refHeight = if ($ref -is [System.Collections.IDictionary]) { $ref['height'] } else { $null }
+        if ($ref -isnot [System.Collections.IDictionary] -or $ref['scene'] -isnot [string] -or -not ($refHeight -is [int] -or $refHeight -is [long] -or $refHeight -is [double]) -or $refHeight -le 0) {
+            $problems.Add('art.json: "reference" is { "scene": "<path>", "height": <metres> }')
+        } else { $config.reference = [ordered]@{ scene = (ConvertTo-ArtPath $ref['scene']); height = [double]$refHeight } }
     }
     return [pscustomobject]@{ Config = $config; Problems = @($problems) }
 }
@@ -409,7 +423,7 @@ function Find-ArtColourSource($Inventory, [string]$Hex, [double]$Tolerance) {
 }
 
 # The checks: findings (rule, file, line, message) and notes (what could not be checked, and why).
-function Get-ArtFindings($Info, $Config) {
+function Get-ArtFindings($Info, $Config, [string]$ResultsDir = '') {
     $projectDir = $Info.ProjectDir
     $findings = [System.Collections.Generic.List[object]]::new()
     $notes = [System.Collections.Generic.List[string]]::new()
@@ -512,6 +526,7 @@ function Get-ArtFindings($Info, $Config) {
 
     if (& $checkOn 'imports') { foreach ($f in @(Get-ArtImportFindings $projectDir $Config $files $projectGodot)) { & $add $f.Rule $f.File $f.Line $f.Message } }
     if (& $checkOn 'environment') { foreach ($f in @(Get-ArtGradingFindings $projectDir $Config $files $styleGuide $groupOf $notes)) { & $add $f.Rule $f.File $f.Line $f.Message } }
+    if (& $checkOn 'budgets') { foreach ($f in @(Get-ArtMeshFindings $projectDir $Config $ResultsDir $notes)) { & $add $f.Rule $f.File $f.Line $f.Message } }
     if (& $checkOn 'sources') { foreach ($f in @(Get-ArtSourceFindings $projectDir $Config $files $styleGuide)) { & $add $f.Rule $f.File $f.Line $f.Message } }
 
     $lineupClasses = @($Config.classes.Keys | Where-Object { $Config.classes[$_].Contains('lineup') -and $Config.classes[$_]['lineup'] -eq $true })
@@ -1042,6 +1057,100 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
     return @($found)
 }
 
+# 3D budgets, density and scale (#339): every scene or model (.tscn, .scn, .glb, .gltf, .blend, .fbx, .obj) of a class with
+# maxTriangles, texelDensity or height, and the reference object, measured in Godot (tools/meshes.gd: triangles,
+# materials, merged AABB height, texel density per textured surface). Heights are judged after scaling by the reference:
+# a reference measured at 4 m that art.json says is 2.1 m tall means every height is read at 2.1 / 4. Needs GODOT_BIN
+# (the test command sets Godot up); without it, a note. Measurements go to art-meshes.json in $ResultsDir.
+function Get-ArtMeshFindings([string]$ProjectDir, $Config, [string]$ResultsDir, $Notes) {
+    $classes = @($Config.classes.Keys | Where-Object { $c = $Config.classes[$_]; $c.Contains('maxTriangles') -or $c.Contains('texelDensity') -or $c.Contains('height') })
+    if ($classes.Count -eq 0 -and -not $Config.reference) { return @() }
+    $extensions = [System.Collections.Generic.HashSet[string]]::new([string[]]@('.tscn', '.scn', '.glb', '.gltf', '.blend', '.fbx', '.obj'), [StringComparer]::OrdinalIgnoreCase)
+    $members = [ordered]@{}
+    foreach ($file in @(Find-ProjectFiles -Root $ProjectDir -Filter '*')) {
+        if (-not $extensions.Contains($file.Extension)) { continue }
+        $path = [System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName) -replace '\\', '/'
+        if ($path -match $script:ArtScanExclude) { continue }
+        foreach ($class in $classes) { if ($path -match (ConvertTo-AssetPathRegex $Config.classes[$class].glob)) { $members[$path] = $class; break } }
+    }
+    $paths = @($members.Keys)
+    $found = [System.Collections.Generic.List[object]]::new()
+    $reference = $null
+    if ($Config.reference) {
+        if (Test-Path -LiteralPath (Join-Path $ProjectDir $Config.reference.scene)) { $reference = $Config.reference.scene; if ($reference -notin $paths) { $paths += $reference } }
+        else { $found.Add([pscustomobject]@{ Rule = 'scale'; File = 'art.json'; Line = 0; Message = "the reference object res://$($Config.reference.scene) does not exist, so heights are judged unscaled" }) }
+    }
+    if ($paths.Count -eq 0) { return @($found) }
+    if (-not $env:GODOT_BIN -or -not (Test-Path -LiteralPath $env:GODOT_BIN)) { $Notes.Add('No 3D measurement: Godot is not set up here (the test command sets it up)'); return @($found) }
+    $dir = if ($ResultsDir) { $ResultsDir } else { [System.IO.Path]::GetTempPath() }
+    $list = Join-Path $dir 'art-meshes.txt'
+    Set-Content -LiteralPath $list -Value @($paths | ForEach-Object { "res://$_" }) -Encoding utf8
+    $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/meshes.gd')).Path -replace '\\', '/'
+    $log = Join-Path $dir 'art-meshes.log'
+    # A frame limit as a backstop: each model takes a frame or two, and a script error must not leave Godot running.
+    $code = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $ProjectDir, '--quit-after', "$([math]::Max(600, $paths.Count * 30))", '-s', $tool, '--', "--art-list=$list") $log
+    $measured = [ordered]@{}
+    $failed = [ordered]@{}
+    $inv = [cultureinfo]::InvariantCulture
+    foreach ($line in @(Get-Content -LiteralPath $log)) {
+        if ($line -match '^@@mesh error (?<p>res://[^|]+)\|(?<why>.+)$') {
+            $failed[(ConvertTo-ArtPath $Matches.p)] = $Matches.why
+        } elseif ($line -match '^@@mesh (?<p>res://[^|]+)\|(?<t>\d+)\|(?<m>\d+)\|(?<h>[-\d.]+)\|(?<dmin>[-\d.]+)\|(?<dmax>[-\d.]+)$') {
+            $measured[(ConvertTo-ArtPath $Matches.p)] = [ordered]@{ triangles = [int]$Matches.t; materials = [int]$Matches.m; height = [double]::Parse($Matches.h, $inv)
+                densityMin = [double]::Parse($Matches.dmin, $inv); densityMax = [double]::Parse($Matches.dmax, $inv) }
+        }
+    }
+    # Each model is measured, or says why not: the rule it was listed for (a class with only a height rule gets scale).
+    $ruleOf = {
+        param([string]$Path)
+        if ($Path -eq $reference -and -not $members.Contains($Path)) { return 'scale' }
+        $rules = $Config.classes[$members[$Path]]
+        if ($rules.Contains('maxTriangles')) { 'budget' } elseif ($rules.Contains('texelDensity')) { 'density' } else { 'scale' }
+    }
+    foreach ($path in $paths) {
+        if ($measured.Contains($path)) { continue }
+        $why = if ($failed.Contains($path)) { $failed[$path] } else { "Godot ended before it (exit $code; see $log)" }
+        $found.Add([pscustomobject]@{ Rule = (& $ruleOf $path); File = $path; Line = 0; Message = "could not be measured: $why" })
+    }
+    $factor = 1.0
+    if ($reference) {
+        $refMeasured = if ($measured.Contains($reference)) { $measured[$reference].height } else { 0 }
+        if ($refMeasured -gt 0) {
+            $factor = $Config.reference.height / $refMeasured
+            # Off by more than 10% of the height art.json gives.
+            if ([math]::Abs($refMeasured / $Config.reference.height - 1) -gt 0.1) {
+                $found.Add([pscustomobject]@{ Rule = 'scale'; File = $reference; Line = 0; Message = "the reference object measures $([math]::Round($refMeasured, 2)) m, art.json says $($Config.reference.height) m: the scene units are off by x$([math]::Round(1 / $factor, 2)) (check the import scale); heights are judged at that ratio" })
+            }
+        } elseif ($measured.Contains($reference)) {
+            $found.Add([pscustomobject]@{ Rule = 'scale'; File = $reference; Line = 0; Message = 'the reference object has no mesh to measure, so heights are judged unscaled' })
+        }
+    }
+    foreach ($path in $members.Keys) {
+        if (-not $measured.Contains($path)) { continue }
+        $m = $measured[$path]; $class = $members[$path]; $rules = $Config.classes[$class]
+        if ($rules.Contains('maxTriangles') -and $m.triangles -gt [long]$rules['maxTriangles']) {
+            $found.Add([pscustomobject]@{ Rule = 'budget'; File = $path; Line = 0; Message = "class $class`: $($m.triangles) triangles, over the budget of $($rules['maxTriangles']) ($($m.materials) material(s))" })
+        }
+        if ($rules.Contains('texelDensity') -and $m.densityMin -ge 0) {
+            $low = [double]@($rules['texelDensity'])[0]; $high = [double]@($rules['texelDensity'])[1]
+            if ($m.densityMin -lt $low -or $m.densityMax -gt $high) {
+                $found.Add([pscustomobject]@{ Rule = 'density'; File = $path; Line = 0; Message = "class $class`: texel density $([math]::Round($m.densityMin, 1)) to $([math]::Round($m.densityMax, 1)) px/m, outside $low to $high" })
+            }
+        }
+        if ($rules.Contains('height') -and $m.height -lt 0) {
+            $found.Add([pscustomobject]@{ Rule = 'scale'; File = $path; Line = 0; Message = "class $class`: no mesh to measure (MeshInstance3D, MultiMeshInstance3D or a root CSG shape)" })
+        } elseif ($rules.Contains('height')) {
+            $low = [double]@($rules['height'])[0]; $high = [double]@($rules['height'])[1]
+            $metres = $m.height * $factor
+            if ($metres -lt $low -or $metres -gt $high) {
+                $found.Add([pscustomobject]@{ Rule = 'scale'; File = $path; Line = 0; Message = "class $class`: $([math]::Round($metres, 2)) m tall$(if ($factor -ne 1) { " (measured $([math]::Round($m.height, 2)), scaled by the reference)" }), outside $low to $high m" })
+            }
+        }
+    }
+    if ($ResultsDir) { ConvertTo-Json -InputObject $measured -Depth 4 | Set-Content -LiteralPath (Join-Path $ResultsDir 'art-meshes.json') -Encoding utf8 }
+    return @($found)
+}
+
 # Runner: one JUnit case per rule (failed only after the art lock, for a rule that found something), findings.json and
 # art-inventory.json.
 function Invoke-ArtRunner($Info, [string]$ResultsDir) {
@@ -1049,7 +1158,7 @@ function Invoke-ArtRunner($Info, [string]$ResultsDir) {
     if ($read.Problems.Count) { Stop-GodotCi "$($read.Problems -join '; ') (docs/art-checks.md section 3)" 'invalid-arguments' }
     $config = $read.Config
     $strictness = Get-ArtStrictness $Info $config
-    $result = Get-ArtFindings $Info $config
+    $result = Get-ArtFindings $Info $config $ResultsDir
     $severity = if ($strictness.Strict) { 'error' } else { 'warning' }
     $findings = @($result.Findings)
     $cases = @(foreach ($rule in $script:ArtRules.Keys) {

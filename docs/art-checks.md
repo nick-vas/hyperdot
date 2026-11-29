@@ -99,16 +99,16 @@ in `architecture.json`.
   `ext_resource` lines. The project Theme (`gui/theme/custom`, by path or uid) is used by every scene. A scene instanced
   in another counts by its own path, and a resource only code loads (`preload`) is checked against `UI` plus `default`.
 - **`classes`**: a glob and the rules for its files. Each rule applies to the files it can judge, so one class can hold
-  sprites and scenes: `grid`, `palette` and `import` judge images (`.png`, `.webp`, `.svg`); `lineup`, `texelDensity` and
-  `maxTriangles` judge scenes and models (`.tscn`, `.scn`, `.glb`, `.gltf`, `.blend`). A rule a class does not name is off
-  for it.
+  sprites and scenes: `grid`, `palette` and `import` judge images (`palette` and `grid` PNGs only); `lineup`,
+  `texelDensity`, `maxTriangles` and `height` judge scenes and models (`.tscn`, `.scn`, `.glb`, `.gltf`, `.blend`, `.fbx`,
+  and `.obj`, which Godot imports as a mesh). A rule a class does not name is off for it.
 - **`lineup`**: the game's own lineup scene (#337). Every scene or model of a `"lineup": true` class must be instanced in it.
 - **`reference`**: the object other 3D scales are compared with (#339).
 - **`checks`**: a check runs when what it needs exists (a Palette table for colours, a Type table for fonts, a `lineup`
   key for the lineup, classes with the rule for the rest). `checks` only turns one off: `colours`, `fonts`, `lineup`,
   `imports`, `sources`, `environment`, `budgets`.
 - **`exceptions`**: globs a rule skips, by rule name (`palette` for colours in scenes and resources, `source` for source
-  images, `wholeScale`, `import`, `filter`, `font`, `override`, `lineup`).
+  images, `wholeScale`, `import`, `filter`, `font`, `override`, `environment`, `budget`, `density`, `scale`, `lineup`).
 - **`strict`**: only for a game without `plan.json` (section 5).
 
 The art runner runs when `art.json` exists, like `juice`, `layout` and `textsize`. `/look` writes `{}` when it writes
@@ -188,6 +188,17 @@ STYLE.md, which turns on the checks the tables allow, and `doctor` says once whe
   pixels, or a fault in it such as interlacing) are cached; an error that is not the file's (a file locked while it is
   saved) is reported once and tried again next run. The cache key includes a hash of `Palette.cs`, so a fix to the
   decoder re-reads every image.
+- **3D** (#339). Every scene or model (`.tscn`, `.scn`, `.glb`, `.gltf`, `.blend`, `.fbx`, `.obj`) of a class with
+  `"maxTriangles"`, `"texelDensity"` (`[low, high]` texture pixels per metre) or `"height"` (`[low, high]` metres), and the
+  `"reference"` object, is measured in a headless Godot (`tools/meshes.gd`) over its visible MeshInstance3Ds,
+  MultiMeshInstance3Ds (mesh times instances) and root CSG shapes: triangles (lists and strips; lines and points are not
+  triangles) and materials, the height of the transformed vertices, and per textured surface (a BaseMaterial3D's albedo
+  texture; a ShaderMaterial's textures are not read) sqrt(UV area x albedo pixels / world area). A model that cannot be
+  measured (it frees itself, does not load, or Godot ends before it) is a finding under its class's rule. The reference's measured height
+  against the one `art.json` gives is the scale of the scene units: more than 10% off the given height is a finding, and
+  every height is judged at that ratio; a reference that does not exist or has no mesh is a finding, and heights are then
+  judged unscaled. It runs only when a class or the reference asks for it, and needs Godot (the `test` command sets
+  it up).
 - **Add-ons and tests.** Every scan skips `addons/` and `tests/`, as the `architecture` runner does: GUT ships its own Themes,
   full of colours that are not the game's.
 - **The renderer.** Without Vulkan (a cloud session, most CI runners) Godot falls back to Compatibility, which `shot` reports

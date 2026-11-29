@@ -12,7 +12,7 @@ gives the percentages and the floors CI holds them to.
 | [Commands](#commands) | 24 | 24 |
 | [Error codes](#error-codes) | 80 | 77 |
 | [Library files](#library-files) | 43 | 43 |
-| [Tools](#tools) | 23 | 23 |
+| [Tools](#tools) | 24 | 24 |
 | [Skills](#skills) | 55 | 55 |
 | [Subagents](#subagents) | 2 | 2 |
 | [Workflow jobs, actions and hooks](#workflow-jobs-actions-and-hooks) | 36 | 32 |
@@ -143,7 +143,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 |---|---|---|
 | `Addons.ps1` | 11/13 | `Test-Addons.ps1`, `Test-Steam.ps1`, `Test-SelectJobs.ps1`, `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-Workflow.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1` and 7 more |
 | `Architecture.ps1` | 4/9 | `Test-ArchitectureFixtures.ps1`, `Test-Detect.ps1`, `Test-ResultsDir.ps1` |
-| `Art.ps1` | 0/26 | `Test-Art.ps1` |
+| `Art.ps1` | 0/27 | `Test-Art.ps1` |
 | `Assets.ps1` | 12/16 | `Test-Plan.ps1`, `Test-Art.ps1`, `Test-Look.ps1`, `Test-Palette.ps1`, `Test-AssetManifest.ps1`, `Test-Addons.ps1`, `Test-Audio.ps1`, `Test-Context.ps1` and 11 more |
 | `Audio.ps1` | 10/11 | `Test-Localization.ps1`, `Test-SelectJobs.ps1`, `Test-Audio.ps1`, `Test-ErrorCodes.ps1`, `Test-AssetManifest.ps1`, `Test-Addons.ps1`, `Test-Clip.ps1`, `Test-Context.ps1` and 9 more |
 | `Brief.ps1` | 16/18 | `Test-Brief.ps1` |
@@ -199,6 +199,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Initialize-HyperdotGame.ps1` | `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-InitializeGame.ps1` |
 | `Invoke-Canary.ps1` | `Test-UpdatePins.ps1` |
 | `layout.gd` | `Test-Deck.ps1`, `Test-Layout.ps1` |
+| `meshes.gd` | `Test-Art.ps1` |
 | `notices.gd` | `Test-Credits.ps1`, `Test-ErrorCodes.ps1` |
 | `Palette.cs` | `Test-Palette.ps1`, `Test-PaletteFiles.ps1` |
 | `placement.gd` | `Test-Placement.ps1` |

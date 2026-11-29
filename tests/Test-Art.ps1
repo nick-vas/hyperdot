@@ -340,6 +340,40 @@ try {
         Assert-True (@($status.suggestedCommands | Where-Object { $_.PSObject.Properties['skill'] -and $_.skill -eq 'look' }).Count -eq 1) 'status -Json suggests the look skill'
         $text = pwsh -NoProfile -NonInteractive -File $kit status -Project $project 2>&1 | Out-String
         Assert-True ($text -match 'Run next: /look \(') 'plain status prints Run next: /look'
+        # 3D (#339, tools/meshes.gd): boxes of known size and a 256x256 texture, measured in Godot. The reference door measures 4 m and
+        # art.json says 2 m, so every height is read at half: the 2 m box is 1 m, the 12 m tower 6 m.
+        $meshes = Join-Path $temp 'meshes'
+        New-Item -ItemType Directory -Force (Join-Path $meshes 'props'), (Join-Path $meshes 'ref') | Out-Null
+        Set-Content -LiteralPath (Join-Path $meshes 'project.godot') -Value @('config_version=5', '', '[rendering]', '', 'renderer/rendering_method="gl_compatibility"')
+        Import-PaletteCheck
+        $checker = [GodotCi.PngImage]::new(256, 256)
+        $checker.FillRect(0, 0, 128, 128, 0xFFFFFF)
+        $checker.Write((Join-Path $meshes 'checker.png'))
+        foreach ($spec in @(@('props/box', '2, 2, 2', 0, ''), @('props/big', '1, 1, 1', 10, ''), @('props/tall', '1, 6, 1', 0, 'transform = Transform3D(2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0)'), @('ref/door', '1, 4, 0.2', 0, ''))) {
+            Set-Content -LiteralPath (Join-Path $meshes "$($spec[0]).tscn") -Value @('[gd_scene load_steps=4 format=3]', '', '[ext_resource type="Texture2D" path="res://checker.png" id="1_tex"]', '',
+                '[sub_resource type="StandardMaterial3D" id="Mat"]', 'albedo_texture = ExtResource("1_tex")', '',
+                '[sub_resource type="BoxMesh" id="Box"]', 'material = SubResource("Mat")', "size = Vector3($($spec[1]))", "subdivide_width = $($spec[2])", "subdivide_height = $($spec[2])", "subdivide_depth = $($spec[2])", '',
+                '[node name="Root" type="Node3D"]', '', '[node name="Mesh" type="MeshInstance3D" parent="."]', 'mesh = SubResource("Box")', $spec[3])
+        }
+        # A hidden giant inside the box counts for nothing; a marker that frees itself in _ready is reported, and Godot still
+        # ends; Godot imports an .obj as a mesh, which is measured too.
+        Add-Content -LiteralPath (Join-Path $meshes 'props/box.tscn') -Value @('', '[node name="Hidden" type="MeshInstance3D" parent="."]', 'visible = false', 'mesh = SubResource("Box")', 'transform = Transform3D(50, 0, 0, 0, 50, 0, 0, 0, 50, 0, 0, 0)')
+        Set-Content -LiteralPath (Join-Path $meshes 'marker.gd') -Value @('extends Node3D', '', 'func _ready() -> void:', "`tqueue_free()")
+        Set-Content -LiteralPath (Join-Path $meshes 'props/marker.tscn') -Value @('[gd_scene load_steps=2 format=3]', '', '[ext_resource type="Script" path="res://marker.gd" id="1_s"]', '', '[node name="Marker" type="Node3D"]', 'script = ExtResource("1_s")')
+        New-Item -ItemType Directory -Force (Join-Path $meshes 'models') | Out-Null
+        Set-Content -LiteralPath (Join-Path $meshes 'models/tri.obj') -Value @('v 0 0 0', 'v 1 0 0', 'v 0 3 0', 'f 1 2 3')
+        Set-Content -LiteralPath (Join-Path $meshes 'art.json') -Value '{ "classes": { "props": { "glob": "props/*.tscn", "maxTriangles": 100, "texelDensity": [40, 60], "height": [0.5, 1.5] }, "models": { "glob": "models/**", "maxTriangles": 1, "height": [1, 2] } }, "reference": { "scene": "ref/door.tscn", "height": 2 } }'
+        $meshRun = pwsh -NoProfile -NonInteractive -File $kit test -Json -Project $meshes -Runners art 2>$null | ConvertFrom-Json
+        $meshArt = if ($meshRun) { @($meshRun.runnerResults | Where-Object runner -eq 'art')[0] } else { $null }
+        $meshFindings = @(if ($meshArt) { $meshArt.warnings | ForEach-Object { "$($_.rule) $($_.file) $($_.message)" } })
+        $meshText = $meshFindings -join ' | '
+        Assert-True ($meshRun.ok -and @($meshFindings | Where-Object { $_ -match '^scale res://ref/door\.tscn the reference object measures 4 m, art\.json says 2 m' }).Count -eq 1) "the reference door measures 4 m against art.json's 2 ($(if ($meshRun -and -not $meshRun.ok) { $meshRun.error.message } else { $meshText }))"
+        Assert-True (@($meshFindings | Where-Object { $_ -match 'box\.tscn' }).Count -eq 0) 'the 2 m box (1 m by the reference) with 12 triangles at 52.3 px/m passes'
+        Assert-True (@($meshFindings | Where-Object { $_ -match '^budget res://props/big\.tscn class props: 1452 triangles, over the budget of 100' }).Count -eq 1 -and @($meshFindings | Where-Object { $_ -match '^density res://props/big\.tscn class props: texel density 104\.5 to 104\.5 px/m, outside 40 to 60' }).Count -eq 1) 'a subdivided box is over its triangle budget, and its small faces too dense'
+        Assert-True (@($meshFindings | Where-Object { $_ -match '^scale res://props/tall\.tscn class props: 6 m tall \(measured 12, scaled by the reference\), outside 0\.5 to 1\.5 m' }).Count -eq 1 -and @($meshFindings | Where-Object { $_ -match '^density res://props/tall\.tscn .* 25\.1 to 25\.1 px/m' }).Count -eq 1) 'a tower scaled 2x in its scene is too tall and its texture spread thin'
+        Assert-True (Test-Path -LiteralPath (Join-Path $meshRun.resultsDir 'art/art-meshes.json')) 'the measurements are kept in art-meshes.json'
+        Assert-True (@($meshFindings | Where-Object { $_ -match '^budget res://props/marker\.tscn could not be measured: the scene freed or removed itself' }).Count -eq 1) 'a scene that frees itself is named, and the rest are still measured'
+        Assert-True (@($meshFindings | Where-Object { $_ -match 'models/tri\.obj' }).Count -eq 0) 'an .obj (a mesh, not a scene) is measured: one triangle, 1.5 m by the reference'
         $doctor = pwsh -NoProfile -NonInteractive -File $kit doctor -Json -Project $bare 2>$null | ConvertFrom-Json
         Assert-True ($null -ne $doctor -and @($doctor.checks | Where-Object { $_.message -match 'art\.json|art runner' }).Count -eq 0) 'doctor says nothing about art on a project with {} and no STYLE.md'
         # doctor: a palette without art.json, art.json problems, and a "strict" the plan overrides.
