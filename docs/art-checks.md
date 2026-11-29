@@ -200,6 +200,16 @@ full-screen grade set in C# and in a canvas shader. In a real case, colours were
 a grade preset overrode values set elsewhere, so edits had no effect and new colours got multipliers to survive the grade.
 Static checks see none of that. What the kit does for such a game:
 
+- **The values written (#330).** The `art` runner assembles each scene as Godot does (the scene it inherits, its own
+  overrides, the scenes it instances) and reads what `shot` would record: the Environment its WorldEnvironment or
+  Camera3D loads (a shared `.tres`, one embedded, or for a 3D level without one the project default), camera attributes,
+  visible lights and CanvasModulate, and shader materials on Controls anchored to the whole screen (with the uniform
+  defaults the `.gdshader` declares). It fills in Godot's defaults for what a file leaves out, names enums as `shot` does,
+  and compares them with the Grading rows of the scene's group: a value outside its row is reported at the line that
+  writes it, and a value differing between levels of one group at its row. A level is a scene no other scene instances
+  and that has an Environment, so a prop's light or a shared environment scene is checked where it is used but is not a
+  level. A level of a group with Environment rows that embeds its own Environment is reported. Rows no scene file sets,
+  and enums written as numbers it cannot name, are listed in the log.
 - **The values that win (#342).** `shot` records, per picture, the Environment, the lights and the uniforms of full-screen
   shaders in effect when it was taken (`<name>.look.json`, `shots[].look`), and compares them with the Grading table. A
   game's own style data (a class of per-area values) shows only once it reaches one of those objects. A value edited where it

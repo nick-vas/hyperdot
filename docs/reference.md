@@ -415,7 +415,8 @@ fonts against the Type table of `docs/STYLE.md`, texture imports and filtering a
 (`mipmaps`, `compress`, `detect3d`, `maxSize`, `filter`; `"style": "pixel"` fills in the pixel-art ones and checks the
 defaults of new imports), source PNGs of the classes with `"palette"` or `"grid"` (opaque pixels against the palette,
 the size against the grid, semi-transparent pixels in a pixel-art style; cached in `.godot/hyperdot-art-cache.json`),
-whole-number scales of pixel-art nodes, and the lineup scene against the classes marked `"lineup": true`. Warnings
+whole-number scales of pixel-art nodes, the grading values written in scenes and resources against the Grading table
+(and a level that embeds its own Environment), and the lineup scene against the classes marked `"lineup": true`. Warnings
 until the art lock (the plan's `beta.artlock`), then failures. `{}` turns on what STYLE.md allows; every key is in
 [art-checks.md](art-checks.md) section 3. Its `"tolerance"` is also `shot`'s, unless `-PaletteTolerance` is given.
 

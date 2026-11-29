@@ -217,6 +217,66 @@ try {
     Set-Content -LiteralPath (Join-Path $sources 'art.json') -Value '{ "classes": { "chars": { "glob": "chars/**", "grid": 16 } } }'
     Assert-True (@((Get-ArtFindings $sourceInfo (Read-ArtConfig $sources).Config).Findings | Where-Object { $_.File -match 'odd' }).Count -eq 1) 'a cache file of the wrong shape is ignored'
 
+    # Grading in scenes (#330): two levels of one group share an Environment .tres; a third embeds its own, leaves the
+    # tonemapper to Godot's default (linear) and sets another exposure; a 2D screen's CanvasModulate; camera attributes.
+    $grade = Join-Path $temp 'grading'
+    foreach ($dir in 'levels', 'docs', 'ui') { New-Item -ItemType Directory -Force (Join-Path $grade $dir) | Out-Null }
+    Set-Content -LiteralPath (Join-Path $grade 'project.godot') -Value 'config_version=5'
+    Set-Content -LiteralPath (Join-Path $grade 'art.json') -Value '{ "groups": { "levels/**": "World a" } }'
+    Set-Content -LiteralPath (Join-Path $grade 'docs/STYLE.md') -Value @('## Palette', '', '| Group | Role | Colour |', '|---|---|---|', '| UI | Ink | #101010 |', '| World a | Sun | #FFF4E0 |', '', '## Grading', '',
+        '| Group | Setting | Allowed | Why |', '|---|---|---|---|',
+        '| World a | Environment.tonemap_mode | one of filmic, aces | |', '| World a | Environment.tonemap_exposure | 0.9 to 1.1 | |',
+        '| default | CanvasModulate.color | #FFFFFF | |', '| default | CameraAttributesPractical.exposure_multiplier | 0.9 to 1.1 | |')
+    Set-Content -LiteralPath (Join-Path $grade 'levels/shared.tres') -Value @('[gd_resource type="Environment" format=3]', '', '[resource]', 'tonemap_mode = 2', 'tonemap_exposure = 1.0')
+    foreach ($level in 'one', 'two') {
+        Set-Content -LiteralPath (Join-Path $grade "levels/$level.tscn") -Value @('[gd_scene load_steps=2 format=3]', '', '[ext_resource type="Environment" path="res://levels/shared.tres" id="1_env"]', '',
+            '[node name="Level" type="Node3D"]', '', '[node name="WorldEnvironment" type="WorldEnvironment" parent="."]', 'environment = ExtResource("1_env")')
+    }
+    Set-Content -LiteralPath (Join-Path $grade 'levels/three.tscn') -Value @('[gd_scene load_steps=3 format=3]', '',
+        '[sub_resource type="Environment" id="Environment_own"]', 'tonemap_exposure = 1.5', '',
+        '[sub_resource type="CameraAttributesPractical" id="Attrs"]', 'exposure_multiplier = 2.0', '',
+        '[node name="Level" type="Node3D"]', '', '[node name="WorldEnvironment" type="WorldEnvironment" parent="."]', 'environment = SubResource("Environment_own")', 'camera_attributes = SubResource("Attrs")')
+    Set-Content -LiteralPath (Join-Path $grade 'ui/night.tscn') -Value @('[gd_scene format=3]', '', '[node name="Night" type="Node2D"]', '', '[node name="Tint" type="CanvasModulate" parent="."]', 'color = Color(0.5, 0.5, 0.8, 1)')
+    $gradeResult = Get-ArtFindings ([pscustomobject]@{ ProjectDir = $grade }) (Read-ArtConfig $grade).Config
+    $gradeText = @($gradeResult.Findings | Where-Object Rule -eq 'environment' | ForEach-Object { "$($_.File):$($_.Line) $($_.Message)" })
+    Assert-True (@($gradeText | Where-Object { $_ -match '^res://levels/three\.tscn:12 WorldEnvironment in the level res://levels/three\.tscn embeds its own Environment' }).Count -eq 1 -and @($gradeText | Where-Object { $_ -match 'embeds' }).Count -eq 1) "a level that embeds its Environment is named; the two sharing a .tres are not ($($gradeText -join ' | '))"
+    Assert-True (@($gradeText | Where-Object { $_ -match '^res://levels/three\.tscn:3 Environment\.tonemap_mode is linear \(res://levels/three\.tscn:3 \(embedded\), in res://levels/three\.tscn\); the Grading table allows one of filmic, aces \(docs/STYLE\.md line 12\)$' }).Count -eq 1) 'a tonemapper left to Godot''s default (linear) is not one of the allowed, at the Environment that leaves it out'
+    Assert-True (@($gradeText | Where-Object { $_ -match '^res://levels/three\.tscn:4 Environment\.tonemap_exposure is 1\.5 ' }).Count -eq 1 -and @($gradeText | Where-Object { $_ -match 'shared\.tres:\d+ Environment' }).Count -eq 0) 'an exposure out of range in the embedded one; the shared .tres passes'
+    Assert-True (@($gradeText | Where-Object { $_ -match '^res://docs/STYLE\.md:13 Environment\.tonemap_exposure differs between levels of World a: res://levels/one\.tscn 1; res://levels/three\.tscn 1\.5; res://levels/two\.tscn 1$' }).Count -eq 1) 'the exposure differs between levels of one group, at its Grading row'
+    Assert-True (@($gradeText | Where-Object { $_ -match '^res://ui/night\.tscn:6 CanvasModulate\.color is #8080CC' }).Count -eq 1 -and @($gradeText | Where-Object { $_ -match '^res://levels/three\.tscn:7 CameraAttributesPractical\.exposure_multiplier is 2 ' }).Count -eq 1) 'CanvasModulate and camera attributes from the scenes'
+    # The review's cases: a shared environment scene instanced by levels, an inherited level overriding its sun, a prop
+    # light (not a level), a hidden light, the project default Environment, a light enum by name, shader comments.
+    New-Item -ItemType Directory -Force (Join-Path $grade 'common'), (Join-Path $grade 'props'), (Join-Path $grade 'other') | Out-Null
+    Set-Content -LiteralPath (Join-Path $grade 'art.json') -Value '{ "groups": { "levels/**": "World a", "other/**": "World b" } }'
+    Add-Content -LiteralPath (Join-Path $grade 'docs/STYLE.md') -Value @('| World a | DirectionalLight3D.light_energy | 0.5 to 2 | |', '| World a | DirectionalLight3D.directional_shadow_mode | one of pssm 4 splits | |',
+        '| World b | Environment.tonemap_mode | one of aces | |', '| default | Shader:veil.strength | 0.5 to 0.7 | |')
+    Set-Content -LiteralPath (Join-Path $grade 'common/world_env.tscn') -Value @('[gd_scene load_steps=2 format=3]', '', '[sub_resource type="Environment" id="Env"]', 'tonemap_mode = 3', '',
+        '[node name="WorldEnvironment" type="WorldEnvironment"]', 'environment = SubResource("Env")')
+    Set-Content -LiteralPath (Join-Path $grade 'props/torch.tscn') -Value @('[gd_scene format=3]', '', '[node name="Torch" type="Node3D"]', '', '[node name="Flame" type="OmniLight3D" parent="."]', 'light_energy = 0.6')
+    Set-Content -LiteralPath (Join-Path $grade 'levels/base.tscn') -Value @('[gd_scene load_steps=3 format=3]', '', '[ext_resource type="PackedScene" path="res://common/world_env.tscn" id="1_env"]', '[ext_resource type="PackedScene" path="res://props/torch.tscn" id="2_torch"]', '',
+        '[node name="Base" type="Node3D"]', '', '[node name="Env" parent="." instance=ExtResource("1_env")]', '',
+        '[node name="Sun" type="DirectionalLight3D" parent="."]', 'directional_shadow_mode = 2', '', '[node name="Torch" parent="." instance=ExtResource("2_torch")]', '',
+        '[node name="Moon" type="DirectionalLight3D" parent="."]', 'visible = false', 'light_energy = 50.0')
+    Set-Content -LiteralPath (Join-Path $grade 'levels/inherited.tscn') -Value @('[gd_scene load_steps=2 format=3]', '', '[ext_resource type="PackedScene" path="res://levels/base.tscn" id="1_base"]', '',
+        '[node name="Base" instance=ExtResource("1_base")]', '', '[node name="Sun" parent="." index="1"]', 'light_energy = 9.0')
+    Set-Content -LiteralPath (Join-Path $grade 'default_env.tres') -Value @('[gd_resource type="Environment" format=3]', '', '[resource]', 'tonemap_mode = 0')
+    Set-Content -LiteralPath (Join-Path $grade 'project.godot') -Value @('config_version=5', '', '[rendering]', '', 'environment/defaults/default_environment="res://default_env.tres"')
+    Set-Content -LiteralPath (Join-Path $grade 'other/cave.tscn') -Value @('[gd_scene format=3]', '', '[node name="Cave" type="Node3D"]', '', '[node name="Camera3D" type="Camera3D" parent="."]')
+    Set-Content -LiteralPath (Join-Path $grade 'veil.gdshader') -Value @('shader_type canvas_item;', '/* uniform float strength = 0.6; */', 'uniform lowp float strength : hint_range(0.0, 1.0) = 0.9; // the real one', 'void fragment() {}')
+    Set-Content -LiteralPath (Join-Path $grade 'other/hud.tscn') -Value @('[gd_scene load_steps=3 format=3]', '', '[ext_resource type="Shader" path="res://veil.gdshader" id="1_veil"]', '', '[sub_resource type="ShaderMaterial" id="Veil"]', 'shader = ExtResource("1_veil")', '',
+        '[node name="Hud" type="Control"]', '', '[node name="Veil" type="ColorRect" parent="."]', 'material = SubResource("Veil")', 'anchors_preset = 15', 'anchor_right = 1.0', 'anchor_bottom = 1.0')
+    $more = @((Get-ArtFindings ([pscustomobject]@{ ProjectDir = $grade }) (Read-ArtConfig $grade).Config).Findings | Where-Object Rule -eq 'environment' | ForEach-Object { "$($_.File):$($_.Line) $($_.Message)" })
+    $moreText = $more -join ' | '
+    Assert-True (@($more | Where-Object { $_ -match 'world_env\.tscn:\d+ .*embeds' }).Count -eq 0 -and @($more | Where-Object { $_ -match 'tonemap_mode differs between levels of World a: res://levels/base\.tscn aces; res://levels/inherited\.tscn aces' }).Count -eq 1) "a shared environment scene instanced by a level is the level's environment, and not told to become a .tres ($moreText)"
+    Assert-True (@($more | Where-Object { $_ -match '^res://levels/inherited\.tscn:8 DirectionalLight3D\.light_energy is 9 ' }).Count -eq 1) 'an inherited level''s override of its sun is checked, at the line that writes it'
+    Assert-True (@($more | Where-Object { $_ -match 'torch\.tscn 0\.6|Moon|is 50 ' }).Count -eq 0 -and @($more | Where-Object { $_ -match 'light_energy differs between levels of World a: res://levels/base\.tscn 1; res://levels/inherited\.tscn 9' }).Count -eq 1) 'a prop''s light is not a level, a hidden light is not drawn; the inherited level''s brighter sun differs from its base'
+    Assert-True (@($more | Where-Object { $_ -match 'directional_shadow_mode' }).Count -eq 0) 'a light enum is compared by name (pssm 4 splits)'
+    Assert-True (@($more | Where-Object { $_ -match '^res://default_env\.tres:4 Environment\.tonemap_mode is linear .*\(the project default\), in res://other/cave\.tscn' }).Count -eq 1) 'a 3D level without an Environment draws with the project default'
+    Assert-True (@($more | Where-Object { $_ -match 'Shader:veil\.strength is 0\.9 ' }).Count -eq 1) 'a shader default after a precision qualifier, with a commented-out uniform ignored'
+    $gradeOff = (Read-ArtConfig $grade).Config
+    $gradeOff.checks['environment'] = $false
+    Assert-True (@((Get-ArtFindings ([pscustomobject]@{ ProjectDir = $grade }) $gradeOff).Findings | Where-Object Rule -eq 'environment').Count -eq 0) '"checks": { "environment": false } turns it off'
+
     # Checks turned off, and a missing STYLE.md: notes, not findings.
     $off = Read-ArtConfig $project
     $off.Config.checks['colours'] = $false; $off.Config.checks['fonts'] = $false; $off.Config.checks['lineup'] = $false

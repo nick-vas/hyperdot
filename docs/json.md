@@ -166,7 +166,7 @@ The `placement` runner has one case per level scene that `placement.json` names,
 limit names a script or constant that does not exist; the summary (counts per group with the change since the last
 run, exemptions, wayfinding) is `placement/placement.txt` in the results folder.
 The `art` runner ([art-checks.md](art-checks.md)) has one case per rule (`palette`, `override`, `font`, `import`, `filter`,
-`source`, `wholeScale`, `lineup`); its
+`source`, `wholeScale`, `environment`, `lineup`); its
 findings are `runnerResults[].warnings` until the art lock (the plan's `beta.artlock` gate done, or without a plan
 `"strict": true` in `art.json`), and from then on they fail their case. `runnerResults[].inventory` lists every colour the
 scenes and resources set (`hex`, `count`, `setIn[]`: up to 20 `res://file:line`), most used first; the same is
