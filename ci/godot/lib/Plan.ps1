@@ -1,6 +1,6 @@
 # `plan`: an A-to-Z plan for one developer. plan/plan.json holds phases, each with gates. A gate is either
 # checked automatically from the project ("check": "tests", "ci", "preset", "export-run", "file:<path>", "verdict:<path>", "runner:<name>",
-# "placeholders") or marked done by hand ("manual"). A gate with "optional": true does not hold its phase back. `plan`
+# "placeholders", "style") or marked done by hand ("manual"). A gate with "optional": true does not hold its phase back. `plan`
 # reports the current phase, what blocks it, and warns when a phase overruns its timebox or too many tasks are in progress.
 
 function Get-PlanPath($Info) {
@@ -38,8 +38,8 @@ function Get-PlanProblems($Plan) {
         foreach ($gate in @($phase.gates)) {
             if ($gate -isnot [pscustomobject] -or -not $gate.PSObject.Properties['id']) { $problems.Add("a gate of phase '$($phase.id)' has no id"); continue }
             $check = $gate.PSObject.Properties['check'] ? "$($gate.check)" : 'manual'
-            if ($check -notmatch '^(manual|tests|preset|export-run|ci|placeholders|runner:[a-z0-9]+|file:.+|verdict:.+)$') {
-                $problems.Add("gate '$($gate.id)' has an unknown check '$check' (use manual, tests, preset, export-run, ci, placeholders, file:<path>, verdict:<path>, runner:<name>)")
+            if ($check -notmatch '^(manual|tests|preset|export-run|ci|placeholders|style|runner:[a-z0-9]+|file:.+|verdict:.+)$') {
+                $problems.Add("gate '$($gate.id)' has an unknown check '$check' (use manual, tests, preset, export-run, ci, placeholders, style, file:<path>, verdict:<path>, runner:<name>)")
             }
         }
     }
@@ -132,6 +132,28 @@ function Get-VerdictGate($Info, [string]$Path) {
     return [ordered]@{ met = $false; detail = "$Path exists, but $found`: $how" }
 }
 
+# The style gate (docs/art-checks.md section 4): docs/STYLE.md's Palette table has colours and its Choices hold a line
+# "- <yyyy-mm-dd>, style target: ..." whose date is a real one, not in the future. The template's "yyyy-mm-dd" example and
+# other Choices do not count. $Today is for the self-test. detail says what was found.
+function Get-StyleGate($Info, [datetime]$Today = (Get-Date).Date) {
+    $path = Get-StyleGuidePath $Info
+    $how = 'pick the style with /look and log it under Choices in docs/STYLE.md as "- yyyy-mm-dd, style target: <direction and why>"'
+    if (-not $path) { return [ordered]@{ met = $false; detail = "docs/STYLE.md does not exist yet: $how" } }
+    $palette = Read-StylePalette $path
+    if ($palette.problem) { return [ordered]@{ met = $false; detail = "$($palette.problem): $how" } }
+    $inChoices = $false; $number = 0
+    foreach ($line in @(Get-Content -LiteralPath $path)) {
+        $number++
+        if ($line -match '^##\s+(?<h>.+?)\s*$') { $inChoices = $Matches.h -match '^Choices\b'; continue }
+        if (-not $inChoices -or $line -notmatch '^\s*[-*]\s+(?<date>\d{4}-\d{2}-\d{2}),\s*style target:\s*\S') { continue }
+        $date = [datetime]::MinValue
+        if (-not [datetime]::TryParseExact($Matches.date, 'yyyy-MM-dd', [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$date)) { continue }
+        if ($date -gt $Today) { continue }
+        return [ordered]@{ met = $true; detail = "Style target chosen on $($Matches.date) (docs/STYLE.md line $number)" }
+    }
+    return [ordered]@{ met = $false; detail = "docs/STYLE.md has no dated ""style target:"" line under Choices: $how" }
+}
+
 # True/false for gates the project can answer by itself; $null for manual gates.
 function Test-PlanGate($Gate, $Info) {
     $check = $Gate.PSObject.Properties['check'] ? "$($Gate.check)" : 'manual'
@@ -166,7 +188,8 @@ function Test-PlanGate($Gate, $Info) {
         '^export-run$' { return (Get-ExportRunGate $Info).met }
         # A line "Verdict: PROCEED" (or PIVOT, KILL) in the file, not a placeholder.
         '^verdict:(?<path>.+)$' { return (Get-VerdictGate $Info $Matches.path).met }
-        default { Stop-GodotCi "Gate '$($Gate.id)' has an unknown check '$check' (use manual, tests, preset, export-run, ci, placeholders, file:<path>, verdict:<path>, runner:<name>)" 'invalid-plan' }
+        '^style$' { return (Get-StyleGate $Info).met }
+        default { Stop-GodotCi "Gate '$($Gate.id)' has an unknown check '$check' (use manual, tests, preset, export-run, ci, placeholders, style, file:<path>, verdict:<path>, runner:<name>)" 'invalid-plan' }
     }
 }
 
@@ -445,6 +468,10 @@ function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date)
                 $verdict = Get-VerdictGate $Info $Matches.path
                 $auto = $verdict.met
                 $detail = $verdict.detail
+            } elseif ($check -eq 'style') {
+                $styleGate = Get-StyleGate $Info
+                $auto = $styleGate.met
+                $detail = $styleGate.detail
             } else { $auto = Test-PlanGate $gate $Info }
             # Kit templates before verdict: passed prototype.verdict on any DECISIONS.md with text in it.
             if ($gate.id -eq 'prototype.verdict' -and $check -like 'file:*') {

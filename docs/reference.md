@@ -69,6 +69,7 @@ naming the commands that take it (`soak -BudgetMs`: "-BudgetMs is for bench, dec
 | `-ColorVision` | | `shot`: also save each picture as people with colour blindness see it, `protan,deutan,tritan` (`<name>.<kind>.png`, `shots[].colorVision`) |
 | `-MaxOffPalettePercent` | | `shot`: fail with `shot-off-palette` when more than this percentage of a picture is in colours off the palette table in `docs/STYLE.md` (`shots[].palette`, `<name>.palette.png`); without it the check only warns, and there is none without a palette. With the flag and no palette: `no-palette` |
 | `-PaletteTolerance` | `3` | `shot`: how far (CIEDE2000) a colour may be from a palette colour, or from a blend of two, and still count as on the palette; 0.5 to 50 ([art.md](art.md#palette-check-shot)) |
+| `-Palette` | | `shot`: the palette group (the Group column of the Palette table in `docs/STYLE.md`) every picture is checked against, with UI's colours. Without it, `art.json`'s `"groups"` (scene glob to group) picks each scene's group, and a scene in none is checked against UI and `default`. A group the table lacks is `invalid-arguments`, naming the groups ([art-checks.md](art-checks.md)) |
 | `-Uncapped`, `-MaxFps` | off, `0` | `bench`: V-Sync off; or a frame-rate cap |
 | `-Headless` | off | `bench`: no window (CPU timings only; works without a display) |
 | `-Sound` | all | `sfx`: which sounds: `coin`, `laser`, `explosion`, `powerup`, `hit`, `jump`, `blip` (or bfxr's names, `pickup_coin`...) |

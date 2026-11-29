@@ -138,6 +138,11 @@
           "check": "manual"
         },
         {
+          "id": "slice.style",
+          "text": "Style target chosen with /look and logged under Choices in docs/STYLE.md (\"- yyyy-mm-dd, style target: ...\"), its palette in the Palette table",
+          "check": "style"
+        },
+        {
           "id": "slice.feel",
           "text": "Game feel pass: input, feedback, audio and juice on the core action",
           "check": "manual"
@@ -206,6 +211,11 @@
         {
           "id": "beta.alpha",
           "text": "Alpha: every feature exists end to end, even if rough; internal playthrough done",
+          "check": "manual"
+        },
+        {
+          "id": "beta.artlock",
+          "text": "Art lock: from here art changes are fixes only, and the art checks' warnings become failures",
           "check": "manual"
         },
         {

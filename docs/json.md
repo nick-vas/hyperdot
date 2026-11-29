@@ -76,7 +76,7 @@ Branch on `error.code`; `message` can change.
 | `shot-size` | `shot -Resolution <WxH> -RequireResolution`: a picture is not that size (the stretch aspect keep renders at the base size) | `shots[].requested`, `shots[].sizeMatches` |
 | `shot-text` | `shot -Locale`/`-Pseudo` found text that is cut off, off screen or missing glyphs | `shots[].text` |
 | `shot-off-palette` | `shot -MaxOffPalettePercent <n>`: more than n% of a picture is in colours off the palette in `docs/STYLE.md` | `shots[].palette` |
-| `no-palette` | `shot -MaxOffPalettePercent`: the project has no `docs/STYLE.md`, or its `## Palette` table has no `#RRGGBB` colours; checked before Godot starts | `palette.problem` |
+| `no-palette` | `shot -MaxOffPalettePercent` or `-Palette`: the project has no `docs/STYLE.md`, or its `## Palette` table has no `#RRGGBB` colours; checked before Godot starts | `palette.problem` |
 | `no-display` | `bench` (without `-Headless`), `shot`, `audio -Mix` or `clip` on Linux with no display server; start a virtual one (`Xvfb :99 &`, `export DISPLAY=:99`), not `xvfb-run`, which mixes stderr into stdout and breaks `-Json` | - |
 | `no-ffmpeg` | `audio` and `clip` need ffmpeg on the `PATH` | - |
 | `clip-failed` | `clip`: Godot exited non-zero while recording (a scene that does not exist, a crash), or ffmpeg could not encode the recording | `error.message` |
@@ -375,9 +375,12 @@ a mix of two palette colours that are both on screen, in sRGB or linear light: a
 `offPalettePercent` (off-palette colours, grouped with the colours within the tolerance of them, that cover at least 0.1%
 of the picture each), `scatteredPercent` (smaller groups: noise, grain), `offPaletteColours` (how many groups count),
 `distinctColours`, `colours[]` (the five largest groups: `hex`, the group's most common colour; `percent`; `counted`;
-`nearest`, the closest palette colour, and `deltaE` to it) and `image` (`<name>.palette.png`, the counted pixels in magenta
-over a dimmed copy, or `null` when none count). The four percentages add up to 100, give or take rounding. The top-level `palette` says what was
-checked: `source` (the style guide's path, or `null`), `colours[]`, `toleranceDeltaE` (3), `minColourPercent` (0.1),
+`nearest`, the closest palette colour, and `deltaE` to it), `image` (`<name>.palette.png`, the counted pixels in magenta
+over a dimmed copy, or `null` when none count) and `group` (the palette group the picture was checked against, with UI's
+colours: `-Palette`, or the group `art.json`'s `"groups"` maps the scene to; `null` for none, then UI and `default` count).
+The four percentages add up to 100, give or take rounding. The top-level `palette` says what was
+checked: `source` (the style guide's path, or `null`), `colours[]` (every colour of the table), `groups[]` (the Group
+column's groups in table order; `default` for a table without one), `toleranceDeltaE` (3), `minColourPercent` (0.1),
 `maxOffPalettePercent` (`null` without the flag) and `problem` (why there is no check, or `null`). Without
 `-MaxOffPalettePercent` an off-palette share is a warning in the log; with it, `shot-off-palette`. The method and its
 measurements are in [art.md](art.md#palette-check-shot).

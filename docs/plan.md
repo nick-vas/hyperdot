@@ -53,7 +53,11 @@ preset exists), `export-run` (see below), `runner:<name>` (that runner is set up
 before the word such as `Verdict: (owner to write)`, HTML comments and code blocks do not count; `prototype.verdict` uses
 it, and `plan` warns about plans made before, whose `prototype.verdict` still checks `file:`) and
 `placeholders` (nothing is left as a placeholder: no `assets.json` entry has `"placeholder": true` and the Placeholders
-table of `docs/TECH-DEBT.md` has no row; with neither file, nothing says what is left, so it stays open).
+table of `docs/TECH-DEBT.md` has no row; with neither file, nothing says what is left, so it stays open) and `style`
+(`docs/STYLE.md` has a palette and, under Choices, a line `- <yyyy-mm-dd>, style target: …` with a real date that is not in
+the future, the line `/look`'s decide mode writes; the template's example and other Choices do not count; `slice.style`
+uses it). `beta.artlock` is manual: once it is done, the art checks' warnings become failures
+([art-checks.md](art-checks.md)).
 
 `export-run` reads this machine's run history (`.godot/hyperdot-history.jsonl`): it holds when every preset this machine
 can launch (its own desktop platform, and Web in a browser) passed its newest `export -Run` and was launched. A run that

@@ -156,6 +156,9 @@ param(
     # (CIEDE2000) a colour may be from a palette colour, or from a blend of two, and still count as on it.
     [double]$MaxOffPalettePercent = -1,
     [double]$PaletteTolerance = 3,
+    # shot: the palette group (a value of the Group column of STYLE.md's Palette table) every picture is checked against,
+    # with UI's colours; without it, art.json's "groups" maps each scene to its group (docs/art-checks.md).
+    [string]$Palette,
     # soak: how many headless clients to start next to the one server.
     [int]$Clients = 4,
     # sfx: which sounds (coin, laser, explosion, powerup, hit, jump, blip; default all), how many of each from consecutive
@@ -858,7 +861,7 @@ switch ($Command) {
     'shot' {
         Invoke-Setup; Invoke-Build
         Invoke-Shot -Info $info -Scene $Scene -Frames $Frames -Resolution $Resolution -GameArgs $GameArgs -Baseline $Baseline -MaxChangedPercent $MaxChangedPercent -Locale $Locale -Pseudo:$Pseudo -ColorVision $ColorVision `
-            -MaxOffPalettePercent $MaxOffPalettePercent -PaletteTolerance $PaletteTolerance -OutputDir $commandResultsDir -GpuValidation:$GpuValidation -RequireResolution:$RequireResolution -NameBySize:$NameBySize
+            -MaxOffPalettePercent $MaxOffPalettePercent -PaletteTolerance $PaletteTolerance -Palette $Palette -OutputDir $commandResultsDir -GpuValidation:$GpuValidation -RequireResolution:$RequireResolution -NameBySize:$NameBySize
     }
     'deck' {
         Invoke-Setup; Invoke-Build
