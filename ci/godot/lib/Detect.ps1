@@ -182,10 +182,12 @@ function Get-ProjectInfo {
         if (Test-Path -LiteralPath (Join-Path $projectDir 'layout.json')) { $selected += 'layout' }
         # Objects placed in levels are checked against the gameplay code's limits when placement.json names them.
         if (Test-Path -LiteralPath (Join-Path $projectDir 'placement.json')) { $selected += 'placement' }
+        # Colours, fonts and the lineup are read against docs/STYLE.md when art.json is there (docs/art-checks.md).
+        if (Test-Path -LiteralPath (Join-Path $projectDir 'art.json')) { $selected += 'art' }
     } elseif ($selected -contains 'none') {
         $selected = @()
     }
-    $valid = 'validate', 'architecture', 'dotnet', 'gdunit4', 'godottest', 'gut', 'flows', 'smoke', 'juice', 'playthrough', 'l10n', 'data', 'textsize', 'layout', 'placement'
+    $valid = 'validate', 'architecture', 'dotnet', 'gdunit4', 'godottest', 'gut', 'flows', 'smoke', 'juice', 'playthrough', 'l10n', 'data', 'textsize', 'layout', 'placement', 'art'
     $unknown = @($selected | Where-Object { $_ -notin $valid })
     if ($unknown) {
         $hints = @(foreach ($u in $unknown) { $near = Get-ClosestName $u $valid; if ($near) { "'$u' is probably '$near'" } })

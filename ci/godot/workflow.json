@@ -41,6 +41,8 @@
     { "id": "deck.never", "command": "deck", "trigger": "never-run", "fromStage": 4, "reason": "No Steam Deck check is recorded (skip it if the game will not ship on Steam)" },
     { "id": "credits.never", "command": "credits", "trigger": "never-run", "fromStage": 5, "reason": "No credits file has been generated for launch" },
     { "id": "calendar.never", "command": "calendar", "trigger": "never-run", "fromStage": 2, "exceptPhases": ["jam-*"], "reason": "No marketing calendar is recorded: the store page, Next Fest and the release date are planned from the vertical slice" },
+    { "id": "look.art", "skill": "look", "trigger": "runner-warnings", "runner": "art",
+      "reason": "The latest test run's art runner warned about colours off the palette, fonts outside the Type table or a gap in the lineup: fix the art or promote the choice into docs/STYLE.md" },
     { "id": "calendar.old", "command": "calendar", "trigger": "older-than", "days": 14, "fromStage": 2, "exceptPhases": ["jam-*"], "reason": "Valve adds and moves sales and fests; the last calendar run is over two weeks old" }
   ]
 }

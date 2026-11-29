@@ -17,7 +17,7 @@ pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 status -Json      # add -Projec
 ```
 
 `features[]` (with `taggedTests`, `tasks`, `testedAndPassing`), `plan` (phase, open gates, tasks with `itemId` and
-`boardColumn`), `runs` (latest run per command), `git`, `inventory`, `suggestedCommands` (kit commands that are due, each with its reason), `handoffs` (what the `godot-verifier` and
+`boardColumn`), `runs` (latest run per command), `git`, `inventory`, `suggestedCommands` (kit commands that are due, each with its reason; a `skill` entry, such as `look`, is a skill to run), `handoffs` (what the `godot-verifier` and
 `godot-architect` subagents were last asked and answered, newest first), `warnings`. If `runs.test` is missing or older than
 `git.lastCommit`, run `test -Json -Quiet` first so the evidence is current.
 

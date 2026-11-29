@@ -283,11 +283,16 @@ function Get-ShotBaselineFile([string]$BaselineDir, [string]$File) {
 
 function Invoke-Shot {
     param($Info, [string[]]$Scene, [int]$Frames, [string]$Resolution, [string]$OutputDir, [string[]]$GameArgs, [string]$Baseline, [string[]]$Locale, [switch]$Pseudo,
-        [string[]]$ColorVision, [double]$MaxChangedPercent = -1, [double]$MaxOffPalettePercent = -1, [double]$PaletteTolerance = 3, [switch]$GpuValidation, [switch]$RequireResolution, [switch]$NameBySize, [string]$Palette)
+        [string[]]$ColorVision, [double]$MaxChangedPercent = -1, [double]$MaxOffPalettePercent = -1, [double]$PaletteTolerance = -1, [switch]$GpuValidation, [switch]$RequireResolution, [switch]$NameBySize, [string]$Palette)
     if ($RequireResolution -and -not $Resolution) { Stop-GodotCi '-RequireResolution checks the pictures against -Resolution: give the size, e.g. -Resolution 2560x1080' 'invalid-arguments' }
     if ($MaxChangedPercent -ge 0 -and -not $Baseline) { Stop-GodotCi '-MaxChangedPercent compares with -Baseline: give the folder of the earlier screenshots' 'invalid-arguments' }
     if ($MaxChangedPercent -gt 100) { Stop-GodotCi "-MaxChangedPercent is a percentage of pixels (0 to 100), not $MaxChangedPercent" 'invalid-arguments' }
     if ($MaxOffPalettePercent -gt 100) { Stop-GodotCi "-MaxOffPalettePercent is a percentage of pixels (0 to 100), not $MaxOffPalettePercent" 'invalid-arguments' }
+    # art.json is read first: a wrong one stops here, as it stops the art runner, and its "tolerance" is the project's
+    # palette tolerance unless -PaletteTolerance (anything but -1) is given for this run.
+    $art = Read-ArtConfig $Info.ProjectDir
+    if ($art.Problems.Count) { Stop-GodotCi "$($art.Problems -join '; ') (docs/art-checks.md section 3)" 'invalid-arguments' }
+    if ($PaletteTolerance -eq -1) { $PaletteTolerance = $art.Config.tolerance }
     if ($PaletteTolerance -lt 0.5 -or $PaletteTolerance -gt 50) { Stop-GodotCi "-PaletteTolerance is a CIEDE2000 distance from 0.5 to 50, not $PaletteTolerance" 'invalid-arguments' }
     # The palette is read before Godot starts, so a gate without a palette stops at once.
     $style = Read-StylePalette (Get-StyleGuidePath $Info)
@@ -368,6 +373,8 @@ function Invoke-Shot {
     # palette check, whichever are wanted; the greyscale view does not wait for a palette. One picture is held at a time,
     # and its pixels never reach shots[] or the JSON.
     $wantGrey = $kinds -contains 'achroma'
+    # With art.json, each off-palette colour names the scenes and resources that set it (the art runner's colour inventory).
+    $inventory = @(if (-not $style.problem -and (Test-Path -LiteralPath (Join-Path $Info.ProjectDir 'art.json'))) { Get-ArtColourInventory (Read-ArtResourceFiles $Info.ProjectDir) })
     $unread = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     if ($wantGrey -or -not $style.problem) { Import-PaletteCheck }
     foreach ($shot in $shots) {
@@ -394,6 +401,7 @@ function Invoke-Shot {
         try {
             $shot['palette'] = Measure-ShotPalette $shot.file $colours $PaletteTolerance ([System.IO.Path]::ChangeExtension($shot.file, '.palette.png')) $image
             $shot.palette['group'] = $group
+            if ($inventory.Count) { foreach ($colour in $shot.palette.colours) { $colour['setIn'] = @(Find-ArtColourSource $inventory $colour.hex $PaletteTolerance) } }
         }
         catch { $problems += "palette check of $($shot.file): $($_.Exception.GetBaseException().Message)" }
     }
@@ -419,7 +427,7 @@ function Invoke-Shot {
             $p = $shot.palette
             Write-CiLog "  palette: $($p.onPalettePercent)% on it, $($p.blendPercent)% blends of two of its colours, $($p.offPalettePercent)% off it ($($p.offPaletteColours) colour(s)), $($p.scatteredPercent)% scattered"
             foreach ($colour in $p.colours) {
-                Write-CiLog "    $(if ($colour.counted) { 'off palette' } else { 'small' }): $($colour.hex) $($colour.percent)% (nearest $($colour.nearest), dE00 $($colour.deltaE))"
+                Write-CiLog "    $(if ($colour.counted) { 'off palette' } else { 'small' }): $($colour.hex) $($colour.percent)% (nearest $($colour.nearest), dE00 $($colour.deltaE))$(if ($colour.Contains('setIn') -and @($colour.setIn).Count) { "; set in $(@($colour.setIn | Select-Object -First 3) -join ', ')" })"
             }
             # Without -MaxOffPalettePercent this is a warning only.
             if ($p.offPalettePercent -gt 0 -and $MaxOffPalettePercent -lt 0) { Write-CiLog "  WARN: $($p.offPalettePercent)% of the picture is off the palette in docs/STYLE.md -> $($p.image)" }

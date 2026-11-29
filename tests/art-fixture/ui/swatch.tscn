@@ -1,0 +1,4 @@
+[gd_scene format=3]
+
+[node name="Swatch" type="ColorRect"]
+color = Color(0.117647, 0.117647, 0.141176, 1)

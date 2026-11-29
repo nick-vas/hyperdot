@@ -22,7 +22,7 @@ naming the commands that take it (`soak -BudgetMs`: "-BudgetMs is for bench, dec
 | `-Project` | detected | Folder with `project.godot` |
 | `-Solution` | nearest `.sln` or `.slnx` at or above the project (no higher than the git root, if there is one) that lists its `.csproj`, else the `.csproj` | What `dotnet build` / `dotnet test` run on |
 | `-GodotVersion` | from csproj, else `4.7.2` | e.g. `4.7.2`, `4.8-rc1` |
-| `-Runners` | detected | `validate`, `architecture`, `dotnet`, `gdunit4`, `godottest`, `gut`, `flows`, `smoke`, `juice`, `playthrough`, `l10n`, `data`, `textsize`, `layout`, `placement`; `none` to only build |
+| `-Runners` | detected | `validate`, `architecture`, `dotnet`, `gdunit4`, `godottest`, `gut`, `flows`, `smoke`, `juice`, `playthrough`, `l10n`, `data`, `textsize`, `layout`, `placement`, `art`; `none` to only build |
 | `-Filter` | | Passed to each runner's filter |
 | `-Retry` | `0` (off) | `test`: run a runner that failed again, up to this many times (at most 5); a test that passes only on a retry passes but is listed in `flaky[]`, `summary.md` and the run history. Tests in the project's `quarantine.json` (owner and end date each) run but do not fail the run ([json.md](json.md)) |
 | `-TimeoutSec` | `120` for `status` and a plain `plan`, none for `plan -Do sync`/`move`/... | `status`, `plan`: a time limit in seconds for what can wait on something outside the script (git, a GitHub call, a long folder walk); `0` turns it off. When it runs out the result keeps what was gathered and `partial` lists each skipped step and what it waited for ([json.md](json.md)); a GitHub call of `plan -Do sync` that outlives it stops the command with `command-timeout`. Refused on other commands (`invalid-arguments`) |
@@ -407,6 +407,17 @@ on every level under `levels` (folders or `.tscn` files), each property in `limi
 
 ```json
 { "levels": ["res://levels"], "limits": { "reach": "res://player.gd:REACH", "zipline_max_angle": "res://zipline.gd:MAX_ANGLE_DEGREES" } }
+```
+
+**`art.json`** (optional, in the Godot project folder) turns on the `art` runner: colours in Themes, theme overrides,
+ColorRects and StyleBoxFlats against the palette group of the scenes that use them, theme colours and fonts set on nodes,
+fonts against the Type table of `docs/STYLE.md`, and the lineup scene against the classes marked `"lineup": true`. Warnings
+until the art lock (the plan's `beta.artlock`), then failures. `{}` turns on what STYLE.md allows; every key is in
+[art-checks.md](art-checks.md) section 3. Its `"tolerance"` is also `shot`'s, unless `-PaletteTolerance` is given.
+
+```json
+{ "groups": { "levels/area1/**": "World area 1" }, "classes": { "characters": { "glob": "art/characters/**", "lineup": true } },
+  "lineup": "style/lineup.tscn", "exceptions": { "palette": ["ui/legacy/**"] } }
 ```
 
 **`playtest.json`** (optional, in the Godot project folder) tells `playtest` how to draw each level's heat maps. Without it,

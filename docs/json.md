@@ -165,6 +165,11 @@ The `placement` runner has one case per level scene that `placement.json` names,
 (`<scene> <node path> (<x>, <y>, <z>) <rule>: <measured> (limit <limit>)`), and a case `run` when Godot fails or a
 limit names a script or constant that does not exist; the summary (counts per group with the change since the last
 run, exemptions, wayfinding) is `placement/placement.txt` in the results folder.
+The `art` runner ([art-checks.md](art-checks.md)) has one case per rule (`palette`, `override`, `font`, `lineup`); its
+findings are `runnerResults[].warnings` until the art lock (the plan's `beta.artlock` gate done, or without a plan
+`"strict": true` in `art.json`), and from then on they fail their case. `runnerResults[].inventory` lists every colour the
+scenes and resources set (`hex`, `count`, `setIn[]`: up to 20 `res://file:line`), most used first; the same is
+`art/art-inventory.json` in the results folder. A wrong `art.json` is `invalid-arguments`.
 The `layout` runner has a passing case per profile that is clean, and one failing case per profile, scene and node
 (`phone_portrait res://ui/menu.tscn TopBar/Pause`) whose message lists each problem as `kind: detail` (`off-screen`,
 `unsafe-area`, `small-target`, and `small-control` when `layout.json` sets `minControlDp`: a TouchScreenButton or a Control
@@ -266,7 +271,7 @@ runners also records `scope` (`runners`, sorted, and `filter`, `""` without `-Fi
 An `export` line also records `run` (`true` with `-Run`), `presets` (the presets it was asked for) and `launched` (the
 ones whose build was launched and passed: `-Run` skips a preset this machine cannot launch); `plan`'s `export-run` gate
 reads them. Trimming the file keeps the newest `export` line with `run` true, wherever it is.
-A `test` line also records `retry`, `flaky` and `quarantined` (ids as in `failures`, up to 200 each) and `runnerSeconds` (each runner's seconds, retries included; `telemetry` reads it). Lines only gain keys; a reader
+A `test` line also records `retry`, `flaky` and `quarantined` (ids as in `failures`, up to 200 each), `runnerSeconds` (each runner's seconds, retries included; `telemetry` reads it) and `runnerWarnings` (each runner's warning count, for runners that warned; `status`'s `runner-warnings` rules read the newest run without `-Filter` that ran that runner). Lines only gain keys; a reader
 ignores the ones it does not know.
 Every `test` line also has `tree`, the git tree of the working folder at the end of the run (tracked and untracked files, what `.gitignore` leaves in; `null` outside git): the plugin's Stop hook lets a session finish when the tree in front of it is one that passed a full run, whatever its file times say. Every line also has `commit` (the short hash checked out, without uncommitted changes; `null` outside git) and `errorKeys`:
 the distinct error keys of the run's log, passing or failing, in the order they first appear, up to 20. A key is one
@@ -376,12 +381,13 @@ a mix of two palette colours that are both on screen, in sRGB or linear light: a
 `offPalettePercent` (off-palette colours, grouped with the colours within the tolerance of them, that cover at least 0.1%
 of the picture each), `scatteredPercent` (smaller groups: noise, grain), `offPaletteColours` (how many groups count),
 `distinctColours`, `colours[]` (the five largest groups: `hex`, the group's most common colour; `percent`; `counted`;
-`nearest`, the closest palette colour, and `deltaE` to it), `image` (`<name>.palette.png`, the counted pixels in magenta
+`nearest`, the closest palette colour, and `deltaE` to it; with `art.json`, also `setIn[]`, up to 10 `res://file:line`
+that set a colour within the tolerance of it, from the art runner's inventory, left out when the scenes set no colour), `image` (`<name>.palette.png`, the counted pixels in magenta
 over a dimmed copy, or `null` when none count) and `group` (the palette group the picture was checked against, with UI's
 colours: `-Palette`, or the group `art.json`'s `"groups"` maps the scene to; `null` for none, then UI and `default` count).
 The four percentages add up to 100, give or take rounding. The top-level `palette` says what was
 checked: `source` (the style guide's path, or `null`), `colours[]` (every colour of the table), `groups[]` (the Group
-column's groups in table order; `default` for a table without one), `toleranceDeltaE` (3), `minColourPercent` (0.1),
+column's groups in table order; `default` for a table without one), `toleranceDeltaE` (`-PaletteTolerance`, else `art.json`'s `"tolerance"`, else 3; `deck` too), `minColourPercent` (0.1),
 `maxOffPalettePercent` (`null` without the flag) and `problem` (why there is no check, or `null`). Without
 `-MaxOffPalettePercent` an off-palette share is a warning in the log; with it, `shot-off-palette`. The method and its
 measurements are in [art.md](art.md#palette-check-shot).
@@ -521,7 +527,8 @@ in `.gitignore`).
 - `suggestedCommands[]`: the kit commands worth running now, from the rules in `ci/godot/workflow.json` ([workflow.md](workflow.md)): `command`,
   `args` (flags to add, such as `-Run`; empty if none), `reason` and `rule` (the rule's id). A command appears once. A rule fires when the
   command never ran, its last run failed, a file it covers is newer than that run, or the run is older than the rule's days; rules for a
-  later plan phase wait for it. Empty when nothing is due. Nothing is run.
+  later plan phase wait for it. A rule that names a skill instead has `command` `null` and `skill` (`look`: the latest test run's art
+  runner had warnings). Empty when nothing is due. Nothing is run.
 - `look`: `styleGuide` (path of `docs/STYLE.md`, or `null`), `resolutions[]` (from its `Resolutions:` line), `juiceRules` (rules
   in `juice.json`, 0 without one).
 - `warnings[]`: a draft GDD, must-have features with no tagged test, each GDD grammar problem as `GDD line <n>: <problem>.

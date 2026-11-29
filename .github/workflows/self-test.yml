@@ -646,6 +646,9 @@ jobs:
       - name: The palette check reads docs/STYLE.md and passes anti-aliased edges; shot -MaxOffPalettePercent fails a swatch not in its palette
         shell: pwsh
         run: ./tests/Test-Palette.ps1
+      - name: The art runner checks Theme colours, overrides, fonts and the lineup against STYLE.md and art.json, and fails after the art lock
+        shell: pwsh
+        run: ./tests/Test-Art.ps1
       - name: The playthrough check wants every milestone in order; the runner passes a bot that finishes and fails one stuck in level 1
         shell: pwsh
         run: ./tests/Test-Playthrough.ps1

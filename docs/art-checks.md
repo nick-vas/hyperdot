@@ -1,6 +1,6 @@
 # Art consistency checks: design
 
-**Status: proposed, not built.** This note settles how the art checks in issues #328 to #339, #342 and #343 fit together,
+**Status: being built in the order of section 10.** This note settles how the art checks in issues #328 to #339, #342 and #343 fit together,
 before any of them is built (tracked in #340). Where an issue and this note disagree, this note wins; each issue has its
 own review comment for the details only it needs. The research behind the art skills is in [art.md](art.md).
 
@@ -96,7 +96,8 @@ in `architecture.json`.
   overrides it for one run. Default 3, as today.
 - **`groups`**: scene glob to palette group. A scene in no glob is checked against `UI` plus `default`. A Theme `.tres`
   belongs to no scene, so it is checked against `UI` plus the groups of every scene that uses it, found from their
-  `ext_resource` lines. The project Theme (`gui/theme/custom`) is used by every scene.
+  `ext_resource` lines. The project Theme (`gui/theme/custom`, by path or uid) is used by every scene. A scene instanced
+  in another counts by its own path, and a resource only code loads (`preload`) is checked against `UI` plus `default`.
 - **`classes`**: a glob and the rules for its files. Each rule applies to the files it can judge, so one class can hold
   sprites and scenes: `grid`, `palette` and `import` judge images (`.png`, `.webp`, `.svg`); `lineup`, `texelDensity` and
   `maxTriangles` judge scenes and models (`.tscn`, `.scn`, `.glb`, `.gltf`, `.blend`). A rule a class does not name is off

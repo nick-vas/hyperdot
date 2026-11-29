@@ -1,0 +1,16 @@
+config_version=5
+
+[application]
+
+config/name="Art fixture"
+run/main_scene="res://levels/area1/cave.tscn"
+
+[gui]
+
+theme/custom="uid://b4rtth3me0001"
+theme/custom_font="res://fonts/Body.ttf"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

@@ -13,7 +13,7 @@ the visual calls; you show them evidence and record their choices.
 
 `status -Json` returns `look.styleGuide`. If it is null, write `docs/STYLE.md` from `${CLAUDE_PLUGIN_ROOT}/ci/godot/templates/STYLE.md`
 with the user, one multiple-choice question per section: target resolutions (design resolution first), palette (offer the
-colours the game already uses, read from its themes and scenes), type (the roles and the one font, size and line spacing of
+colours the game already uses: `test -Runners art -Json` lists them in `runnerResults[].inventory`, with where each is set), type (the roles and the one font, size and line spacing of
 each, from `typography`) and smallest text size, readability rules, motion rules.
 Keep the `Resolutions:` line on one line; tools read it. Tools read the Palette, Type and Grading tables too, in the
 template's shapes: a level or area with its own look gets its own palette group (a `ramp` row with its shades named,
@@ -50,7 +50,17 @@ with today's date: the plan's `slice.style` gate reads that line. Then write the
 into the Palette table, any lighting or grade values into Grading. A later Choice that applies to the whole game (one font
 for numbers, one exposure) is promoted the same way: its value into a STYLE.md table, its scope into `art.json`. Keep one
 finished example of each kind of asset in `docs/style/golden/` and compare new work with it, not with memory. The style is
-locked at the end of the vertical slice; at the `beta.artlock` gate the content is, and after it art changes are fixes.
+locked at the end of the vertical slice; at the `beta.artlock` gate the content is, and after it art changes are fixes: the
+`art` runner's warnings then fail the tests.
+
+The game keeps a lineup scene (`res://style/lineup.tscn`, named by `art.json`'s `"lineup"`): every character and prop side
+by side at gameplay scale, under the gameplay camera, on a neutral background, labels off; a level's background is one more
+scene or a `-GameArgs` flag. Mark those folders in `art.json` (`"classes": { "characters": { "glob": "art/characters/**",
+"lineup": true } }`) and the `art` runner names each one missing from it. Approve it like any change (section 4), with
+`shot -Scene res://style/lineup.tscn -Baseline docs/style/lineup`, and keep the approved pictures in `docs/style/lineup`.
+
+When `status` suggests `/look` (the art runner warned), read `runnerResults[].warnings` of the art runner and, for each, ask
+whether to fix the file or promote the choice into STYLE.md (a palette row, a Type row) or an `art.json` exception.
 
 ## 3. Critique
 

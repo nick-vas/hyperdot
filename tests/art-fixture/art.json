@@ -1,0 +1,6 @@
+{
+  "groups": { "levels/area1/**": "World a" },
+  "classes": { "characters": { "glob": "chars/**", "lineup": true }, "props": { "glob": "props/*.tscn", "lineup": true } },
+  "lineup": "style/lineup.tscn",
+  "exceptions": { "palette": ["ui/legacy/**"] }
+}

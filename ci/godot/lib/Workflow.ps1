@@ -13,16 +13,22 @@ function Get-WorkflowStage($Table, [string]$PhaseId) {
 
 # $Runs: command -> its newest history entry (Get-LastRuns). $Files: FileInfo list of the project. $Now is a parameter for the test.
 # $PhaseId is the plan's current phase: a rule's optional exceptPhases (wildcards, e.g. "jam-*") skips it in those phases,
-# where the stage alone cannot tell a jam plan from a full one.
+# where the stage alone cannot tell a jam plan from a full one. A rule names a kit command ("command") or a skill ("skill",
+# printed as /<skill>); runner-warnings fires when the latest test run's "runner" reported warnings (its runnerWarnings).
 function Get-SuggestedCommands($Table, $Runs, [object[]]$Files, $Stage, [datetime]$Now = (Get-Date), [string]$PhaseId = '') {
     $found = [ordered]@{}
     foreach ($rule in $Table.rules) {
-        if ($found.Contains($rule.command)) { continue }
+        $skill = $rule.PSObject.Properties['skill'] ? [string]$rule.skill : ''
+        # A rule names a skill only with runner-warnings (Test-Workflow holds workflow.json to it); any other such rule is skipped.
+        if ($skill -and $rule.trigger -ne 'runner-warnings') { continue }
+        $key = $skill ? "/$skill" : [string]$rule.command
+        if ($found.Contains($key)) { continue }
         $from = $rule.PSObject.Properties['fromStage'] ? [int]$rule.fromStage : $null
         if ($null -ne $from -and ($null -eq $Stage -or $Stage -lt $from)) { continue }
         $except = @($rule.PSObject.Properties['exceptPhases'] ? $rule.exceptPhases : @())
         if ($PhaseId -and @($except | Where-Object { $PhaseId -like $_ }).Count) { continue }
-        $last = $Runs.Contains($rule.command) ? $Runs[$rule.command] : $null
+        $lastCommand = $rule.trigger -eq 'runner-warnings' ? "test:$($rule.runner)" : [string]$rule.command
+        $last = $Runs.Contains($lastCommand) ? $Runs[$lastCommand] : $null
         $patterns = @($rule.PSObject.Properties['files'] ? $rule.files : @())
         # A loop and compiled wildcards, not a pipeline per file and pattern: a game has thousands of files and a rule several patterns.
         $wild = @($patterns | ForEach-Object { [System.Management.Automation.WildcardPattern]::new([string]$_, [System.Management.Automation.WildcardOptions]::IgnoreCase) })
@@ -37,11 +43,17 @@ function Get-SuggestedCommands($Table, $Runs, [object[]]$Files, $Stage, [datetim
                 $last -and $newest -and $newest.LastWriteTimeUtc -gt (ConvertTo-UtcTime $last.time)
             }
             'older-than' { $last -and ($Now.ToUniversalTime() - (ConvertTo-UtcTime $last.time)).TotalDays -gt [double]$rule.days }
+            'runner-warnings' {
+                $counts = ($last -and $last.PSObject.Properties['runnerWarnings']) ? $last.runnerWarnings : $null
+                $counts -and $counts.PSObject.Properties[[string]$rule.runner] -and [int]$counts.([string]$rule.runner) -gt 0
+            }
             default { $false }
         }
         if ($fire) {
-            $found[$rule.command] = [ordered]@{ command = $rule.command; args = ($rule.PSObject.Properties['args'] ? [string]$rule.args : '')
+            $entry = [ordered]@{ command = ($skill ? $null : [string]$rule.command); args = ($rule.PSObject.Properties['args'] ? [string]$rule.args : '')
                 reason = [string]$rule.reason; rule = [string]$rule.id }
+            if ($skill) { $entry['skill'] = $skill }
+            $found[$key] = $entry
         }
     }
     return @($found.Values)
