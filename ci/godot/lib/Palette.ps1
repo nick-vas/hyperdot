@@ -8,6 +8,8 @@ $script:PaletteMinColourPercent = 0.1
 
 function Import-PaletteCheck {
     if (-not ('GodotCi.PaletteCheck' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot '../tools/Palette.cs') }
+    # A PowerShell session that compiled an older Palette.cs keeps it: types cannot be loaded twice.
+    if (-not ('GodotCi.SpriteCheck' -as [type])) { throw 'This PowerShell session has an older ci/godot/tools/Palette.cs loaded (from before the kit was updated); start a new pwsh and run the command again' }
 }
 
 # Every #RRGGBB in the table rows under "## Palette" (templates/STYLE.md); several in one cell are a ramp. Returns source

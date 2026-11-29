@@ -70,7 +70,7 @@ public sealed class PngImage
         for (int i = 0; i < Signature.Length; i++)
             if (bytes.Length < 8 || bytes[i] != Signature[i]) throw new InvalidDataException(path + " is not a PNG file");
         int width = 0, height = 0, depth = 0, type = -1;
-        byte[] plte = null;
+        byte[] plte = null, trns = null;
         var idat = new MemoryStream();
         int pos = 8;
         while (pos + 8 <= bytes.Length)
@@ -90,6 +90,12 @@ public sealed class PngImage
             {
                 plte = new byte[length];
                 Array.Copy(bytes, pos + 8, plte, 0, length);
+            }
+            else if (chunk == "tRNS")
+            {
+                // Transparency: an alpha per palette entry (indexed), or one colour that is fully transparent (grey, RGB).
+                trns = new byte[length];
+                Array.Copy(bytes, pos + 8, trns, 0, length);
             }
             else if (chunk == "IDAT") idat.Write(bytes, pos + 8, length);
             else if (chunk == "IEND") break;
@@ -163,11 +169,14 @@ public sealed class PngImage
                     image.Rgba[o] = plte[index * 3];
                     image.Rgba[o + 1] = plte[index * 3 + 1];
                     image.Rgba[o + 2] = plte[index * 3 + 2];
+                    if (trns != null && index < trns.Length) image.Rgba[o + 3] = trns[index];
                 }
                 else if (depth < 8)
                 {
-                    byte v = (byte)(Sample(line, x, depth) * 255 / ((1 << depth) - 1));
+                    int sample = Sample(line, x, depth);
+                    byte v = (byte)(sample * 255 / ((1 << depth) - 1));
                     image.Rgba[o] = v; image.Rgba[o + 1] = v; image.Rgba[o + 2] = v;
+                    if (trns != null && trns.Length >= 2 && sample == ((trns[0] << 8) | trns[1])) image.Rgba[o + 3] = 0;
                 }
                 else
                 {
@@ -177,12 +186,16 @@ public sealed class PngImage
                     {
                         byte v = line[s];
                         image.Rgba[o] = v; image.Rgba[o + 1] = v; image.Rgba[o + 2] = v;
-                        if (channels == 2) image.Rgba[o + 3] = line[s + step];
+                        if (channels == 2) image.Rgba[o + 3] = Alpha(line, s + step, step);
+                        else if (trns != null && trns.Length >= 2 && Sample16(line, s, step) == ((trns[0] << 8) | trns[1])) image.Rgba[o + 3] = 0;
                     }
                     else
                     {
                         image.Rgba[o] = line[s]; image.Rgba[o + 1] = line[s + step]; image.Rgba[o + 2] = line[s + 2 * step];
-                        if (channels == 4) image.Rgba[o + 3] = line[s + 3 * step];
+                        if (channels == 4) image.Rgba[o + 3] = Alpha(line, s + 3 * step, step);
+                        else if (trns != null && trns.Length >= 6 && Sample16(line, s, step) == ((trns[0] << 8) | trns[1])
+                            && Sample16(line, s + step, step) == ((trns[2] << 8) | trns[3]) && Sample16(line, s + 2 * step, step) == ((trns[4] << 8) | trns[5]))
+                            image.Rgba[o + 3] = 0;
                     }
                 }
             }
@@ -224,6 +237,18 @@ public sealed class PngImage
             WriteChunk(file, "IEND", new byte[0]);
         }
     }
+
+    /// <summary>An alpha sample as 8 bits: a 16-bit one is opaque only at 65535 and transparent only at 0, so a pixel that
+    /// is almost opaque or almost invisible still counts as semi-transparent.</summary>
+    static byte Alpha(byte[] line, int s, int step)
+    {
+        if (step == 1) return line[s];
+        int a = (line[s] << 8) | line[s + 1];
+        return a == 0 ? (byte)0 : a == 65535 ? (byte)255 : (byte)Math.Min(254, Math.Max(1, a >> 8));
+    }
+
+    /// <summary>One sample at byte s: an 8-bit value, or a 16-bit one, as tRNS gives its colour key.</summary>
+    static int Sample16(byte[] line, int s, int step) { return step == 1 ? line[s] : (line[s] << 8) | line[s + 1]; }
 
     static int Sample(byte[] line, int x, int depth)
     {
@@ -664,4 +689,72 @@ public static class PaletteCheck
 
     static long CellKey(long x, long y, long z) { return ((x + 4096) << 26) | ((y + 4096) << 13) | (z + 4096); }
 }
+
+    /// <summary>One colour of a source image that is not on the palette.</summary>
+    public sealed class SpriteColour
+    {
+        public string Hex { get; set; }
+        public int Pixels { get; set; }
+        public string Nearest { get; set; }
+        public double DeltaE { get; set; }
+    }
+
+    /// <summary>A source image (a sprite, a tile sheet) against a palette, with transparency: fully transparent pixels are not
+    /// looked at, semi-transparent ones are counted apart (stray pixels in a hard-edged style), and only opaque pixels are
+    /// matched. No blend class: a single sprite's pixels are the colours drawn, not mixes made on screen.</summary>
+    public sealed class SpriteResult
+    {
+        public int Width { get; set; }
+        public int Height { get; set; }
+        public int Opaque { get; set; }
+        public int Translucent { get; set; }
+        public int Transparent { get; set; }
+        public int OffPalettePixels { get; set; }
+        public SpriteColour[] Colours { get; set; }
+    }
+
+    public static class SpriteCheck
+    {
+        /// <summary>The image's pixels by alpha, and its opaque colours further than the tolerance (CIEDE2000) from every
+        /// palette colour, most pixels first (at most top). With no palette, only the alpha counts.</summary>
+        public static SpriteResult Analyze(PngImage image, int[] palette, double tolerance, int top)
+        {
+            var result = new SpriteResult { Width = image.Width, Height = image.Height };
+            var counts = new Dictionary<int, int>();
+            byte[] px = image.Rgba;
+            for (int i = 0; i < px.Length; i += 4)
+            {
+                byte a = px[i + 3];
+                if (a == 0) { result.Transparent++; continue; }
+                if (a < 255) { result.Translucent++; continue; }
+                result.Opaque++;
+                int key = (px[i] << 16) | (px[i + 1] << 8) | px[i + 2];
+                int n;
+                counts.TryGetValue(key, out n);
+                counts[key] = n + 1;
+            }
+            var off = new List<SpriteColour>();
+            if (palette != null && palette.Length > 0)
+            {
+                var palLab = new Lab[palette.Length];
+                for (int i = 0; i < palette.Length; i++) palLab[i] = ColorMath.FromRgb(palette[i]);
+                foreach (var pair in counts)
+                {
+                    Lab lab = ColorMath.FromRgb(pair.Key);
+                    double best = double.MaxValue; int bestI = 0;
+                    for (int i = 0; i < palette.Length; i++)
+                    {
+                        double d = ColorMath.DeltaE2000(lab, palLab[i]);
+                        if (d < best) { best = d; bestI = i; }
+                    }
+                    if (best <= tolerance) continue;
+                    result.OffPalettePixels += pair.Value;
+                    off.Add(new SpriteColour { Hex = ColorMath.Hex(pair.Key), Pixels = pair.Value, Nearest = ColorMath.Hex(palette[bestI]), DeltaE = Math.Round(best, 1) });
+                }
+            }
+            off.Sort((x, y) => { int c = y.Pixels.CompareTo(x.Pixels); return c != 0 ? c : string.CompareOrdinal(x.Hex, y.Hex); });
+            result.Colours = off.GetRange(0, Math.Min(top, off.Count)).ToArray();
+            return result;
+        }
+    }
 }

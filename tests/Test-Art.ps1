@@ -25,6 +25,24 @@ foreach ($name in 'Title', 'Body', 'Rogue') {
     Copy-Item -LiteralPath (Join-Path $root 'examples/csharp/game/addons/gut/fonts/CourierPrime-Regular.ttf') (Join-Path $project "fonts/$name.ttf")
 }
 $info = [pscustomobject]@{ ProjectDir = $project }
+# A PNG written byte by byte (colour type, palette, tRNS, interlace), for the source-image checks.
+function New-TestPng([string]$Path, [int]$W, [int]$H, [int]$Type, [byte[][]]$Rows, [byte[]]$Plte, [byte[]]$Trns, [int]$Interlace = 0) {
+    $crc = { param([byte[]]$b) $t = [uint32]::MaxValue; foreach ($x in $b) { $t = $t -bxor $x; for ($k = 0; $k -lt 8; $k++) { $t = if ($t -band 1) { [uint32](0xEDB88320u -bxor ($t -shr 1)) } else { [uint32]($t -shr 1) } } }; [uint32]($t -bxor [uint32]::MaxValue) }
+    $be = { param([uint32]$v) [byte[]]@((($v -shr 24) -band 255), (($v -shr 16) -band 255), (($v -shr 8) -band 255), ($v -band 255)) }
+    $out = [System.IO.MemoryStream]::new()
+    $out.Write([byte[]]@(137, 80, 78, 71, 13, 10, 26, 10), 0, 8)
+    $chunk = { param([string]$Name, [byte[]]$Data) $n = [System.Text.Encoding]::ASCII.GetBytes($Name); $out.Write((& $be ([uint32]$Data.Length)), 0, 4); $out.Write($n, 0, 4); if ($Data.Length) { $out.Write($Data, 0, $Data.Length) }; $out.Write((& $be (& $crc ([byte[]]($n + $Data)))), 0, 4) }
+    & $chunk 'IHDR' ([byte[]]((& $be $W) + (& $be $H) + @(8, $Type, 0, 0, $Interlace)))
+    if ($null -ne $Plte) { & $chunk 'PLTE' $Plte }
+    if ($null -ne $Trns) { & $chunk 'tRNS' $Trns }
+    $raw = [System.IO.MemoryStream]::new()
+    foreach ($row in $Rows) { $raw.WriteByte(0); $raw.Write($row, 0, $row.Length) }
+    $z = [System.IO.MemoryStream]::new(); $zs = [System.IO.Compression.ZLibStream]::new($z, [System.IO.Compression.CompressionMode]::Compress)
+    $bytes = $raw.ToArray(); $zs.Write($bytes, 0, $bytes.Length); $zs.Dispose()
+    & $chunk 'IDAT' $z.ToArray()
+    & $chunk 'IEND' ([byte[]]@())
+    [System.IO.File]::WriteAllBytes($Path, $out.ToArray())
+}
 function Get-Lines($Result, [string]$Rule) { return @($Result.Findings | Where-Object Rule -eq $Rule | ForEach-Object { "$($_.File):$($_.Line)" } | Sort-Object) }
 
 try {
@@ -145,6 +163,59 @@ try {
     Assert-True ($importProblems.Count -eq 4) "a wrong import rule is named: unknown key, compress mode, size, filter ($($importProblems -join ' | '))"
     Set-Content -LiteralPath (Join-Path $imports 'art.json') -Value '{ "classes": { "x": { "glob": "x/**", "import": { "detect3d": true } } } }'
     Assert-True (@((Read-ArtConfig $imports).Problems).Count -eq 1) 'detect3d true is refused: it would check nothing'
+
+    # Source images (#335): opaque pixels against the palette, the grid, semi-transparent pixels in a pixel-art style, tRNS,
+    # a file that cannot be read, whole-number scales, and the cache.
+    $sources = Join-Path $temp 'sources'
+    foreach ($dir in 'chars', 'tiles', 'parallax') { New-Item -ItemType Directory -Force (Join-Path $sources $dir) | Out-Null }
+    Set-Content -LiteralPath (Join-Path $sources 'project.godot') -Value 'config_version=5'
+    New-Item -ItemType Directory -Force (Join-Path $sources 'docs') | Out-Null
+    Set-Content -LiteralPath (Join-Path $sources 'docs/STYLE.md') -Value @('## Palette', '', '| Group | Role | Colour |', '|---|---|---|', '| UI | Ink | #101010 |', '| World a | Lava | #FF0000 |')
+    Set-Content -LiteralPath (Join-Path $sources 'art.json') -Value '{ "style": "pixel", "classes": { "chars": { "glob": "chars/**", "palette": true, "grid": 16 }, "tiles": { "glob": "tiles/**", "palette": "World a" } }, "exceptions": { "wholeScale": ["parallax/**"] } }'
+    # One 16x16 RGBA sprite: transparent, with lava, 3 green pixels off the palette and 2 half-transparent ones.
+    $rows = @(for ($y = 0; $y -lt 16; $y++) {
+        , [byte[]]@(for ($x = 0; $x -lt 16; $x++) {
+            if ($y -eq 0 -and $x -lt 3) { 0, 255, 0, 255 } elseif ($y -eq 1 -and $x -lt 2) { 255, 0, 0, 128 } elseif ($y -gt 8) { 255, 0, 0, 255 } else { 0, 0, 0, 0 }
+        })
+    })
+    New-TestPng (Join-Path $sources 'chars/hero.png') 16 16 6 $rows
+    New-TestPng (Join-Path $sources 'chars/odd.png') 15 16 6 @(for ($y = 0; $y -lt 16; $y++) { , [byte[]]@(for ($x = 0; $x -lt 15; $x++) { 255, 0, 0, 255 }) })
+    New-TestPng (Join-Path $sources 'chars/inter.png') 16 16 2 @(for ($y = 0; $y -lt 16; $y++) { , [byte[]]::new(48) }) $null $null 1
+    # Indexed, entry 0 made transparent by tRNS: its black is not looked at.
+    New-TestPng (Join-Path $sources 'tiles/floor.png') 2 1 3 (, [byte[]]@(0, 1)) ([byte[]]@(0, 0, 0, 255, 0, 0)) ([byte[]]@(0))
+    foreach ($name in 'level', 'parallax/far') {
+        Set-Content -LiteralPath (Join-Path $sources "$name.tscn") -Value @('[gd_scene format=3]', '', '[node name="Root" type="Node2D"]', '',
+            '[node name="Hero" type="Sprite2D" parent="."]', 'scale = Vector2(1.5, 1.5)', '',
+            '[node name="Big" type="Sprite2D" parent="."]', 'scale = Vector2(2, 2)', '',
+            '[node name="Panel" type="TextureRect" parent="."]', 'scale = Vector2(1.5, 1.5)')
+    }
+    $sourceInfo = [pscustomobject]@{ ProjectDir = $sources }
+    $sourceResult = Get-ArtFindings $sourceInfo (Read-ArtConfig $sources).Config
+    $sourceText = @($sourceResult.Findings | Where-Object Rule -eq 'source' | ForEach-Object { "$($_.File) $($_.Message)" })
+    Assert-True (@($sourceText | Where-Object { $_ -match '^res://chars/hero\.png class chars: 3 of 115 opaque pixels are off the palette: #00FF00 x3 \(nearest #' }).Count -eq 1) "source: 3 green pixels off the palette, counted among the opaque ones only ($($sourceText -join ' | '))"
+    Assert-True (@($sourceText | Where-Object { $_ -match '^res://chars/hero\.png class chars: has 2 semi-transparent pixel' }).Count -eq 1) 'source: semi-transparent pixels in a pixel-art style'
+    Assert-True (@($sourceText | Where-Object { $_ -match '^res://chars/odd\.png class chars: is 15x16, not a multiple of the 16 px grid' }).Count -eq 1) 'source: a size off the grid'
+    Assert-True (@($sourceText | Where-Object { $_ -match '^res://chars/inter\.png class chars: cannot be read: .*interlaced' }).Count -eq 1) 'source: an interlaced PNG is a finding, not an error'
+    Assert-True (@($sourceText | Where-Object { $_ -match 'floor\.png' }).Count -eq 0) 'source: tRNS makes an indexed colour transparent, so it is not judged'
+    $scales = @($sourceResult.Findings | Where-Object Rule -eq 'wholeScale' | ForEach-Object { "$($_.File):$($_.Line)" })
+    Assert-True (($scales -join ' ') -eq 'res://level.tscn:6') "wholeScale: a Sprite2D at 1.5, not one at 2, not a TextureRect, not under exceptions.wholeScale ($($scales -join ' '))"
+    # The cache: a second run reads it (a planted result shows), a changed file is decoded again.
+    $cacheFile = Join-Path $sources '.godot/hyperdot-art-cache.json'
+    $cached = Get-Content -LiteralPath $cacheFile -Raw | ConvertFrom-Json -AsHashtable
+    Assert-True ($cached['version'] -eq 1 -and $cached['files'].Count -eq 4) "the cache holds the 4 images ($($cached['files'].Count))"
+    $cached['files']['chars/odd.png']['result']['width'] = 17
+    ConvertTo-Json -InputObject $cached -Depth 8 | Set-Content -LiteralPath $cacheFile
+    $again = @((Get-ArtFindings $sourceInfo (Read-ArtConfig $sources).Config).Findings | Where-Object { $_.Rule -eq 'source' -and $_.File -match 'odd' } | ForEach-Object Message)
+    Assert-True (@($again -match 'is 17x16').Count -eq 1) 'an unchanged image is read from the cache'
+    (Get-Item -LiteralPath (Join-Path $sources 'chars/odd.png')).LastWriteTimeUtc = [datetime]::UtcNow.AddMinutes(1)
+    $again = @((Get-ArtFindings $sourceInfo (Read-ArtConfig $sources).Config).Findings | Where-Object { $_.Rule -eq 'source' -and $_.File -match 'odd' } | ForEach-Object Message)
+    Assert-True (@($again -match 'is 15x16').Count -eq 1) 'a changed image is decoded again'
+    Set-Content -LiteralPath (Join-Path $sources 'art.json') -Value '{ "classes": { "tiles": { "glob": "tiles/**", "palette": "World A" } } }'
+    $typo = @((Get-ArtFindings $sourceInfo (Read-ArtConfig $sources).Config).Findings | Where-Object Rule -eq 'source' | ForEach-Object { "$($_.File) $($_.Message)" })
+    Assert-True ($typo.Count -eq 1 -and $typo[0] -match "^res://art\.json class tiles names the palette group 'World A', which the Palette table") "a palette group the table lacks is named, not used ($($typo -join ' | '))"
+    Set-Content -LiteralPath $cacheFile -Value '{"version":1,"files":[1,2]}'
+    Set-Content -LiteralPath (Join-Path $sources 'art.json') -Value '{ "classes": { "chars": { "glob": "chars/**", "grid": 16 } } }'
+    Assert-True (@((Get-ArtFindings $sourceInfo (Read-ArtConfig $sources).Config).Findings | Where-Object { $_.File -match 'odd' }).Count -eq 1) 'a cache file of the wrong shape is ignored'
 
     # Checks turned off, and a missing STYLE.md: notes, not findings.
     $off = Read-ArtConfig $project
