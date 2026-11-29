@@ -305,7 +305,7 @@ public static class ColorMath
 
     /// <summary>The picture in grey, each pixel at its own CIE lightness: the grey with the same relative luminance Y has the
     /// same L*. What a viewer without colour vision (achromatopsia) sees, and the value structure an artist judges in
-    /// greyscale (`shot -ColorVision achroma`).</summary>
+    /// greyscale (`shot -ColorVision achroma`). Opaque, as PngImage.Write saves RGB only.</summary>
     public static PngImage Achroma(PngImage source)
     {
         var grey = new PngImage(source.Width, source.Height);
@@ -321,7 +321,7 @@ public static class ColorMath
                 v = (byte)Math.Round(ToSrgb(y) * 255);
                 cache[key] = v;
             }
-            d[i] = v; d[i + 1] = v; d[i + 2] = v; d[i + 3] = s[i + 3];
+            d[i] = v; d[i + 1] = v; d[i + 2] = v; d[i + 3] = 255;
         }
         return grey;
     }

@@ -242,6 +242,10 @@ if (-not $NoGodot) {
     Set-Content -LiteralPath (Join-Path $project 'art.json') -Value '{ "groups": { "**": "World a" } }'
     $mapped = Invoke-KitShot 'mapped' @('-MaxOffPalettePercent', '0.5')
     Assert-True ($mapped.ok -and (Get-First $mapped.shots).palette.group -eq 'World a') "art.json maps the scene to its group ($(Get-Code $mapped))"
+    # One decode serves both: the greyscale view and the palette check of the same picture.
+    $both = Invoke-KitShot 'both' @('-MaxOffPalettePercent', '0.5', '-ColorVision', 'achroma')
+    $bothShot = Get-First $both.shots
+    Assert-True ($both.ok -and $bothShot.palette.offPalettePercent -eq 0 -and (Test-Path -LiteralPath $bothShot.colorVision.achroma)) "-ColorVision achroma with a palette: both from one picture ($(Get-Code $both))"
     $unknown = Invoke-KitShot 'unknown' @('-Palette', 'Nowhere')
     Assert-True ((Get-Code $unknown) -eq 'invalid-arguments' -and $unknown.error.message -match 'groups: UI, World a') "-Palette with an unknown group is refused, naming the groups (got $(Get-Code $unknown))"
 }

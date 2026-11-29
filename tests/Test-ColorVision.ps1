@@ -148,10 +148,10 @@ foreach ($kind in 'protan', 'deutan', 'tritan') {
 
 # achroma: the greyscale (value) view, made from the saved picture in C#, also without a palette (the fixture has no
 # STYLE.md). Each swatch is a true grey of the same relative luminance, so of the same CIE L*.
-$grey = pwsh -NoProfile -NonInteractive -File $kit shot -Json -Project $fixture -Resolution 480x270 -Frames 5 -ColorVision achroma -Output "$output-achroma" 2>$null | ConvertFrom-Json
+$grey = pwsh -NoProfile -NonInteractive -File $kit shot -Json -Project $fixture -Resolution 480x270 -Frames 5 -ColorVision protan,achroma -Output "$output-achroma" 2>$null | ConvertFrom-Json
 $greyShot = if ($grey -and $grey.PSObject.Properties['ok'] -and $grey.ok) { @($grey.shots)[0] } else { $null }
 $greyFile = if ($greyShot -and $greyShot.PSObject.Properties['colorVision']) { $greyShot.colorVision.achroma } else { $null }
-Assert-True ($greyFile -and (Test-Path -LiteralPath $greyFile) -and (Split-Path $greyFile -Leaf) -eq 'swatches.achroma.png' -and -not $greyShot.PSObject.Properties['palette']) "achroma picture is swatches.achroma.png, made without a palette$(if ($grey -and -not $greyShot) { ": $($grey.error.message)" })"
+Assert-True ($greyFile -and (Test-Path -LiteralPath $greyFile) -and (Split-Path $greyFile -Leaf) -eq 'swatches.achroma.png' -and -not $greyShot.PSObject.Properties['palette'] -and (Split-Path $greyShot.colorVision.protan -Leaf) -eq 'swatches.protan.png') "achroma picture is swatches.achroma.png, made without a palette, beside the protan one$(if ($grey -and -not $greyShot) { ": $($grey.error.message)" })"
 if ($greyFile) {
     $pixels = Get-PngPixels $greyFile $points
     $names = @('red', 'green', 'blue', 'orange', 'grey')
