@@ -40,7 +40,8 @@ scene with a flag the game reads (`-GameArgs '--style=b'`), and shoot each at th
 pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 shot -Json -Quiet -Scene res://style/target_a.tscn,res://style/target_b.tscn -Resolution 1920x1080 -Output screenshots/style
 ```
 
-Judge them at real size and in motion, never zoomed in. Ask one multiple-choice question with each picture's path: which
+Add `-ColorVision achroma` to compare the directions in greyscale too: a direction whose characters only stand out by hue
+in colour sinks into the background there. Judge them at real size and in motion, never zoomed in. Ask one multiple-choice question with each picture's path: which
 direction, or one named change to one of them. Log the pick under Choices exactly as
 
     - 2026-12-01, style target: direction B (warm rim light, flat shading); A was too busy at 1280x800.
@@ -75,9 +76,10 @@ Name the WCAG criterion with each accessibility problem. Ask it for type problem
 than two families or two fonts in one line, a paragraph in capitals, body lines far outside 45-90 characters, HUD numbers
 that change width, straight quotes, `...` or `--` where `’`, `…` and `—` belong, and a text role that differs between
 screens. Take the design resolution again with
-`-ColorVision protan,deutan,tritan` and ask it to compare each `shots[].colorVision` picture with the original: team colours,
+`-ColorVision protan,deutan,tritan,achroma` and ask it to compare each `shots[].colorVision` picture with the original: team colours,
 health bars, map markers, selected or locked states and must-not-confuse pairs that become the same colour there, and
-markers that sink into the background (1.4.1). For each gameplay screen, also ask it to name the first, second and
+markers that sink into the background (1.4.1). The `achroma` picture is also the value view: the player, enemies and
+pickups must still read against the background there, by lightness alone. For each gameplay screen, also ask it to name the first, second and
 third read (what the eye finds first, next, last; Zach Gage, GDC): flag state the player needs all the time (status
 effects, the current goal) drawn smaller than decoration, and screens where the second and third reads are the same size.
 Report the problems as a table:

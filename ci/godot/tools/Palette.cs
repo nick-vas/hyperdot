@@ -303,6 +303,29 @@ public static class ColorMath
 
     public static string Hex(int rgb) { return "#" + (rgb & 0xFFFFFF).ToString("X6"); }
 
+    /// <summary>The picture in grey, each pixel at its own CIE lightness: the grey with the same relative luminance Y has the
+    /// same L*. What a viewer without colour vision (achromatopsia) sees, and the value structure an artist judges in
+    /// greyscale (`shot -ColorVision achroma`).</summary>
+    public static PngImage Achroma(PngImage source)
+    {
+        var grey = new PngImage(source.Width, source.Height);
+        byte[] s = source.Rgba, d = grey.Rgba;
+        var cache = new Dictionary<int, byte>();
+        for (int i = 0; i < s.Length; i += 4)
+        {
+            int key = (s[i] << 16) | (s[i + 1] << 8) | s[i + 2];
+            byte v;
+            if (!cache.TryGetValue(key, out v))
+            {
+                double y = 0.2126729 * Linear8(s[i]) + 0.7151522 * Linear8(s[i + 1]) + 0.0721750 * Linear8(s[i + 2]);
+                v = (byte)Math.Round(ToSrgb(y) * 255);
+                cache[key] = v;
+            }
+            d[i] = v; d[i + 1] = v; d[i + 2] = v; d[i + 3] = s[i + 3];
+        }
+        return grey;
+    }
+
     /// <summary>CIEDE2000 (kL = kC = kH = 1), as Sharma, Wu and Dalal (2005) give it, with their test data in tests/Test-Palette.ps1.</summary>
     public static double DeltaE2000(Lab p, Lab q)
     {

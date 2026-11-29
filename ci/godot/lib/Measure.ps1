@@ -304,7 +304,7 @@ function Invoke-Shot {
     }
     $kinds = @($ColorVision | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ } | Select-Object -Unique)
     foreach ($kind in $kinds) {
-        if ($kind -notin 'protan', 'deutan', 'tritan') { Stop-GodotCi "-ColorVision takes protan, deutan and tritan, not '$kind'" 'invalid-arguments' }
+        if ($kind -notin 'protan', 'deutan', 'tritan', 'achroma') { Stop-GodotCi "-ColorVision takes protan, deutan, tritan and achroma, not '$kind'" 'invalid-arguments' }
     }
     Assert-Display 'shot'
     $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/shot.gd')).Path -replace '\\', '/'
@@ -322,7 +322,9 @@ function Invoke-Shot {
         $(if ($baselineDir) { "--shot-baseline=$($baselineDir -replace '\\', '/')" }) + $(if ($NameBySize) { '--shot-name-by-size=1' }) + @(Split-GameArgs $GameArgs)
     $locales = @(@($Locale | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) + @(if ($Pseudo) { 'pseudo' }))
     if ($locales) { $user = @("--shot-locales=$($locales -join ',')") + @($user) }
-    if ($kinds) { $user = @("--shot-colorvision=$($kinds -join ',')") + @($user) }
+    # shot.gd simulates the three colour-blind views; achroma (greyscale) is made from the saved picture, in the picture pass.
+    $godotKinds = @($kinds | Where-Object { $_ -ne 'achroma' })
+    if ($godotKinds) { $user = @("--shot-colorvision=$($godotKinds -join ',')") + @($user) }
 
     $log = Join-Path $dir 'shot.log'
     Start-LogGroup "Screenshots after $Frames frames$(if ($Resolution) { " at $Resolution" })"
@@ -362,8 +364,25 @@ function Invoke-Shot {
         maxOffPalettePercent = $(if ($MaxOffPalettePercent -ge 0) { $MaxOffPalettePercent } else { $null }); problem = $style.problem
     })
     if ($style.problem) { Write-CiLog "No palette check: $($style.problem)" }
-    else {
+    # The picture pass (docs/art-checks.md section 4): each picture is decoded once, in C#, for the greyscale view and the
+    # palette check, whichever are wanted; the greyscale view does not wait for a palette.
+    # The decoded pictures are kept apart from shots[], so none of their pixels reaches the JSON.
+    $images = @{}
+    if ($kinds -contains 'achroma' -or -not $style.problem) { Import-PaletteCheck }
+    foreach ($shot in $shots) {
+        if ($kinds -notcontains 'achroma' -and $style.problem) { continue }
+        try { $images[$shot.file] = [GodotCi.PngImage]::Read($shot.file) }
+        catch { $problems += "reading $($shot.file): $($_.Exception.GetBaseException().Message)"; continue }
+        if ($kinds -contains 'achroma') {
+            $grey = [System.IO.Path]::ChangeExtension($shot.file, '.achroma.png')
+            [GodotCi.ColorMath]::Achroma($images[$shot.file]).Write($grey)
+            if (-not $shot.Contains('colorVision')) { $shot['colorVision'] = [ordered]@{} }
+            $shot.colorVision['achroma'] = $grey
+        }
+    }
+    if (-not $style.problem) {
         foreach ($shot in $shots) {
+            if (-not $images.ContainsKey($shot.file)) { continue }
             $group = if ($Palette) { $Palette } else { Get-ArtSceneGroup $Info.ProjectDir $shot.scene }
             if ($group -and $group -cnotin @($styleRows.groups)) { $problems += "art.json maps $($shot.scene) to the palette group '$group', which the Palette table in docs/STYLE.md does not have"; continue }
             if (-not $group -and @($styleRows.groups | Where-Object { $_ -notin 'UI', 'default' }).Count) {
@@ -371,7 +390,7 @@ function Invoke-Shot {
             }
             $colours = @(Get-StylePaletteColours $styleRows $group)
             try {
-                $shot['palette'] = Measure-ShotPalette $shot.file $colours $PaletteTolerance ([System.IO.Path]::ChangeExtension($shot.file, '.palette.png'))
+                $shot['palette'] = Measure-ShotPalette $shot.file $colours $PaletteTolerance ([System.IO.Path]::ChangeExtension($shot.file, '.palette.png')) $images[$shot.file]
                 $shot.palette['group'] = $group
             }
             catch { $problems += "palette check of $($shot.file): $($_.Exception.GetBaseException().Message)" }

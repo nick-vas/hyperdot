@@ -163,10 +163,11 @@ function Read-StyleGrading([string]$Path) {
 # One screenshot against the palette: the shares on the palette, in blends of two palette colours, off it (colours that
 # cover at least $script:PaletteMinColourPercent each) and scattered (smaller ones), the largest off-palette colours, and
 # <name>.palette.png with the counted pixels in magenta when there are any.
-function Measure-ShotPalette([string]$File, [string[]]$Colours, [double]$Tolerance, [string]$MarkFile) {
+function Measure-ShotPalette([string]$File, [string[]]$Colours, [double]$Tolerance, [string]$MarkFile, $Image) {
     Import-PaletteCheck
     $palette = [int[]]@($Colours | ForEach-Object { [Convert]::ToInt32($_.Substring(1), 16) })
-    $image = [GodotCi.PngImage]::Read($File)
+    # The picture pass in shot hands the decoded picture over, so it is read once.
+    $image = if ($Image) { $Image } else { [GodotCi.PngImage]::Read($File) }
     $result = [GodotCi.PaletteCheck]::Analyze($image, $palette, $Tolerance, $script:PaletteMinColourPercent, 5, $MarkFile)
     return [ordered]@{
         offPalettePercent = $result.OffPalettePercent

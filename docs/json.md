@@ -365,9 +365,10 @@ picture is the game area without the black bars, so it can be smaller than `-Res
 also has `compare`: `baseline` (the earlier PNG with the same name, or `null` when there is none), `changedPercent` (pixels that
 differ at quarter resolution, `null` without a baseline), `sizeChanged`, and `image` (`<name>.compare.png`: before, after, and the
 changes in red); `-MaxChangedPercent <n>` turns it into a check that fails with `shot-changed`, and a shot with no baseline picture
-is new, not changed. With `-ColorVision protan,deutan,tritan`, each shot also has `colorVision`: one absolute PNG path per kind asked
-for (`<name>.protan.png`, `<name>.deutan.png`, `<name>.tritan.png`), the picture as a protanope, deuteranope or tritanope sees
-it (Machado, Oliveira and Fernandes 2009, severity 1.0, in linear RGB). An unknown kind is `invalid-arguments`; a picture that
+is new, not changed. With `-ColorVision protan,deutan,tritan,achroma`, each shot also has `colorVision`: one absolute PNG path per kind asked
+for (`<name>.protan.png`, `<name>.deutan.png`, `<name>.tritan.png`, `<name>.achroma.png`), the picture as a protanope, deuteranope or tritanope sees
+it (Machado, Oliveira and Fernandes 2009, severity 1.0, in linear RGB), and for `achroma` as someone with no colour vision sees it:
+each pixel a grey of the same relative luminance, so the same CIE L* (the value view of a picture). An unknown kind is `invalid-arguments`; a picture that
 could not be made is `shot-failed`.
 Every shot also has `palette` when the project's `docs/STYLE.md` has a palette (every `#RRGGBB` in the table rows under
 `## Palette`): `onPalettePercent` (within `-PaletteTolerance`, CIEDE2000, of a palette colour), `blendPercent` (within it of
