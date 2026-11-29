@@ -1,0 +1,1 @@
+Added: `shot` records each picture's value (L*), chroma and hue histograms (`shots[].values`) and, within each palette group of three screens or more, names the screen furthest from the others (`values.groups[].furthest`), as data for the verifier (#338).

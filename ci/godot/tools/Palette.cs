@@ -690,6 +690,88 @@ public static class PaletteCheck
     static long CellKey(long x, long y, long z) { return ((x + 4096) << 26) | ((y + 4096) << 13) | (z + 4096); }
 }
 
+    /// <summary>The spread of one quantity over a picture's pixels: ten bins as percentages of the pixels counted, the
+    /// median and the quartiles.</summary>
+    public sealed class Spread
+    {
+        public double[] Bins { get; set; }
+        public double Median { get; set; }
+        public double P25 { get; set; }
+        public double P75 { get; set; }
+    }
+
+    /// <summary>A picture's value (CIE L*, 0 to 100), chroma (C*ab, the last bin from 90 up) and hue (36 degree
+    /// bins, of the pixels with chroma over 5, the share of which is ChromaticPercent).</summary>
+    public sealed class ValueStats
+    {
+        public Spread Lightness { get; set; }
+        public Spread Chroma { get; set; }
+        public double[] Hue { get; set; }
+        public double ChromaticPercent { get; set; }
+    }
+
+    public static class PictureValues
+    {
+        public static ValueStats Measure(PngImage image)
+        {
+            var l = new long[101];
+            var c = new long[151];
+            var hue = new long[10];
+            long chromatic = 0, total = 0;
+            // A cache of each colour's Lab pays on flat pictures; on grain it grows to millions of entries and costs more than it
+            // saves, so it stops taking new colours at 262144.
+            var cache = new Dictionary<int, Lab>();
+            byte[] px = image.Rgba;
+            for (int i = 0; i < px.Length; i += 4)
+            {
+                int key = (px[i] << 16) | (px[i + 1] << 8) | px[i + 2];
+                Lab lab;
+                if (!cache.TryGetValue(key, out lab)) { lab = ColorMath.FromRgb(key); if (cache.Count < 262144) cache[key] = lab; }
+                total++;
+                l[Math.Max(0, Math.Min(100, (int)Math.Floor(lab.L)))]++;
+                double chroma = Math.Sqrt(lab.A * lab.A + lab.B * lab.B);
+                c[Math.Max(0, Math.Min(150, (int)Math.Floor(chroma)))]++;
+                if (chroma > 5)
+                {
+                    chromatic++;
+                    double h = Math.Atan2(lab.B, lab.A) * 180 / Math.PI;
+                    if (h < 0) h += 360;
+                    hue[Math.Min(9, (int)(h / 36))]++;
+                }
+            }
+            return new ValueStats
+            {
+                Lightness = SpreadOf(l, total, 10),
+                Chroma = SpreadOf(c, total, 10),
+                Hue = Percent(hue, chromatic),
+                ChromaticPercent = total == 0 ? 0 : Math.Round(100.0 * chromatic / total, 2)
+            };
+        }
+
+        /// <summary>Fine counts (one per unit) into ten bins of width step (the last takes the rest), with quartiles.</summary>
+        static Spread SpreadOf(long[] fine, long total, int step)
+        {
+            var bins = new long[10];
+            for (int v = 0; v < fine.Length; v++) bins[Math.Min(9, v / step)] += fine[v];
+            return new Spread { Bins = Percent(bins, total), Median = Quantile(fine, total, 0.5), P25 = Quantile(fine, total, 0.25), P75 = Quantile(fine, total, 0.75) };
+        }
+
+        static double Quantile(long[] fine, long total, double q)
+        {
+            if (total == 0) return 0;
+            long target = (long)Math.Ceiling(q * total), seen = 0;
+            for (int v = 0; v < fine.Length; v++) { seen += fine[v]; if (seen >= target) return v; }
+            return fine.Length - 1;
+        }
+
+        static double[] Percent(long[] counts, long total)
+        {
+            var result = new double[counts.Length];
+            for (int i = 0; i < counts.Length; i++) result[i] = total == 0 ? 0 : Math.Round(100.0 * counts[i] / total, 2);
+            return result;
+        }
+    }
+
     /// <summary>One colour of a source image that is not on the palette.</summary>
     public sealed class SpriteColour
     {

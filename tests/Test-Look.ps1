@@ -59,6 +59,24 @@ Assert-True (@($extra.Problems | Where-Object { $_ -match 'tonemap_exposure' }).
 Assert-True (($extra.Unrecorded -join ',') -eq 'Environment.tonemapper') "a property the Environment does not have is unrecorded ($($extra.Unrecorded -join ','))"
 Remove-Item -LiteralPath $temp -Recurse -Force
 
+# Values (#338): screens are compared within their palette group; the furthest of three or more is named, fewer give none.
+function New-Values([double]$L, [double]$C) {
+    return [ordered]@{ lightness = [ordered]@{ bins = @(); median = $L; p25 = $L - 10; p75 = $L + 10 }; chroma = [ordered]@{ bins = @(); median = $C; p25 = $C - 5; p75 = $C + 5 }; hue = @(); chromaticPercent = 50 }
+}
+$valueShots = @(
+    [pscustomobject]@{ scene = 'res://a1.tscn'; file = 'a1.png'; values = (New-Values 50 20); group = 'World a' },
+    [pscustomobject]@{ scene = 'res://a2.tscn'; file = 'a2.png'; values = (New-Values 52 21); group = 'World a' },
+    [pscustomobject]@{ scene = 'res://a3.tscn'; file = 'a3.png'; values = (New-Values 80 40); group = 'World a' },
+    [pscustomobject]@{ scene = 'res://b1.tscn'; file = 'b1.png'; values = (New-Values 10 5); group = 'World b' },
+    [pscustomobject]@{ scene = 'res://b2.tscn'; file = 'b2.png'; values = (New-Values 12 5); group = 'World b' })
+$valueGroups = @((Compare-ShotValues $valueShots).groups)
+$worldA = @($valueGroups | Where-Object { $_.group -eq 'World a' })[0]
+$worldB = @($valueGroups | Where-Object { $_.group -eq 'World b' })[0]
+Assert-True ($worldA.furthest.scene -eq 'res://a3.tscn' -and $worldA.furthest.differences.lightness.screen -eq 80 -and $worldA.furthest.differences.lightness.group -eq 52) "the brightest screen of World a is the furthest from its group ($($worldA.furthest.scene))"
+Assert-True ($worldB.screens -eq 2 -and $null -eq $worldB.furthest) 'a group of two screens gives its histograms only, no furthest one; World b is never compared with World a'
+$same = @(1..3 | ForEach-Object { [pscustomobject]@{ scene = "res://c$_.tscn"; file = "c$_.png"; values = (New-Values 40 10); group = $null } })
+Assert-True ($null -eq @((Compare-ShotValues $same).groups)[0].furthest) 'three screens that agree name none as the furthest'
+
 if (-not $NoGodot) {
     # --- shot end to end ------------------------------------------------------------------------------------------------------
     $temp = Join-Path ([System.IO.Path]::GetTempPath()) "look-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
@@ -74,9 +92,14 @@ if (-not $NoGodot) {
         Assert-True ($vignette.values[0].value -eq 0.9 -and $vignette.values[0].where -match 'Level/Grade') 'the full-screen shader uniform is read from the material'
         $sun = @($a.look.checks | Where-Object setting -eq 'DirectionalLight3D.light_color')[0]
         Assert-True ($sun.ok -and $sun.values[0].value -eq '#FFF4E0') "the sun's colour is in its group's palette"
+        Assert-True (@($a.values.lightness.bins).Count -eq 10 -and @($a.values.chroma.bins).Count -eq 10 -and @($a.values.hue).Count -eq 10 -and $a.values.lightness.median -ge 0 -and $a.values.lightness.median -le 100) 'every shot has ten-bin value, chroma and hue histograms'
+        Assert-True (@($doc.values.groups).Count -eq 1 -and $doc.values.groups[0].group -eq 'World a' -and $doc.values.groups[0].screens -eq 2 -and $null -eq $doc.values.groups[0].furthest) 'two screens of one group: histograms only'
         $lookProblems = @($doc.look.problems)
         Assert-True ($lookProblems.Count -eq 4 -and @($lookProblems | Where-Object { $_ -match 'differs between scenes of World a' }).Count -eq 1) "top-level look: exposure out of range, the vignette twice, exposure differing in the group ($($lookProblems -join ' | '))"
         Assert-True ((@($doc.look.unrecorded) -join ',') -eq 'Sprite2D.self_modulate' -and $doc.look.rows -eq 7) 'the class shot does not record is listed, and the rows are counted'
+        # Without -Json the run still ends well (the values comparison once read the JSON result, which only -Json fills).
+        $null = pwsh -NoProfile -NonInteractive -File $kit shot -Project $project -Scene res://level_a.tscn,res://level_b.tscn -Resolution 480x270 -Frames 5 -Output (Join-Path $temp 'text') 2>&1
+        Assert-True ($LASTEXITCODE -eq 0) "shot without -Json passes ($LASTEXITCODE)"
         $noStyle = Join-Path $temp 'plain'
         Copy-Item -Recurse -LiteralPath $fixture $noStyle
         Remove-Item -LiteralPath (Join-Path $noStyle 'docs') -Recurse

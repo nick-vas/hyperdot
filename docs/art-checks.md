@@ -120,6 +120,9 @@ STYLE.md, which turns on the checks the tables allow, and `doctor` says once whe
 - **The Choices line (#328 and #336).** The vertical-slice gate's new `style` check passes when the Palette table has
   colours and Choices has a line `- <date>, style target: …` whose date parses and is not in the future. The template's
   `yyyy-mm-dd` example, and any other dated Choice, do not pass it.
+- **Value histograms (#338).** Each picture's L*, chroma and hue histograms are in `shots[].values`; within each palette
+  group of three screens or more, `shot` names the screen furthest from the others in value and chroma. Data for the
+  verifier, never a gate.
 - **One picture pass (#333 and #338).** `shot` decodes each picture once in C# (`PngImage`, `ColorMath` in
   `ci/godot/tools/Palette.cs`) and, in that one pass, runs the palette check when there is a palette, fills the histograms
   (#338) and writes the greyscale picture when `-ColorVision achroma` asks for it. The pass runs whenever any of the three is

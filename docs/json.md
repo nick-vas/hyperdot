@@ -392,6 +392,14 @@ column's groups in table order; `default` for a table without one), `toleranceDe
 `maxOffPalettePercent` (`null` without the flag) and `problem` (why there is no check, or `null`). Without
 `-MaxOffPalettePercent` an off-palette share is a warning in the log; with it, `shot-off-palette`. The method and its
 measurements are in [art.md](art.md#palette-check-shot).
+Every shot also has `values` (#338, from the same picture pass, with or without a palette): `lightness` (CIE L*, 0 to
+100) and `chroma` (C*ab; the last bin takes 90 and over), each with `bins[]` (ten bins, percent of the pixels), `median`,
+`p25` and `p75`; `hue[]` (ten 36-degree bins, percent of the pixels with chroma over 5) and `chromaticPercent` (that share).
+The top-level `values.groups[]` compares the screens of each palette group (the run is one group without groups;
+pictures in other locales are left out): `group` (`null` for none), `screens`, and `furthest` (`null` under three
+screens): `scene`, `file`, `score` (the summed distance from the group's medians of L* and chroma and their spreads,
+p75 - p25) and `differences` (`lightness`, `lightnessSpread`, `chroma`, `chromaSpread`, each `screen` and `group`).
+Data for the verifier; it never fails the run.
 Every shot also has `look` ([art-checks.md](art-checks.md) section 7): `file` (`<name>.look.json`, the values in effect
 when the picture was taken: the Environment that won, from the camera, a WorldEnvironment or, for a 3D view, the project
 default; the camera attributes; the visible lights; CanvasModulate; the uniforms of shaders on Controls covering the

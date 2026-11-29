@@ -9,7 +9,7 @@ $script:PaletteMinColourPercent = 0.1
 function Import-PaletteCheck {
     if (-not ('GodotCi.PaletteCheck' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot '../tools/Palette.cs') }
     # A PowerShell session that compiled an older Palette.cs keeps it: types cannot be loaded twice.
-    if (-not ('GodotCi.SpriteCheck' -as [type])) { throw 'This PowerShell session has an older ci/godot/tools/Palette.cs loaded (from before the kit was updated); start a new pwsh and run the command again' }
+    if (-not ('GodotCi.SpriteCheck' -as [type]) -or -not ('GodotCi.PictureValues' -as [type])) { throw 'This PowerShell session has an older ci/godot/tools/Palette.cs loaded (from before the kit was updated); start a new pwsh and run the command again' }
 }
 
 # Every #RRGGBB in the table rows under "## Palette" (templates/STYLE.md); several in one cell are a ramp. Returns source
@@ -464,3 +464,37 @@ function Invoke-PaletteCommand($Info, [string]$OutputDir) {
     $edited = @($results | Where-Object { $_.status -eq 'edited' })
     if ($edited.Count) { Write-CiLog "WARN: $($edited.Count) file(s) were edited by hand and not overwritten" }
 }
+
+# The screens of one run against the others of their palette group (#338): areas are meant to look different, so screens
+# are compared only within a group (with no groups, the run is one). For each group of three screens or more, the one
+# furthest from the group's median in value and chroma (median and spread, p75 - p25, of each, summed in L* and C* units)
+# is named with how it differs. Data for the verifier, never a gate. $Shots: scene, file, values, group.
+function Compare-ShotValues([object[]]$Shots) {
+    $median = { param([double[]]$Values) $sorted = @($Values | Sort-Object); if ($sorted.Count -eq 0) { 0 } elseif ($sorted.Count % 2) { $sorted[[int][math]::Floor($sorted.Count / 2)] } else { ($sorted[$sorted.Count / 2 - 1] + $sorted[$sorted.Count / 2]) / 2 } }
+    $groups = @(foreach ($g in @($Shots | Group-Object -CaseSensitive { if ($_.group) { $_.group } else { '' } })) {
+        $screens = @($g.Group | Group-Object -CaseSensitive scene | ForEach-Object { $_.Group[0] })
+        $name = if ($g.Name) { $g.Name } else { $null }
+        if ($screens.Count -lt 3) { [ordered]@{ group = $name; screens = $screens.Count; furthest = $null }; continue }
+        $stat = {
+            param($Shot)
+            [ordered]@{ lightness = [double]$Shot.values.lightness.median; lightnessSpread = [double]$Shot.values.lightness.p75 - [double]$Shot.values.lightness.p25
+                chroma = [double]$Shot.values.chroma.median; chromaSpread = [double]$Shot.values.chroma.p75 - [double]$Shot.values.chroma.p25 }
+        }
+        $all = @($screens | ForEach-Object { & $stat $_ })
+        $centre = [ordered]@{}
+        foreach ($k in 'lightness', 'lightnessSpread', 'chroma', 'chromaSpread') { $centre[$k] = & $median ([double[]]@($all | ForEach-Object { $_[$k] })) }
+        $best = $null; $bestScore = 0.0
+        for ($i = 0; $i -lt $screens.Count; $i++) {
+            $score = 0.0
+            foreach ($k in $centre.Keys) { $score += [math]::Abs($all[$i][$k] - $centre[$k]) }
+            if ($score -gt $bestScore) { $bestScore = $score; $best = $i }
+        }
+        # Screens that all agree name none.
+        if ($null -eq $best) { [ordered]@{ group = $name; screens = $screens.Count; furthest = $null }; continue }
+        $differences = [ordered]@{}
+        foreach ($k in $centre.Keys) { $differences[$k] = [ordered]@{ screen = $all[$best][$k]; group = $centre[$k] } }
+        [ordered]@{ group = $name; screens = $screens.Count; furthest = [ordered]@{ scene = $screens[$best].scene; file = $screens[$best].file; score = [math]::Round($bestScore, 1); differences = $differences } }
+    })
+    return [ordered]@{ groups = @($groups) }
+}
+
