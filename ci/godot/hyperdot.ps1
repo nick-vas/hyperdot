@@ -64,7 +64,7 @@ param(
     [string]$Solution,
     # e.g. 4.7.2 or 4.8-rc1. Default: from Godot.NET.Sdk in the csproj, else 4.7.2.
     [string]$GodotVersion,
-    # validate, architecture, dotnet, gdunit4, godottest, gut, flows, smoke, juice, playthrough, l10n, data, textsize, layout, placement (or none to only build). Default: detected.
+    # validate, architecture, dotnet, gdunit4, godottest, gut, flows, smoke, juice, playthrough, l10n, data, textsize, layout, placement, art (or none to only build). Default: detected.
     [string[]]$Runners,
     # Passed to each runner's own filter.
     [string]$Filter,
@@ -292,7 +292,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
-foreach ($lib in 'Common', 'Setup', 'Detect', 'Report', 'Runners', 'Doctor', 'Init', 'Plan', 'Measure', 'Status', 'Architecture', 'Juice', 'Audio', 'Assets', 'Localization', 'Soak', 'Data', 'TextSize', 'Layout', 'Credits', 'Store', 'Web', 'Platforms', 'Sfx', 'Playthrough', 'Version', 'Steam', 'Context', 'Addons', 'Playtest', 'Palette', 'BuildSize', 'Help', 'Deck', 'Placement', 'Telemetry', 'Workflow', 'WorkingTree', 'Calendar', 'Brief', 'Promo', 'Clip') { . (Join-Path $PSScriptRoot "lib/$lib.ps1") }
+foreach ($lib in 'Common', 'Setup', 'Detect', 'Report', 'Runners', 'Doctor', 'Init', 'Plan', 'Measure', 'Status', 'Architecture', 'Juice', 'Audio', 'Assets', 'Localization', 'Soak', 'Data', 'TextSize', 'Layout', 'Credits', 'Store', 'Web', 'Platforms', 'Sfx', 'Playthrough', 'Version', 'Steam', 'Context', 'Addons', 'Playtest', 'Palette', 'BuildSize', 'Help', 'Deck', 'Placement', 'Telemetry', 'Workflow', 'WorkingTree', 'Calendar', 'Brief', 'Promo', 'Clip', 'Art') { . (Join-Path $PSScriptRoot "lib/$lib.ps1") }
 Start-KitCoverage $Command
 if ($Json) {
     Enable-JsonMode $Command
@@ -508,7 +508,7 @@ function Invoke-Tests {
     $runs = @(foreach ($runner in $info.Runners) {
         $runnerWatch = [System.Diagnostics.Stopwatch]::StartNew()
         Invoke-TestRunnerWithRetry -Runner $runner -Info $info -ResultsDir (Join-Path $resultsDir $runner) -Retry $Retry -Quarantine $quarantine.Entries `
-            -Filter $Filter -Coverage ($collect -and $runner -notin 'gut', 'smoke', 'validate', 'flows', 'architecture', 'juice', 'playthrough', 'l10n', 'data', 'textsize', 'layout', 'placement') -Frames $Frames -GameArgs $GameArgs -FixedFps $FixedFps
+            -Filter $Filter -Coverage ($collect -and $runner -notin 'gut', 'smoke', 'validate', 'flows', 'architecture', 'juice', 'playthrough', 'l10n', 'data', 'textsize', 'layout', 'placement', 'art') -Frames $Frames -GameArgs $GameArgs -FixedFps $FixedFps
         $runnerSeconds[$runner] = [math]::Round($runnerWatch.Elapsed.TotalSeconds, 1)
     })
     $percent = if ($collect) { Merge-Coverage $resultsDir } else { $null }
@@ -522,8 +522,11 @@ function Invoke-Tests {
     $flakyIds = @(foreach ($r in $runs) { foreach ($f in $r.Flaky) { "$($r.Runner)|$($f.Name)" } })
     $quarantinedIds = @(foreach ($r in $runs) { foreach ($q in $r.Quarantined) { "$($r.Runner)|$($q.Name)" } })
     $delta = Get-FailureDelta $failing.Ids $failing.Truncated $scope @(Read-RunHistory $info.ProjectDir) @($flakyIds + $quarantinedIds)
+    # Each runner's warning count, for the runner-warnings rules of workflow.json (the art runner's send status to /look).
+    $runnerWarnings = [ordered]@{}
+    foreach ($r in $runs) { $warned = @($r.Warnings | Where-Object { $_ }).Count; if ($warned) { $runnerWarnings[$r.Runner] = $warned } }
     Set-TestRunHistory $scope $failing @($runs | Where-Object { -not $_.Ok } | ForEach-Object Runner) -Extra ([ordered]@{
-        retry = $Retry; runnerSeconds = $runnerSeconds; flaky = @($flakyIds | Select-Object -First $script:FailureIdCap); quarantined = @($quarantinedIds | Select-Object -First $script:FailureIdCap) })
+        retry = $Retry; runnerSeconds = $runnerSeconds; runnerWarnings = $runnerWarnings; flaky = @($flakyIds | Select-Object -First $script:FailureIdCap); quarantined = @($quarantinedIds | Select-Object -First $script:FailureIdCap) })
     $deltaLine = Format-FailureDelta $delta
     if ($deltaLine) { Write-CiLog $deltaLine }
     Set-JsonField resultsDir $resultsDir
@@ -543,6 +546,7 @@ function Invoke-Tests {
             flaky = @(foreach ($f in $result.Flaky) { [ordered]@{ name = $f.Name; message = $f.Message; failedAttempt = $f.FailedAttempt } })
             quarantined = @(foreach ($q in $result.Quarantined) { [ordered]@{ name = $q.Name; message = $q.Message; owner = $q.Owner; until = $q.Until; reason = $q.Reason } }) }
         if ($result.PSObject.Properties['Glyphs']) { $entry['glyphs'] = $result.Glyphs }
+        if ($result.PSObject.Properties['Inventory']) { $entry['inventory'] = @($result.Inventory) }
         $entry })
 
     $failed = @($runs | Where-Object { -not $_.Ok } | ForEach-Object { $_.Runner + $(if ($_.PSObject.Properties['Reason'] -and $_.Reason) { " ($($_.Reason))" }) })
@@ -862,7 +866,7 @@ switch ($Command) {
     'shot' {
         Invoke-Setup; Invoke-Build
         Invoke-Shot -Info $info -Scene $Scene -Frames $Frames -Resolution $Resolution -GameArgs $GameArgs -Baseline $Baseline -MaxChangedPercent $MaxChangedPercent -Locale $Locale -Pseudo:$Pseudo -ColorVision $ColorVision `
-            -MaxOffPalettePercent $MaxOffPalettePercent -PaletteTolerance $PaletteTolerance -Palette $Palette -OutputDir $commandResultsDir -GpuValidation:$GpuValidation -RequireResolution:$RequireResolution -NameBySize:$NameBySize
+            -MaxOffPalettePercent $MaxOffPalettePercent -PaletteTolerance $(if ($PSBoundParameters.ContainsKey('PaletteTolerance')) { $PaletteTolerance } else { -1 }) -Palette $Palette -OutputDir $commandResultsDir -GpuValidation:$GpuValidation -RequireResolution:$RequireResolution -NameBySize:$NameBySize
     }
     'deck' {
         Invoke-Setup; Invoke-Build

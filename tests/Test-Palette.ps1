@@ -246,6 +246,11 @@ if (-not $NoGodot) {
     $both = Invoke-KitShot 'both' @('-MaxOffPalettePercent', '0.5', '-ColorVision', 'achroma')
     $bothShot = Get-First $both.shots
     Assert-True ($both.ok -and $bothShot.palette.offPalettePercent -eq 0 -and (Test-Path -LiteralPath $bothShot.colorVision.achroma)) "-ColorVision achroma with a palette: both from one picture ($(Get-Code $both))"
+    # art.json's tolerance is the project's; each off-palette colour names the scene lines that set it (the art inventory).
+    Set-Content -LiteralPath (Join-Path $project 'art.json') -Value '{ "tolerance": 2 }'
+    $traced = Invoke-KitShot 'traced' @()
+    $tracedRed = @((Get-First $traced.shots).palette.colours | Where-Object { $_.counted -and $_.hex -eq '#C84610' })
+    Assert-True ($traced.palette.toleranceDeltaE -eq 2 -and $tracedRed.Count -eq 1 -and (@($tracedRed[0].setIn) -join ' ') -match '^res://swatches\.tscn:\d+$') "shot takes art.json's tolerance, and an off colour names where it is set ($(if ($tracedRed.Count) { @($tracedRed[0].setIn) -join ' ' }))"
     $unknown = Invoke-KitShot 'unknown' @('-Palette', 'Nowhere')
     Assert-True ((Get-Code $unknown) -eq 'invalid-arguments' -and $unknown.error.message -match 'groups: UI, World a') "-Palette with an unknown group is refused, naming the groups (got $(Get-Code $unknown))"
 }

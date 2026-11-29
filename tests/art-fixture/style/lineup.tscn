@@ -1,0 +1,10 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://chars/hero.tscn" id="1_hero"]
+[ext_resource type="PackedScene" path="res://props/crate.tscn" id="2_crate"]
+
+[node name="Lineup" type="Node2D"]
+
+[node name="Hero" parent="." instance=ExtResource("1_hero")]
+
+[node name="Crate" parent="." instance=ExtResource("2_crate")]

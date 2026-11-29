@@ -1,0 +1,20 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="FontFile" path="res://fonts/Rogue.ttf" id="1_rogue"]
+[ext_resource type="PackedScene" path="res://ui/swatch.tscn" id="2_swatch"]
+
+[node name="Menu" type="Control"]
+
+[node name="Backdrop" type="ColorRect" parent="."]
+color = Color(0.117647, 0.117647, 0.141176, 1)
+
+[node name="Warning" type="Label" parent="."]
+theme_override_colors/font_color = Color(0.878431, 0.32549, 0.227451, 1)
+theme_override_fonts/font = ExtResource("1_rogue")
+text = "Careful"
+
+[node name="Ghost" type="ColorRect" parent="."]
+color = Color(1, 0, 0, 0)
+
+[node name="Accent" parent="." instance=ExtResource("2_swatch")]
+color = Color(0.4, 0.8, 0.2, 1)

@@ -371,17 +371,23 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     # STYLE.md's tables that tools read (docs/art-checks.md): a Grading row the checks cannot read, and an art.json group
     # the Palette table does not have, say so here, before a shot or the art runner reads them.
     $styleGuide = Get-StyleGuidePath $Info
+    $art = Read-ArtConfig $project
+    foreach ($artProblem in $art.Problems) { Add-Check WARN $artProblem 'Fix art.json as docs/art-checks.md section 3 shows; the art runner and shot stop on it' }
+    if ($art.Config.exists -and $art.Problems.Count -eq 0) {
+        $strictness = Get-ArtStrictness $Info $art.Config
+        if ($strictness.Note) {
+            $fix = if ($strictness.Source -match 'could not be read') { 'Fix plan/plan.json (plan says what is wrong with it)' } else { 'Remove "strict" from art.json; mark beta.artlock done in the plan to make the art findings failures (plan -Do done -Id beta.artlock)' }
+            Add-Check INFO "$($strictness.Note)" $fix
+        }
+    }
     if ($styleGuide) {
         foreach ($gradingProblem in @((Read-StyleGrading $styleGuide).problems)) { Add-Check WARN "docs/STYLE.md: $gradingProblem" 'Write the row as docs/art-checks.md section 2 shows (look)' }
-        $artFile = Join-Path $project 'art.json'
-        if (Test-Path -LiteralPath $artFile) {
-            $art = $null
-            try { $art = Get-Content -LiteralPath $artFile -Raw | ConvertFrom-Json -AsHashtable } catch { Add-Check WARN "art.json is not valid JSON: $($_.Exception.Message)" 'Fix the file (docs/art-checks.md section 3)' }
-            if ($art -is [System.Collections.IDictionary] -and $art['groups'] -is [System.Collections.IDictionary]) {
-                $known = @((Read-StylePaletteRows $styleGuide).groups)
-                $unknown = @($art['groups'].Values | ForEach-Object { "$_" } | Where-Object { $_ -cnotin $known } | Sort-Object -Unique)
-                if ($unknown.Count) { Add-Check WARN "art.json maps scenes to palette groups that docs/STYLE.md's Palette table does not have: $($unknown -join ', ')" "Add the group's rows to the Palette table (Group column), or fix the name in art.json; groups there: $($known -join ', ')" }
-            }
+        if ($art.Config.exists -and $art.Problems.Count -eq 0) {
+            $known = @((Read-StylePaletteRows $styleGuide).groups)
+            $unknown = @($art.Config.groups.Values | ForEach-Object { "$_" } | Where-Object { $_ -cnotin $known } | Sort-Object -Unique)
+            if ($unknown.Count) { Add-Check WARN "art.json maps scenes to palette groups that docs/STYLE.md's Palette table does not have: $($unknown -join ', ')" "Add the group's rows to the Palette table (Group column), or fix the name in art.json; groups there: $($known -join ', ')" }
+        } elseif (-not $art.Config.exists -and -not (Read-StylePalette $styleGuide).problem) {
+            Add-Check INFO 'docs/STYLE.md has a palette, but there is no art.json, so the art runner does not check scenes and Themes against it' 'Write {} to art.json next to project.godot (docs/art-checks.md section 3)'
         }
     }
     # Without modify_resources, a Windows exe keeps the export template's version and icon (Godot's own 4.7.2).

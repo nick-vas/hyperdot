@@ -78,6 +78,11 @@ Assert-True ($null -eq (Get-WorkflowStage $table 'my-own-phase')) 'a phase the t
 # Every rule names a command the kit has, and every command in the table is documented in docs/workflow.md.
 $help = Get-Content -LiteralPath (Join-Path $root 'docs/help.md') -Raw
 foreach ($rule in $table.rules) {
+    if ($rule.PSObject.Properties['skill']) {
+        $skillFile = Join-Path $root ".agents/skills/$($rule.skill)/SKILL.md"
+        Assert-True ((Test-Path -LiteralPath $skillFile) -and -not $rule.PSObject.Properties['command'] -and $rule.trigger -eq 'runner-warnings' -and $rule.runner) "rule $($rule.id) names a skill the kit ships, and the runner whose warnings fire it"
+        continue
+    }
     Assert-True ($help -match "(?m)^### $([regex]::Escape($rule.command))\s*$") "rule $($rule.id) names a command help.md describes"
 }
 $page = (Get-Content -LiteralPath (Join-Path $root 'docs/workflow.md') -Raw) -replace '`', ''

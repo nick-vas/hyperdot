@@ -19,6 +19,8 @@
 #   layout     screens on phones, a tablet and an ultrawide: off screen, notch, touch target size (lib/Layout.ps1, layout.json)
 #   placement  where levels put AI points, interactables, zip lines and landmarks, against limits read from the game's
 #              script constants (lib/Placement.ps1, placement.json, templates/placement_check.gd)
+#   art        colours, fonts and the lineup in scenes and resources against docs/STYLE.md; warnings until the art lock
+#              (lib/Art.ps1, art.json, docs/art-checks.md)
 #
 # -Filter means: dotnet/gdunit4 `dotnet test --filter`; godottest suite name; gut test name.
 
@@ -376,6 +378,9 @@ function Invoke-TestRunner {
         'placement' {
             $code = Invoke-PlacementRunner $Info $ResultsDir
         }
+        'art' {
+            $code = Invoke-ArtRunner $Info $ResultsDir
+        }
         'smoke' {
             $log = Join-Path $ResultsDir 'smoke.log'
             Start-LogGroup "Smoke run ($Frames frames$(if ($FixedFps -gt 0) { " at a fixed $FixedFps fps" }))"
@@ -412,6 +417,11 @@ function Invoke-TestRunner {
     $glyphs = Join-Path $ResultsDir 'glyphs.json'
     if ($Runner -eq 'l10n' -and (Test-Path -LiteralPath $glyphs)) {
         $summary | Add-Member -NotePropertyName Glyphs -NotePropertyValue (Get-Content -LiteralPath $glyphs -Raw | ConvertFrom-Json)
+    }
+    # The art runner's colour inventory, for -Json (runnerResults[].inventory).
+    $inventory = Join-Path $ResultsDir 'art-inventory.json'
+    if ($Runner -eq 'art' -and (Test-Path -LiteralPath $inventory)) {
+        $summary | Add-Member -NotePropertyName Inventory -NotePropertyValue @(Get-Content -LiteralPath $inventory -Raw | ConvertFrom-Json)
     }
     return $summary
 }

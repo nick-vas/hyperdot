@@ -194,6 +194,19 @@ function Find-FeatureTags($Info) {
 
 # The newest run of each command, from the history Read-RunHistory returned. A line that is valid JSON but not a run (a
 # number, a string, an object without "command") is skipped, as Get-LastFullTestRun skips it.
+# The newest test run without -Filter that ran each runner, as "test:<runner>", for workflow.json's runner-warnings rules:
+# a later test -Runners gut does not hide the art runner's warnings.
+function Get-LastRunnerRuns([object[]]$History) {
+    $last = [ordered]@{}
+    foreach ($entry in $History) {
+        if ($entry -isnot [psobject] -or -not $entry.PSObject.Properties['command'] -or $entry.command -ne 'test') { continue }
+        $scope = $entry.PSObject.Properties['scope'] ? $entry.scope : $null
+        if (-not $scope -or -not $scope.PSObject.Properties['runners'] -or ($scope.PSObject.Properties['filter'] -and $scope.filter)) { continue }
+        foreach ($runner in @($scope.runners)) { $last["test:$runner"] = $entry }
+    }
+    return $last
+}
+
 function Get-LastRuns([object[]]$History) {
     $last = [ordered]@{}
     foreach ($entry in $History) {
@@ -441,7 +454,11 @@ function Invoke-Status($Info) {
     if (Test-Path -LiteralPath $addonsDir) {
         $projectFiles += @(Get-ChildItem -LiteralPath $addonsDir -Recurse -File | Where-Object { $_.Name -in 'plugin.cfg' -or $_.Name -like '*.gdextension' })
     }
-    $suggested = @(Get-SuggestedCommands $table $runs $projectFiles $stage -PhaseId $(if ($plan -and $plan.currentPhase) { $plan.currentPhase.id } else { '' }))
+    $ruleRuns = [ordered]@{}
+    foreach ($key in $runs.Keys) { $ruleRuns[$key] = $runs[$key] }
+    $runnerRuns = Get-LastRunnerRuns $history
+    foreach ($key in $runnerRuns.Keys) { $ruleRuns[$key] = $runnerRuns[$key] }
+    $suggested = @(Get-SuggestedCommands $table $ruleRuns $projectFiles $stage -PhaseId $(if ($plan -and $plan.currentPhase) { $plan.currentPhase.id } else { '' }))
     $allHandoffs = @(Read-Handoffs $Info.ProjectDir)
     [array]::Reverse($allHandoffs)
     $handoffs = @($allHandoffs | Select-Object -First 20)
@@ -496,7 +513,10 @@ function Invoke-Status($Info) {
         if ($decisions) { Write-Console "Decisions: $($decisions.Count) ($(@($decisions | Where-Object { $_.status -match '^Proposed' }).Count) awaiting you)" }
         if ($placeholders.count) { Write-Console "Placeholders: $($placeholders.count) in assets.json ($($placeholders.pastDue) past due)" }
         foreach ($h in $handoffs | Select-Object -First 3) { Write-Console "Handoff $(Format-RunTime $h.time): $($h.subagent) checked $($h.checked): $($h.verdict)" }
-        foreach ($c in $suggested) { Write-Console "Run next: $(Format-KitCommand ("$($c.command) $($c.args)").Trim()) ($($c.reason))" }
+        foreach ($c in $suggested) {
+            $what = if ($c.Contains('skill')) { "/$($c.skill)" } else { Format-KitCommand ("$($c.command) $($c.args)").Trim() }
+            Write-Console "Run next: $what ($($c.reason))"
+        }
         if ($inventory) { Write-Console "Project: $($inventory.sceneCount) scenes, $($inventory.scriptCount) scripts, $($inventory.testFileCount) test files, $($inventory.todoCount) TODO(s)" }
         foreach ($w in $warnings) { Write-Console "WARNING: $w" -ForegroundColor Yellow }
     }

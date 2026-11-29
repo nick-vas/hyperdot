@@ -16,6 +16,7 @@ Each runs as `pwsh tests/<script>`. "Godot" means the kit downloads or finds God
 | `Test-AssetManifest.ps1` | the asset manifest (`assets-fixture`) | - |
 | `Test-Localization.ps1` | the `l10n` runner and `shot -Locale` (`l10n-fixture`) | Godot for glyphs; `-NoGodot` for the rest |
 | `Test-ColorVision.ps1` | `shot -ColorVision`, `achroma` too (`colorvision-fixture`) | Godot, display |
+| `Test-Art.ps1` | the `art` runner (`art-fixture`): palette groups through the scenes that load a resource, overrides, fonts against the Type table, the lineup, `addons/`, `tests/` and exceptions skipped, `art.json` problems, strict from the plan's art lock, the colour inventory, `runner-warnings` sending `status` to `/look`; then `test -Runners art` end to end (`-NoGodot` stops before) | Godot |
 | `Test-Palette.ps1` | `shot`'s palette check against a style guide, with palette groups (`-Palette`, `art.json` "groups"), named ramp steps and the Grading table's reader | Godot, display; `-NoGodot` for the synthetic part |
 | `Test-Soak.ps1` | `soak` (`soak-fixture`, an ENet game; `soak-fixture-cs`, a C# server that catches SIGTERM), with `-PlayersPerClient`, the heap hint of `soak-leak`, each metric's growth and `-MaxMetricGrowth` (`--grow`) | Godot |
 | `Test-Data.ps1` | the `data` runner (`data-fixture`) | - |

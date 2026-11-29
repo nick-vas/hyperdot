@@ -199,6 +199,7 @@ The credits screen:
 - [ ] `doctor` reports no asset without an entry and no pixel art import that blurs; `credits` passes
 - [ ] `bench` before and after an atlas (`drawCalls`), a compression change (`textureMemoryMB`) and LODs (`primitives`)
 - [ ] `shot` at the game's resolutions, with pixel art crisp at integer scale (`look`)
+- [ ] a new character or prop is in the game's lineup scene and the golden set still matches it (`look` section 2)
 - [ ] a moved or renamed model still opens in every scene that uses it
 - [ ] the credits screen opens from the main menu and shows every required credit
 - [ ] `THIRD-PARTY-NOTICES.txt` is next to the executable in every export (and on the store's legal page if it has one)
