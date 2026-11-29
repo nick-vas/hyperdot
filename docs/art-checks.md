@@ -110,6 +110,7 @@ in `architecture.json`.
 - **`exceptions`**: globs a rule skips, by rule name (`palette` for colours in scenes and resources, `source` for source
   images, `wholeScale`, `import`, `filter`, `font`, `override`, `environment`, `budget`, `density`, `scale`, `lineup`).
 - **`strict`**: only for a game without `plan.json` (section 5).
+- **`foreground`**: the node group `shot` measures against its surround (#333; default `hyperdot_foreground`).
 
 The art runner runs when `art.json` exists, like `juice`, `layout` and `textsize`. `/look` writes `{}` when it writes
 STYLE.md, which turns on the checks the tables allow, and `doctor` says once when STYLE.md has a palette but there is no
@@ -247,6 +248,13 @@ What stays the game's: the decision to put colour in one function. The kit check
   reported, not overwritten; a group that left the table has its files removed.
 - **`shot -Palette <group>`** (#343) checks the pictures against one group plus `UI`, for a scene `art.json` does not map.
 - **`shot -ColorVision achroma`** (#333) adds the greyscale picture.
+- **Standing out** (#333, step two). In a scene where the foreground group draws something, `shot` takes two more frames
+  back to back, paused and without temporal antialiasing: with and without what the group draws (lights and occluders
+  stay; a 3D shadow goes with its mesh). The pixels that change are the foreground, a ring around them its surround.
+  `shots[].foreground` gives their median L* and chroma (whole units, rounded down), the differences and ΔE, and
+  `readsByHueAlone` when the foreground is within 10 L* of its surround, also a warning: it reads by hue alone, which is
+  lost in greyscale and to colour blindness. A group that draws nothing on screen, or fills it, is a warning too.
+  Shaders using `TIME`, nodes that process while paused and glow count as foreground.
 
 ## 9. Verified, and not
 

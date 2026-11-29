@@ -281,6 +281,9 @@ function Get-ShotBaselineFile([string]$BaselineDir, [string]$File) {
     return $same
 }
 
+# A foreground whose median lightness is closer than this to its surround's stands out by hue alone (#333).
+$script:MinForegroundLightness = 10
+
 function Invoke-Shot {
     param($Info, [string[]]$Scene, [int]$Frames, [string]$Resolution, [string]$OutputDir, [string[]]$GameArgs, [string]$Baseline, [string[]]$Locale, [switch]$Pseudo,
         [string[]]$ColorVision, [double]$MaxChangedPercent = -1, [double]$MaxOffPalettePercent = -1, [double]$PaletteTolerance = -1, [switch]$GpuValidation, [switch]$RequireResolution, [switch]$NameBySize, [string]$Palette)
@@ -330,13 +333,15 @@ function Invoke-Shot {
     # shot.gd simulates the three colour-blind views; achroma (greyscale) is made from the saved picture, in the picture pass.
     $godotKinds = @($kinds | Where-Object { $_ -ne 'achroma' })
     if ($godotKinds) { $user = @("--shot-colorvision=$($godotKinds -join ',')") + @($user) }
+    # The foreground group (#333): shot.gd takes the frame again without it, and the picture pass measures how far it stands out.
+    $user = @("--shot-foreground=$($art.Config.foreground)") + @($user)
 
     $log = Join-Path $dir 'shot.log'
     Start-LogGroup "Screenshots after $Frames frames$(if ($Resolution) { " at $Resolution" })"
     $code = Invoke-Logged $env:GODOT_BIN (@($engine) + @('-s', $tool, '--') + @($user)) $log
     Stop-LogGroup
     if ($code -ne 0) { Stop-GodotCi "Godot exited with $code while taking screenshots" 'shot-failed' }
-    $shots = @(); $problems = @(); $lookFiles = @{}
+    $shots = @(); $problems = @(); $lookFiles = @{}; $backgrounds = @{}
     foreach ($line in Get-Content -LiteralPath $log) {
         if ($line -match '^@@shot ok (?<scene>[^|]+)\|(?<file>[^|]+)\|(?<w>\d+)\|(?<h>\d+)\|(?<locale>[^|]*)$') {
             $shots += [ordered]@{ scene = $Matches.scene; file = [System.IO.Path]::GetFullPath($Matches.file); width = [int]$Matches.w; height = [int]$Matches.h
@@ -361,6 +366,10 @@ function Invoke-Shot {
             }
         } elseif ($line -match '^@@shot look (?<file>[^|]+)\|(?<look>.+)$') {
             $lookFiles[[System.IO.Path]::GetFullPath($Matches.file)] = [System.IO.Path]::GetFullPath($Matches.look)
+        } elseif ($line -match '^@@shot foreground (?<file>[^|]+)\|(?<with>[^|]+)\|(?<bg>[^|]+)\|(?<group>[^|]+)\|(?<n>\d+)$') {
+            $backgrounds[[System.IO.Path]::GetFullPath($Matches.file)] = [pscustomobject]@{ With = [System.IO.Path]::GetFullPath($Matches.with); File = [System.IO.Path]::GetFullPath($Matches.bg); Group = $Matches.group; Nodes = [int]$Matches.n }
+        } elseif ($line -match '^@@shot foreground-empty (?<file>[^|]+)\|(?<group>.+)$') {
+            Write-CiLog "WARN: $(Split-Path $Matches.file -Leaf): the $($Matches.group) group has nodes, but none draws anything visible (hidden, or plain Nodes with nothing drawn under them)"
         } elseif ($line -match '^@@shot error (?<msg>.+)$') {
             $problems += $Matches.msg
         }
@@ -389,6 +398,28 @@ function Invoke-Shot {
             $stats = [GodotCi.PictureValues]::Measure($image)
             $spread = { param($s) [ordered]@{ bins = @($s.Bins); median = $s.Median; p25 = $s.P25; p75 = $s.P75 } }
             $shot['values'] = [ordered]@{ lightness = (& $spread $stats.Lightness); chroma = (& $spread $stats.Chroma); hue = @($stats.Hue); chromaticPercent = $stats.ChromaticPercent }
+            # How far the foreground group stands out from the ring around it (#333): lightness first, as in greyscale.
+            if ($backgrounds.ContainsKey($shot.file)) {
+                $bg = $backgrounds[$shot.file]
+                try {
+                    # The two frames shot.gd took back to back for this, not the picture above: nothing moved between them.
+                    $standout = [GodotCi.Standout]::Measure([GodotCi.PngImage]::Read($bg.With), [GodotCi.PngImage]::Read($bg.File), 8, 0)
+                    $measured = $standout.ForegroundPixels -gt 0 -and $standout.SurroundPixels -gt 0
+                    $pick = { param($Value) if ($measured) { $Value } else { $null } }
+                    $byHue = $measured -and [math]::Abs($standout.LightnessDifference) -lt $script:MinForegroundLightness
+                    $shot['foreground'] = [ordered]@{ group = $bg.Group; nodes = $bg.Nodes; standout = $bg.With; background = $bg.File
+                        foregroundPixels = $standout.ForegroundPixels; foregroundPercent = $standout.ForegroundPercent
+                        surroundPixels = $standout.SurroundPixels; surroundPercent = $standout.SurroundPercent; ring = $standout.Ring
+                        lightness = [ordered]@{ foreground = (& $pick $standout.ForegroundLightness); surround = (& $pick $standout.SurroundLightness); difference = (& $pick $standout.LightnessDifference) }
+                        chroma = [ordered]@{ foreground = (& $pick $standout.ForegroundChroma); surround = (& $pick $standout.SurroundChroma); difference = (& $pick $standout.ChromaDifference) }
+                        deltaE = (& $pick $standout.DeltaE); readsByHueAlone = $byHue }
+                    if ($standout.ForegroundPixels -eq 0) { Write-CiLog "WARN: $($shot.scene): the $($bg.Group) group draws nothing on screen (off screen or covered)" }
+                    elseif ($standout.SurroundPixels -eq 0) { Write-CiLog "WARN: $($shot.scene): the $($bg.Group) group changes the whole picture when hidden, so there is no surround to compare it with" }
+                    elseif ($byHue) {
+                        Write-CiLog "WARN: $($shot.scene): the $($bg.Group) group is L* $($standout.ForegroundLightness) on a surround of $($standout.SurroundLightness): under $($script:MinForegroundLightness) apart, it stands out by hue alone and sinks in greyscale (shot -ColorVision achroma shows it)"
+                    }
+                } catch { $problems += "measuring the $($bg.Group) group of $($shot.file): $($_.Exception.GetBaseException().Message)" }
+            }
         }
         if ($wantGrey) {
             $grey = [System.IO.Path]::ChangeExtension($shot.file, '.achroma.png')

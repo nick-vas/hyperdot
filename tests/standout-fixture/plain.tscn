@@ -1,0 +1,34 @@
+[gd_scene load_steps=3 format=3]
+
+[sub_resource type="Gradient" id="Fade"]
+colors = PackedColorArray(1, 1, 1, 1, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="Glow"]
+gradient = SubResource("Fade")
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
+[node name="Plain" type="Control"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="Ground" type="ColorRect" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.501961, 0.501961, 0.501961, 1)
+
+[node name="Hero" type="ColorRect" parent="." groups=["hyperdot_foreground"]]
+offset_left = 200.0
+offset_top = 100.0
+offset_right = 260.0
+offset_bottom = 180.0
+color = Color(0.12549, 0.12549, 0.12549, 1)
+
+[node name="Torch" type="PointLight2D" parent="Hero"]
+position = Vector2(30, 40)
+energy = 0.5
+texture = SubResource("Glow")
+texture_scale = 3.0
