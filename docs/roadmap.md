@@ -250,6 +250,9 @@ Each needs the owner: paste the text, save the pages and attach them, or allow t
 
 ### Kit features not built
 
+- **Art consistency checks (#328 to #339, tracked in #340).** An `art` runner, palette files, greyscale and histograms in `shot`,
+  style gates, a lineup check and 3D budgets. Not built yet; [art-checks.md](art-checks.md) settles how they share STYLE.md, `art.json`
+  and one list of asset classes, and the order to build them in.
 - **`promo` on a real game (#270, #273, #274).** The weekly brief, its Coming up dates and the clips job have run only against
   a mocked GitHub API and GitHub Models. The first real run on a game, a dry run by hand after `init -Promo` (with `clips:
   true` for the clips), is the check of what the mock cannot show: the check-run name of a reusable workflow's job, GitHub

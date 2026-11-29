@@ -1,0 +1,217 @@
+# Art consistency checks: design
+
+**Status: proposed, not built.** This note settles how the art checks in issues #328 to #339, #342 and #343 fit together,
+before any of them is built (tracked in #340). Where an issue and this note disagree, this note wins; each issue has its
+own review comment for the details only it needs. The research behind the art skills is in [art.md](art.md).
+
+Drift in a game's look comes from several places at once: asset packs from different artists, art made by agents, each
+level lit and graded on its own, UI made separately, mixed filtering or scale, and placeholders that ship. The checks below
+meet each of these at a different stage (files, imports, screenshots, the plan), so they have to agree on what the rules
+are, where they live and when they bite.
+
+## 1. Where rules live
+
+`docs/STYLE.md` (template `ci/godot/templates/STYLE.md`) is already read by tools: the `Resolutions:` line by `shot` and
+`doctor`, the Palette table by `shot`'s palette check (`Read-StylePalette`, `ci/godot/lib/Palette.ps1`). The new checks add
+`art.json` next to `project.godot`, and one key to `architecture.json`. One decision lives in one place:
+
+| STYLE.md: what the user decides, in words they read | art.json: where to look and how strictly |
+|---|---|
+| Palette, with groups and named ramp steps (section 2) | Asset classes and their globs (section 3) |
+| Type: role, font file, size, line spacing (#334) | Which palette group each scene uses |
+| Grading: allowed values of the look's settings (section 2) | The palette tolerance |
+| Value, saturation and light rules, in prose | Exceptions, and checks turned off |
+| Choices: every decision, dated (#328) | The lineup scene and the reference object |
+
+`architecture.json` already carries lists as well as rule severities (`maxAutoloads`, the `simulation` folders), so the
+files allowed to hold colour literals go there, beside `simulation`: `"colourOwner": ["style/colours.gd"]` (section 5).
+
+When `/look` promotes a Choice into a rule (#328), the value goes into STYLE.md (a palette row, a Grading row) and only its
+scope, if it needs one, into `art.json`. The user reviews one document; tools read all three.
+
+## 2. The STYLE.md tables
+
+All three tables keep working without the new columns: a table without a Group column is one group, `default`.
+
+**Palette** (#343). A Group column, and ramps as rows whose Role is `ramp`, with each shade named in its cell:
+
+| Group | Role | Colour | On Background | Use |
+|---|---|---|---|---|
+| UI | Background | #1E1E24 | | |
+| UI | Text | #F2F2F2 | 14.8:1 | |
+| World area 1 | ramp | Dark #1A1410 Shadow #3B2E26 Mid #6E5A4A Light #B39A80 Highlight #EFE2CF | | stone and earth |
+| World area 1 | Danger | #E0533A | | hazards |
+
+- The group `UI` applies to every screen; every other group applies to the scenes `art.json` maps to it.
+- Shade names are the words before each colour, in order. A ramp cell without names gets `1, 2, 3, …`.
+- `Read-StylePalette` keeps returning every colour as one flat list, which is all `shot` needs when there are no groups.
+  A second function, `Read-StylePaletteRows`, returns rows (group, role, named colours, use) for the checks that need
+  groups or names.
+
+**Grading** (#343 adds it to the template). One row per setting a check compares, by group:
+
+| Group | Setting | Allowed | Why |
+|---|---|---|---|
+| default | Environment.tonemap_mode | one of filmic, aces | one tonemapper |
+| default | Environment.tonemap_exposure | 0.9 to 1.1 | one exposure across levels |
+| default | Environment.glow_enabled | on | the bloom is part of the look |
+| World area 1 | DirectionalLight3D.light_color | group World area 1 | the key light comes from the ramp |
+| default | Shader:grade.vignette | 0.5 to 0.7 | |
+
+- Setting: `<Godot class>.<property>`, or `Shader:<shader file name>.<uniform>` for a full-screen shader.
+- Allowed: `a to b` (numbers), `one of x, y`, `on` / `off`, a `#RRGGBB`, or `group <name>` (the colour must be in that
+  palette group).
+- #330 checks the values written in scenes and `.tres` files against this table; #342 checks the values in effect when
+  `shot` takes a picture. Both read the same rows.
+
+**Choices** (#328, #336). Dated lines, newest first. The style pick is written as
+
+    - 2026-12-01, style target: direction B (warm rim light, flat shading); A was too busy at 1280x800.
+
+## 3. art.json
+
+Every key is optional. Paths and globs are relative to the project folder; a leading `res://` is accepted and removed, as
+in `architecture.json`.
+
+```json
+{
+  "style": "pixel",
+  "tolerance": 3,
+  "groups": { "levels/area1/**": "World area 1", "levels/area2/**": "World area 2" },
+  "classes": {
+    "characters": { "glob": "art/characters/**", "lineup": true, "grid": 16, "palette": true,
+                    "import": { "mipmaps": false, "compress": "lossless", "maxSize": 512 } },
+    "props3d":    { "glob": "models/props/**", "texelDensity": [256, 512], "maxTriangles": 4000 }
+  },
+  "lineup": "style/lineup.tscn",
+  "reference": { "scene": "props/door.tscn", "height": 2.1 },
+  "checks": { "sources": false },
+  "exceptions": { "wholeScale": ["levels/parallax/**"], "palette": ["ui/legacy/**"] },
+  "strict": false
+}
+```
+
+- **`style`**: `pixel` fills in the defaults `doctor` already checks for pixel art (section 6).
+- **`tolerance`**: the CIEDE2000 tolerance for every palette check, the art runner's and `shot`'s. `shot -PaletteTolerance`
+  overrides it for one run. Default 3, as today.
+- **`groups`**: scene glob to palette group. A scene in no glob is checked against `UI` plus `default`. A Theme `.tres`
+  belongs to no scene, so it is checked against `UI` plus the groups of every scene that uses it, found from their
+  `ext_resource` lines. The project Theme (`gui/theme/custom`) is used by every scene.
+- **`classes`**: a glob and the rules for its files. Each rule applies to the files it can judge, so one class can hold
+  sprites and scenes: `grid`, `palette` and `import` judge images (`.png`, `.webp`, `.svg`); `lineup`, `texelDensity` and
+  `maxTriangles` judge scenes and models (`.tscn`, `.scn`, `.glb`, `.gltf`, `.blend`). A rule a class does not name is off
+  for it.
+- **`lineup`**: the game's own lineup scene (#337). Every scene or model of a `"lineup": true` class must be instanced in it.
+- **`reference`**: the object other 3D scales are compared with (#339).
+- **`checks`**: a check runs when what it needs exists (a Palette table for colours, a Type table for fonts, a `lineup`
+  key for the lineup, classes with the rule for the rest). `checks` only turns one off: `colours`, `fonts`, `lineup`,
+  `imports`, `sources`, `environment`, `budgets`.
+- **`exceptions`**: globs a rule skips, by rule name.
+- **`strict`**: only for a game without `plan.json` (section 5).
+
+The art runner runs when `art.json` exists, like `juice`, `layout` and `textsize`. `/look` writes `{}` when it writes
+STYLE.md, which turns on the checks the tables allow, and `doctor` says once when STYLE.md has a palette but there is no
+`art.json`.
+
+## 4. Where two issues must agree
+
+- **The Choices line (#328 and #336).** The vertical-slice gate's new `style` check passes when the Palette table has
+  colours and Choices has a line `- <date>, style target: …` whose date parses and is not in the future. The template's
+  `yyyy-mm-dd` example, and any other dated Choice, do not pass it.
+- **One picture pass (#333 and #338).** `shot` decodes each picture once in C# (`PngImage`, `ColorMath` in
+  `ci/godot/tools/Palette.cs`) and, in that one pass, runs the palette check when there is a palette, fills the histograms
+  (#338) and writes the greyscale picture when `-ColorVision achroma` asks for it. The pass runs whenever any of the three is
+  wanted; today the palette check is skipped without a palette (`Measure.ps1`), and the other two must not depend on that.
+  All three use CIE L*. `shot.gd` keeps simulating protan, deutan and tritan; `achroma` is the one kind made after the
+  picture is saved.
+- **Files and screenshots (#329 and `shot`).** The colour inventory maps each colour to the files that set it, so when
+  `shot` reports an off-palette colour, the finding names where it is set.
+- **Groups everywhere (#343).** `shot`, the art runner, the palette files (#332) and the histograms (#338) all read groups
+  from `Read-StylePaletteRows` and the scene mapping from `art.json`. The histograms compare a screen with the other
+  screens of its group, since areas are meant to differ.
+
+## 5. Gaps the issues leave, closed here
+
+- **Colours in code** (#332). A new `architecture` rule, `colour-literal`, warns about colour literals in `.gd` and `.cs`
+  (`Color(…)`, `new Color(…)`, `Color("#…")`) outside the files that own colour: the classes `palette` writes, and
+  `architecture.json`'s `colourOwner` list.
+- **When findings bite** (#336, #329). Art findings are warnings until the art lock. The art runner reads `plan.json`: once
+  the `beta.artlock` gate is done, its warnings are failures, and `plan -Do reopen -Id beta.artlock` turns them back into
+  warnings. There is no flag to keep in step with the plan. A game without `plan.json` sets `"strict": true` in `art.json`
+  instead; with a plan, `strict` is ignored and `doctor` says so.
+- **Who acts on them** (#329). `ci/godot/workflow.json`'s triggers read only run history (`never-run`, `failed-last`,
+  `files-newer`, `older-than`, in `Workflow.ps1`), and `status` prints every rule as a kit command. So: the test run's
+  history line records each runner's warning count; a new trigger, `runner-warnings` (with `"runner": "art"`), fires when the
+  latest run had some; and a rule may name a `"skill": "look"` instead of a command, which `status` prints as `/look` (and
+  `suggestedCommands[].skill` in JSON).
+
+## 6. Practical limits
+
+- **Skill size.** `asset-pipeline` is at 13,954 of the 16,384 bytes `Test-Skills` allows, so the golden set and lineup
+  recipe (#337) goes into `look` (5,649 bytes), which also owns approving a new lineup; `asset-pipeline` gets a pointer.
+- **Reusing the pixel-art check** (#331). `Get-PixelArtImportReport` (`ci/godot/lib/Assets.ps1`) returns at once unless
+  `project.godot` sets nearest filtering, and then reads every import. It is split in two: `Test-PixelArtProject` (the
+  project-wide test) and `Get-TextureImportProblems` (a list of `.import` files and the rules to hold them to). `doctor`
+  calls both for the whole project, as today; the art runner calls the second per class, with the pixel defaults when
+  `"style": "pixel"`.
+- **Filtering.** In Godot 4 texture filtering is set in `project.godot` and on each node (`texture_filter`), not in
+  `.import` files, so a class's filter rule reads scenes.
+- **Speed.** The art runner runs with every `test`. Reading scenes is fast; decoding hundreds of PNGs (#335) is not.
+  Results are cached per file (path, size, modification time) under `.godot/`. A fresh CI checkout starts with no cache, so
+  the cost is measured both ways, cold and warm, on a benchmark game before the runner is on by default.
+- **Add-ons and tests.** Every scan skips `addons/` and `tests/`, as the `architecture` runner does: GUT ships its own Themes,
+  full of colours that are not the game's.
+- **The renderer.** Without Vulkan (a cloud session, most CI runners) Godot falls back to Compatibility, which `shot` reports
+  as `renderer.fallbackFromVulkan`. A grade judged there may not be what Forward+ or Mobile shows. Every grading check warns
+  when its pictures came from a fallback, and a grading decision is made on pictures from the game's own renderer.
+- **Texture effects.** Hatching, grain, posterise and dithering scatter small off-ramp pixels. `shot`'s palette check
+  already counts those apart (`scattered`, not `off`); a style built on such effects reads that number as its noise.
+
+## 7. Looks built in code
+
+Everything above reads files. Some games build their look at runtime instead: palette swatches, lights, fog and a
+full-screen grade set in C# and in a canvas shader. In a real case, colours were set in several places in code, and
+a grade preset overrode values set elsewhere, so edits had no effect and new colours got multipliers to survive the grade.
+Static checks see none of that. What the kit does for such a game:
+
+- **The values that win (#342).** `shot` records, per picture, the Environment, the lights and the uniforms of full-screen
+  shaders in effect when it was taken (`shots[].look`), and compares them with the Grading table. A value edited where it
+  reads as the setting while something else wins shows up at once.
+- **One owner of colour.** The `colour-literal` rule with the game's colour function in `colourOwner` keeps colour literals
+  from coming back after a refactor.
+- **Swatches from STYLE.md.** With named ramp steps, `palette` (#332) writes the ramps as code, so the game derives fog and
+  light from them and needs no test that code and STYLE.md agree.
+- **Deciding.** An open style question, such as whether highlight colours keep their hue through the grade, is a `/look`
+  decide-mode choice (#328): both versions rendered, in greyscale too (#333), one picked and logged.
+
+What stays the game's: the decision to put colour in one function. The kit checks that it stays there.
+
+## 8. Commands
+
+- **`palette`** (#332) writes, from the Palette table: one `.gpl` per group (GIMP's format, which Aseprite opens too), a
+  `.hex` per group (Lospec's), and a C# `Palette` class and a GDScript `class_name Palette` script with one nested class per
+  group (`Palette.Area1.Dark`). `-Output` sets the folder. Writing again over unchanged files changes nothing; a file
+  edited by hand is reported, not overwritten.
+- **`shot -Palette <group>`** (#343) checks the pictures against one group plus `UI`, for a scene `art.json` does not map.
+- **`shot -ColorVision achroma`** (#333) adds the greyscale picture.
+
+## 9. Not verified here
+
+Checked in the kit's code but not in Godot or Aseprite themselves, so to confirm when the issue that relies on it is built:
+that texture filtering is not an import setting in Godot 4 (#331); that auto-exposure lives in `CameraAttributes` (#330,
+#342); how colour correction, glow and tonemapping differ between Forward+, Mobile and Compatibility (section 6); and that
+Aseprite opens `.hex` palettes (#332; `.gpl` is the safe format).
+
+## 10. Order
+
+0. This note, agreed.
+1. The STYLE.md tables: the Type table (#334, part one), Palette groups and named steps, and the Grading table, with
+   `Read-StylePaletteRows` (#343). Then `/look`'s decide mode (#328), the two plan gates and the `style` check (#336), and
+   the picture pass with the greyscale view (#333, step one).
+2. The art runner on `art.json` as in section 3: Theme and UI colours with the inventory (#329), fonts (#334, part two),
+   the lineup check (#337), strict from the plan, and the `runner-warnings` trigger with the `skill` rule. The values that
+   win in `shot` (#342).
+3. Import rules (#331, after splitting the pixel-art check) and source PNG checks (#335), on the classes, with `Palette.cs`
+   reading alpha and `tRNS`, and the cache.
+4. Environment and grading in scenes (#330); the `palette` command and the `colour-literal` rule (#332); histograms per
+   group (#338); 3D density, scale and budgets from imported meshes (#339).
