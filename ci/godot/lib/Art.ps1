@@ -17,6 +17,8 @@ $script:ArtRules = [ordered]@{
     'palette'  = 'A colour set in a Theme, a node override, a ColorRect or a StyleBoxFlat that is not in the palette group of the scenes using it (look)'
     'override' = 'A theme colour or font set on one node; put it in the shared Theme, as a type variation if it differs, so every screen changes together (look)'
     'font'     = 'A font that is not in the Type table of docs/STYLE.md, or a font the table names that does not exist (typography)'
+    'import'   = 'A texture imported against its class''s "import" rules in art.json (mipmaps, compress, detect3d, maxSize), or new imports defaulting against the pixel-art rules (asset-pipeline)'
+    'filter'   = 'A node drawing a texture of a class with an "import" "filter" rule, with another texture filter (its own, a parent''s, or the project default) (asset-pipeline)'
     'lineup'   = 'A character or prop scene (art.json classes with "lineup": true) not instanced in the lineup scene, so it was never judged beside the others (look)'
 }
 $script:ArtScanExclude = '^(tests?|addons)/|/(tests?)/'
@@ -81,6 +83,7 @@ function Read-ArtConfig([string]$ProjectDir) {
             $unknown = @($class.Keys | Where-Object { $_ -cnotin $script:ArtClassRules })
             if ($unknown.Count) { $problems.Add("art.json: class '$name' has unknown rule(s) $($unknown -join ', ') (rules: $($script:ArtClassRules -join ', '))") }
             if ($class.Contains('lineup') -and $class['lineup'] -isnot [bool]) { $problems.Add("art.json: classes.$name.lineup is true or false") }
+            if ($class.Contains('import')) { foreach ($p in @(Test-ArtImportRules $name $class['import'])) { $problems.Add($p) } }
             $entry = [ordered]@{ glob = (ConvertTo-ArtPath $class['glob']) }
             foreach ($rule in $class.Keys) { if ($rule -ne 'glob') { $entry[$rule] = $class[$rule] } }
             $config.classes[$name] = $entry
@@ -94,6 +97,38 @@ function Read-ArtConfig([string]$ProjectDir) {
         if ($ref -isnot [System.Collections.IDictionary] -or $ref['scene'] -isnot [string]) { $problems.Add('art.json: "reference" is { "scene": "<path>", "height": <metres> }') } else { $config.reference = $ref }
     }
     return [pscustomobject]@{ Config = $config; Problems = @($problems) }
+}
+
+# A class's "import" rules, checked: mipmaps and detect3d true or false, compress one or more of the modes, maxSize a
+# whole number of pixels, filter nearest or linear.
+function Test-ArtImportRules([string]$Name, $Import) {
+    if ($Import -isnot [System.Collections.IDictionary]) { return @("art.json: classes.$Name.import is an object of rules") }
+    $problems = [System.Collections.Generic.List[string]]::new()
+    foreach ($key in $Import.Keys) {
+        $value = $Import[$key]
+        switch -CaseSensitive ($key) {
+            # null switches a rule off for this class (one "style": "pixel" would give it).
+            { $null -eq $value -and $_ -in 'mipmaps', 'detect3d', 'compress', 'maxSize', 'filter' } { break }
+            'detect3d' { if ($value -ne $false) { $problems.Add("art.json: classes.$Name.import.detect3d is false (a texture used in 3D is not switched to VRAM compression) or null") } }
+            'mipmaps' { if ($value -isnot [bool]) { $problems.Add("art.json: classes.$Name.import.mipmaps is true or false") } }
+            'compress' { if (@($value | Where-Object { "$_" -cnotin $script:TextureCompressModes }).Count -or @($value).Count -eq 0) { $problems.Add("art.json: classes.$Name.import.compress is one or a list of $($script:TextureCompressModes -join ', ')") } }
+            'maxSize' { if (-not ($value -is [int] -or $value -is [long]) -or $value -lt 1) { $problems.Add("art.json: classes.$Name.import.maxSize is a whole number of pixels") } }
+            'filter' { if ($value -cnotin 'nearest', 'linear') { $problems.Add("art.json: classes.$Name.import.filter is nearest or linear") } }
+            default { $problems.Add("art.json: classes.$Name.import has an unknown rule '$key' (rules: mipmaps, compress, detect3d, maxSize, filter)") }
+        }
+    }
+    return @($problems)
+}
+
+# A class's import rules in effect: the pixel-art rules (and Nearest filtering) with "style": "pixel", then its own "import".
+# $null when it has neither.
+function Get-ArtImportRules($Config, [string]$Class) {
+    $own = $Config.classes[$Class].Contains('import') ? $Config.classes[$Class]['import'] : $null
+    if (-not $own -and $Config.style -ne 'pixel') { return $null }
+    $rules = [ordered]@{}
+    if ($Config.style -eq 'pixel') { foreach ($k in $script:PixelArtImportRules.Keys) { $rules[$k] = $script:PixelArtImportRules[$k] }; $rules['filter'] = 'nearest' }
+    if ($own) { foreach ($k in $own.Keys) { if ($null -eq $own[$k]) { $rules.Remove($k) } else { $rules[$k] = $own[$k] } } }
+    return $rules
 }
 
 # A path or glob from art.json as the scans compare it: relative to the project, forward slashes, no res://.
@@ -167,13 +202,14 @@ function Read-ArtResourceFile([string]$FullName, [string]$Path) {
     $entry = [pscustomobject]@{ Path = $Path; Scene = $Path.EndsWith('.tscn'); Uid = $null; Refs = [System.Collections.Generic.List[string]]::new()
         Colours = [System.Collections.Generic.List[object]]::new(); Overrides = [System.Collections.Generic.List[object]]::new()
         Fonts = [System.Collections.Generic.List[object]]::new(); Untyped = [System.Collections.Generic.List[object]]::new()
-        NodeTypes = @{}; Instances = @{}; Base = $null }
+        NodeTypes = @{}; Instances = @{}; Base = $null; Filters = @{}; TopLevel = @{}; ViewportFilters = @{}; SubRefs = @{}
+        Textures = [System.Collections.Generic.List[object]]::new() }
     $ids = @{}
-    $sectionType = ''; $resourceType = ''; $node = ''; $nodePath = $null; $number = 0
+    $sectionType = ''; $resourceType = ''; $node = ''; $nodePath = $null; $number = 0; $subId = $null
     foreach ($line in [System.IO.File]::ReadLines($FullName)) {
         $number++
         if ($line.StartsWith('[')) {
-            $node = ''; $nodePath = $null
+            $node = ''; $nodePath = $null; $subId = $null
             $type = [regex]::Match($line, '\btype="(?<t>[^"]+)"')
             $sectionType = if ($type.Success) { $type.Groups['t'].Value } else { '' }
             if ($line.StartsWith('[gd_resource') -or $line.StartsWith('[gd_scene')) {
@@ -182,6 +218,10 @@ function Read-ArtResourceFile([string]$FullName, [string]$Path) {
                 if ($uid.Success) { $entry.Uid = $uid.Groups['u'].Value }
             }
             elseif ($line.StartsWith('[resource]')) { $sectionType = $resourceType }
+            elseif ($line.StartsWith('[sub_resource ')) {
+                $subId = [regex]::Match($line, '\bid="(?<id>[^"]+)"').Groups['id'].Value
+                $entry.SubRefs[$subId] = [System.Collections.Generic.List[string]]::new()
+            }
             elseif ($line.StartsWith('[node ')) {
                 $node = [regex]::Match($line, '\bname="(?<n>[^"]+)"').Groups['n'].Value
                 $parent = [regex]::Match($line, '\bparent="(?<p>[^"]*)"')
@@ -209,6 +249,26 @@ function Read-ArtResourceFile([string]$FullName, [string]$Path) {
         if ($eq -lt 1) { continue }
         $property = $line.Substring(0, $eq)
         $value = $line.Substring($eq + 3)
+        # What a sub_resource loads (an AtlasTexture's atlas, a SpriteFrames' frames, a TileSet's sources), for the textures
+        # a node draws through it: 'ext:<path>' and 'sub:<id>'.
+        if ($subId) {
+            foreach ($m in [regex]::Matches($value, '(?<kind>Ext|Sub)Resource\("(?<id>[^"]+)"\)')) {
+                if ($m.Groups['kind'].Value -eq 'Sub') { $entry.SubRefs[$subId].Add("sub:$($m.Groups['id'].Value)") }
+                elseif ($ids.ContainsKey($m.Groups['id'].Value)) { $entry.SubRefs[$subId].Add("ext:$($ids[$m.Groups['id'].Value])") }
+            }
+        }
+        if ($null -ne $nodePath) {
+            if ($property -eq 'texture_filter' -and $value -match '^\d+$') { $entry.Filters[$nodePath] = [int]$value }
+            if ($property -eq 'top_level' -and $value -eq 'true') { $entry.TopLevel[$nodePath] = $true }
+            if ($property -eq 'canvas_item_default_texture_filter' -and $value -match '^\d+$') { $entry.ViewportFilters[$nodePath] = [int]$value }
+            # The properties a node draws a texture through: Sprite2D, TextureRect and NinePatchRect texture, TextureButton
+            # and TextureProgressBar texture_*, AnimatedSprite2D sprite_frames, TileMapLayer tile_set.
+            if ($property -match '^(texture|texture_(normal|pressed|hover|disabled|focused|under|over|progress)|sprite_frames|tile_set)$') {
+                $m = [regex]::Match($value, '^(?<kind>Ext|Sub)Resource\("(?<id>[^"]+)"\)$')
+                $ref = if (-not $m.Success) { $null } elseif ($m.Groups['kind'].Value -eq 'Sub') { "sub:$($m.Groups['id'].Value)" } elseif ($ids.ContainsKey($m.Groups['id'].Value)) { "ext:$($ids[$m.Groups['id'].Value])" } else { $null }
+                if ($ref) { $entry.Textures.Add([pscustomobject]@{ Node = $node; NodePath = $nodePath; Ref = $ref; Property = $property; Line = $number }) }
+            }
+        }
         if ($property -like 'theme_override_colors/*' -or $property -like 'theme_override_fonts/*') {
             $entry.Overrides.Add([pscustomobject]@{ Node = $node; Property = $property; Line = $number })
         }
@@ -420,6 +480,8 @@ function Get-ArtFindings($Info, $Config) {
         }
     }
 
+    if (& $checkOn 'imports') { foreach ($f in @(Get-ArtImportFindings $projectDir $Config $files $projectGodot)) { & $add $f.Rule $f.File $f.Line $f.Message } }
+
     $lineupClasses = @($Config.classes.Keys | Where-Object { $Config.classes[$_].Contains('lineup') -and $Config.classes[$_]['lineup'] -eq $true })
     if ((& $checkOn 'lineup') -and $lineupClasses.Count) {
         if (-not $Config.lineup) {
@@ -454,6 +516,141 @@ function Get-ArtFindings($Info, $Config) {
         }
     }
     return [pscustomobject]@{ Findings = @($findings); Notes = @($notes); Inventory = @(Get-ArtColourInventory $files) }
+}
+
+# The images a node's texture property reaches: an image itself, or through a resource file or a sub_resource (a SpriteFrames,
+# a TileSet and its atlas sources, an AtlasTexture), to a few levels.
+function Resolve-ArtTextureImages($ByPath, $File, [string]$Ref, [int]$Depth) {
+    if ($Depth -gt 6 -or $null -eq $File) { return @() }
+    if ($Ref.StartsWith('sub:')) {
+        $id = $Ref.Substring(4)
+        if (-not $File.SubRefs.ContainsKey($id)) { return @() }
+        return @(foreach ($inner in $File.SubRefs[$id]) { Resolve-ArtTextureImages $ByPath $File $inner ($Depth + 1) })
+    }
+    $path = $Ref.Substring(4)
+    if ($path -match '\.(png|webp|jpe?g|svg|tga|bmp)$') { return @($path) }
+    if (-not $ByPath.ContainsKey($path)) { return @() }
+    $resource = $ByPath[$path]
+    return @(foreach ($inner in $resource.Refs) { Resolve-ArtTextureImages $ByPath $resource "ext:$inner" ($Depth + 1) })
+}
+
+# The texture filter a node draws with, as Godot works it out, and where it comes from: its own texture_filter, else its
+# parent's, up through CanvasItems only (a CanvasLayer, a plain Node or top_level ends the chain at the viewport's default:
+# a SubViewport's canvas_item_default_texture_filter, else the project's), across the scenes that instance this one (each
+# gives its own answer) and the scene an inherited scene is based on. Sprite3D and AnimatedSprite3D use their own numbers
+# (0 nearest, 1 linear, 2 nearest with mipmaps, 3 linear with mipmaps, the default) and inherit nothing.
+function Get-ArtFilterSources($Context, $File, [string]$NodePath, [int]$Depth) {
+    $canvasName = { param([int]$Value) if ($Value -in 1, 3, 5) { 'nearest' } else { 'linear' } }
+    $viewportName = { param([int]$Value) if ($Value -in 0, 3) { 'nearest' } else { 'linear' } }
+    $type = Get-ArtNodeType $Context.ByPath $File $NodePath 0
+    if ($type -match '3D$') {
+        $value = if ($File.Filters.ContainsKey($NodePath)) { $File.Filters[$NodePath] } else { 3 }
+        return @([pscustomobject]@{ Name = $(if ($value -in 0, 2) { 'nearest' } else { 'linear' }); From = "$type texture_filter $value" })
+    }
+    $viewportDefault = {
+        param($At)
+        $up = $At
+        while ($up -ne '.') {
+            $cut = $up.LastIndexOf('/'); $up = if ($cut -lt 0) { '.' } else { $up.Substring(0, $cut) }
+            if ((Get-ArtNodeType $Context.ByPath $File $up 0) -eq 'SubViewport') {
+                $v = if ($File.ViewportFilters.ContainsKey($up)) { $File.ViewportFilters[$up] } else { 1 }
+                return [pscustomobject]@{ Name = (& $viewportName $v); From = "the SubViewport $up" }
+            }
+        }
+        [pscustomobject]@{ Name = $Context.ProjectName; From = 'the project default (rendering/textures/canvas_textures/default_texture_filter)' }
+    }
+    $base = if ($File.Base -and $Context.ByPath.ContainsKey($File.Base)) { $Context.ByPath[$File.Base] } else { $null }
+    $node = $NodePath
+    while ($true) {
+        $nodeType = Get-ArtNodeType $Context.ByPath $File $node 0
+        if ($node -ne $NodePath -and $nodeType -match '^(Node|CanvasLayer|ParallaxBackground|SubViewport|Viewport|Window)$|3D$') { return @(& $viewportDefault $node) }
+        if ($File.Filters.ContainsKey($node) -and $File.Filters[$node] -ne 0) {
+            return @([pscustomobject]@{ Name = (& $canvasName $File.Filters[$node]); From = "texture_filter on $(if ($node -eq '.') { "the root of res://$($File.Path)" } else { "$node in res://$($File.Path)" })" })
+        }
+        if ($base -and $base.Filters.ContainsKey($node) -and $base.Filters[$node] -ne 0) {
+            return @([pscustomobject]@{ Name = (& $canvasName $base.Filters[$node]); From = "texture_filter on $node in res://$($base.Path)" })
+        }
+        if ($File.TopLevel.ContainsKey($node)) { return @(& $viewportDefault $node) }
+        if ($node -eq '.') {
+            if ($Depth -lt 6 -and $Context.InstancedBy.ContainsKey($File.Path)) {
+                return @(foreach ($parent in $Context.InstancedBy[$File.Path]) { Get-ArtFilterSources $Context $parent.File $parent.NodePath ($Depth + 1) })
+            }
+            return @(& $viewportDefault $node)
+        }
+        $cut = $node.LastIndexOf('/')
+        $node = if ($cut -lt 0) { '.' } else { $node.Substring(0, $cut) }
+    }
+}
+
+# The import rules of each class (#331): the .import files of its images, the texture filter of the nodes that draw them, and,
+# with "style": "pixel", the defaults new imports get ([importer_defaults] in project.godot). Rule, File, Line, Message each.
+function Get-ArtImportFindings([string]$ProjectDir, $Config, $Files, [string]$ProjectGodot) {
+    $found = [System.Collections.Generic.List[object]]::new()
+    $classes = @($Config.classes.Keys | Where-Object { $null -ne (Get-ArtImportRules $Config $_) })
+    if ($classes.Count -eq 0) { return @() }
+    # One walk of the project for every image format Godot imports as a texture.
+    $extensions = [System.Collections.Generic.HashSet[string]]::new([string[]]@('.png', '.webp', '.jpg', '.jpeg', '.svg', '.tga', '.bmp'), [StringComparer]::OrdinalIgnoreCase)
+    $images = @(foreach ($file in @(Find-ProjectFiles -Root $ProjectDir -Filter '*')) {
+        if (-not $extensions.Contains($file.Extension)) { continue }
+        $path = [System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName) -replace '\\', '/'
+        if ($path -notmatch $script:ArtScanExclude) { $path }
+    })
+    $classOf = @{}
+    foreach ($class in $classes) {
+        $rules = Get-ArtImportRules $Config $class
+        $regex = [regex]::new((ConvertTo-AssetPathRegex $Config.classes[$class].glob), 'IgnoreCase')
+        $mine = @($images | Where-Object { $regex.IsMatch($_) -and -not $classOf.ContainsKey($_) })
+        foreach ($image in $mine) { $classOf[$image] = $class }
+        foreach ($p in (Get-TextureImportProblems $ProjectDir $mine $rules)) {
+            $found.Add([pscustomobject]@{ Rule = 'import'; File = $p.file; Line = 0; Message = "class $class`: $($p.message) (re-import with the class's settings, or set them in an import preset)" })
+        }
+    }
+    # Filtering is not an import setting in Godot 4: each node that draws a texture of a class with a filter rule, with the
+    # filter it inherits (Get-ArtFilterSources).
+    $byPath = @{}
+    foreach ($file in $Files) { $byPath[$file.Path] = $file }
+    $instancedBy = @{}
+    foreach ($file in $Files) {
+        foreach ($at in $file.Instances.Keys) {
+            if ($at -eq '.') { continue }
+            $child = $file.Instances[$at]
+            if (-not $instancedBy.ContainsKey($child)) { $instancedBy[$child] = [System.Collections.Generic.List[object]]::new() }
+            $instancedBy[$child].Add([pscustomobject]@{ File = $file; NodePath = $at })
+        }
+    }
+    $projectFilter = if ($ProjectGodot -match '(?m)^textures/canvas_textures/default_texture_filter=(?<f>\d+)') { [int]$Matches.f } else { 1 }
+    $context = [pscustomobject]@{ ByPath = $byPath; InstancedBy = $instancedBy; ProjectName = $(if ($projectFilter -in 0, 3) { 'nearest' } else { 'linear' }) }
+    foreach ($file in $Files) {
+        foreach ($t in $file.Textures) {
+            $wanted = [ordered]@{}
+            foreach ($image in @(Resolve-ArtTextureImages $byPath $file $t.Ref 0)) {
+                if (-not $classOf.ContainsKey($image)) { continue }
+                $want = (Get-ArtImportRules $Config $classOf[$image])['filter']
+                if ($want -and -not $wanted.Contains($want)) { $wanted[$want] = "res://$image (class $($classOf[$image]))" }
+            }
+            if ($wanted.Count -eq 0) { continue }
+            foreach ($source in @(Get-ArtFilterSources $context $file $t.NodePath 0)) {
+                foreach ($want in $wanted.Keys) {
+                    if ($source.Name -eq $want) { continue }
+                    $found.Add([pscustomobject]@{ Rule = 'filter'; File = $file.Path; Line = $t.Line; Message = "$($t.Node) draws $($wanted[$want]) through $($t.Property) with $($source.Name) filtering from $($source.From); the class wants $want" })
+                }
+            }
+        }
+    }
+    # New imports: Godot's defaults (lossless, no mipmaps, Detect 3D to VRAM) changed by [importer_defaults] texture={...}.
+    if ($Config.style -eq 'pixel') {
+        $defaults = @{ 'compress/mode' = '0'; 'mipmaps/generate' = 'false'; 'detect_3d/compress_to' = '1' }
+        $block = [regex]::Match($ProjectGodot, '(?ms)^\[importer_defaults\].*?^texture=\{(?<d>.*?)^\}')
+        if ($block.Success) { foreach ($m in [regex]::Matches($block.Groups['d'].Value, '"(?<k>[^"]+)":\s*(?<v>[^,\r\n]+)')) { $defaults[$m.Groups['k'].Value] = $m.Groups['v'].Value.Trim() } }
+        $wrong = @()
+        if ($defaults['mipmaps/generate'] -ne 'false') { $wrong += 'mipmaps/generate' }
+        if ($defaults['compress/mode'] -notin '0', '3') { $wrong += "compress/mode $($defaults['compress/mode'])" }
+        if ($defaults['detect_3d/compress_to'] -ne '0') { $wrong += 'detect_3d/compress_to (Godot''s default turns a texture used in 3D into VRAM compression)' }
+        if ($wrong.Count) {
+            $found.Add([pscustomobject]@{ Rule = 'import'; File = 'project.godot'; Line = 0; Message = "new texture imports default to $($wrong -join ', '): set the Texture importer's defaults (Import dock > Preset > Set as Default for Texture) to the pixel-art settings" })
+        }
+    }
+    return @($found)
 }
 
 # Runner: one JUnit case per rule (failed only after the art lock, for a rule that found something), findings.json and

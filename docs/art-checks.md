@@ -156,7 +156,19 @@ STYLE.md, which turns on the checks the tables allow, and `doctor` says once whe
   calls both for the whole project, as today; the art runner calls the second per class, with the pixel defaults when
   `"style": "pixel"`.
 - **Filtering.** In Godot 4 texture filtering is set in `project.godot` and on each node (`texture_filter`), not in
-  `.import` files, so a class's filter rule reads scenes.
+  `.import` files, so a class's filter rule reads scenes. The nodes it sees draw through `texture` (Sprite2D, TextureRect,
+  NinePatchRect, Sprite3D), `texture_normal` and the other TextureButton and TextureProgressBar textures,
+  `sprite_frames` (AnimatedSprite2D) and `tile_set` (TileMapLayer), directly or through a resource or sub-resource. The
+  filter is worked out as Godot does: the node's own, else its parent's through CanvasItems only (a CanvasLayer, a plain
+  Node or `top_level` ends the chain at the viewport's default: a SubViewport's, else the project's), across every scene
+  that instances this one, each giving its own answer. Sprite3D uses its own numbering and inherits nothing. A
+  StyleBoxTexture in a Theme is not followed.
+- **Import rules** (#331). A class's `"import"` takes `mipmaps` (true or false), `detect3d` (false: a texture used in 3D
+  is not switched to VRAM compression), `compress` (one or a list of `lossless`, `lossy`, `vram`, `vram-uncompressed`,
+  `basis`), `maxSize` (the imported size in pixels: a PNG's own size, capped by `process/size_limit`; other formats only
+  through the limit) and `filter` (`nearest` or `linear`); `null` takes a rule away. It judges `.png`, `.webp`, `.jpg`,
+  `.jpeg`, `.svg`, `.tga` and `.bmp` files. `"style": "pixel"` gives every class doctor's pixel-art rules and `nearest`,
+  which its own `"import"` can change or take away, and checks `[importer_defaults]` in `project.godot`.
 - **Speed.** The art runner runs with every `test`. Reading scenes is fast; decoding hundreds of PNGs (#335) is not.
   Results are cached per file (path, size, modification time) under `.godot/`. A fresh CI checkout starts with no cache, so
   the cost is measured both ways, cold and warm, on a benchmark game before the runner is on by default.

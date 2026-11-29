@@ -84,6 +84,68 @@ try {
     $byRunner = Get-LastRunnerRuns $history
     Assert-True ($byRunner['test:art'].runnerWarnings.art -eq 3 -and @($byRunner['test:gut'].runnerWarnings.PSObject.Properties).Count -eq 0) 'the art runner''s newest full run is kept apart from later runs of other runners'
 
+    # Import rules per class (#331): pixel style fills in doctor's pixel-art rules and Nearest filtering; a class's own
+    # "import" adds to them. The .import files, the nodes' texture_filter (their own, a parent's, the project's) and the
+    # defaults of new imports.
+    $imports = Join-Path $temp 'imports'
+    foreach ($dir in 'sprites', 'ui') { New-Item -ItemType Directory -Force (Join-Path $imports $dir) | Out-Null }
+    Set-Content -LiteralPath (Join-Path $imports 'project.godot') -Value @('config_version=5', '', '[importer_defaults]', '', 'texture={', '"compress/mode": 0,', '"mipmaps/generate": false', '}', '', '[rendering]', '', 'textures/canvas_textures/default_texture_filter=0')
+    Set-Content -LiteralPath (Join-Path $imports 'art.json') -Value '{ "style": "pixel", "classes": { "sprites": { "glob": "sprites/**" }, "ui": { "glob": "ui/**", "import": { "maxSize": 64, "filter": "linear" } } } }'
+    function New-PngHeader([string]$Path, [int]$Size) {
+        $bytes = [byte[]]@(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, $Size, 0, 0, 0, $Size, 8, 6, 0, 0, 0)
+        [System.IO.File]::WriteAllBytes($Path, $bytes)
+    }
+    function Set-Import([string]$Path, [int]$Mode, [string]$Mipmaps, [int]$Detect, [int]$Limit) {
+        Set-Content -LiteralPath "$Path.import" -Value @('[remap]', '', 'importer="texture"', 'type="CompressedTexture2D"', '', '[params]', '',
+            "compress/mode=$Mode", "mipmaps/generate=$Mipmaps", "process/size_limit=$Limit", "detect_3d/compress_to=$Detect")
+    }
+    foreach ($image in @(@('sprites/hero.png', 0, 'true', 0, 0, 128), @('sprites/ok.png', 0, 'false', 0, 0, 128), @('sprites/tile.png', 2, 'false', 1, 0, 128), @('ui/big.png', 0, 'false', 0, 0, 128),
+        @('ui/small.png', 0, 'false', 0, 32, 128), @('ui/icon.png', 0, 'false', 0, 2048, 32), @('sprites/run.png', 0, 'false', 0, 0, 128), @('sprites/button.png', 0, 'false', 0, 0, 128))) {
+        New-PngHeader (Join-Path $imports $image[0]) $image[5]
+        Set-Import (Join-Path $imports $image[0]) $image[1] $image[2] $image[3] $image[4]
+    }
+    # A SpriteFrames resource, a scene instanced under a linear parent, and one under a CanvasLayer (which ends inheritance).
+    Set-Content -LiteralPath (Join-Path $imports 'sprites/run.tres') -Value @('[gd_resource type="SpriteFrames" load_steps=2 format=3]', '', '[ext_resource type="Texture2D" path="res://sprites/run.png" id="1_run"]', '',
+        '[resource]', 'animations = [{ "frames": [{ "duration": 1.0, "texture": ExtResource("1_run") }], "loop": true, "name": &"run", "speed": 5.0 }]')
+    Set-Content -LiteralPath (Join-Path $imports 'hud.tscn') -Value @('[gd_scene load_steps=2 format=3]', '', '[ext_resource type="Texture2D" path="res://sprites/button.png" id="1_button"]', '',
+        '[node name="Hud" type="Control"]', '', '[node name="Pause" type="TextureButton" parent="."]', 'texture_normal = ExtResource("1_button")')
+    Set-Content -LiteralPath (Join-Path $imports 'main.tscn') -Value @('[gd_scene load_steps=4 format=3]', '', '[ext_resource type="PackedScene" path="res://hud.tscn" id="1_hud"]', '[ext_resource type="SpriteFrames" path="res://sprites/run.tres" id="2_run"]', '[ext_resource type="Texture2D" path="res://sprites/ok.png" id="3_ok"]', '',
+        '[node name="Main" type="Control"]', 'texture_filter = 2', '',
+        '[node name="Hud" parent="." instance=ExtResource("1_hud")]', '',
+        '[node name="Runner" type="AnimatedSprite2D" parent="."]', 'sprite_frames = ExtResource("2_run")', '',
+        '[node name="Layer" type="CanvasLayer" parent="."]', '',
+        '[node name="Crisp" type="Sprite2D" parent="Layer"]', 'texture = ExtResource("3_ok")', '',
+        '[node name="Billboard" type="Sprite3D" parent="."]', 'texture = ExtResource("3_ok")')
+    Set-Content -LiteralPath (Join-Path $imports 'level.tscn') -Value @('[gd_scene load_steps=4 format=3]', '',
+        '[ext_resource type="Texture2D" path="res://sprites/hero.png" id="1_hero"]', '[ext_resource type="Texture2D" path="res://sprites/ok.png" id="2_ok"]', '[ext_resource type="Texture2D" path="res://ui/big.png" id="3_big"]', '',
+        '[node name="Level" type="Node2D"]', '',
+        '[node name="Hero" type="Sprite2D" parent="."]', 'texture = ExtResource("1_hero")', '',
+        '[node name="Blurry" type="Sprite2D" parent="."]', 'texture_filter = 2', 'texture = ExtResource("2_ok")', '',
+        '[node name="Panel" type="Control" parent="."]', 'texture_filter = 1', '',
+        '[node name="Icon" type="TextureRect" parent="Panel"]', 'texture = ExtResource("3_big")')
+    $importResult = Get-ArtFindings ([pscustomobject]@{ ProjectDir = $imports }) (Read-ArtConfig $imports).Config
+    $importMessages = @($importResult.Findings | Where-Object Rule -eq 'import' | ForEach-Object { "$($_.File) $($_.Message)" })
+    Assert-True (@($importMessages | Where-Object { $_ -match '^res://sprites/hero\.png class sprites: mipmaps/generate is true' }).Count -eq 1) "pixel style: a sprite with mipmaps ($($importMessages -join ' | '))"
+    Assert-True (@($importMessages | Where-Object { $_ -match '^res://sprites/tile\.png class sprites: (compress/mode is vram|detect_3d/compress_to is on)' }).Count -eq 2) 'pixel style: VRAM compression and Detect 3D'
+    Assert-True (@($importMessages | Where-Object { $_ -match '^res://ui/big\.png class ui: the image is 128x128 with no process/size_limit, so it imports at 128 px; the class allows 64' }).Count -eq 1 -and @($importMessages | Where-Object { $_ -match 'small\.png|icon\.png|ok\.png' }).Count -eq 0) "maxSize: an image over it without a size limit; one capped at 32, and a 32 px icon with a limit of 2048, pass ($($importMessages -join ' | '))"
+    Assert-True (@($importMessages | Where-Object { $_ -match '^res://project\.godot new texture imports default to detect_3d/compress_to' }).Count -eq 1) 'pixel style: new imports would still get Detect 3D'
+    $filters = @($importResult.Findings | Where-Object Rule -eq 'filter' | ForEach-Object { "$($_.Line) $($_.Message)" })
+    $filterText = $filters -join ' | '
+    Assert-True (@($filters | Where-Object { $_ -match '^14 Blurry draws res://sprites/ok\.png \(class sprites\) through texture with linear filtering from texture_filter on Blurry in res://level\.tscn; the class wants nearest$' }).Count -eq 1 -and @($filters | Where-Object { $_ -match '^20 Icon draws res://ui/big\.png \(class ui\) through texture with nearest filtering from texture_filter on Panel in res://level\.tscn; the class wants linear$' }).Count -eq 1 -and $filterText -notmatch 'Hero ') "filter: a node's own, and a parent's, against the class; the hero inherits the project's Nearest ($filterText)"
+    Assert-True (@($filters | Where-Object { $_ -match '^8 Pause draws res://sprites/button\.png .* through texture_normal with linear filtering from texture_filter on the root of res://main\.tscn' }).Count -eq 1) 'filter: a TextureButton in an instanced scene inherits the linear filter of the scene that instances it'
+    Assert-True (@($filters | Where-Object { $_ -match '^13 Runner draws res://sprites/run\.png .* through sprite_frames with linear' }).Count -eq 1) 'filter: an AnimatedSprite2D draws its SpriteFrames'' images'
+    Assert-True (@($filters | Where-Object { $_ -match 'Crisp' }).Count -eq 0) 'filter: a CanvasLayer ends inheritance, so the sprite under it gets the project''s Nearest'
+    Assert-True (@($filters | Where-Object { $_ -match '^21 Billboard .* with linear filtering from Sprite3D texture_filter 3' }).Count -eq 1) 'filter: a Sprite3D reads its own numbers (linear with mipmaps by default)'
+    Assert-True ($filters.Count -eq 5) "five filter findings ($($filters.Count))"
+    # null takes a rule "style": "pixel" gives back off, for one class.
+    Set-Content -LiteralPath (Join-Path $imports 'art.json') -Value '{ "style": "pixel", "classes": { "sprites": { "glob": "sprites/**", "import": { "mipmaps": null, "compress": null, "detect3d": null } } } }'
+    Assert-True (@((Get-ArtFindings ([pscustomobject]@{ ProjectDir = $imports }) (Read-ArtConfig $imports).Config).Findings | Where-Object { $_.Rule -eq 'import' -and $_.File -match 'sprites/' }).Count -eq 0) 'null switches the pixel-art import rules off for one class'
+    Set-Content -LiteralPath (Join-Path $imports 'art.json') -Value '{ "classes": { "x": { "glob": "x/**", "import": { "mipmap": false, "compress": "jpeg", "maxSize": 0, "filter": "smooth" } } } }'
+    $importProblems = @((Read-ArtConfig $imports).Problems)
+    Assert-True ($importProblems.Count -eq 4) "a wrong import rule is named: unknown key, compress mode, size, filter ($($importProblems -join ' | '))"
+    Set-Content -LiteralPath (Join-Path $imports 'art.json') -Value '{ "classes": { "x": { "glob": "x/**", "import": { "detect3d": true } } } }'
+    Assert-True (@((Read-ArtConfig $imports).Problems).Count -eq 1) 'detect3d true is refused: it would check nothing'
+
     # Checks turned off, and a missing STYLE.md: notes, not findings.
     $off = Read-ArtConfig $project
     $off.Config.checks['colours'] = $false; $off.Config.checks['fonts'] = $false; $off.Config.checks['lineup'] = $false
