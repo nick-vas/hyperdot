@@ -125,6 +125,17 @@ Record a scene as a short MP4 and GIF, for a post, a trailer or the weekly marke
 Godot's Movie Maker plays the scene at a fixed 30 fps, so every machine records the same clip; ffmpeg makes an H.264 MP4 and a
 480-wide GIF in clips/. Needs a display (Xvfb on Linux) and ffmpeg; -Seconds is 1 to 30.
 
+### palette
+Write the Palette table of docs/STYLE.md as palette files for art tools and as code.
+
+    hyperdot.ps1 palette -Json [-Output style/palette]
+
+One .gpl (GIMP, Aseprite) and one .hex (Lospec) per palette group, palette.gd (class_name Palette, one inner class per
+group, a constant per colour: Palette.Area1.DARK) and, in a C# project, Palette.cs (Palette.Area1.Dark). A group named
+like a Godot class or one of the game's (Sky, Enemy) becomes SkyColours. Unchanged files are left as they are; a file
+edited by hand since the kit wrote it is reported, not overwritten; the files of a group that left the table are removed.
+-Output is relative to the current folder; the default is style/palette in the project. No Godot needed.
+
 ### soak
 Run one headless server and several headless clients together; fails on crashes, errors and memory leaks.
 

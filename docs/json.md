@@ -76,7 +76,7 @@ Branch on `error.code`; `message` can change.
 | `shot-size` | `shot -Resolution <WxH> -RequireResolution`: a picture is not that size (the stretch aspect keep renders at the base size) | `shots[].requested`, `shots[].sizeMatches` |
 | `shot-text` | `shot -Locale`/`-Pseudo` found text that is cut off, off screen or missing glyphs | `shots[].text` |
 | `shot-off-palette` | `shot -MaxOffPalettePercent <n>`: more than n% of a picture is in colours off the palette in `docs/STYLE.md` | `shots[].palette` |
-| `no-palette` | `shot -MaxOffPalettePercent` or `-Palette`: the project has no `docs/STYLE.md`, or its `## Palette` table has no `#RRGGBB` colours; checked before Godot starts | `palette.problem` |
+| `no-palette` | `shot -MaxOffPalettePercent` or `-Palette`, or `palette`: the project has no `docs/STYLE.md`, or its `## Palette` table has no `#RRGGBB` colours; checked before Godot starts | `palette.problem` |
 | `no-display` | `bench` (without `-Headless`), `shot`, `audio -Mix` or `clip` on Linux with no display server; start a virtual one (`Xvfb :99 &`, `export DISPLAY=:99`), not `xvfb-run`, which mixes stderr into stdout and breaks `-Json` | - |
 | `no-ffmpeg` | `audio` and `clip` need ffmpeg on the `PATH` | - |
 | `clip-failed` | `clip`: Godot exited non-zero while recording (a scene that does not exist, a crash), or ffmpeg could not encode the recording | `error.message` |
@@ -599,6 +599,13 @@ without it, each folder in `-Results`) and comments on brief `-Id` with what was
 and what was not. Without `-Id`, or with `-DryRun`, the comment goes to the job summary only. An `-Id` that is not a number, or
 `-Do` other than `status` and `clips`, or `-GitHubOutput` with `-Do clips`, is `invalid-arguments`. The result is `promo.clipComment`: `issue`, `posted`, `url`, `recorded[]`
 (`name`, `text`, `mp4`, `gif`, `seconds`), `failed[]` (`name`, `text`, `scene`), `comment`.
+
+**palette** (writes into `-Output`, default `style/palette` in the project; no Godot): `palette` with `source` (the style
+guide), `output`, `groups[]` and `files[]` (`file`, the absolute path; `status`: `written`, `unchanged`, `removed` (a
+group that left the table, its file as the kit wrote it), or `edited`, a file that differs from what the kit last wrote
+there, which is left alone and logged as a warning). Files: `<group>.gpl` and
+`<group>.hex` per group, `palette.gd` and, in a C# project, `Palette.cs`; `.palette-files.json` remembers what the kit
+wrote. A style guide without a palette fails with `no-palette`.
 
 **clip** (records a scene; writes `<name>.mp4`, `<name>.gif`, `<name>.log` and `clip.json` in `-Output`, default `clips`; needs a display
 and ffmpeg): `clip [-Scene res://...] [-Seconds 5] [-Resolution 1280x720] [-GameArgs ...] [-Label <name>]`. Godot's Movie Maker plays the

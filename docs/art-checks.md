@@ -227,8 +227,10 @@ What stays the game's: the decision to put colour in one function. The kit check
 
 - **`palette`** (#332) writes, from the Palette table: one `.gpl` per group (GIMP's format, which Aseprite opens too), a
   `.hex` per group (Lospec's), and a C# `Palette` class and a GDScript `class_name Palette` script with one nested class per
-  group (`Palette.Area1.Dark`). `-Output` sets the folder. Writing again over unchanged files changes nothing; a file
-  edited by hand is reported, not overwritten.
+  group (`Palette.Area1.DARK` in GDScript, whose constants are CONSTANT_CASE; `Palette.Area1.Dark` in C#). A group named
+  like a Godot class (`ci/godot/godot-names.txt`, taken from Godot 4.7.2) or one of the game's own classes gets `Colours`
+  (`SkyColours`). `-Output` sets the folder. Writing again over unchanged files changes nothing; a file edited by hand is
+  reported, not overwritten; a group that left the table has its files removed.
 - **`shot -Palette <group>`** (#343) checks the pictures against one group plus `UI`, for a scene `art.json` does not map.
 - **`shot -ColorVision achroma`** (#333) adds the greyscale picture.
 
