@@ -2,7 +2,8 @@
 
 The research behind `asset-pipeline`, `godot-shaders-vfx` and `animation`, gathered on 2026-10-21 from Godot's
 documentation and its 4.7.2 source, Blender's and Khronos's glTF documentation, Unity's and Unreal's root motion pages, and the
-free libraries' own licence pages.
+free libraries' own licence pages. The planned checks that keep a game's look consistent are designed in
+[art-checks.md](art-checks.md).
 
 Facts marked *tested* were run in Godot 4.7.2 on Linux. Rendering tests used the Compatibility renderer (OpenGL) under a virtual
 display, because this machine has no Vulkan. The Forward+ and Mobile notes come from the documentation and the source.
