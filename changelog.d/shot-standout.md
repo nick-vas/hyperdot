@@ -1,0 +1,1 @@
+Added: in a scene with nodes in the group `hyperdot_foreground` (or `art.json`'s `"foreground"`), `shot` takes the frame again without them and measures how far they stand out from a ring of pixels around them (`shots[].foreground`: median L* and chroma of each, the differences, CIEDE2000), and warns when they are within 10 L* of their surround, so they read by hue alone (#333).

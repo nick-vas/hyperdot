@@ -772,6 +772,99 @@ public static class PaletteCheck
         }
     }
 
+    /// <summary>How far the foreground (the pixels that change when its nodes are hidden) stands out from the ring of pixels
+    /// around it: median CIE L* and chroma of each, their differences, and CIEDE2000 between their mean colours.</summary>
+    public sealed class StandoutResult
+    {
+        public long ForegroundPixels { get; set; }
+        public long SurroundPixels { get; set; }
+        public double ForegroundPercent { get; set; }
+        public double SurroundPercent { get; set; }
+        public double ForegroundLightness { get; set; }
+        public double SurroundLightness { get; set; }
+        public double ForegroundChroma { get; set; }
+        public double SurroundChroma { get; set; }
+        public double LightnessDifference { get; set; }
+        public double ChromaDifference { get; set; }
+        public double DeltaE { get; set; }
+        public int Ring { get; set; }
+    }
+
+    public static class Standout
+    {
+        /// <summary>with: the frame as drawn; without: the same frame with the foreground hidden. A pixel is foreground when
+        /// a channel differs by more than threshold; the surround is the pixels within ring of it (ring 0: 2% of the
+        /// shorter side, at least 3) that are not foreground, read from the frame as drawn.</summary>
+        public static StandoutResult Measure(PngImage with, PngImage without, int threshold, int ring)
+        {
+            if (with.Width != without.Width || with.Height != without.Height) throw new ArgumentException("The two pictures differ in size");
+            int w = with.Width, h = with.Height;
+            if (ring <= 0) ring = Math.Max(3, (int)Math.Round(0.02 * Math.Min(w, h)));
+            var mask = new bool[w * h];
+            byte[] a = with.Rgba, b = without.Rgba;
+            for (int p = 0, i = 0; p < mask.Length; p++, i += 4)
+                mask[p] = Math.Abs(a[i] - b[i]) > threshold || Math.Abs(a[i + 1] - b[i + 1]) > threshold || Math.Abs(a[i + 2] - b[i + 2]) > threshold;
+            // The ring: the mask grown by ring pixels each way (a square, rows then columns, by running counts), less the mask.
+            var rows = new bool[w * h];
+            for (int y = 0; y < h; y++)
+            {
+                int count = 0;
+                for (int x = 0; x < Math.Min(w, ring + 1); x++) if (mask[y * w + x]) count++;
+                for (int x = 0; x < w; x++)
+                {
+                    rows[y * w + x] = count > 0;
+                    int add = x + ring + 1, drop = x - ring;
+                    if (add < w && mask[y * w + add]) count++;
+                    if (drop >= 0 && mask[y * w + drop]) count--;
+                }
+            }
+            var grown = new bool[w * h];
+            for (int x = 0; x < w; x++)
+            {
+                int count = 0;
+                for (int y = 0; y < Math.Min(h, ring + 1); y++) if (rows[y * w + x]) count++;
+                for (int y = 0; y < h; y++)
+                {
+                    grown[y * w + x] = count > 0;
+                    int add = y + ring + 1, drop = y - ring;
+                    if (add < h && rows[add * w + x]) count++;
+                    if (drop >= 0 && rows[drop * w + x]) count--;
+                }
+            }
+            var fgL = new long[101]; var fgC = new long[151]; var srL = new long[101]; var srC = new long[151];
+            double fgSumL = 0, fgSumA = 0, fgSumB = 0, srSumL = 0, srSumA = 0, srSumB = 0;
+            long fg = 0, sr = 0;
+            var cache = new Dictionary<int, Lab>();
+            for (int p = 0, i = 0; p < mask.Length; p++, i += 4)
+            {
+                bool inFg = mask[p], inRing = !inFg && grown[p];
+                if (!inFg && !inRing) continue;
+                int key = (a[i] << 16) | (a[i + 1] << 8) | a[i + 2];
+                Lab lab;
+                if (!cache.TryGetValue(key, out lab)) { lab = ColorMath.FromRgb(key); if (cache.Count < 262144) cache[key] = lab; }
+                double chroma = Math.Sqrt(lab.A * lab.A + lab.B * lab.B);
+                int li = Math.Max(0, Math.Min(100, (int)Math.Floor(lab.L))), ci = Math.Max(0, Math.Min(150, (int)Math.Floor(chroma)));
+                if (inFg) { fg++; fgL[li]++; fgC[ci]++; fgSumL += lab.L; fgSumA += lab.A; fgSumB += lab.B; }
+                else { sr++; srL[li]++; srC[ci]++; srSumL += lab.L; srSumA += lab.A; srSumB += lab.B; }
+            }
+            var result = new StandoutResult { Ring = ring, ForegroundPixels = fg, SurroundPixels = sr, ForegroundPercent = Math.Round(100.0 * fg / mask.Length, 2), SurroundPercent = Math.Round(100.0 * sr / mask.Length, 2) };
+            if (fg == 0 || sr == 0) return result;
+            result.ForegroundLightness = Median(fgL, fg); result.SurroundLightness = Median(srL, sr);
+            result.ForegroundChroma = Median(fgC, fg); result.SurroundChroma = Median(srC, sr);
+            result.LightnessDifference = result.ForegroundLightness - result.SurroundLightness;
+            result.ChromaDifference = result.ForegroundChroma - result.SurroundChroma;
+            result.DeltaE = Math.Round(ColorMath.DeltaE2000(new Lab(fgSumL / fg, fgSumA / fg, fgSumB / fg), new Lab(srSumL / sr, srSumA / sr, srSumB / sr)), 1);
+            return result;
+        }
+
+        static double Median(long[] counts, long total)
+        {
+            long target = (total + 1) / 2, seen = 0;
+            for (int v = 0; v < counts.Length; v++) { seen += counts[v]; if (seen >= target) return v; }
+            return counts.Length - 1;
+        }
+    }
+
     /// <summary>One colour of a source image that is not on the palette.</summary>
     public sealed class SpriteColour
     {

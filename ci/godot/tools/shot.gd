@@ -11,6 +11,9 @@
 # Every picture also gets <name>.look.json: the look values in effect when it was taken (the Environment that wins, the camera
 # attributes, the visible lights, CanvasModulate, and the uniforms of shaders on Controls covering the screen), which
 # `shot` compares with the Grading table of docs/STYLE.md. Prints "@@shot look <png>|<look json>".
+# With --shot-foreground=<group> (art.json "foreground", default hyperdot_foreground) and nodes in that group, the frame is
+# taken twice more, with and without what they draw (<name>.standout.png, <name>.background.png), so `shot` can measure
+# how far they stand out from what surrounds them.
 extends SceneTree
 
 # A pixel counts as changed when a colour channel moves by more than this (0..1); small enough for a recoloured label,
@@ -109,6 +112,8 @@ func _initialize() -> void:
 						_compare(scene_path, image, baseline_file, file.get_basename() + ".compare.png")
 					_save_look(file)
 					_check_text(scene)
+					if pass_name == "":
+						await _save_background(scene_path, file, str(_options.get("foreground", "hyperdot_foreground")))
 					if not kinds.is_empty():
 						await _save_color_vision(scene_path, image, file, kinds)
 				else:
@@ -225,6 +230,70 @@ func _save_color_vision(scene_path: String, image: Image, file: String, kinds: P
 		else:
 			print("@@shot vision %s|%s|%s" % [scene_path, out, kinds[i]])
 		views[i].queue_free()
+
+
+# With nodes in the foreground group (the characters, pickups: what must read against the level), two more frames, taken
+# back to back with the tree paused and temporal antialiasing and upscaling off (their jitter and history would change
+# every edge between frames): <name>.standout.png as drawn and <name>.background.png with the group's drawing hidden. The
+# kit compares the two to find the foreground's pixels and the ring around them. Only what the group draws is hidden: each
+# CanvasItem's own drawing (self_modulate, so lights, occluders and a container's layout stay as they are) and each
+# GeometryInstance3D (transparency 1, so a light it carries keeps shining; its shadow goes with it). Prints
+# "@@shot foreground <png>|<standout png>|<background png>|<group>|<drawn nodes>", or "@@shot foreground-empty <png>|<group>"
+# when the group draws nothing visible.
+func _save_background(scene_path: String, file: String, group: String) -> void:
+	var members := get_nodes_in_group(group)
+	if members.is_empty():
+		return
+	var drawn := []
+	for member in members:
+		for node in [member] + member.find_children("*", "", true, false):
+			if node is Light2D or node is LightOccluder2D:
+				continue
+			if node is CanvasItem and (node as CanvasItem).is_visible_in_tree() and not drawn.has(node):
+				drawn.append(node)
+			elif node is GeometryInstance3D and (node as GeometryInstance3D).is_visible_in_tree() and not drawn.has(node):
+				drawn.append(node)
+	if drawn.is_empty():
+		print("@@shot foreground-empty %s|%s" % [file, group])
+		return
+	var was_paused := paused
+	var taa := root.use_taa
+	var scaling := root.scaling_3d_mode
+	paused = true
+	root.use_taa = false
+	root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	await process_frame
+	await RenderingServer.frame_post_draw
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var with_group := root.get_texture().get_image()
+	var saved := []
+	for node in drawn:
+		if node is CanvasItem:
+			saved.append((node as CanvasItem).self_modulate)
+			(node as CanvasItem).self_modulate = Color((node as CanvasItem).self_modulate, 0.0)
+		else:
+			saved.append((node as GeometryInstance3D).transparency)
+			(node as GeometryInstance3D).transparency = 1.0
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var without_group := root.get_texture().get_image()
+	for i in drawn.size():
+		if not is_instance_valid(drawn[i]):
+			continue
+		if drawn[i] is CanvasItem:
+			(drawn[i] as CanvasItem).self_modulate = saved[i]
+		else:
+			(drawn[i] as GeometryInstance3D).transparency = saved[i]
+	root.use_taa = taa
+	root.scaling_3d_mode = scaling
+	paused = was_paused
+	var with_file := file.get_basename() + ".standout.png"
+	var out := file.get_basename() + ".background.png"
+	if with_group == null or without_group == null or with_group.save_png(with_file) != OK or without_group.save_png(out) != OK:
+		print("@@shot error %s: the pictures with and without the %s group could not be saved" % [scene_path, group])
+		return
+	print("@@shot foreground %s|%s|%s|%s|%d" % [file, with_file, out, group, drawn.size()])
 
 
 # The values that decide the look of this frame, whoever set them: a value a scene sets and a script or a grade preset

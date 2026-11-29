@@ -401,6 +401,18 @@ pictures in other locales are left out): `group` (`null` for none), `screens`, a
 screens): `scene`, `file`, `score` (the summed distance from the group's medians of L* and chroma and their spreads,
 p75 - p25) and `differences` (`lightness`, `lightnessSpread`, `chroma`, `chromaSpread`, each `screen` and `group`).
 Data for the verifier; it never fails the run.
+A shot of a scene whose foreground group (`art.json`'s `"foreground"`, default `hyperdot_foreground`: the characters,
+pickups, what must read against the level) draws something also has `foreground` (#333; the project's own locale only).
+Two more frames are taken back to back with the tree paused and temporal antialiasing and upscaling off: with and
+without what the group draws (each CanvasItem's own drawing and each GeometryInstance3D; lights and occluders keep
+shining, a 3D shadow goes with its mesh). The pixels that change are the foreground. `group`, `nodes` (drawing nodes
+hidden), `standout` and `background` (`<name>.standout.png`, `<name>.background.png`), `foregroundPixels`,
+`foregroundPercent`, `surroundPixels`, `surroundPercent` (the ring of `ring` pixels around it, 2% of the shorter side, at
+least 3), `lightness` and `chroma` (each `foreground`, `surround`, their medians in whole units of CIE L* and C*ab,
+rounded down, and `difference`; all `null` when there is no foreground or no surround), `deltaE` (CIEDE2000 between their
+mean colours) and `readsByHueAlone` (within 10 L* of its surround: it sinks in greyscale; also a warning in the log).
+What moves while paused (shaders using `TIME`, nodes that process always) and glow around the group count as
+foreground; a game that reacts to pausing may show it in these frames.
 Every shot also has `look` ([art-checks.md](art-checks.md) section 7): `file` (`<name>.look.json`, the values in effect
 when the picture was taken: the Environment that won, from the camera, a WorldEnvironment or, for a 3D view, the project
 default; the camera attributes; the visible lights; CanvasModulate; the uniforms of shaders on Controls covering the

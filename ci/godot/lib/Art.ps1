@@ -10,7 +10,7 @@
 # "strict": true) they fail the run. Every scan skips addons/ and tests/. Besides findings.json it writes
 # art-inventory.json: every colour the scenes and resources set, with the files and lines that set it.
 
-$script:ArtKeys = 'style', 'tolerance', 'groups', 'classes', 'lineup', 'reference', 'checks', 'exceptions', 'strict'
+$script:ArtKeys = 'style', 'tolerance', 'groups', 'classes', 'lineup', 'reference', 'checks', 'exceptions', 'strict', 'foreground'
 $script:ArtChecks = 'colours', 'fonts', 'lineup', 'imports', 'sources', 'environment', 'budgets'
 $script:ArtClassRules = 'glob', 'lineup', 'grid', 'palette', 'import', 'texelDensity', 'maxTriangles', 'height'
 $script:ArtRules = [ordered]@{
@@ -34,7 +34,7 @@ $script:ArtScanExclude = '^(tests?|addons)/|/(tests?)/'
 # warns). A missing file is an empty config.
 function Read-ArtConfig([string]$ProjectDir) {
     $config = [ordered]@{ exists = $false; style = $null; tolerance = 3.0; groups = [ordered]@{}; classes = [ordered]@{}; lineup = $null
-        reference = $null; checks = [ordered]@{}; exceptions = [ordered]@{}; strict = $false }
+        reference = $null; checks = [ordered]@{}; exceptions = [ordered]@{}; strict = $false; foreground = 'hyperdot_foreground' }
     $problems = [System.Collections.Generic.List[string]]::new()
     $file = Join-Path $ProjectDir 'art.json'
     if (-not (Test-Path -LiteralPath $file)) { return [pscustomobject]@{ Config = $config; Problems = @() } }
@@ -56,6 +56,10 @@ function Read-ArtConfig([string]$ProjectDir) {
         $t = $art['tolerance']
         if (($t -is [int] -or $t -is [long] -or $t -is [double]) -and $t -ge 0.5 -and $t -le 50) { $config.tolerance = [double]$t }
         else { $problems.Add("art.json: ""tolerance"" is a CIEDE2000 distance from 0.5 to 50, not '$t'") }
+    }
+    if ($art.Contains('foreground')) {
+        if ($art['foreground'] -is [string] -and $art['foreground'] -match '^[A-Za-z_][A-Za-z0-9_]*$') { $config.foreground = $art['foreground'] }
+        else { $problems.Add('art.json: "foreground" is the name of the node group shot measures against its surround (default hyperdot_foreground)') }
     }
     if ($art.Contains('strict')) {
         if ($art['strict'] -is [bool]) { $config.strict = $art['strict'] } else { $problems.Add('art.json: "strict" is true or false') }

@@ -2,7 +2,9 @@
 # Self-test of shot -ColorVision on tests/colorvision-fixture: four swatches on grey, a brick red and a leaf green of about the
 # same lightness, the ColorBrewer blue and orange. Reads the PNGs back here and checks them against the Machado, Oliveira and
 # Fernandes (2009) matrices computed in PowerShell: red and green collapse for protanopes and deuteranopes, blue and orange
-# stay apart for all three; achroma (greyscale) keeps each swatch's luminance. Needs Godot (GODOT_BIN, or the kit installs it) and a display (Xvfb :99, DISPLAY=:99).
+# stay apart for all three; achroma (greyscale) keeps each swatch's luminance. Then, on tests/standout-fixture, how far a
+# character in the hyperdot_foreground group stands out from the ring around it: a dark one on plain grey by lightness, a
+# red one of the grey's lightness on stripes by hue alone, which shot warns about. Needs Godot (GODOT_BIN, or the kit installs it) and a display (Xvfb :99, DISPLAY=:99).
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -170,8 +172,23 @@ $plain = pwsh -NoProfile -NonInteractive -File $kit shot -Json -Project $fixture
 Assert-True ($plain.ok -and -not @($plain.shots)[0].PSObject.Properties['colorVision'] -and @(Get-ChildItem "$output-plain" -Filter '*.*an.png').Count -eq 0) 'without -ColorVision there are no simulated pictures'
 $bad = pwsh -NoProfile -NonInteractive -File $kit shot -Json -Project $fixture -Resolution 480x270 -Frames 5 -ColorVision deutan,achromat -Output "$output-bad" 2>$null | ConvertFrom-Json
 Assert-True (-not $bad.ok -and $bad.error.code -eq 'invalid-arguments') "an unknown kind is refused with invalid-arguments: $($bad.error.code)"
+
+# Standing out (#333 step 2): two frames back to back, with and without what the foreground group draws; the pixels that
+# change are the character, the 5 px around them (2% of 270) its surround. The plain scene's character carries a torch
+# (a PointLight2D), which keeps shining when the character is hidden, so only the character's 60x80 pixels count; and
+# -ColorVision runs too, which once let the scene move a frame between the two pictures.
+$standErr = "$output-standout.err"
+$stand = pwsh -NoProfile -NonInteractive -File $kit shot -Json -Project (Join-Path $PSScriptRoot 'standout-fixture') -Scene res://plain.tscn,res://busy.tscn -Resolution 480x270 -Frames 5 -ColorVision deutan -Output "$output-standout" 2>$standErr | ConvertFrom-Json
+$plainShot = if ($stand -and $stand.ok) { @($stand.shots | Where-Object scene -eq 'res://plain.tscn')[0] } else { $null }
+$busyShot = if ($stand -and $stand.ok) { @($stand.shots | Where-Object scene -eq 'res://busy.tscn')[0] } else { $null }
+Assert-True ($plainShot -and $plainShot.foreground.foregroundPixels -eq 4800 -and $plainShot.foreground.surroundPercent -eq 1.16 -and $plainShot.foreground.ring -eq 5 -and (Test-Path -LiteralPath $plainShot.foreground.background) -and (Test-Path -LiteralPath $plainShot.foreground.standout)) "the 60x80 character is its 4800 pixels, not its torch's light; its 5 px ring 1.16%; both frames saved$(if ($stand -and -not $stand.ok) { ": $($stand.error.message)" })"
+Assert-True ($plainShot -and $plainShot.foreground.lightness.difference -le -40 -and -not $plainShot.foreground.readsByHueAlone) "a dark character on lit grey stands out by lightness (dL* $(if ($plainShot) { $plainShot.foreground.lightness.difference }))"
+Assert-True ($busyShot -and $busyShot.foreground.foregroundPixels -eq 4800 -and $busyShot.foreground.readsByHueAlone -and [math]::Abs($busyShot.foreground.lightness.difference) -lt 10 -and $busyShot.foreground.chroma.difference -gt 40) "a red character of the stripes' lightness stands out by chroma alone ($(if ($busyShot) { "dL* $($busyShot.foreground.lightness.difference), dC* $($busyShot.foreground.chroma.difference)" }))"
+$standLog = if (Test-Path -LiteralPath $standErr) { Get-Content -LiteralPath $standErr -Raw } else { '' }
+Assert-True ($standLog -match 'WARN: res://busy\.tscn: the hyperdot_foreground group is L\* 49 on a surround of 47' -and $standLog -notmatch 'WARN: res://plain\.tscn: the hyperdot_foreground') 'shot warns about the one that stands out by hue alone, not the other'
+Assert-True (-not @(Get-ChildItem -LiteralPath $output -Filter '*.background.png').Count) 'a scene without the group is taken once'
 } finally {
-    foreach ($temp in $output, "$output-plain", "$output-bad", "$output-achroma") { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+    foreach ($temp in $output, "$output-plain", "$output-bad", "$output-achroma", "$output-standout", "$output-standout.err") { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 if ($failures.Count) { throw "$($failures.Count) colour-vision check(s) failed" }
