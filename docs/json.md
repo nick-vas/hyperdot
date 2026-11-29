@@ -76,7 +76,7 @@ Branch on `error.code`; `message` can change.
 | `shot-size` | `shot -Resolution <WxH> -RequireResolution`: a picture is not that size (the stretch aspect keep renders at the base size) | `shots[].requested`, `shots[].sizeMatches` |
 | `shot-text` | `shot -Locale`/`-Pseudo` found text that is cut off, off screen or missing glyphs | `shots[].text` |
 | `shot-off-palette` | `shot -MaxOffPalettePercent <n>`: more than n% of a picture is in colours off the palette in `docs/STYLE.md` | `shots[].palette` |
-| `no-palette` | `shot -MaxOffPalettePercent` or `-Palette`: the project has no `docs/STYLE.md`, or its `## Palette` table has no `#RRGGBB` colours; checked before Godot starts | `palette.problem` |
+| `no-palette` | `shot -MaxOffPalettePercent` or `-Palette`, or `palette`: the project has no `docs/STYLE.md`, or its `## Palette` table has no `#RRGGBB` colours; checked before Godot starts | `palette.problem` |
 | `no-display` | `bench` (without `-Headless`), `shot`, `audio -Mix` or `clip` on Linux with no display server; start a virtual one (`Xvfb :99 &`, `export DISPLAY=:99`), not `xvfb-run`, which mixes stderr into stdout and breaks `-Json` | - |
 | `no-ffmpeg` | `audio` and `clip` need ffmpeg on the `PATH` | - |
 | `clip-failed` | `clip`: Godot exited non-zero while recording (a scene that does not exist, a crash), or ffmpeg could not encode the recording | `error.message` |
@@ -166,11 +166,12 @@ The `placement` runner has one case per level scene that `placement.json` names,
 limit names a script or constant that does not exist; the summary (counts per group with the change since the last
 run, exemptions, wayfinding) is `placement/placement.txt` in the results folder.
 The `art` runner ([art-checks.md](art-checks.md)) has one case per rule (`palette`, `override`, `font`, `import`, `filter`,
-`source`, `wholeScale`, `lineup`); its
+`source`, `wholeScale`, `environment`, `budget`, `density`, `scale`, `lineup`); its
 findings are `runnerResults[].warnings` until the art lock (the plan's `beta.artlock` gate done, or without a plan
 `"strict": true` in `art.json`), and from then on they fail their case. `runnerResults[].inventory` lists every colour the
 scenes and resources set (`hex`, `count`, `setIn[]`: up to 20 `res://file:line`), most used first; the same is
-`art/art-inventory.json` in the results folder. A wrong `art.json` is `invalid-arguments`.
+`art/art-inventory.json` in the results folder; 3D measurements (triangles, materials, height, texel density per
+model) are `art/art-meshes.json`. A wrong `art.json` is `invalid-arguments`.
 The `layout` runner has a passing case per profile that is clean, and one failing case per profile, scene and node
 (`phone_portrait res://ui/menu.tscn TopBar/Pause`) whose message lists each problem as `kind: detail` (`off-screen`,
 `unsafe-area`, `small-target`, and `small-control` when `layout.json` sets `minControlDp`: a TouchScreenButton or a Control
@@ -392,6 +393,14 @@ column's groups in table order; `default` for a table without one), `toleranceDe
 `maxOffPalettePercent` (`null` without the flag) and `problem` (why there is no check, or `null`). Without
 `-MaxOffPalettePercent` an off-palette share is a warning in the log; with it, `shot-off-palette`. The method and its
 measurements are in [art.md](art.md#palette-check-shot).
+Every shot also has `values` (#338, from the same picture pass, with or without a palette): `lightness` (CIE L*, 0 to
+100) and `chroma` (C*ab; the last bin takes 90 and over), each with `bins[]` (ten bins, percent of the pixels), `median`,
+`p25` and `p75`; `hue[]` (ten 36-degree bins, percent of the pixels with chroma over 5) and `chromaticPercent` (that share).
+The top-level `values.groups[]` compares the screens of each palette group (the run is one group without groups;
+pictures in other locales are left out): `group` (`null` for none), `screens`, and `furthest` (`null` under three
+screens): `scene`, `file`, `score` (the summed distance from the group's medians of L* and chroma and their spreads,
+p75 - p25) and `differences` (`lightness`, `lightnessSpread`, `chroma`, `chromaSpread`, each `screen` and `group`).
+Data for the verifier; it never fails the run.
 Every shot also has `look` ([art-checks.md](art-checks.md) section 7): `file` (`<name>.look.json`, the values in effect
 when the picture was taken: the Environment that won, from the camera, a WorldEnvironment or, for a 3D view, the project
 default; the camera attributes; the visible lights; CanvasModulate; the uniforms of shaders on Controls covering the
@@ -599,6 +608,13 @@ without it, each folder in `-Results`) and comments on brief `-Id` with what was
 and what was not. Without `-Id`, or with `-DryRun`, the comment goes to the job summary only. An `-Id` that is not a number, or
 `-Do` other than `status` and `clips`, or `-GitHubOutput` with `-Do clips`, is `invalid-arguments`. The result is `promo.clipComment`: `issue`, `posted`, `url`, `recorded[]`
 (`name`, `text`, `mp4`, `gif`, `seconds`), `failed[]` (`name`, `text`, `scene`), `comment`.
+
+**palette** (writes into `-Output`, default `style/palette` in the project; no Godot): `palette` with `source` (the style
+guide), `output`, `groups[]` and `files[]` (`file`, the absolute path; `status`: `written`, `unchanged`, `removed` (a
+group that left the table, its file as the kit wrote it), or `edited`, a file that differs from what the kit last wrote
+there, which is left alone and logged as a warning). Files: `<group>.gpl` and
+`<group>.hex` per group, `palette.gd` and, in a C# project, `Palette.cs`; `.palette-files.json` remembers what the kit
+wrote. A style guide without a palette fails with `no-palette`.
 
 **clip** (records a scene; writes `<name>.mp4`, `<name>.gif`, `<name>.log` and `clip.json` in `-Output`, default `clips`; needs a display
 and ffmpeg): `clip [-Scene res://...] [-Seconds 5] [-Resolution 1280x720] [-GameArgs ...] [-Label <name>]`. Godot's Movie Maker plays the

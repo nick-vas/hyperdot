@@ -99,16 +99,16 @@ in `architecture.json`.
   `ext_resource` lines. The project Theme (`gui/theme/custom`, by path or uid) is used by every scene. A scene instanced
   in another counts by its own path, and a resource only code loads (`preload`) is checked against `UI` plus `default`.
 - **`classes`**: a glob and the rules for its files. Each rule applies to the files it can judge, so one class can hold
-  sprites and scenes: `grid`, `palette` and `import` judge images (`.png`, `.webp`, `.svg`); `lineup`, `texelDensity` and
-  `maxTriangles` judge scenes and models (`.tscn`, `.scn`, `.glb`, `.gltf`, `.blend`). A rule a class does not name is off
-  for it.
+  sprites and scenes: `grid`, `palette` and `import` judge images (`palette` and `grid` PNGs only); `lineup`,
+  `texelDensity`, `maxTriangles` and `height` judge scenes and models (`.tscn`, `.scn`, `.glb`, `.gltf`, `.blend`, `.fbx`,
+  and `.obj`, which Godot imports as a mesh). A rule a class does not name is off for it.
 - **`lineup`**: the game's own lineup scene (#337). Every scene or model of a `"lineup": true` class must be instanced in it.
 - **`reference`**: the object other 3D scales are compared with (#339).
 - **`checks`**: a check runs when what it needs exists (a Palette table for colours, a Type table for fonts, a `lineup`
   key for the lineup, classes with the rule for the rest). `checks` only turns one off: `colours`, `fonts`, `lineup`,
   `imports`, `sources`, `environment`, `budgets`.
 - **`exceptions`**: globs a rule skips, by rule name (`palette` for colours in scenes and resources, `source` for source
-  images, `wholeScale`, `import`, `filter`, `font`, `override`, `lineup`).
+  images, `wholeScale`, `import`, `filter`, `font`, `override`, `environment`, `budget`, `density`, `scale`, `lineup`).
 - **`strict`**: only for a game without `plan.json` (section 5).
 
 The art runner runs when `art.json` exists, like `juice`, `layout` and `textsize`. `/look` writes `{}` when it writes
@@ -120,6 +120,9 @@ STYLE.md, which turns on the checks the tables allow, and `doctor` says once whe
 - **The Choices line (#328 and #336).** The vertical-slice gate's new `style` check passes when the Palette table has
   colours and Choices has a line `- <date>, style target: …` whose date parses and is not in the future. The template's
   `yyyy-mm-dd` example, and any other dated Choice, do not pass it.
+- **Value histograms (#338).** Each picture's L*, chroma and hue histograms are in `shots[].values`; within each palette
+  group of three screens or more, `shot` names the screen furthest from the others in value and chroma. Data for the
+  verifier, never a gate.
 - **One picture pass (#333 and #338).** `shot` decodes each picture once in C# (`PngImage`, `ColorMath` in
   `ci/godot/tools/Palette.cs`) and, in that one pass, runs the palette check when there is a palette, fills the histograms
   (#338) and writes the greyscale picture when `-ColorVision achroma` asks for it. The pass runs whenever any of the three is
@@ -185,6 +188,17 @@ STYLE.md, which turns on the checks the tables allow, and `doctor` says once whe
   pixels, or a fault in it such as interlacing) are cached; an error that is not the file's (a file locked while it is
   saved) is reported once and tried again next run. The cache key includes a hash of `Palette.cs`, so a fix to the
   decoder re-reads every image.
+- **3D** (#339). Every scene or model (`.tscn`, `.scn`, `.glb`, `.gltf`, `.blend`, `.fbx`, `.obj`) of a class with
+  `"maxTriangles"`, `"texelDensity"` (`[low, high]` texture pixels per metre) or `"height"` (`[low, high]` metres), and the
+  `"reference"` object, is measured in a headless Godot (`tools/meshes.gd`) over its visible MeshInstance3Ds,
+  MultiMeshInstance3Ds (mesh times instances) and root CSG shapes: triangles (lists and strips; lines and points are not
+  triangles) and materials, the height of the transformed vertices, and per textured surface (a BaseMaterial3D's albedo
+  texture; a ShaderMaterial's textures are not read) sqrt(UV area x albedo pixels / world area). A model that cannot be
+  measured (it frees itself, does not load, or Godot ends before it) is a finding under its class's rule. The reference's measured height
+  against the one `art.json` gives is the scale of the scene units: more than 10% off the given height is a finding, and
+  every height is judged at that ratio; a reference that does not exist or has no mesh is a finding, and heights are then
+  judged unscaled. It runs only when a class or the reference asks for it, and needs Godot (the `test` command sets
+  it up).
 - **Add-ons and tests.** Every scan skips `addons/` and `tests/`, as the `architecture` runner does: GUT ships its own Themes,
   full of colours that are not the game's.
 - **The renderer.** Without Vulkan (a cloud session, most CI runners) Godot falls back to Compatibility, which `shot` reports
@@ -200,6 +214,16 @@ full-screen grade set in C# and in a canvas shader. In a real case, colours were
 a grade preset overrode values set elsewhere, so edits had no effect and new colours got multipliers to survive the grade.
 Static checks see none of that. What the kit does for such a game:
 
+- **The values written (#330).** The `art` runner assembles each scene as Godot does (the scene it inherits, its own
+  overrides, the scenes it instances) and reads what `shot` would record: the Environment its WorldEnvironment or
+  Camera3D loads (a shared `.tres`, one embedded, or for a 3D level without one the project default), camera attributes,
+  visible lights and CanvasModulate, and shader materials on Controls anchored to the whole screen (with the uniform
+  defaults the `.gdshader` declares). It fills in Godot's defaults for what a file leaves out, names enums as `shot` does,
+  and compares them with the Grading rows of the scene's group: a value outside its row is reported at the line that
+  writes it, and a value differing between levels of one group at its row. A level is a scene no other scene instances
+  and that has an Environment, so a prop's light or a shared environment scene is checked where it is used but is not a
+  level. A level of a group with Environment rows that embeds its own Environment is reported. Rows no scene file sets,
+  and enums written as numbers it cannot name, are listed in the log.
 - **The values that win (#342).** `shot` records, per picture, the Environment, the lights and the uniforms of full-screen
   shaders in effect when it was taken (`<name>.look.json`, `shots[].look`), and compares them with the Grading table. A
   game's own style data (a class of per-area values) shows only once it reaches one of those objects. A value edited where it
@@ -217,8 +241,10 @@ What stays the game's: the decision to put colour in one function. The kit check
 
 - **`palette`** (#332) writes, from the Palette table: one `.gpl` per group (GIMP's format, which Aseprite opens too), a
   `.hex` per group (Lospec's), and a C# `Palette` class and a GDScript `class_name Palette` script with one nested class per
-  group (`Palette.Area1.Dark`). `-Output` sets the folder. Writing again over unchanged files changes nothing; a file
-  edited by hand is reported, not overwritten.
+  group (`Palette.Area1.DARK` in GDScript, whose constants are CONSTANT_CASE; `Palette.Area1.Dark` in C#). A group named
+  like a Godot class (`ci/godot/godot-names.txt`, taken from Godot 4.7.2) or one of the game's own classes gets `Colours`
+  (`SkyColours`). `-Output` sets the folder. Writing again over unchanged files changes nothing; a file edited by hand is
+  reported, not overwritten; a group that left the table has its files removed.
 - **`shot -Palette <group>`** (#343) checks the pictures against one group plus `UI`, for a scene `art.json` does not map.
 - **`shot -ColorVision achroma`** (#333) adds the greyscale picture.
 

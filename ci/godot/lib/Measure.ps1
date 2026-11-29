@@ -371,19 +371,25 @@ function Invoke-Shot {
         maxOffPalettePercent = $(if ($MaxOffPalettePercent -ge 0) { $MaxOffPalettePercent } else { $null }); problem = $style.problem
     })
     if ($style.problem) { Write-CiLog "No palette check: $($style.problem)" }
-    # The picture pass (docs/art-checks.md section 4): each picture is decoded once, in C#, for the greyscale view and the
-    # palette check, whichever are wanted; the greyscale view does not wait for a palette. One picture is held at a time,
-    # and its pixels never reach shots[] or the JSON.
+    # The picture pass (docs/art-checks.md section 4): each picture is decoded once, in C#, for its value, chroma and hue
+    # histograms (always), the greyscale view and the palette check, whichever are wanted; neither waits for a palette. One
+    # picture is held at a time, and its pixels never reach shots[] or the JSON.
     $wantGrey = $kinds -contains 'achroma'
     # With art.json, each off-palette colour names the scenes and resources that set it (the art runner's colour inventory).
     $inventory = @(if (-not $style.problem -and (Test-Path -LiteralPath (Join-Path $Info.ProjectDir 'art.json'))) { Get-ArtColourInventory (Read-ArtResourceFiles $Info.ProjectDir) })
     $unread = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    if ($wantGrey -or -not $style.problem) { Import-PaletteCheck }
+    Import-PaletteCheck
     foreach ($shot in $shots) {
-        if (-not $wantGrey -and $style.problem) { continue }
         $image = $null
         try { $image = [GodotCi.PngImage]::Read($shot.file) }
         catch { $problems += "reading $($shot.file): $($_.Exception.GetBaseException().Message)"; [void]$unread.Add($shot.file); continue }
+        # Value, chroma and hue (#338): data for the verifier, compared within each palette group below. Not for pictures in
+        # other locales: the language does not change them, and they are not compared.
+        if (-not $shot.locale) {
+            $stats = [GodotCi.PictureValues]::Measure($image)
+            $spread = { param($s) [ordered]@{ bins = @($s.Bins); median = $s.Median; p25 = $s.P25; p75 = $s.P75 } }
+            $shot['values'] = [ordered]@{ lightness = (& $spread $stats.Lightness); chroma = (& $spread $stats.Chroma); hue = @($stats.Hue); chromaticPercent = $stats.ChromaticPercent }
+        }
         if ($wantGrey) {
             $grey = [System.IO.Path]::ChangeExtension($shot.file, '.achroma.png')
             try {
@@ -406,6 +412,14 @@ function Invoke-Shot {
             if ($inventory.Count) { foreach ($colour in $shot.palette.colours) { $colour['setIn'] = @(Find-ArtColourSource $inventory $colour.hex $PaletteTolerance) } }
         }
         catch { $problems += "palette check of $($shot.file): $($_.Exception.GetBaseException().Message)" }
+    }
+    # The value is kept here: Set-JsonField writes nothing without -Json.
+    $valueGroups = Compare-ShotValues @($shots | Where-Object { $_.Contains('values') -and -not $_.locale } | ForEach-Object {
+            [pscustomobject]@{ scene = $_.scene; file = $_.file; values = $_.values; group = $(if ($Palette) { $Palette } else { Get-ArtSceneGroup $Info.ProjectDir $_.scene }) } })
+    Set-JsonField values $valueGroups
+    foreach ($g in @($valueGroups.groups | Where-Object { $_.furthest })) {
+        $f = $g.furthest
+        Write-CiLog "values: of the $($g.screens) screens of $(if ($g.group) { $g.group } else { 'the run' }), $($f.scene) is the furthest from the others (L* median $($f.differences.lightness.screen) against $($f.differences.lightness.group), chroma median $($f.differences.chroma.screen) against $($f.differences.chroma.group))"
     }
     # A picture of another size than asked for: the engine renders at the project's base size when its stretch aspect is
     # keep (or ignore), with bars around it, so a wide or 4:3 window shows the same pixels as 16:9. Say so, never silently.

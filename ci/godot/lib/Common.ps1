@@ -989,6 +989,7 @@ $script:KitCommandFlags = [ordered]@{
     brief     = @('Do', 'Id', 'Value', 'Quote', 'TextFile')
     promo     = @('Do', 'Id', 'DryRun', 'GitHubOutput')
     clip      = @('Scene', 'Seconds', 'Resolution', 'GameArgs', 'Label')
+    palette   = @()
 }
 # What a refusal adds for a flag that is easily taken for another command's.
 $script:KitFlagHints = @{

@@ -89,7 +89,8 @@ that change width, straight quotes, `...` or `--` where `’`, `…` and `—` b
 screens. Take the design resolution again with
 `-ColorVision protan,deutan,tritan,achroma` and ask it to compare each `shots[].colorVision` picture with the original: team colours,
 health bars, map markers, selected or locked states and must-not-confuse pairs that become the same colour there, and
-markers that sink into the background (1.4.1). The `achroma` picture is also the value view: the player, enemies and
+markers that sink into the background (1.4.1). With palette groups, `values.groups[].furthest` names the screen whose
+value or chroma strays most from the rest of its area: ask the verifier whether that is the area's intent or drift. The `achroma` picture is also the value view: the player, enemies and
 pickups must still read against the background there, by lightness alone. For each gameplay screen, also ask it to name the first, second and
 third read (what the eye finds first, next, last; Zach Gage, GDC): flag state the player needs all the time (status
 effects, the current goal) drawn smaller than decoration, and screens where the second and third reads are the same size.

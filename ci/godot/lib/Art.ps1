@@ -12,7 +12,7 @@
 
 $script:ArtKeys = 'style', 'tolerance', 'groups', 'classes', 'lineup', 'reference', 'checks', 'exceptions', 'strict'
 $script:ArtChecks = 'colours', 'fonts', 'lineup', 'imports', 'sources', 'environment', 'budgets'
-$script:ArtClassRules = 'glob', 'lineup', 'grid', 'palette', 'import', 'texelDensity', 'maxTriangles'
+$script:ArtClassRules = 'glob', 'lineup', 'grid', 'palette', 'import', 'texelDensity', 'maxTriangles', 'height'
 $script:ArtRules = [ordered]@{
     'palette'  = 'A colour set in a Theme, a node override, a ColorRect or a StyleBoxFlat that is not in the palette group of the scenes using it (look)'
     'override' = 'A theme colour or font set on one node; put it in the shared Theme, as a type variation if it differs, so every screen changes together (look)'
@@ -21,8 +21,13 @@ $script:ArtRules = [ordered]@{
     'filter'   = 'A node drawing a texture of a class with an "import" "filter" rule, with another texture filter (its own, a parent''s, or the project default) (asset-pipeline)'
     'source'   = 'A source image (PNG) of a class with "palette" or "grid": opaque pixels off its palette group, a size not a multiple of the grid, semi-transparent pixels in a pixel-art style, or a file that cannot be read (asset-pipeline)'
     'wholeScale' = 'A Sprite2D, AnimatedSprite2D or TileMapLayer scaled by a fraction in a pixel-art game, so its pixels end up uneven sizes (asset-pipeline)'
+    'environment' = 'A grading value written in a scene or resource outside its Grading row of docs/STYLE.md, a value differing between levels of one palette group, or a level that embeds its own Environment when the Grading table sets Environment values (look)'
+    'budget'   = 'A 3D scene or model of a class with "maxTriangles" over its triangle budget (performance)'
+    'density'  = 'A 3D scene or model of a class with "texelDensity" whose textured surfaces fall outside its range of texture pixels per metre, so it looks sharper or blurrier than its neighbours (asset-pipeline)'
+    'scale'    = 'A 3D scene or model of a class with "height" outside its range once scaled by the reference object, or a reference object whose measured height is not the one art.json gives (an import scale is off)'
     'lineup'   = 'A character or prop scene (art.json classes with "lineup": true) not instanced in the lineup scene, so it was never judged beside the others (look)'
 }
+$script:ArtGradingSections = '^(Environment|CameraAttributes(Practical|Physical)?|ShaderMaterial|WorldEnvironment|Camera3D|CanvasModulate|(Directional|Omni|Spot)Light3D|(Directional|Point)Light2D)$'
 $script:ArtScanExclude = '^(tests?|addons)/|/(tests?)/'
 
 # art.json, read and checked: Config (every key, with defaults) and Problems (messages; the runner fails on them, doctor
@@ -88,6 +93,14 @@ function Read-ArtConfig([string]$ProjectDir) {
             if ($class.Contains('import')) { foreach ($p in @(Test-ArtImportRules $name $class['import'])) { $problems.Add($p) } }
             if ($class.Contains('palette') -and -not ($class['palette'] -is [bool] -or ($class['palette'] -is [string] -and $class['palette']))) { $problems.Add("art.json: classes.$name.palette is true (the image's own group, by art.json ""groups"") or a palette group's name") }
             if ($class.Contains('grid') -and -not (($class['grid'] -is [int] -or $class['grid'] -is [long]) -and $class['grid'] -ge 1)) { $problems.Add("art.json: classes.$name.grid is a whole number of pixels") }
+            foreach ($range in 'texelDensity', 'height') {
+                if (-not $class.Contains($range)) { continue }
+                $pair = @($class[$range])
+                if ($pair.Count -ne 2 -or @($pair | Where-Object { -not ($_ -is [int] -or $_ -is [long] -or $_ -is [double]) }).Count -or $pair[0] -gt $pair[1] -or $pair[0] -lt 0) {
+                    $problems.Add("art.json: classes.$name.$range is [low, high] $(if ($range -eq 'height') { 'in metres' } else { 'in texture pixels per metre' })")
+                }
+            }
+            if ($class.Contains('maxTriangles') -and -not (($class['maxTriangles'] -is [int] -or $class['maxTriangles'] -is [long]) -and $class['maxTriangles'] -ge 1)) { $problems.Add("art.json: classes.$name.maxTriangles is a whole number") }
             $entry = [ordered]@{ glob = (ConvertTo-ArtPath $class['glob']) }
             foreach ($rule in $class.Keys) { if ($rule -ne 'glob') { $entry[$rule] = $class[$rule] } }
             $config.classes[$name] = $entry
@@ -98,7 +111,10 @@ function Read-ArtConfig([string]$ProjectDir) {
     }
     if ($art.Contains('reference')) {
         $ref = $art['reference']
-        if ($ref -isnot [System.Collections.IDictionary] -or $ref['scene'] -isnot [string]) { $problems.Add('art.json: "reference" is { "scene": "<path>", "height": <metres> }') } else { $config.reference = $ref }
+        $refHeight = if ($ref -is [System.Collections.IDictionary]) { $ref['height'] } else { $null }
+        if ($ref -isnot [System.Collections.IDictionary] -or $ref['scene'] -isnot [string] -or -not ($refHeight -is [int] -or $refHeight -is [long] -or $refHeight -is [double]) -or $refHeight -le 0) {
+            $problems.Add('art.json: "reference" is { "scene": "<path>", "height": <metres> }')
+        } else { $config.reference = [ordered]@{ scene = (ConvertTo-ArtPath $ref['scene']); height = [double]$refHeight } }
     }
     return [pscustomobject]@{ Config = $config; Problems = @($problems) }
 }
@@ -207,13 +223,14 @@ function Read-ArtResourceFile([string]$FullName, [string]$Path) {
         Colours = [System.Collections.Generic.List[object]]::new(); Overrides = [System.Collections.Generic.List[object]]::new()
         Fonts = [System.Collections.Generic.List[object]]::new(); Untyped = [System.Collections.Generic.List[object]]::new()
         NodeTypes = @{}; Instances = @{}; Base = $null; Filters = @{}; TopLevel = @{}; ViewportFilters = @{}; SubRefs = @{}
-        Textures = [System.Collections.Generic.List[object]]::new(); Scales = [System.Collections.Generic.List[object]]::new() }
-    $ids = @{}
-    $sectionType = ''; $resourceType = ''; $node = ''; $nodePath = $null; $number = 0; $subId = $null
+        Textures = [System.Collections.Generic.List[object]]::new(); Scales = [System.Collections.Generic.List[object]]::new()
+        Ids = @{}; Sections = [System.Collections.Generic.List[object]]::new() }
+    $ids = $entry.Ids
+    $sectionType = ''; $resourceType = ''; $node = ''; $nodePath = $null; $number = 0; $subId = $null; $section = $null
     foreach ($line in [System.IO.File]::ReadLines($FullName)) {
         $number++
         if ($line.StartsWith('[')) {
-            $node = ''; $nodePath = $null; $subId = $null
+            $node = ''; $nodePath = $null; $subId = $null; $section = $null
             $type = [regex]::Match($line, '\btype="(?<t>[^"]+)"')
             $sectionType = if ($type.Success) { $type.Groups['t'].Value } else { '' }
             if ($line.StartsWith('[gd_resource') -or $line.StartsWith('[gd_scene')) {
@@ -221,15 +238,29 @@ function Read-ArtResourceFile([string]$FullName, [string]$Path) {
                 $uid = [regex]::Match($line, '\buid="(?<u>uid://[^"]+)"')
                 if ($uid.Success) { $entry.Uid = $uid.Groups['u'].Value }
             }
-            elseif ($line.StartsWith('[resource]')) { $sectionType = $resourceType }
+            elseif ($line.StartsWith('[resource]')) {
+                $sectionType = $resourceType
+                if ($sectionType -match $script:ArtGradingSections) {
+                    $section = [pscustomobject]@{ Type = $sectionType; Id = '.'; NodePath = $null; Node = ''; Line = $number; Props = [ordered]@{} }
+                    $entry.Sections.Add($section)
+                }
+            }
             elseif ($line.StartsWith('[sub_resource ')) {
                 $subId = [regex]::Match($line, '\bid="(?<id>[^"]+)"').Groups['id'].Value
                 $entry.SubRefs[$subId] = [System.Collections.Generic.List[string]]::new()
+                if ($sectionType -match $script:ArtGradingSections) {
+                    $section = [pscustomobject]@{ Type = $sectionType; Id = $subId; NodePath = $null; Node = ''; Line = $number; Props = [ordered]@{} }
+                    $entry.Sections.Add($section)
+                }
             }
             elseif ($line.StartsWith('[node ')) {
                 $node = [regex]::Match($line, '\bname="(?<n>[^"]+)"').Groups['n'].Value
                 $parent = [regex]::Match($line, '\bparent="(?<p>[^"]*)"')
                 $nodePath = if (-not $parent.Success) { '.' } elseif ($parent.Groups['p'].Value -eq '.') { $node } else { "$($parent.Groups['p'].Value)/$node" }
+                # Every node: the grading check assembles scenes from their bases and instances, so an override written on a
+                # node without a type (a light of an inherited scene) and a Control's material count too.
+                $section = [pscustomobject]@{ Type = $sectionType; Id = $null; NodePath = $nodePath; Node = $node; Line = $number; Props = [ordered]@{} }
+                $entry.Sections.Add($section)
                 if ($type.Success) { $entry.NodeTypes[$nodePath] = $sectionType }
                 $instance = [regex]::Match($line, '\binstance=ExtResource\("(?<id>[^"]+)"\)')
                 if ($instance.Success -and $ids.ContainsKey($instance.Groups['id'].Value)) {
@@ -253,6 +284,12 @@ function Read-ArtResourceFile([string]$FullName, [string]$Path) {
         if ($eq -lt 1) { continue }
         $property = $line.Substring(0, $eq)
         $value = $line.Substring($eq + 3)
+        # The sections the grading check reads (Environment, camera attributes, shader materials, lights, CanvasModulate,
+        # and the nodes that hold them), with their properties as written.
+        if ($section -and ($null -eq $section.NodePath -or -not $section.Type -or $section.Type -match $script:ArtGradingSections -or
+                $property -in 'visible', 'material', 'anchors_preset', 'anchor_right', 'anchor_bottom', 'anchor_left', 'anchor_top')) {
+            $section.Props[$property] = [pscustomobject]@{ Value = $value; Line = $number; File = $Path }
+        }
         # What a sub_resource loads (an AtlasTexture's atlas, a SpriteFrames' frames, a TileSet's sources), for the textures
         # a node draws through it: 'ext:<path>' and 'sub:<id>'.
         if ($subId) {
@@ -386,7 +423,7 @@ function Find-ArtColourSource($Inventory, [string]$Hex, [double]$Tolerance) {
 }
 
 # The checks: findings (rule, file, line, message) and notes (what could not be checked, and why).
-function Get-ArtFindings($Info, $Config) {
+function Get-ArtFindings($Info, $Config, [string]$ResultsDir = '') {
     $projectDir = $Info.ProjectDir
     $findings = [System.Collections.Generic.List[object]]::new()
     $notes = [System.Collections.Generic.List[string]]::new()
@@ -488,6 +525,8 @@ function Get-ArtFindings($Info, $Config) {
     }
 
     if (& $checkOn 'imports') { foreach ($f in @(Get-ArtImportFindings $projectDir $Config $files $projectGodot)) { & $add $f.Rule $f.File $f.Line $f.Message } }
+    if (& $checkOn 'environment') { foreach ($f in @(Get-ArtGradingFindings $projectDir $Config $files $styleGuide $groupOf $notes)) { & $add $f.Rule $f.File $f.Line $f.Message } }
+    if (& $checkOn 'budgets') { foreach ($f in @(Get-ArtMeshFindings $projectDir $Config $ResultsDir $notes)) { & $add $f.Rule $f.File $f.Line $f.Message } }
     if (& $checkOn 'sources') { foreach ($f in @(Get-ArtSourceFindings $projectDir $Config $files $styleGuide)) { & $add $f.Rule $f.File $f.Line $f.Message } }
 
     $lineupClasses = @($Config.classes.Keys | Where-Object { $Config.classes[$_].Contains('lineup') -and $Config.classes[$_]['lineup'] -eq $true })
@@ -759,6 +798,359 @@ function Get-ArtSourceFindings([string]$ProjectDir, $Config, $Files, [string]$St
     return @($found)
 }
 
+# Godot's own defaults for the grading values a scene leaves out (Godot writes only what differs), and the names of the
+# enums the Grading table writes by name (as shot.gd reports them: the property hint, lower case).
+$script:ArtGradingDefaults = @{
+    Environment = @{ tonemap_mode = 'linear'; tonemap_exposure = 1.0; tonemap_white = 1.0; glow_enabled = $false; fog_enabled = $false; volumetric_fog_enabled = $false
+        adjustment_enabled = $false; adjustment_brightness = 1.0; adjustment_contrast = 1.0; adjustment_saturation = 1.0; ssao_enabled = $false; ssil_enabled = $false
+        sdfgi_enabled = $false; ssr_enabled = $false; background_mode = 'clear color' }
+    Light3D = @{ light_color = '#FFFFFF'; light_energy = 1.0; shadow_enabled = $false }
+    Light2D = @{ color = '#FFFFFF'; energy = 1.0; shadow_enabled = $false }
+    CanvasModulate = @{ color = '#FFFFFF' }
+    CameraAttributes = @{ exposure_multiplier = 1.0; auto_exposure_enabled = $false }
+}
+$script:ArtGradingEnums = @{
+    'Environment.tonemap_mode' = @('linear', 'reinhard', 'filmic', 'aces', 'agx')
+    'Environment.background_mode' = @('clear color', 'custom color', 'sky', 'canvas', 'keep', 'camera feed')
+    'Environment.glow_blend_mode' = @('additive', 'screen', 'softlight', 'replace', 'mix')
+    'Environment.fog_mode' = @('exponential', 'depth')
+    'Environment.ambient_light_source' = @('background', 'disabled', 'color', 'sky')
+    'Environment.reflected_light_source' = @('background', 'disabled', 'sky')
+    'Environment.sdfgi_y_scale' = @('50% (compact)', '75% (balanced)', '100% (sparse)')
+    'Light3D.light_bake_mode' = @('disabled', 'static', 'dynamic')
+    'DirectionalLight3D.directional_shadow_mode' = @('orthogonal', 'pssm 2 splits', 'pssm 4 splits')
+    'OmniLight3D.omni_shadow_mode' = @('dual paraboloid', 'cube')
+    'Light2D.blend_mode' = @('add', 'subtract', 'mix')
+    'Light2D.shadow_filter' = @('none', 'pcf5', 'pcf13')
+}
+
+# One value as written in a .tscn or .tres, as shot.gd writes it in a look: a flag, a number, a colour (#RRGGBB, or
+# #RRGGBBAA when translucent), an enum by name; $null for what the grading check cannot compare (a resource, an array).
+# $Settings: the names the enum may be listed under (DirectionalLight3D.directional_shadow_mode, Light3D.light_bake_mode).
+function ConvertFrom-ArtGradingValue([string]$Text, [string[]]$Settings) {
+    $inv = [cultureinfo]::InvariantCulture
+    if ($Text -in 'true', 'false') { return $Text -eq 'true' }
+    $number = 0.0
+    if ([double]::TryParse($Text, [System.Globalization.NumberStyles]::Float, $inv, [ref]$number)) {
+        foreach ($setting in $Settings) {
+            if ($script:ArtGradingEnums.ContainsKey($setting) -and $number -eq [math]::Floor($number) -and $number -ge 0 -and $number -lt $script:ArtGradingEnums[$setting].Count) { return $script:ArtGradingEnums[$setting][[int]$number] }
+        }
+        return $number
+    }
+    $m = [regex]::Match($Text, '^Color\((?<r>[-\d.eE+]+), (?<g>[-\d.eE+]+), (?<b>[-\d.eE+]+)(, (?<a>[-\d.eE+]+))?\)$')
+    if ($m.Success) {
+        $hex = '#' + (@(@('r', 'g', 'b') | ForEach-Object { ([int][math]::Round([math]::Clamp([double]::Parse($m.Groups[$_].Value, $inv), 0.0, 1.0) * 255, [System.MidpointRounding]::AwayFromZero)).ToString('X2') }) -join '')
+        if ($m.Groups['a'].Success) { $alpha = [double]::Parse($m.Groups['a'].Value, $inv); if ($alpha -lt 1) { $hex += ([int][math]::Round([math]::Clamp($alpha, 0.0, 1.0) * 255)).ToString('X2') } }
+        return $hex
+    }
+    return $null
+}
+
+# A node's or resource's values with Godot's defaults under them, as a look's "values": an object of name = value, and
+# beside it where each written value is (res://file:line).
+function Get-ArtGradingValues($Props, [string]$Type, [string]$Family) {
+    $values = [ordered]@{}
+    if ($script:ArtGradingDefaults.ContainsKey($Family)) { foreach ($k in $script:ArtGradingDefaults[$Family].Keys) { $values[$k] = $script:ArtGradingDefaults[$Family][$k] } }
+    foreach ($k in $Props.Keys) {
+        $v = ConvertFrom-ArtGradingValue $Props[$k].Value @("$Type.$k", "$Family.$k")
+        if ($null -ne $v) { $values[$k] = $v }
+    }
+    return [pscustomobject]$values
+}
+
+# The uniform defaults a .gdshader declares (uniform lowp float vignette : hint_range(0, 1) = 0.6;), numbers and flags
+# only, with comments taken out first.
+function Get-ShaderUniformDefaults([string]$Path) {
+    $defaults = @{}
+    if (-not (Test-Path -LiteralPath $Path)) { return $defaults }
+    $code = [System.IO.File]::ReadAllText($Path) -replace '(?s)/\*.*?\*/', '' -replace '//[^\r\n]*', ''
+    foreach ($m in [regex]::Matches($code, '(?m)^\s*uniform\s+((lowp|mediump|highp)\s+)?\w+\s+(?<n>\w+)\s*(:[^=;]*)?=\s*(?<v>[^;]+);')) {
+        $v = ConvertFrom-ArtGradingValue $m.Groups['v'].Value.Trim() @()
+        if ($null -ne $v) { $defaults[$m.Groups['n'].Value] = $v }
+    }
+    return $defaults
+}
+
+# A scene as Godot assembles it: the nodes of the scene it inherits, its own nodes over them (an override on a node written
+# without a type merges into that node), and the nodes of the scenes it instances, under the instance's path. Each node:
+# Type, Name, Props (each property with the file and line that write it). Keyed by node path.
+function Get-ArtSceneNodes($ByPath, $File, [int]$Depth) {
+    $nodes = [ordered]@{}
+    if ($null -eq $File -or $Depth -gt 5) { return $nodes }
+    if ($File.Base -and $ByPath.ContainsKey($File.Base)) {
+        $base = Get-ArtSceneNodes $ByPath $ByPath[$File.Base] ($Depth + 1)
+        foreach ($k in $base.Keys) { $nodes[$k] = $base[$k] }
+    }
+    foreach ($section in @($File.Sections | Where-Object { $null -ne $_.NodePath })) {
+        $path = $section.NodePath
+        if ($File.Instances.ContainsKey($path) -and $path -ne '.' -and $ByPath.ContainsKey($File.Instances[$path])) {
+            $inner = Get-ArtSceneNodes $ByPath $ByPath[$File.Instances[$path]] ($Depth + 1)
+            foreach ($k in $inner.Keys) { $nodes[$(if ($k -eq '.') { $path } else { "$path/$k" })] = $inner[$k] }
+        }
+        if (-not $nodes.Contains($path)) {
+            $nodes[$path] = [pscustomobject]@{ Type = $section.Type; Name = $section.Node; Line = $section.Line; File = $File.Path; Props = [ordered]@{} }
+        } else {
+            $old = $nodes[$path]
+            $nodes[$path] = [pscustomobject]@{ Type = $(if ($section.Type) { $section.Type } else { $old.Type }); Name = $old.Name; Line = $old.Line; File = $old.File; Props = [ordered]@{} }
+            foreach ($k in $old.Props.Keys) { $nodes[$path].Props[$k] = $old.Props[$k] }
+        }
+        foreach ($k in $section.Props.Keys) { $nodes[$path].Props[$k] = $section.Props[$k] }
+    }
+    return $nodes
+}
+
+# The scene side of the Grading table (#330): for each scene, the look its files write (the Environment its WorldEnvironment
+# or Camera3D loads, else for a 3D level the project default; camera attributes; visible lights and CanvasModulate; shader
+# materials on Controls covering the screen), assembled through inherited and instanced scenes and with Godot's defaults
+# for what is left out, against the Grading rows of its palette group, as shot compares the values that win. A value
+# differing between levels (scenes that are not instanced by another, with an Environment) of one group is reported, and a
+# level of a group with Environment rows that embeds its own Environment. Values set from code are not in the files:
+# shot's look (#342) sees those.
+function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$StyleGuide, [scriptblock]$GroupOf, $Notes) {
+    $grading = Read-StyleGrading $StyleGuide
+    if (@($grading.rows).Count -eq 0) { return @() }
+    $rows = Read-StylePaletteRows $StyleGuide
+    $styleName = if ($StyleGuide) { [System.IO.Path]::GetRelativePath($ProjectDir, $StyleGuide) -replace '\\', '/' } else { 'docs/STYLE.md' }
+    $byPath = @{}
+    foreach ($file in $Files) { $byPath[$file.Path] = $file }
+    $instanced = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($file in $Files) { foreach ($k in $file.Instances.Keys) { if ($k -ne '.') { [void]$instanced.Add($file.Instances[$k]) } } }
+    $projectGodot = Get-Content -LiteralPath (Join-Path $ProjectDir 'project.godot') -Raw
+    $defaultEnvironment = if ($projectGodot -match '(?m)^environment/defaults/default_environment="(?<p>[^"]+)"') { ConvertTo-ArtPath $Matches.p } else { $null }
+    # A resource a property names, from the file that writes the property: its section and where it is.
+    $resolve = {
+        param($Prop)
+        $m = [regex]::Match($Prop.Value, '^(?<kind>Ext|Sub)Resource\("(?<id>[^"]+)"\)$')
+        if (-not $m.Success -or -not $byPath.ContainsKey($Prop.File)) { return $null }
+        $owner = $byPath[$Prop.File]
+        if ($m.Groups['kind'].Value -eq 'Sub') {
+            $sec = @($owner.Sections | Where-Object { $_.Id -eq $m.Groups['id'].Value })
+            if ($sec.Count) { return [pscustomobject]@{ Section = $sec[0]; File = $owner; Embedded = $true } }
+            return $null
+        }
+        if (-not $owner.Ids.ContainsKey($m.Groups['id'].Value)) { return $null }
+        $target = $owner.Ids[$m.Groups['id'].Value]
+        if (-not $byPath.ContainsKey($target)) { return $null }
+        $sec = @($byPath[$target].Sections | Where-Object { $_.Id -eq '.' })
+        if ($sec.Count) { return [pscustomobject]@{ Section = $sec[0]; File = $byPath[$target]; Embedded = $false } }
+        return $null
+    }
+    $at = { param($FilePath, [int]$Line) "res://$FilePath`:$Line" }
+    $found = [System.Collections.Generic.List[object]]::new()
+    $shots = [System.Collections.Generic.List[object]]::new()
+    foreach ($file in @($Files | Where-Object Scene)) {
+        $nodes = Get-ArtSceneNodes $byPath $file 0
+        $visible = @($nodes.Keys | Where-Object { -not ($nodes[$_].Props.Contains('visible') -and $nodes[$_].Props['visible'].Value -eq 'false') })
+        $group = & $GroupOf $file.Path
+        $isLevel = -not $instanced.Contains($file.Path)
+        $look = [ordered]@{ environment = $null; cameraAttributes = $null; lights = @(); canvasModulate = @(); shaders = @() }
+        # Where each written value is, by the look's "where" and the property: the line that writes it, not the node's.
+        $lines = @{}
+        $remember = { param([string]$Where, $Props) foreach ($k in $Props.Keys) { $lines["$Where|$k"] = "$($Props[$k].File)|$($Props[$k].Line)" } }
+        $holders = @($visible | Where-Object { $nodes[$_].Type -in 'Camera3D', 'WorldEnvironment' } | Sort-Object { $nodes[$_].Type -ne 'Camera3D' })
+        $embeddedAt = $null
+        foreach ($key in $holders) {
+            $holder = $nodes[$key]
+            if (-not $look.environment -and $holder.Props.Contains('environment')) {
+                $env = & $resolve $holder.Props['environment']
+                if ($env -and $env.Section.Type -eq 'Environment') {
+                    $look.environment = [pscustomobject]@{ source = "$(& $at $env.File.Path $env.Section.Line)$(if ($env.Embedded) { ' (embedded)' })"; values = (Get-ArtGradingValues $env.Section.Props 'Environment' 'Environment') }
+                    & $remember $look.environment.source $env.Section.Props
+                    # Embedded in this level's own file; one embedded in a shared scene the levels instance is the shared place.
+                    if ($env.Embedded -and $env.File.Path -eq $file.Path) { $embeddedAt = [pscustomobject]@{ Name = $holder.Name; File = $holder.Props['environment'].File; Line = $holder.Props['environment'].Line } }
+                }
+            }
+            $attrKey = if ($holder.Type -eq 'Camera3D') { 'attributes' } else { 'camera_attributes' }
+            if (-not $look.cameraAttributes -and $holder.Props.Contains($attrKey)) {
+                $attr = & $resolve $holder.Props[$attrKey]
+                if ($attr) {
+                    $look.cameraAttributes = [pscustomobject]@{ class = $attr.Section.Type; values = (Get-ArtGradingValues $attr.Section.Props $attr.Section.Type 'CameraAttributes') }
+                    & $remember $attr.Section.Type $attr.Section.Props
+                }
+            }
+        }
+        # A 3D level with no Environment of its own draws with the project default, as Godot does.
+        $is3d = $nodes.Contains('.') -and ($nodes['.'].Type -match '3D$' -or @($nodes.Keys | Where-Object { $nodes[$_].Type -eq 'Camera3D' }).Count)
+        if (-not $look.environment -and $isLevel -and $is3d -and $defaultEnvironment -and $byPath.ContainsKey($defaultEnvironment)) {
+            $sec = @($byPath[$defaultEnvironment].Sections | Where-Object { $_.Id -eq '.' -and $_.Type -eq 'Environment' })
+            if ($sec.Count) {
+                $look.environment = [pscustomobject]@{ source = "$(& $at $defaultEnvironment $sec[0].Line) (the project default)"; values = (Get-ArtGradingValues $sec[0].Props 'Environment' 'Environment') }
+                & $remember $look.environment.source $sec[0].Props
+            }
+        }
+        $look.lights = @(foreach ($key in @($visible | Where-Object { $nodes[$_].Type -match 'Light(2|3)D$' })) {
+            $n = $nodes[$key]
+            $path = "$(& $at $n.File $n.Line) $($n.Name)"
+            & $remember "$path ($($n.Type))" $n.Props
+            [pscustomobject]@{ class = $n.Type; path = $path; values = (Get-ArtGradingValues $n.Props $n.Type $(if ($n.Type -like '*3D') { 'Light3D' } else { 'Light2D' })) }
+        })
+        $look.canvasModulate = @(foreach ($key in @($visible | Where-Object { $nodes[$_].Type -eq 'CanvasModulate' })) {
+            $n = $nodes[$key]
+            $path = "$(& $at $n.File $n.Line) $($n.Name)"
+            & $remember $path $n.Props
+            [pscustomobject]@{ path = $path; values = (Get-ArtGradingValues $n.Props 'CanvasModulate' 'CanvasModulate') }
+        })
+        # Full-screen passes, as shot sees them: a ShaderMaterial on a Control anchored to the whole screen.
+        $look.shaders = @(foreach ($key in $visible) {
+            $n = $nodes[$key]
+            if (-not $n.Props.Contains('material') -or $n.Type -match '(2|3)D$') { continue }
+            $full = ($n.Props.Contains('anchors_preset') -and $n.Props['anchors_preset'].Value -eq '15') -or
+                ($n.Props.Contains('anchor_right') -and $n.Props['anchor_right'].Value -eq '1.0' -and $n.Props.Contains('anchor_bottom') -and $n.Props['anchor_bottom'].Value -eq '1.0')
+            if (-not $full) { continue }
+            $mat = & $resolve $n.Props['material']
+            if (-not $mat -or $mat.Section.Type -ne 'ShaderMaterial' -or -not $mat.Section.Props.Contains('shader')) { continue }
+            $sm = [regex]::Match($mat.Section.Props['shader'].Value, '^ExtResource\("(?<id>[^"]+)"\)$')
+            if (-not $sm.Success -or -not $mat.File.Ids.ContainsKey($sm.Groups['id'].Value)) { continue }
+            $shaderPath = $mat.File.Ids[$sm.Groups['id'].Value]
+            $uniforms = [ordered]@{}
+            $defaults = Get-ShaderUniformDefaults (Join-Path $ProjectDir $shaderPath)
+            foreach ($k in $defaults.Keys) { $uniforms[$k] = $defaults[$k] }
+            foreach ($k in $mat.Section.Props.Keys) {
+                if ($k -notlike 'shader_parameter/*') { continue }
+                $v = ConvertFrom-ArtGradingValue $mat.Section.Props[$k].Value @()
+                if ($null -ne $v) { $uniforms[$k.Substring(17)] = $v }
+            }
+            [pscustomobject]@{ shader = [System.IO.Path]::GetFileNameWithoutExtension($shaderPath); file = "res://$shaderPath"; path = "$(& $at $mat.File.Path $mat.Section.Line) on $($n.Name)"; uniforms = [pscustomobject]$uniforms }
+        })
+        if (-not $look.environment -and $look.lights.Count -eq 0 -and $look.canvasModulate.Count -eq 0 -and $look.shaders.Count -eq 0 -and -not $look.cameraAttributes) { continue }
+        if ($embeddedAt -and $isLevel -and $group -and @(Get-GradingRowsFor $grading $group | Where-Object { $_.setting -like 'Environment.*' }).Count) {
+            $found.Add([pscustomobject]@{ Rule = 'environment'; File = $embeddedAt.File; Line = $embeddedAt.Line; Message = "$($embeddedAt.Name) in the level res://$($file.Path) embeds its own Environment; save it as a .tres the levels of $group share (or use the project default), so one grade is edited in one place" })
+        }
+        $shots.Add([pscustomobject]@{ file = "res://$($file.Path)"; scene = "res://$($file.Path)"; locale = $null; look = [pscustomobject]$look; group = $group; Path = $file.Path; Level = ($isLevel -and $null -ne $look.environment); Lines = $lines })
+    }
+    if ($shots.Count -eq 0) { return @($found) }
+    # Values outside their row, at the file and line that write them (a value inherited from Godot's default, at the scene).
+    $compared = Compare-ShotLook @($shots) $grading $rows $Config.tolerance
+    $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $skipped = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $checked = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    for ($i = 0; $i -lt $shots.Count; $i++) {
+        foreach ($check in @($compared.Shots[$i].Checks)) {
+            if (@($check.values).Count) { [void]$checked.Add($check.setting) }
+            $rule = @($grading.rows | Where-Object { $_.setting -eq $check.setting -and $_.line -eq $check.line })[0]
+            foreach ($v in @($check.values)) {
+                # A number where the row lists names: an enum this check has no names for; shot -Json compares it by name.
+                if ($rule.kind -eq 'oneOf' -and ($v.value -is [double]) -and @($rule.values | Where-Object { $_ -notmatch '^-?[\d.]+$' }).Count) { [void]$skipped.Add($check.setting); continue }
+                if (Test-LookValue $rule $v.value $rows $Config.tolerance) { continue }
+                $property = ($check.setting -split '\.')[-1]
+                $written = $shots[$i].Lines["$($v.where)|$property"]
+                $where = [regex]::Match("$($v.where)", '^res://(?<f>[^:]+):(?<l>\d+)')
+                $file = if ($written) { $written.Split('|')[0] } elseif ($where.Success) { $where.Groups['f'].Value } else { $shots[$i].Path }
+                $line = if ($written) { [int]$written.Split('|')[1] } elseif ($where.Success) { [int]$where.Groups['l'].Value } else { 0 }
+                if (-not $seen.Add("$file|$line|$($check.setting)|$($check.line)")) { continue }
+                $found.Add([pscustomobject]@{ Rule = 'environment'; File = $file; Line = $line; Message = "$($check.setting) is $($v.value) ($($v.where), in res://$($shots[$i].Path)); the Grading table allows $($check.allowed) ($styleName line $($check.line))" })
+            }
+        }
+    }
+    # One value per level of a group: props and shared scenes count where they are used, not as levels of their own.
+    $levels = @($shots | Where-Object Level)
+    if ($levels.Count -gt 1) {
+        foreach ($problem in @((Compare-ShotLook $levels $grading $rows $Config.tolerance).Problems | Where-Object { $_ -match ' differs between scenes of ' })) {
+            $setting = ($problem -split ' ')[0]
+            $line = @($grading.rows | Where-Object { $_.setting -eq $setting })[0].line
+            $found.Add([pscustomobject]@{ Rule = 'environment'; File = $styleName; Line = $line; Message = ($problem -replace ' differs between scenes of ', ' differs between levels of ') })
+        }
+    }
+    $unchecked = @(@($grading.rows | ForEach-Object { $_.setting } | Sort-Object -Unique) | Where-Object { -not $checked.Contains($_) })
+    if ($unchecked.Count) { $Notes.Add("Grading rows no scene file sets or defaults: $($unchecked -join ', ') (a class the scenes do not hold, or a value they leave to a default this check does not know; shot -Json compares the values in effect)") }
+    if ($skipped.Count) { $Notes.Add("Grading rows compared by name that the scenes write as numbers this check cannot name: $(@($skipped) -join ', ') (shot -Json compares them by name)") }
+    return @($found)
+}
+
+# 3D budgets, density and scale (#339): every scene or model (.tscn, .scn, .glb, .gltf, .blend, .fbx, .obj) of a class with
+# maxTriangles, texelDensity or height, and the reference object, measured in Godot (tools/meshes.gd: triangles,
+# materials, merged AABB height, texel density per textured surface). Heights are judged after scaling by the reference:
+# a reference measured at 4 m that art.json says is 2.1 m tall means every height is read at 2.1 / 4. Needs GODOT_BIN
+# (the test command sets Godot up); without it, a note. Measurements go to art-meshes.json in $ResultsDir.
+function Get-ArtMeshFindings([string]$ProjectDir, $Config, [string]$ResultsDir, $Notes) {
+    $classes = @($Config.classes.Keys | Where-Object { $c = $Config.classes[$_]; $c.Contains('maxTriangles') -or $c.Contains('texelDensity') -or $c.Contains('height') })
+    if ($classes.Count -eq 0 -and -not $Config.reference) { return @() }
+    $extensions = [System.Collections.Generic.HashSet[string]]::new([string[]]@('.tscn', '.scn', '.glb', '.gltf', '.blend', '.fbx', '.obj'), [StringComparer]::OrdinalIgnoreCase)
+    $members = [ordered]@{}
+    foreach ($file in @(Find-ProjectFiles -Root $ProjectDir -Filter '*')) {
+        if (-not $extensions.Contains($file.Extension)) { continue }
+        $path = [System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName) -replace '\\', '/'
+        if ($path -match $script:ArtScanExclude) { continue }
+        foreach ($class in $classes) { if ($path -match (ConvertTo-AssetPathRegex $Config.classes[$class].glob)) { $members[$path] = $class; break } }
+    }
+    $paths = @($members.Keys)
+    $found = [System.Collections.Generic.List[object]]::new()
+    $reference = $null
+    if ($Config.reference) {
+        if (Test-Path -LiteralPath (Join-Path $ProjectDir $Config.reference.scene)) { $reference = $Config.reference.scene; if ($reference -notin $paths) { $paths += $reference } }
+        else { $found.Add([pscustomobject]@{ Rule = 'scale'; File = 'art.json'; Line = 0; Message = "the reference object res://$($Config.reference.scene) does not exist, so heights are judged unscaled" }) }
+    }
+    if ($paths.Count -eq 0) { return @($found) }
+    if (-not $env:GODOT_BIN -or -not (Test-Path -LiteralPath $env:GODOT_BIN)) { $Notes.Add('No 3D measurement: Godot is not set up here (the test command sets it up)'); return @($found) }
+    $dir = if ($ResultsDir) { $ResultsDir } else { [System.IO.Path]::GetTempPath() }
+    $list = Join-Path $dir 'art-meshes.txt'
+    Set-Content -LiteralPath $list -Value @($paths | ForEach-Object { "res://$_" }) -Encoding utf8
+    $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/meshes.gd')).Path -replace '\\', '/'
+    $log = Join-Path $dir 'art-meshes.log'
+    # A frame limit as a backstop: each model takes a frame or two, and a script error must not leave Godot running.
+    $code = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $ProjectDir, '--quit-after', "$([math]::Max(600, $paths.Count * 30))", '-s', $tool, '--', "--art-list=$list") $log
+    $measured = [ordered]@{}
+    $failed = [ordered]@{}
+    $inv = [cultureinfo]::InvariantCulture
+    foreach ($line in @(Get-Content -LiteralPath $log)) {
+        if ($line -match '^@@mesh error (?<p>res://[^|]+)\|(?<why>.+)$') {
+            $failed[(ConvertTo-ArtPath $Matches.p)] = $Matches.why
+        } elseif ($line -match '^@@mesh (?<p>res://[^|]+)\|(?<t>\d+)\|(?<m>\d+)\|(?<h>[-\d.]+)\|(?<dmin>[-\d.]+)\|(?<dmax>[-\d.]+)$') {
+            $measured[(ConvertTo-ArtPath $Matches.p)] = [ordered]@{ triangles = [int]$Matches.t; materials = [int]$Matches.m; height = [double]::Parse($Matches.h, $inv)
+                densityMin = [double]::Parse($Matches.dmin, $inv); densityMax = [double]::Parse($Matches.dmax, $inv) }
+        }
+    }
+    # Each model is measured, or says why not: the rule it was listed for (a class with only a height rule gets scale).
+    $ruleOf = {
+        param([string]$Path)
+        if ($Path -eq $reference -and -not $members.Contains($Path)) { return 'scale' }
+        $rules = $Config.classes[$members[$Path]]
+        if ($rules.Contains('maxTriangles')) { 'budget' } elseif ($rules.Contains('texelDensity')) { 'density' } else { 'scale' }
+    }
+    foreach ($path in $paths) {
+        if ($measured.Contains($path)) { continue }
+        $why = if ($failed.Contains($path)) { $failed[$path] } else { "Godot ended before it (exit $code; see $log)" }
+        $found.Add([pscustomobject]@{ Rule = (& $ruleOf $path); File = $path; Line = 0; Message = "could not be measured: $why" })
+    }
+    $factor = 1.0
+    if ($reference) {
+        $refMeasured = if ($measured.Contains($reference)) { $measured[$reference].height } else { 0 }
+        if ($refMeasured -gt 0) {
+            $factor = $Config.reference.height / $refMeasured
+            # Off by more than 10% of the height art.json gives.
+            if ([math]::Abs($refMeasured / $Config.reference.height - 1) -gt 0.1) {
+                $found.Add([pscustomobject]@{ Rule = 'scale'; File = $reference; Line = 0; Message = "the reference object measures $([math]::Round($refMeasured, 2)) m, art.json says $($Config.reference.height) m: the scene units are off by x$([math]::Round(1 / $factor, 2)) (check the import scale); heights are judged at that ratio" })
+            }
+        } elseif ($measured.Contains($reference)) {
+            $found.Add([pscustomobject]@{ Rule = 'scale'; File = $reference; Line = 0; Message = 'the reference object has no mesh to measure, so heights are judged unscaled' })
+        }
+    }
+    foreach ($path in $members.Keys) {
+        if (-not $measured.Contains($path)) { continue }
+        $m = $measured[$path]; $class = $members[$path]; $rules = $Config.classes[$class]
+        if ($rules.Contains('maxTriangles') -and $m.triangles -gt [long]$rules['maxTriangles']) {
+            $found.Add([pscustomobject]@{ Rule = 'budget'; File = $path; Line = 0; Message = "class $class`: $($m.triangles) triangles, over the budget of $($rules['maxTriangles']) ($($m.materials) material(s))" })
+        }
+        if ($rules.Contains('texelDensity') -and $m.densityMin -ge 0) {
+            $low = [double]@($rules['texelDensity'])[0]; $high = [double]@($rules['texelDensity'])[1]
+            if ($m.densityMin -lt $low -or $m.densityMax -gt $high) {
+                $found.Add([pscustomobject]@{ Rule = 'density'; File = $path; Line = 0; Message = "class $class`: texel density $([math]::Round($m.densityMin, 1)) to $([math]::Round($m.densityMax, 1)) px/m, outside $low to $high" })
+            }
+        }
+        if ($rules.Contains('height') -and $m.height -lt 0) {
+            $found.Add([pscustomobject]@{ Rule = 'scale'; File = $path; Line = 0; Message = "class $class`: no mesh to measure (MeshInstance3D, MultiMeshInstance3D or a root CSG shape)" })
+        } elseif ($rules.Contains('height')) {
+            $low = [double]@($rules['height'])[0]; $high = [double]@($rules['height'])[1]
+            $metres = $m.height * $factor
+            if ($metres -lt $low -or $metres -gt $high) {
+                $found.Add([pscustomobject]@{ Rule = 'scale'; File = $path; Line = 0; Message = "class $class`: $([math]::Round($metres, 2)) m tall$(if ($factor -ne 1) { " (measured $([math]::Round($m.height, 2)), scaled by the reference)" }), outside $low to $high m" })
+            }
+        }
+    }
+    if ($ResultsDir) { ConvertTo-Json -InputObject $measured -Depth 4 | Set-Content -LiteralPath (Join-Path $ResultsDir 'art-meshes.json') -Encoding utf8 }
+    return @($found)
+}
+
 # Runner: one JUnit case per rule (failed only after the art lock, for a rule that found something), findings.json and
 # art-inventory.json.
 function Invoke-ArtRunner($Info, [string]$ResultsDir) {
@@ -766,7 +1158,7 @@ function Invoke-ArtRunner($Info, [string]$ResultsDir) {
     if ($read.Problems.Count) { Stop-GodotCi "$($read.Problems -join '; ') (docs/art-checks.md section 3)" 'invalid-arguments' }
     $config = $read.Config
     $strictness = Get-ArtStrictness $Info $config
-    $result = Get-ArtFindings $Info $config
+    $result = Get-ArtFindings $Info $config $ResultsDir
     $severity = if ($strictness.Strict) { 'error' } else { 'warning' }
     $findings = @($result.Findings)
     $cases = @(foreach ($rule in $script:ArtRules.Keys) {

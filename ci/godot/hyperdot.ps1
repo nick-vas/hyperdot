@@ -47,12 +47,13 @@ param(
     # brief: the structured start of a new game: the user's own description, then the questions it leaves open from a fixed bank, then a draft GDD; no Godot project needed.
     # calendar: Steam's sales and fests, itch.io jams, Epic giveaways and comparable games' prices (LootRadar), set against plan.json's release; writes calendar.ics. No Godot needed.
     # promo: the weekly marketing brief (an issue with a checklist and drafts) from the Marketing: trailers of changes in a build whose kit check passed; no Godot needed.
+    # palette: docs/STYLE.md's Palette table as .gpl and .hex files per group and a Palette class (GDScript, and C# in a C# project), in -Output (style/palette); no Godot needed.
     # clip: a short recording of a scene (Godot's Movie Maker at 30 fps) as an MP4 and a GIF; needs a display and ffmpeg.
     # telemetry: one read-only view of the project's run history: per command the runs, pass rate and mean, median and p95 duration, and for test the slowest runners, failure hot spots and flaky tests; no Godot needed.
     # The sets of values (here and for -Retry, -Mcp, -Do and -Profile) are [ArgumentCompletions], which PowerShell does not
     # enforce while binding: Assert-KitArguments checks them in the script, so a wrong value still gives a JSON result.
     [Parameter(Position = 0)]
-    [ArgumentCompletions('test', 'build', 'export', 'setup', 'detect', 'doctor', 'init', 'plan', 'bench', 'shot', 'status', 'audio', 'soak', 'credits', 'sfx', 'playtest', 'help', 'deck', 'telemetry', 'calendar', 'brief', 'promo', 'clip')]
+    [ArgumentCompletions('test', 'build', 'export', 'setup', 'detect', 'doctor', 'init', 'plan', 'bench', 'shot', 'status', 'audio', 'soak', 'credits', 'sfx', 'playtest', 'help', 'deck', 'telemetry', 'calendar', 'brief', 'promo', 'clip', 'palette')]
     [string]$Command = 'test',
     # help: the command, skill or subagent to show the page of, e.g. help shot. telemetry: the command to report on, e.g. telemetry test.
     [Parameter(Position = 1)]
@@ -837,6 +838,7 @@ switch ($Command) {
     'plan' { Invoke-Plan $info $Do $Id $Game $Title $Column $Board $Feature $Item $PlanProfile }
     'status' { if ($Handoff) { Add-Handoff $info.ProjectDir $Handoff $Checked $Verdict } else { Invoke-Status $info } }
     'telemetry' { Invoke-Telemetry $info $Topic $Last }
+    'palette' { Invoke-PaletteCommand -Info $info -OutputDir ([System.IO.Path]::GetFullPath($(if ($PSBoundParameters.ContainsKey('Output')) { $Output } else { Join-Path $info.ProjectDir 'style/palette' }))) }
     'promo' {
         if ($Do -eq 'clips') { Invoke-PromoClips -Info $info -Issue $Id -Dir $(if ($PSBoundParameters.ContainsKey('Results')) { $Results } else { 'clips' }) -DryRun ([bool]$DryRun) }
         else { Invoke-Promo $info ([bool]$DryRun) ([bool]$GitHubOutput) }
