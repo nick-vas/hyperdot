@@ -1,1 +1,0 @@
-Added: `shot -ColorVision achroma` saves each picture in greyscale of the same CIE L*, for total colour blindness and as the value view; the look skill uses it to compare style directions and to check that characters read by lightness alone (#333).
