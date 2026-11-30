@@ -343,7 +343,7 @@ $script:MixActiveDb = -60
 # played and its median level while playing; the order between kinds where both play; and the players heard.
 # Roles: master; return, a bus other buses send to that carries a reverb, delay or similar effect, or is named like one
 # (FX, Reverb, Room, Echo, Return), whatever else its name says; source, a bus whose name says its kind of sound; other.
-function Measure-MixBuses([string[]]$Lines) {
+function Measure-MixBuses([string[]]$Lines, $Order = $script:MixOrder) {
     $windowMs = 100
     $raw = [System.Collections.Generic.List[object]]::new()
     $players = [System.Collections.Generic.List[object]]::new()
@@ -404,7 +404,7 @@ function Measure-MixBuses([string[]]$Lines) {
         return @{ Names = @($top | ForEach-Object { $_.name }); Levels = $levels }
     }
     $warnings = [System.Collections.Generic.List[object]]::new()
-    $order = @(foreach ($pair in $script:MixOrder) {
+    $order = @(foreach ($pair in $Order) {
         $a = & $kindLevels $pair.Louder
         $b = & $kindLevels $pair.Quieter
         if (-not $a -or -not $b) { continue }
@@ -435,6 +435,11 @@ function Invoke-Audio {
     New-Item -ItemType Directory -Force $ResultsDir | Out-Null
     $project = $Info.ProjectDir
     $warnings = [System.Collections.Generic.List[object]]::new()
+    # The game's own rules (#357): STYLE.md's sound sections and sound.json.
+    $soundConfig = Read-SoundConfig $project
+    $style = Read-SoundStyle (Get-StyleGuidePath $Info)
+    $styleProblems = @($soundConfig.Problems) + @($style.Problems)
+    foreach ($problem in $styleProblems) { Write-CiLog "WARN: $problem" }
 
     # --- Files ------------------------------------------------------------------------------------
     # Placeholders (assets.json "placeholder": true, which sfx writes) are measured but left out of the hygiene warnings:
@@ -445,7 +450,9 @@ function Invoke-Audio {
         $format = Get-AudioFormat $file.FullName
         $measured = Measure-AudioFile $file.FullName $format
         if (-not $measured) { Stop-GodotCi "ffmpeg cannot read $relative" 'audio-failed' }
-        [ordered]@{ file = $relative; category = Get-AudioCategory ($relative -replace '^res://', '') } + $measured + [ordered]@{
+        $kind = $null
+        foreach ($glob in $soundConfig.Config.categories.Keys) { if (Test-SoundGlob $relative @($glob)) { $kind = $soundConfig.Config.categories[$glob]; break } }
+        [ordered]@{ file = $relative; category = $(if ($kind) { $kind } else { Get-AudioCategory ($relative -replace '^res://', '') }) } + $measured + [ordered]@{
             sampleRate = $(if ($format) { $format.sampleRate }); channels = $(if ($format) { $format.channels }); bits = $(if ($format) { $format.bits })
             loop = Get-AudioLoop $file.FullName
             placeholder = [bool]@($placeholderPatterns | Where-Object { ($relative -replace '^res://', '') -match $_ }).Count
@@ -453,11 +460,11 @@ function Invoke-Audio {
     })
     foreach ($asset in $assets) {
         if ($null -ne $asset.truePeakDbtp -and $asset.truePeakDbtp -gt $truePeakMax) {
-            $warnings.Add([ordered]@{ file = $asset.file; message = "peaks at $($asset.truePeakDbtp) dBTP, over ${truePeakMax}: played at full volume it can clip" })
+            $warnings.Add([ordered]@{ file = $asset.file; rule = 'true-peak'; message = "peaks at $($asset.truePeakDbtp) dBTP, over ${truePeakMax}: played at full volume it can clip" })
         }
         # A sound for the player's own action should start on its hit (Joonas Turner's GDC talk, docs/gdc/game-feel-with-sound.md).
         if ($asset.category -in 'sfx', 'ui' -and $null -ne $asset.onsetMs -and $asset.onsetMs -gt $MaxOnsetMs) {
-            $warnings.Add([ordered]@{ file = $asset.file; message = "starts $($asset.onsetMs) ms late, over $MaxOnsetMs ms (leading silence or a slow fade-in): the player hears the action after the press" })
+            $warnings.Add([ordered]@{ file = $asset.file; rule = 'late-onset'; message = "starts $($asset.onsetMs) ms late, over $MaxOnsetMs ms (leading silence or a slow fade-in): the player hears the action after the press" })
         }
     }
     # Hygiene (#354): what gives away a file from another pack, a baked room, a cut or a sound only headphones carry.
@@ -465,20 +472,20 @@ function Invoke-Audio {
     foreach ($asset in $judged) {
         $action = $asset.category -in 'sfx', 'ui'
         if ($null -ne $asset.dcOffset -and [math]::Abs($asset.dcOffset) -gt $script:AudioMaxDcOffset) {
-            $warnings.Add([ordered]@{ file = $asset.file; message = "has a DC offset of $($asset.dcOffset) (over $($script:AudioMaxDcOffset) of full scale): it wastes headroom and clicks where it starts and stops; remove it with a high-pass" })
+            $warnings.Add([ordered]@{ file = $asset.file; rule = 'dc-offset'; message = "has a DC offset of $($asset.dcOffset) (over $($script:AudioMaxDcOffset) of full scale): it wastes headroom and clicks where it starts and stops; remove it with a high-pass" })
         }
         if ($action -and $asset.loop -eq 'none' -and $null -ne $asset.endDb -and $asset.endDb -gt $script:AudioMaxEndDb -and $null -ne $asset.seconds -and $asset.seconds -ge 0.05) {
-            $warnings.Add([ordered]@{ file = $asset.file; message = "ends only $([math]::Abs($asset.endDb)) dB under its loudest (cut off, not faded): it clicks when it stops" })
+            $warnings.Add([ordered]@{ file = $asset.file; rule = 'cut-end'; message = "ends only $([math]::Abs($asset.endDb)) dB under its loudest (cut off, not faded): it clicks when it stops" })
         }
         # A bed that wraps should meet itself at the same level; music loops start on a beat and decay into it, so only ambience.
         if ($asset.category -eq 'ambience' -and $asset.loop -eq 'wrap' -and $null -ne $asset.startDb -and $null -ne $asset.endDb -and [math]::Abs($asset.startDb - $asset.endDb) -gt $script:AudioMaxSeamDb) {
-            $warnings.Add([ordered]@{ file = $asset.file; message = "loops, and its level jumps $([math]::Round([math]::Abs($asset.startDb - $asset.endDb), 1)) dB where it wraps (end $($asset.endDb) dB, start $($asset.startDb) dB against its loudest): the seam is audible" })
+            $warnings.Add([ordered]@{ file = $asset.file; rule = 'loop-seam'; message = "loops, and its level jumps $([math]::Round([math]::Abs($asset.startDb - $asset.endDb), 1)) dB where it wraps (end $($asset.endDb) dB, start $($asset.startDb) dB against its loudest): the seam is audible" })
         }
         if ($asset.category -in 'sfx', 'ui', 'voice' -and $null -ne $asset.phoneLossDb -and $asset.phoneLossDb -gt $script:AudioMaxPhoneLossDb) {
-            $warnings.Add([ordered]@{ file = $asset.file; message = "loses $($asset.phoneLossDb) dB without its content under 300 Hz, which phone and laptop speakers cannot play: on them it is nearly gone; give it midrange" })
+            $warnings.Add([ordered]@{ file = $asset.file; rule = 'phone-speakers'; message = "loses $($asset.phoneLossDb) dB without its content under 300 Hz, which phone and laptop speakers cannot play: on them it is nearly gone; give it midrange" })
         }
         if ($null -ne $asset.monoLossDb -and $asset.monoLossDb -gt $script:AudioMaxMonoLossDb) {
-            $warnings.Add([ordered]@{ file = $asset.file; message = "loses $($asset.monoLossDb) dB when its channels are summed to mono (they cancel): on a mono phone speaker or a mono mix it thins out or vanishes" })
+            $warnings.Add([ordered]@{ file = $asset.file; rule = 'mono-fold'; message = "loses $($asset.monoLossDb) dB when its channels are summed to mono (they cancel): on a mono phone speaker or a mono mix it thins out or vanishes" })
         }
     }
     # Families: three or more files of one category in one folder whose names differ only by a take number or letter
@@ -497,20 +504,20 @@ function Invoke-Audio {
         $levelMedian = & $medianOf 'shortLevelDb'
         foreach ($asset in $members) {
             if ($asset.category -in 'sfx', 'ui' -and $null -ne $tailMedian -and $null -ne $asset.tailMs -and $asset.tailMs -gt 2 * $tailMedian -and $asset.tailMs - $tailMedian -gt $script:AudioMinTailExcessMs) {
-                $warnings.Add([ordered]@{ file = $asset.file; message = "rings on for $($asset.tailMs) ms after its peak, against a median of $tailMedian ms for $($where): reverb baked into the file? Keep files dry and let the room's bus add it" })
+                $warnings.Add([ordered]@{ file = $asset.file; rule = 'baked-reverb'; message = "rings on for $($asset.tailMs) ms after its peak, against a median of $tailMedian ms for $($where): reverb baked into the file? Keep files dry and let the room's bus add it" })
             }
             if ($null -ne $floorMedian -and $null -ne $asset.noiseFloorDb -and $asset.noiseFloorDb -gt -70 -and $asset.noiseFloorDb - $floorMedian -gt $script:AudioMaxNoiseFloorExcessDb) {
-                $warnings.Add([ordered]@{ file = $asset.file; message = "has a noise floor of $($asset.noiseFloorDb) dBFS, $([math]::Round($asset.noiseFloorDb - $floorMedian, 1)) dB above $($where) (hiss or room tone from another source)" })
+                $warnings.Add([ordered]@{ file = $asset.file; rule = 'noise-floor'; message = "has a noise floor of $($asset.noiseFloorDb) dBFS, $([math]::Round($asset.noiseFloorDb - $floorMedian, 1)) dB above $($where) (hiss or room tone from another source)" })
             }
             if ($asset.category -in 'sfx', 'ui' -and $null -ne $centroidMedian -and $null -ne $asset.centroidHz -and $centroidMedian -gt 0) {
                 $ratio = $asset.centroidHz / $centroidMedian
                 if ($ratio -gt $script:AudioMaxCentroidRatio -or $ratio -lt 1 / $script:AudioMaxCentroidRatio) {
-                    $warnings.Add([ordered]@{ file = $asset.file; message = "is $(if ($ratio -gt 1) { 'brighter' } else { 'duller' }) than $($where) (spectral centroid $($asset.centroidHz) Hz, median $([math]::Round($centroidMedian)) Hz)" })
+                    $warnings.Add([ordered]@{ file = $asset.file; rule = 'tone'; message = "is $(if ($ratio -gt 1) { 'brighter' } else { 'duller' }) than $($where) (spectral centroid $($asset.centroidHz) Hz, median $([math]::Round($centroidMedian)) Hz)" })
                 }
             }
             if ($asset.category -in 'sfx', 'ui' -and $null -ne $levelMedian -and $null -ne $asset.shortLevelDb -and [math]::Abs($asset.shortLevelDb - $levelMedian) -gt $script:AudioMaxShortLevelSpreadDb) {
                 $offset = [math]::Round($asset.shortLevelDb - $levelMedian, 1)
-                $warnings.Add([ordered]@{ file = $asset.file; message = "is $([math]::Abs($offset)) dB $(if ($offset -gt 0) { 'louder' } else { 'quieter' }) at its loudest 50 ms than $($where) (median $([math]::Round($levelMedian, 1)) dBFS)" })
+                $warnings.Add([ordered]@{ file = $asset.file; rule = 'take-level'; message = "is $([math]::Abs($offset)) dB $(if ($offset -gt 0) { 'louder' } else { 'quieter' }) at its loudest 50 ms than $($where) (median $([math]::Round($levelMedian, 1)) dBFS)" })
             }
         }
     }
@@ -522,12 +529,12 @@ function Invoke-Audio {
         foreach ($asset in $measured) {
             $offset = [math]::Round($asset.integratedLufs - $median, 1)
             if ([math]::Abs($offset) -gt 3) {
-                $warnings.Add([ordered]@{ file = $asset.file; message = "$([math]::Abs($offset)) LU $(if ($offset -gt 0) { 'louder' } else { 'quieter' }) than the other $category files (median $median LUFS)" })
+                $warnings.Add([ordered]@{ file = $asset.file; rule = 'loudness-spread'; message = "$([math]::Abs($offset)) LU $(if ($offset -gt 0) { 'louder' } else { 'quieter' }) than the other $category files (median $median LUFS)" })
             }
         }
     }
     # Where each sound is used, and the import settings that go with that use (#355, lib/SoundUsage.ps1).
-    $usage = Get-SoundUsage $project $assets
+    $usage = Get-SoundUsage $project $assets $style.Families
     foreach ($warning in $usage.Warnings) { $warnings.Add($warning) }
     $usageFile = Join-Path $ResultsDir 'sound-usage.json'
     $usage.Map | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $usageFile -Encoding utf8
@@ -557,7 +564,8 @@ function Invoke-Audio {
         if ($LASTEXITCODE -ne 0) { Stop-GodotCi "ffmpeg could not take the sound out of $movie" 'audio-failed' }
         Remove-Item -LiteralPath $movie
         $mixResult = [ordered]@{ file = $wav; scene = $(if ($Scene) { $Scene } else { 'main scene' }); gameArgs = @($GameArgs) } + (Measure-Loudness $wav)
-        $buses = Measure-MixBuses @(Get-Content -LiteralPath $log)
+        $declared = @($style.Levels | ForEach-Object { $_.over } | ForEach-Object { $_ })
+        $buses = Measure-MixBuses @(Get-Content -LiteralPath $log) $(if ($declared.Count) { $declared } else { $script:MixOrder })
         $mixResult.buses = $buses.Buses
         $mixResult.order = $buses.Order
         $mixResult.windowMs = $buses.WindowMs
@@ -591,8 +599,25 @@ function Invoke-Audio {
         $usage.Map | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $usageFile -Encoding utf8
     }
 
+    # The style checks, then what sound.json turns off or excepts. In a declared family the golden take and familySpreadDb
+    # judge the level, so the kit's own take-level check stands down there.
+    foreach ($warning in (Test-SoundStyle $project $assets $style $soundConfig.Config)) { $warnings.Add($warning) }
+    $kept = @(foreach ($warning in $warnings) {
+        $rule = if ($warning.Contains('rule')) { $warning['rule'] } else { '' }
+        if ($soundConfig.Config.checks.Contains($rule) -and $soundConfig.Config.checks[$rule] -eq $false) { continue }
+        if ($soundConfig.Config.exceptions.Contains($rule) -and (Test-SoundGlob $warning['file'] @($soundConfig.Config.exceptions[$rule]))) { continue }
+        if ($rule -in 'take-level', 'tone' -and (Get-SoundFamily $warning['file'] $style.Families)) { continue }
+        $warning
+    })
+    $warnings = [System.Collections.Generic.List[object]]::new()
+    foreach ($warning in $kept) { $warnings.Add($warning) }
+    $strictness = Get-SoundStrictness $Info $soundConfig.Config
+
     $result = [ordered]@{
         targetLufs = $TargetLufs; toleranceLu = $toleranceLu; truePeakMaxDbtp = $truePeakMax; onsetMaxMs = $MaxOnsetMs
+        style = [ordered]@{ source = $style.Source; config = $soundConfig.Config.present; pillars = @($style.Pillars); never = @($style.Never)
+            levels = @($style.Levels).Count; families = @($style.Families).Count; cues = @($style.Cues).Count; problems = @($styleProblems)
+            strict = $strictness.Strict; strictSource = $strictness.Source }
         files = $assets; warnings = @($warnings); mix = $mixResult; csv = Join-Path $ResultsDir 'loudness.csv'
         usage = [ordered]@{ file = $usageFile; players = @($usage.Map.players).Count; containers = @($usage.Map.containers).Count }
     }
@@ -602,7 +627,15 @@ function Invoke-Audio {
     $byCategory = @($assets | Group-Object { $_.category } | ForEach-Object { "$($_.Count) $($_.Name)" })
     Write-CiLog "$($assets.Count) sound file(s)$(if ($byCategory) { ": $($byCategory -join ', ')" }); loudness.csv in $ResultsDir"
     foreach ($warning in $warnings) { Write-CiLog "  $($warning.file): $($warning.message)" }
-    if (-not $mixResult) { return }
+    # After the audio lock the warnings fail the run (#357), but for the advisory rules, and so do entries that could not
+    # be read (each turns a check off); the mix's own failures come first.
+    $failOnWarnings = {
+        $binding = @($warnings | Where-Object { $_['rule'] -notin $script:SoundAdvisoryRules })
+        if ($strictness.Strict -and ($binding.Count -or $styleProblems.Count)) {
+            Stop-GodotCi "$($binding.Count) sound warning(s) and $($styleProblems.Count) unreadable STYLE.md or sound.json entr$(if ($styleProblems.Count -eq 1) { 'y' } else { 'ies' }) after the audio lock ($($strictness.Source)): fix them, or keep a warning with sound.json ""exceptions""" 'audio-style'
+        }
+    }
+    if (-not $mixResult) { & $failOnWarnings; return }
 
     Write-CiLog "Mix: $($mixResult.integratedLufs) LUFS integrated, $($mixResult.truePeakDbtp) dBTP true peak, $($mixResult.rangeLu) LU range over $($mixResult.seconds) s (target $TargetLufs +/- $toleranceLu LUFS, peak at most $truePeakMax dBTP)"
     # After the numbers are reported: errors the game printed while it was recorded still fail the run.
@@ -617,4 +650,5 @@ function Invoke-Audio {
         $way = if ($mixResult.integratedLufs -gt $TargetLufs) { 'loud' } else { 'quiet' }
         Stop-GodotCi "The mix is too ${way}: $($mixResult.integratedLufs) LUFS, target $TargetLufs +/- $toleranceLu. Change the bus volumes, not the files" 'audio-off-target'
     }
+    & $failOnWarnings
 }

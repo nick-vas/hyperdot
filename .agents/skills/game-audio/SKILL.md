@@ -178,6 +178,8 @@ pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 audio -Mix -Seconds 120 -GameAr
   minutes of representative play; a two-minute bot run is a check, not a certificate. It also measures each bus inside
   the mix (no game code needed) and warns when dialogue sits under 6 dB over music or ambience where both play, UI under
   ambience, or a player-facing bus is not at 0 dB (`mix.buses`, `mix.order`).
+- The game's own rules go in STYLE.md's Sound levels, Sound families (with a golden take) and Music cues tables and in
+  `sound.json`; once the plan's `beta.audiolock` is done, `audio`'s warnings fail the run (`audio-style`).
 - Listen at a very low volume too: what still sticks out is too loud, what disappears is too quiet (a tip from the
   "How to Make Things Pop" GDC talk, in the same doc). It is a check by ear, not a substitute for the meter.
 - A mono option (Xbox Accessibility Guideline 105): an `AudioEffectStereoEnhance` with `pan_pullout = 0` on Master, toggled

@@ -373,6 +373,10 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     $styleGuide = Get-StyleGuidePath $Info
     $art = Read-ArtConfig $project
     foreach ($artProblem in $art.Problems) { Add-Check WARN $artProblem 'Fix art.json as docs/art-checks.md section 3 shows; the art runner and shot stop on it' }
+    # sound.json and STYLE.md's sound tables (docs/sound-checks.md): audio reads them and says so too, but only when it runs.
+    foreach ($soundProblem in @((Read-SoundConfig $project).Problems) + @((Read-SoundStyle $styleGuide).Problems)) {
+        Add-Check WARN $soundProblem 'Fix it as docs/sound-checks.md shows; audio skips what it cannot read'
+    }
     if ($art.Config.exists -and $art.Problems.Count -eq 0) {
         $strictness = Get-ArtStrictness $Info $art.Config
         if ($strictness.Note) {
