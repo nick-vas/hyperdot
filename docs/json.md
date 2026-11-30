@@ -474,6 +474,24 @@ leaves from without `bpm` and `beat_count`, or a WAV), `randomizer-few` (under 3
 (`random_pitch` over 1.2 or `random_volume_offset_db` over 6) and `repeat-no-randomizer` (a player of one file whose
 node or file name has a whole word footstep(s), step(s), hit(s), impact, pickup, coin, jump, land(ing), shot, shoot,
 swing, punch or slash: `Island` and `white_noise` do not count).
+With `-Mix` (#356) the game is started by `tools/mix.gd` (with `change_scene_to_packed`, as Godot starts it; its settings
+come by environment, so the game's arguments are its own). Every frame each bus without one gets an `AudioEffectCapture`
+at the end of its effects (buses the game adds, renames or loads later too), and each bus's power is measured in windows
+of `mix.windowMs` (100) ms of game time, in the mix: times its fader and every fader on its way to Master at that moment,
+silent while one of them is muted or the chain does not reach Master (Godot drops a send to a later bus). `mix.buses[]`:
+`name`, `category` (a `source` bus's kind, from its name as for files), `role` (`master`; `return`, a bus others send
+to that has a reverb, delay or similar effect or is named FX, Reverb, Room, Echo or Return; `source`, a bus named for a
+kind of sound; or `other`), `volumeDb` (at the end; `null` and `gone` true for a bus the game removed), `send`, `effects`
+(by class), `faderWhilePlayingDb` (its own fader's median over the windows it played), `activePercent` (windows within
+60 dB of full scale), `medianDb` (its median level in the mix while active) and `levels` (each window's level in the mix,
+`null` for silence). `mix.order[]`: `louder` and `quieter` (the source buses of each kind, joined with `+`; a bus sending
+into another of its kind counts once, through that one), `louderKind`, `quieterKind`, `minDb`, `windows` (where both
+played), `gapDb` (the median difference there) and `holds`, for voice over music and over ambience by 6 dB and UI over
+ambience by 0 dB (game-audio, until STYLE.md's Levels table sets them, #357). Warnings with a `rule` and `file` `mix`:
+`mix-order` (a pair that does not hold) and `bus-not-zero` (a source bus whose fader was off 0 dB while it played). The
+players heard (polled every third frame, so a sound under about 50 ms can be missed) mark their static row in
+`sound-usage.json` with `heardAs` (their path from the root), or are added with `heard: true` (players made in code); a
+stereo file one of them played in 2D or 3D is a `positional-stereo` finding, and `files[]` counts them.
 
 **sfx**: `sfx` with `outputDir`, `peakDb` (the peak every sound was scaled to), `files[]` (`path` of the WAV, `bfxr` (its
 parameters, which bfxr2's editor and library open), `sound` (the preset, or the source file's name with `-Vary`), `seed`,
