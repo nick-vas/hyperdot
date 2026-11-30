@@ -5,7 +5,8 @@
 #   containers    AudioStreamRandomizer (streams, random_pitch, random_volume_offset_db), AudioStreamPlaylist and
 #                 AudioStreamSynchronized (streams), AudioStreamInteractive (clips and transitions), as sub-resources or
 #                 .tres files, followed through to the sound files they hold
-# Players, streams and randomizers made in code are not seen: a finding from this scan alone is a warning, never a failure.
+# Players, streams and randomizers made in code are not seen. After the audio lock (#357) the findings fail the run like
+# audio's others, except repeat-no-randomizer and loop-not-marked, which code the scan cannot see may answer.
 # The checks (warnings, each with a rule name):
 #   import-normalize     a WAV imported with edit/normalize: every file brought to the same peak, the loudness order lost
 #   positional-stereo    a stereo file played by a 2D or 3D player without force/mono (Godot pans a mono source; a stereo
@@ -172,7 +173,9 @@ function Read-SoundImport([string]$ProjectDir, [string]$ResPath) {
 }
 
 # The map and its findings. $Assets are audio's files[] (file, category, channels, seconds). Returns @{ Map; Warnings }.
-function Get-SoundUsage([string]$ProjectDir, $Assets) {
+# $Families are STYLE.md's sound families (#357): a randomizer whose takes all belong to one family is held to its Takes,
+# Pitch and Volume instead of the defaults.
+function Get-SoundUsage([string]$ProjectDir, $Assets, $Families = @()) {
     $read = @{}
     foreach ($pattern in '*.tscn', '*.tres') {
         foreach ($item in Find-ProjectFiles -Root $ProjectDir -Filter $pattern) {
@@ -244,14 +247,21 @@ function Get-SoundUsage([string]$ProjectDir, $Assets) {
         $where = "$($container.file)$(if ($container.id) { " $($container.id)" }):$($container.line)"
         if ($container.type -eq 'AudioStreamRandomizer') {
             $count = @($container.streams).Count
-            if ($count -lt $script:SoundMinVariations) {
-                & $add 'randomizer-few' $container.file "$where is an AudioStreamRandomizer with $count stream(s): fewer than $($script:SoundMinVariations), the repeat is still heard"
+            $takes = @($container.streams | ForEach-Object { $_ } | Where-Object { $_ })
+            $owners = @($takes | ForEach-Object { $f = Get-SoundFamily $_ $Families; if ($f) { $f.name } else { '' } } | Sort-Object -Unique)
+            $family = if ($takes.Count -and $owners.Count -eq 1 -and $owners[0]) { @($Families | Where-Object { $_.name -eq $owners[0] })[0] } else { $null }
+            $minTakes = if ($family -and $null -ne $family.takes) { $family.takes } else { $script:SoundMinVariations }
+            $maxPitch = if ($family -and $null -ne $family.pitch) { $family.pitch } else { $script:SoundMaxRandomPitch }
+            $maxVolume = if ($family -and $null -ne $family.volume) { $family.volume } else { $script:SoundMaxRandomVolumeDb }
+            $whose = if ($family) { " (the $($family.name) family, STYLE.md line $($family.line))" } else { '' }
+            if ($count -lt $minTakes) {
+                & $add 'randomizer-few' $container.file "$where is an AudioStreamRandomizer with $count stream(s): fewer than $($minTakes)$whose, the repeat is still heard"
             }
-            if ($container.randomPitch -gt $script:SoundMaxRandomPitch) {
-                & $add 'randomizer-spread' $container.file "$where varies pitch up to x$($container.randomPitch), over x$($script:SoundMaxRandomPitch): the takes stop sounding like one sound"
+            if ($container.randomPitch -gt $maxPitch) {
+                & $add 'randomizer-spread' $container.file "$where varies pitch up to x$($container.randomPitch), over x$($maxPitch)$($whose): the takes stop sounding like one sound"
             }
-            if ($container.randomVolumeOffsetDb -gt $script:SoundMaxRandomVolumeDb) {
-                & $add 'randomizer-spread' $container.file "$where varies volume by up to $($container.randomVolumeOffsetDb) dB, over $($script:SoundMaxRandomVolumeDb) dB: some plays drop out of the mix"
+            if ($container.randomVolumeOffsetDb -gt $maxVolume) {
+                & $add 'randomizer-spread' $container.file "$where varies volume by up to $($container.randomVolumeOffsetDb) dB, over $($maxVolume) dB$($whose): some plays drop out of the mix"
             }
         }
         if ($container.type -eq 'AudioStreamInteractive') {

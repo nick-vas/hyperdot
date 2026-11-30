@@ -219,6 +219,11 @@
           "check": "manual"
         },
         {
+          "id": "beta.audiolock",
+          "text": "Audio lock: from here sound changes are mix fixes only, and audio's warnings become failures",
+          "check": "manual"
+        },
+        {
           "id": "beta.playtest",
           "text": "Closed playtest with 5+ people you don't know; top issues triaged",
           "check": "manual"

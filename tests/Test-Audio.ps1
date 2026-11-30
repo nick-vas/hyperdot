@@ -142,7 +142,8 @@ else {
         $failures += "format, shortLevelDb, centroidHz and monoLossDb (stereo only): $($wide | ConvertTo-Json -Depth 4 -Compress) / $($step | ConvertTo-Json -Depth 4 -Compress)"
     }
     # Sound usage (#355): each rule once, on the file or resource it is about; the good randomizer and the Door are clean.
-    $rules = @($d.audio.warnings | Where-Object { $_.PSObject.Properties['rule'] } | ForEach-Object { "$($_.rule) $($_.file -replace '^res://')" }) | Sort-Object
+    $usageRules = 'import-normalize', 'positional-stereo', 'loop-not-marked', 'interactive-timing', 'randomizer-few', 'randomizer-spread', 'repeat-no-randomizer'
+    $rules = @($d.audio.warnings | Where-Object { $_.rule -in $usageRules } | ForEach-Object { "$($_.rule) $($_.file -replace '^res://')" }) | Sort-Object
     $want = @('import-normalize sfx/jump_fade.wav', 'interactive-timing music/theme.wav', 'loop-not-marked ambience/wide.wav', 'positional-stereo ambience/wide.wav',
         'randomizer-few usage.tscn', 'randomizer-spread usage.tscn', 'repeat-no-randomizer usage.tscn', 'repeat-no-randomizer loud.tscn') | Sort-Object
     if (($rules -join ' | ') -ne ($want -join ' | ')) { $failures += "sound usage rules: got $($rules -join ' | ')" }
@@ -177,6 +178,40 @@ if (-not $d.ok -or $rumble.Count -ne 1 -or -not $rumble[0].placeholder -or @($d.
     $failures += "a placeholder should be measured and not warned about: $($rumble | ConvertTo-Json -Depth 3 -Compress)"
 }
 Remove-Item -LiteralPath (Join-Path $game 'assets.json')
+
+# The game's own rules (#357): STYLE.md's sound tables and sound.json.
+New-Item -ItemType Directory -Force (Join-Path $game 'docs') | Out-Null
+Set-Content -LiteralPath (Join-Path $game 'docs/STYLE.md') -Value @('# Style', '', '## Sound', '', '- Pillars: dry, wooden, small', '- Is never: metallic, epic', '',
+    '## Sound levels', '', '| Kind | Level | Short | Tolerance | Over |', '|---|---|---|---|---|', '| voice | -24 | | 2 | music 6 |', '| sfx | | -36 | 3 | |', '| ui | | -20 | 3 | ambience 1.2.3 |', '',
+    '## Sound families', '', '| Family | Files | Golden | Takes | Pitch | Volume |', '|---|---|---|---|---|---|', '| steps | sfx/steps/step*.wav | sfx/steps/step1.wav | 6 | 1.3 | 3 |', '',
+    '## Music cues', '', '| Cue | BPM | Beats | Bar | Key |', '|---|---|---|---|---|', '| music/theme.wav | 120 | 16 | 4 | C minor |')
+Set-Content -LiteralPath (Join-Path $game 'sound.json') -Value '{ "categories": { "ambience/wide.wav": "music" }, "kinds": { "ui": { "maxSeconds": 0.3 } }, "checks": { "cut-end": false, "cut_end": false }, "exceptions": { "dc-offset": ["sfx/hits/hit7.wav"] } }'
+$d = Invoke-Kit @('audio', '-Results', (Join-Path $game 'audio-style'))
+$styled = @(if ($d -and $d.PSObject.Properties['audio']) { $d.audio.warnings | ForEach-Object { "$($_.rule) $($_.file -replace '^res://')" } })
+$want = @('house-level voice/shout.wav', 'family-takes sfx/steps/step1.wav', 'family-golden sfx/steps/step5.wav', 'family-spread sfx/steps/step5.wav', 'music-cue music/theme.wav', 'format ui/confirm_late.wav', 'randomizer-few usage.tscn')
+foreach ($w in $want) { if ($styled -notcontains $w) { $failures += "the style run should report '$w': $($styled -join ' | ')" } }
+foreach ($gone in @('house-level voice/line1.wav', 'house-level sfx/steps/step1.wav', 'dc-offset sfx/hits/hit7.wav', 'take-level sfx/steps/step5.wav')) { if ($styled -contains $gone) { $failures += "the style run should not report '$gone'" } }
+if (@($styled -match '^cut-end ').Count) { $failures += 'sound.json checks.cut-end false should turn the check off' }
+$wide = @(if ($d -and $d.PSObject.Properties['audio']) { $d.audio.files | Where-Object file -eq 'res://ambience/wide.wav' })
+$fewMessage = @(if ($d -and $d.PSObject.Properties['audio']) { $d.audio.warnings | Where-Object { $_.rule -eq 'randomizer-few' } | ForEach-Object message })
+# Cells and keys that cannot be read are problems, not crashes: a malformed Over, a rule name with a typo.
+if (-not (@($d.audio.style.problems) -match 'ambience 1\.2\.3') -or -not (@($d.audio.style.problems) -match 'checks\.cut_end')) { $failures += "style problems: $(@($d.audio.style.problems) -join ' | ')" }
+if (-not $d.ok -or $wide.Count -ne 1 -or $wide[0].category -ne 'music' -or (@($d.audio.style.pillars) -join ',') -ne 'dry,wooden,small' -or $d.audio.style.families -ne 1 -or $d.audio.style.strict -or -not ($fewMessage -match 'the steps family')) {
+    $failures += "style: $($d.audio.style | ConvertTo-Json -Depth 3 -Compress) wide=$($wide.category) few=$($fewMessage -join ' | ') $(if (-not $d.ok) { $d.error.message })"
+}
+# Strict without a plan fails with audio-style; with a plan, its beta.audiolock gate decides.
+Set-Content -LiteralPath (Join-Path $game 'sound.json') -Value '{ "strict": true }'
+$d = Invoke-Kit @('audio', '-Results', (Join-Path $game 'audio-strict'))
+if ($d.ok -or $d.error.code -ne 'audio-style') { $failures += "sound.json strict should fail the run with audio-style: $($d | ConvertTo-Json -Depth 3 -Compress)" }
+New-Item -ItemType Directory -Force (Join-Path $game 'plan') | Out-Null
+Set-Content -LiteralPath (Join-Path $game 'plan/plan.json') -Value '{ "phases": [ { "id": "alpha-beta", "gates": [ { "id": "beta.audiolock", "text": "Audio lock", "check": "manual", "done": false } ] } ] }'
+$d = Invoke-Kit @('audio', '-Results', (Join-Path $game 'audio-plan'))
+if (-not $d.ok -or $d.audio.style.strict -or $d.audio.style.strictSource -notmatch 'not done') { $failures += "with the audio lock not done the run should pass: $($d.audio.style | ConvertTo-Json -Compress -Depth 3)" }
+Set-Content -LiteralPath (Join-Path $game 'plan/plan.json') -Value '{ "phases": [ { "id": "alpha-beta", "gates": [ { "id": "beta.audiolock", "text": "Audio lock", "check": "manual", "done": true } ] } ] }'
+Set-Content -LiteralPath (Join-Path $game 'sound.json') -Value '{ "strict": false }'
+$d = Invoke-Kit @('audio', '-Results', (Join-Path $game 'audio-locked'))
+if ($d.ok -or $d.error.code -ne 'audio-style') { $failures += "after the audio lock the warnings should fail the run: $($d | ConvertTo-Json -Depth 3 -Compress)" }
+foreach ($leftover in 'docs', 'plan', 'sound.json') { Remove-Item -LiteralPath (Join-Path $game $leftover) -Recurse -Force }
 
 # A game that wants a slower attack raises the bound.
 $d = Invoke-Kit @('audio', '-MaxOnsetMs', '200', '-Results', (Join-Path $game 'audio-slow'))

@@ -84,6 +84,7 @@ Branch on `error.code`; `message` can change.
 | `audio-silent` | `audio -Mix`: the recording is silent (nothing played) | `audio.mix` |
 | `audio-clipping` | `audio -Mix`: the mix's true peak is above -1 dBTP | `audio.mix` |
 | `audio-off-target` | `audio -Mix`: the mix's integrated loudness is more than 2 LU from `-TargetLufs` | `audio.mix` |
+| `audio-style` | `audio`: warnings left after the audio lock (plan.json's `beta.audiolock` done, or sound.json `"strict": true` without a plan) | `audio.warnings`, `audio.style` |
 | `no-asset-manifest` | `credits`: the project has no `assets.json` | - |
 | `credits-invalid` | `credits`: an entry lacks what its licence needs, or its licence cannot ship in a sold game (the files are still written) | `credits.errors[]` |
 | `engine-notices-failed` | `credits`: Godot exited with an error, or wrote no notices, when asked for the engine's notices; nothing is written, so an earlier `THIRD-PARTY-NOTICES.txt` is kept (Godot's MIT text must ship with the game) | `error.message` |
@@ -457,6 +458,14 @@ whose names differ only by a final number or letter: `step1`..`step5`, `hit_a`..
 and 15 dB above the takes' median (counting a take without one as -120), and for `sfx` and `ui` takes a tail over twice
 the median and 250 ms longer (baked reverb), a spectral centroid more than 1.3 times above or below the median (brighter
 or duller) and a `shortLevelDb` more than 6 dB from the median.
+Every warning has a `rule` (#357): `true-peak`, `late-onset`, `loudness-spread`, `dc-offset`, `cut-end`, `loop-seam`,
+`phone-speakers`, `mono-fold`, `baked-reverb`, `noise-floor`, `tone`, `take-level`, the sound-usage and mix rules below,
+and the style rules `format`, `house-level`, `family-takes`, `family-spread`, `family-golden` and `music-cue`
+([sound-checks.md](sound-checks.md)); sound.json's `checks` turns a rule off and its `exceptions` let files keep one.
+`style`: `source` (the STYLE.md read, or `null`), `config` (whether there is a sound.json), `pillars` and `never` (the
+Sound section's lines), `levels`, `families` and `cues` (rows read), `problems` (cells and keys that could not be read,
+also warnings in the log and doctor checks), `strict` and `strictSource` (whether the warnings fail the run, and why).
+A file's `category` comes from sound.json's `categories` globs first.
 `usage` (#355): `file` (`audio-results/sound-usage.json`), `players` and `containers` (how many were found). The file
 holds `players[]` (`scene`, `node`, `line`, `type`, `positional` (2D or 3D), `bus`, `stream` (`file`, a container type,
 `unknown` or `null`), `files` (the sound files under it)), `containers[]` (`file`, `id` (the sub-resource, `null` for a

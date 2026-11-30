@@ -165,6 +165,10 @@ sound from another pack, a baked room, a cut or a sound only headphones carry. T
 - Run time: on 25 short generated files `audio` took 6.7 s against 5.5 s before, and on one 3-minute stereo Ogg 13.7 s
   against 10.5 s (the two earlier passes per file, loudness and onset, became this one).
 
+## The game's own rules (#357)
+
+STYLE.md's sound tables and `sound.json`, and the audio lock: [sound-checks.md](sound-checks.md).
+
 ## Each bus inside the mix (#356)
 
 Movie Maker records only Master. `audio -Mix` starts the game through `tools/mix.gd`, which keeps an

@@ -87,7 +87,35 @@ From Team Fortress 2 and Valve's other games (`docs/valve.md`): the player must 
 - The sound palette's rules and limits, one line each, from what the game wants the player to feel (Hidden Folks uses
   only mouth sounds; Among the Sleep makes a dragged chair sound huge so the player feels small).
 - Any half second of audio, like any screenshot, is recognisably this game.
-- Loudness targets and checks: `game-audio`.
+- Pillars: <three or four words the sound always is, e.g. dry, wooden, small>
+- Is never: <what it never is, e.g. metallic, epic>
+- Loudness targets and checks: `game-audio`; the tables below are what `audio` holds the files to
+  (docs/sound-checks.md in the kit).
+
+## Sound levels
+
+<!-- Each kind's house level: Level in LUFS for files of 1 s or more, Short in dBFS of the loudest 50 ms for shorter
+ones, Tolerance in dB, and Over: the kinds it sits over in the mix where both play (audio -Mix). -->
+
+| Kind | Level | Short | Tolerance | Over |
+|---|---|---|---|---|
+| voice | -24 | | 2 | music 6, ambience 6 |
+| ui | | -20 | 3 | ambience 0 |
+
+## Sound families
+
+<!-- A sound with several takes: Files (globs), its Golden take (finished and mastered; the others are held to it), at
+least Takes files, and the most a randomizer may vary Pitch (x) and Volume (dB). -->
+
+| Family | Files | Golden | Takes | Pitch | Volume |
+|---|---|---|---|---|---|
+
+## Music cues
+
+<!-- Cues used by an AudioStreamInteractive or synced to the beat: the tempo their Ogg import must carry. -->
+
+| Cue | BPM | Beats | Bar | Key |
+|---|---|---|---|---|
 
 ## Choices
 
