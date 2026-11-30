@@ -501,6 +501,16 @@ ambience by 0 dB (game-audio, until STYLE.md's Levels table sets them, #357). Wa
 players heard (polled every third frame, so a sound under about 50 ms can be missed) mark their static row in
 `sound-usage.json` with `heardAs` (their path from the root), or are added with `heard: true` (players made in code); a
 stereo file one of them played in 2D or 3D is a `positional-stereo` finding, and `files[]` counts them.
+For `/listen` (#358) `mix` also has `matched` (`mix-matched.wav`, the recording at -23 LUFS and at most -1 dBTP by
+loudnorm's two passes; `null` for a silent mix), `soundSet` (with `-SoundSet`: `folder`, `replaced` and `added`, the
+project paths it replaced and the ones the game does not have; `null` without) and `baseline` (with `-Baseline`: `file`,
+`windows` compared, `windowMs` and `baselineWindowMs`, `medianDiffDb`, `p95DiffDb` and `maxDiffDb` (Master's level per
+window against the earlier run's; a window silent in one run only counts 99), `changedPercent` (windows more than 1 dB
+apart), `loudnessDiffLu` and `same` (the same window length and count, and 95% of windows within 1 dB, or both silent:
+the same play with the same sounds); `null` without; the earlier run is read before recording). The sound set's copy
+leaves out `.git` and folders with a `.gdignore`, and is deleted however the run ends; the per-file results (`files`,
+`sound-usage.json`) describe the project's own files, the mix the sound set. `-SoundSet` or `-Baseline` without `-Mix` is `invalid-arguments`, and so is a
+sound set that replaces none of the game's files.
 
 **sfx**: `sfx` with `outputDir`, `peakDb` (the peak every sound was scaled to), `files[]` (`path` of the WAV, `bfxr` (its
 parameters, which bfxr2's editor and library open), `sound` (the preset, or the source file's name with `-Vary`), `seed`,

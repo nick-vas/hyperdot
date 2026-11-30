@@ -428,8 +428,104 @@ function Measure-MixBuses([string[]]$Lines, $Order = $script:MixOrder) {
     return @{ WindowMs = $windowMs; Buses = @($buses); Order = @($order); Players = @($players); Warnings = @($warnings) }
 }
 
+# For /listen (#358): a copy of the project with a sound set laid over it, files at the same project paths (a folder that
+# mirrors res://), imported so the game plays them. The copy leaves out .git and every folder with a .gdignore (the kit,
+# results, the sound sets themselves: Godot ignores them anyway) and keeps .godot, so the import only redoes what changed.
+# Returns @{ Dir; Replaced; Added }; the caller removes Dir. Nothing is left behind when it fails.
+function Copy-AudioProjectTree([string]$From, [string]$To) {
+    New-Item -ItemType Directory -Force $To | Out-Null
+    foreach ($item in @(Get-ChildItem -LiteralPath $From -Force)) {
+        if ($item.PSIsContainer) {
+            if ($item.Name -eq '.git' -or (Test-Path -LiteralPath (Join-Path $item.FullName '.gdignore'))) { continue }
+            Copy-AudioProjectTree $item.FullName (Join-Path $To $item.Name)
+        } else {
+            [System.IO.File]::Copy($item.FullName, (Join-Path $To $item.Name), $true)
+        }
+    }
+}
+
+function New-AudioSoundSetCopy([string]$ProjectDir, [string]$SoundSet, [string]$LogFile) {
+    if (-not (Test-Path -LiteralPath $SoundSet -PathType Container)) { Stop-GodotCi "-SoundSet $SoundSet is not a folder" 'invalid-arguments' }
+    $set = (Resolve-Path -LiteralPath $SoundSet).Path
+    $files = @(foreach ($pattern in $script:AudioExtensions) { Get-ChildItem -LiteralPath $set -Recurse -File -Filter $pattern })
+    if (-not $files.Count) { Stop-GodotCi "-SoundSet $SoundSet holds no .wav, .ogg or .mp3 files" 'invalid-arguments' }
+    $copy = Join-Path ([System.IO.Path]::GetTempPath()) "hyperdot-soundset-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
+    $done = $false
+    try {
+        Copy-AudioProjectTree $ProjectDir $copy
+        $replaced = [System.Collections.Generic.List[string]]::new(); $added = [System.Collections.Generic.List[string]]::new()
+        foreach ($file in $files) {
+            $relative = [System.IO.Path]::GetRelativePath($set, $file.FullName) -replace '\\', '/'
+            $target = Join-Path $copy $relative
+            if (Test-Path -LiteralPath $target) { $replaced.Add("res://$relative") } else { $added.Add("res://$relative") }
+            New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+            Copy-Item -LiteralPath $file.FullName -Destination $target -Force
+            # Godot reimports a file only when its time differs from the cache's; a copy keeps the set file's time, which
+            # after a checkout can be the very second of the original's. A new time makes the import look.
+            (Get-Item -LiteralPath $target).LastWriteTimeUtc = [datetime]::UtcNow
+        }
+        if (-not $replaced.Count) { Stop-GodotCi "-SoundSet $SoundSet replaces none of the game's sound files: lay it out like the project (sfx/hit.wav for res://sfx/hit.wav)" 'invalid-arguments' }
+        $import = Invoke-GodotRetried -ArgumentList @('--headless', '--path', $copy, '--import') -LogFile $LogFile -What 'the import of the sound set'
+        if ($import.Code -ne 0) { Stop-GodotCi "Godot could not import the sound set (exit $($import.Code)); see $LogFile" 'audio-failed' }
+        $done = $true
+        return @{ Dir = $copy; Replaced = @($replaced); Added = @($added) }
+    } finally {
+        if (-not $done) { Remove-Item -LiteralPath $copy -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+# A copy of a recording at -23 LUFS and at most -1 dBTP, by loudnorm's two passes (the first measures, the second applies
+# the measured values linearly): the louder of two versions wins a blind comparison whatever its quality.
+function ConvertTo-AudioMatched([string]$File, [string]$Output) {
+    $measured = @(& ffmpeg -hide_banner -nostats -i $File -af 'loudnorm=I=-23:TP=-1:LRA=11:print_format=json' -f null - 2>&1 | ForEach-Object { "$_" })
+    if ($LASTEXITCODE -ne 0) { return $false }
+    $text = $measured -join "`n"
+    $data = $text.Substring($text.LastIndexOf('{'), $text.LastIndexOf('}') - $text.LastIndexOf('{') + 1) | ConvertFrom-Json
+    if ("$($data.input_i)" -match 'inf') { return $false }
+    $filter = "loudnorm=I=-23:TP=-1:LRA=11:measured_I=$($data.input_i):measured_TP=$($data.input_tp):measured_LRA=$($data.input_lra):measured_thresh=$($data.input_thresh):offset=$($data.target_offset):linear=true"
+    & ffmpeg -hide_banner -loglevel error -y -i $File -af $filter -ar 48000 -c:a pcm_s16le $Output 2>&1 | ForEach-Object { Write-RunLog "$_" }
+    return $LASTEXITCODE -eq 0
+}
+
+# The earlier run -Baseline names: its audio.json, read before anything is recorded, so a wrong path costs nothing.
+function Read-AudioMixBaseline([string]$Baseline) {
+    $path = if (Test-Path -LiteralPath $Baseline -PathType Container) { Join-Path $Baseline 'audio.json' } else { $Baseline }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { Stop-GodotCi "-Baseline $Baseline has no audio.json: point it at an earlier audio -Mix run's results" 'invalid-arguments' }
+    $before = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -Depth 20
+    $master = @(if ($before.PSObject.Properties['mix'] -and $before.mix -and $before.mix.PSObject.Properties['buses']) { $before.mix.buses | Where-Object { $_.name -eq 'Master' -and $_.PSObject.Properties['levels'] } })
+    if (-not $master.Count) { Stop-GodotCi "$path has no mix measured by bus: run audio -Mix for it again" 'invalid-arguments' }
+    return @{ File = $path; Levels = @($master[0].levels); WindowMs = $(if ($before.mix.PSObject.Properties['windowMs']) { $before.mix.windowMs }); Lufs = $(if ($before.mix.PSObject.Properties['integratedLufs']) { $before.mix.integratedLufs }) }
+}
+
+# This mix against the earlier one, window by window on Master: the same game, play and sounds give the same levels, so
+# this is both the determinism check and how far a sound set moved the mix. A window silent in one run only counts 99.
+function Compare-AudioMixBaseline($MixResult, $Before) {
+    $now = @($MixResult.buses | Where-Object { $_.name -eq 'Master' })
+    $a = @($Before.Levels); $b = @(if ($now.Count) { $now[0].levels })
+    $diffs = @(for ($w = 0; $w -lt [math]::Min($a.Count, $b.Count); $w++) {
+        if ($null -ne $a[$w] -and $null -ne $b[$w]) { [math]::Abs([double]$b[$w] - [double]$a[$w]) }
+        elseif (($null -eq $a[$w]) -ne ($null -eq $b[$w])) { 99.0 }
+    })
+    $sorted = @($diffs | Sort-Object)
+    $p95 = if ($sorted.Count) { $sorted[[math]::Min($sorted.Count - 1, [int][math]::Floor($sorted.Count * 0.95))] } else { $null }
+    $sameWindows = $null -ne $Before.WindowMs -and $Before.WindowMs -eq $MixResult.windowMs -and $a.Count -eq $b.Count -and $now.Count -gt 0
+    $changed = @($diffs | Where-Object { $_ -gt 1.0 }).Count
+    return [ordered]@{
+        file = $Before.File; windows = $diffs.Count; windowMs = $MixResult.windowMs; baselineWindowMs = $Before.WindowMs
+        medianDiffDb = $(if ($sorted.Count) { [math]::Round((Get-Median $sorted), 2) }); p95DiffDb = $(if ($null -ne $p95) { [math]::Round($p95, 2) })
+        maxDiffDb = $(if ($sorted.Count) { [math]::Round($sorted[-1], 2) })
+        changedPercent = $(if ($diffs.Count) { [math]::Round(100.0 * $changed / $diffs.Count, 1) } else { 0 })
+        loudnessDiffLu = $(if ($null -ne $MixResult.integratedLufs -and $null -ne $Before.Lufs) { [math]::Round($MixResult.integratedLufs - $Before.Lufs, 1) })
+        # Two silent runs of the same length are the same too.
+        same = $sameWindows -and ($null -eq $p95 -or $p95 -le 1.0)
+    }
+}
+
 function Invoke-Audio {
-    param($Info, [double]$TargetLufs, [double]$MaxOnsetMs = 20, [switch]$Mix, [double]$Seconds, [string]$Scene, [string[]]$GameArgs, [string]$ResultsDir)
+    param($Info, [double]$TargetLufs, [double]$MaxOnsetMs = 20, [switch]$Mix, [double]$Seconds, [string]$Scene, [string[]]$GameArgs, [string]$ResultsDir,
+        [string]$SoundSet, [string]$Baseline)
+    if (($SoundSet -or $Baseline) -and -not $Mix) { Stop-GodotCi '-SoundSet and -Baseline go with audio -Mix: they are about the recorded mix' 'invalid-arguments' }
+    $baselineRun = if ($Baseline) { Read-AudioMixBaseline $Baseline } else { $null }
     $toleranceLu = 2.0; $truePeakMax = -1.0
     Assert-Ffmpeg
     New-Item -ItemType Directory -Force $ResultsDir | Out-Null
@@ -552,12 +648,18 @@ function Invoke-Audio {
         # tools/mix.gd starts the game and measures each bus on the way (#356); the game's own arguments follow its own.
         $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/mix.gd')).Path -replace '\\', '/'
         # The wrapper's settings go by environment, so the game's own arguments are what it gets.
-        $engine = @('--path', $project, '--rendering-driver', 'opengl3', '--write-movie', $movie, '--fixed-fps', '60', '--quit-after', "$frames", '-s', $tool) +
+        # With -SoundSet the game plays from a copy with the set laid over it (#358).
+        $soundSetCopy = if ($SoundSet) { New-AudioSoundSetCopy $project $SoundSet (Join-Path $ResultsDir 'sound-set-import.log') } else { $null }
+        $playDir = if ($soundSetCopy) { $soundSetCopy.Dir } else { $project }
+        $engine = @('--path', $playDir, '--rendering-driver', 'opengl3', '--write-movie', $movie, '--fixed-fps', '60', '--quit-after', "$frames", '-s', $tool) +
             $(if ($GameArgs) { @('--') + $GameArgs })
         $env:HYPERDOT_MIX_SCENE = "$Scene"
         $log = Join-Path $ResultsDir 'mix.log'
-        Start-LogGroup "Record the game's mix for $Seconds s"
-        try { $code = Invoke-Logged $env:GODOT_BIN $engine $log } finally { Remove-Item Env:HYPERDOT_MIX_SCENE -ErrorAction SilentlyContinue }
+        Start-LogGroup "Record the game's mix for $Seconds s$(if ($soundSetCopy) { " with the sound set $SoundSet" })"
+        try { $code = Invoke-Logged $env:GODOT_BIN $engine $log } finally {
+            Remove-Item Env:HYPERDOT_MIX_SCENE -ErrorAction SilentlyContinue
+            if ($soundSetCopy) { Remove-Item -LiteralPath $soundSetCopy.Dir -Recurse -Force -ErrorAction SilentlyContinue }
+        }
         Stop-LogGroup
         if ($code -ne 0 -or -not (Test-Path -LiteralPath $movie)) { Stop-GodotCi "Godot exited with $code while recording the mix; see $log" 'audio-failed' }
         & ffmpeg -hide_banner -loglevel error -y -i $movie -vn -c:a pcm_s16le $wav 2>&1 | ForEach-Object { Write-RunLog "$_" }
@@ -569,6 +671,11 @@ function Invoke-Audio {
         $mixResult.buses = $buses.Buses
         $mixResult.order = $buses.Order
         $mixResult.windowMs = $buses.WindowMs
+        # For listening (#358): the recording at matched loudness, the sound set and how far this run is from a baseline.
+        $matched = Join-Path $ResultsDir 'mix-matched.wav'
+        $mixResult.matched = $(if ($null -ne $mixResult.integratedLufs -and (ConvertTo-AudioMatched $wav $matched)) { $matched })
+        $mixResult.soundSet = $(if ($soundSetCopy) { [ordered]@{ folder = $SoundSet; replaced = @($soundSetCopy.Replaced); added = @($soundSetCopy.Added) } })
+        $mixResult.baseline = $(if ($baselineRun) { Compare-AudioMixBaseline $mixResult $baselineRun })
         foreach ($warning in $buses.Warnings) { $warnings.Add($warning) }
         # The players heard join the usage map: a static row is marked heard (its node path is the heard one without the
         # scene root), others are added, players made in code included. A stereo file one of them played in space is a
@@ -637,6 +744,8 @@ function Invoke-Audio {
     }
     if (-not $mixResult) { & $failOnWarnings; return }
 
+    if ($mixResult.soundSet -and @($mixResult.soundSet.added).Count) { Write-CiLog "WARN: the sound set adds files the game does not have, so nothing plays them: $(@($mixResult.soundSet.added) -join ', ')" }
+    if ($mixResult.baseline) { Write-CiLog "Against $($mixResult.baseline.file): $($mixResult.baseline.windows) windows, median $($mixResult.baseline.medianDiffDb) dB apart, 95% within $($mixResult.baseline.p95DiffDb) dB; $($mixResult.baseline.changedPercent)% of windows more than 1 dB apart, at most $($mixResult.baseline.maxDiffDb) dB; $(if ($mixResult.baseline.same) { 'the same mix' } elseif ($mixResult.baseline.windowMs -ne $mixResult.baseline.baselineWindowMs -or $mixResult.baseline.windows -eq 0) { 'not comparable (other windows or lengths)' } else { 'a different mix' })" }
     Write-CiLog "Mix: $($mixResult.integratedLufs) LUFS integrated, $($mixResult.truePeakDbtp) dBTP true peak, $($mixResult.rangeLu) LU range over $($mixResult.seconds) s (target $TargetLufs +/- $toleranceLu LUFS, peak at most $truePeakMax dBTP)"
     # After the numbers are reported: errors the game printed while it was recorded still fail the run.
     Assert-GodotLogClean $log 'The mix recording'

@@ -63,7 +63,7 @@ naming the commands that take it (`soak -BudgetMs`: "-BudgetMs is for bench, dec
 | `-Resolution` | project setting | `bench`, `shot`: window size, e.g. `1920x1080` |
 | `-RequireResolution` | | `shot`: fail with `shot-size` when a picture is not the size asked for with `-Resolution` (a project whose stretch aspect is `keep` renders at its base size, with bars); without it that is a warning, and `shots[].requested` and `shots[].sizeMatches` say which |
 | `-NameBySize` | off | `shot`: put each picture's own size in its name (`main.1920x1080.png`, with a locale `main.fr.1920x1080.png`), so the pictures of one scene at several sizes sit side by side and a picture that is not the size asked for says so in its name. A `-Baseline` taken before the names carried the size is still found under its old name |
-| `-Baseline` | | `shot`: a folder of earlier screenshots; each new one is compared with the one of the same name (not the `-Output` folder) |
+| `-Baseline` | | `shot`: a folder of earlier screenshots; each new one is compared with the one of the same name (not the `-Output` folder). `audio -Mix`: an earlier run's results (or its `audio.json`); the mix is compared with it window by window on Master (`mix.baseline`) |
 | `-MaxChangedPercent` | | `shot -Baseline`: fail with `shot-changed` when a picture differs by more than this percentage of pixels, or changed size; without it `-Baseline` only reports |
 | `-Locale`, `-Pseudo` | | `shot`: also take each scene in these locales (`fr,ar,ja`) and pseudolocalized, and fail (`shot-text`) on text that is cut off, off screen or missing glyphs |
 | `-ColorVision` | | `shot`: also save each picture as people with colour blindness see it, `protan,deutan,tritan`, and `achroma` (greyscale of the same CIE L*, the value view) (`<name>.<kind>.png`, `shots[].colorVision`) |
@@ -78,6 +78,7 @@ naming the commands that take it (`soak -BudgetMs`: "-BudgetMs is for bench, dec
 | `-Vary` | | `sfx`: a `.bfxr` file to make variations of, each parameter moved by up to `-Amount` (0.05) of its range |
 | `-PeakDb` | `-6` | `sfx`: the peak every sound is scaled to, in dBFS; bfxr's sounds overshoot by up to about 2 dB between samples |
 | `-Mix` | off | `audio`: also record the game's own mix with Movie Maker (needs a display) and judge its loudness |
+| `-SoundSet` | | `audio -Mix`: a folder laid out like the project whose sound files replace the game's for this recording, in a temporary imported copy (`/listen`) |
 | `-TargetLufs` | `-24` | `audio -Mix`: the integrated loudness the mix must reach, within 2 LU; `-18` for phones and handhelds |
 | `-MaxOnsetMs` | `20` | `audio`: warn when an `sfx` or `ui` file takes longer than this to come within 10 dB of its loudest 10 ms (`onsetMs`) |
 | `-Clients` | `4` | `soak`: headless clients started next to the one server |

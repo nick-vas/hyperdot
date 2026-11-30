@@ -238,6 +238,9 @@ List Hyperdot's commands, skills and subagents, or show the page of one.
 ### look
 Write a style guide and critique screenshots against it; before and after choices for a visual change.
 
+### listen
+Choose a sound direction by ear: the same play recorded per direction, at matched loudness, one question, the choice logged in STYLE.md.
+
 ### retro
 Turn a work session's mistakes and the game's kit notes into lessons and kit pull requests, with evidence and approval.
 
@@ -396,7 +399,7 @@ Console ports and certification, Steam Deck reviews and publisher quality checks
 How the page `help` writes sorts the skills. One bullet per group, in the order shown; every skill is in exactly one
 (`tests/Test-Help.ps1` checks). Not an entry: `help` takes no group name.
 
-- **Session and reviews**: `new-game`, `game`, `kit`, `look`, `retro`, `weekly-review`, `kit-review`
+- **Session and reviews**: `new-game`, `game`, `kit`, `look`, `listen`, `retro`, `weekly-review`, `kit-review`
 - **Test and verify**: `godot-test-loop`, `verify-before-done`, `ui-flows`, `godot-diagnose`, `godot-pitfalls`, `automation-hooks`, `debug-tools`, `godot-editor-bridge`
 - **Plan and design**: `game-plan`, `game-design`, `game-playtest`, `progression`, `narrative`
 - **Code and systems**: `patterns`, `math`, `algorithms`, `procgen`, `game-ai`, `game-data`, `saves`, `input`, `xr`, `determinism`, `godot-addons`, `llm`

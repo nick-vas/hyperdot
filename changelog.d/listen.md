@@ -1,0 +1,1 @@
+Added: `/listen` chooses a sound direction by ear: `audio -Mix -SoundSet <folder>` records the same play with other sound files (a temporary imported copy of the project), `-Baseline` compares the mix with an earlier run window by window (the determinism check), and every recording gets a copy at -23 LUFS (`mix-matched.wav`) so the louder version does not win (#358)

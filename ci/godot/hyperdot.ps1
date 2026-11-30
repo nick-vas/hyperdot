@@ -137,6 +137,7 @@ param(
     # bench, shot: window size, e.g. 1920x1080.
     [string]$Resolution,
     # shot: a folder of earlier screenshots; each new one is compared with its namesake there (percent changed, side-by-side image).
+    # audio -Mix: an earlier run's results (or its audio.json); the mix is compared with it window by window.
     [string]$Baseline,
     # shot -Baseline: fail (shot-changed) when a picture differs from its baseline by more than this share of pixels, or
     # changed size. Without it, -Baseline only reports.
@@ -199,6 +200,8 @@ param(
     [switch]$Headless,
     # audio: also record the game's own mix (Movie Maker, needs a display) and check it against -TargetLufs.
     [switch]$Mix,
+    # audio -Mix: a folder laid out like the project whose sound files replace the game's for this recording (/listen).
+    [string]$SoundSet,
     # audio -Mix: integrated loudness the mix must reach, within 2 LU. -24 for console and PC, -18 for phones and handhelds (ASWG-R001).
     [double]$TargetLufs = -24,
     # audio: warn when an sfx or ui file takes longer than this many ms to reach its level (leading silence, a slow fade-in).
@@ -895,7 +898,7 @@ switch ($Command) {
     'audio' {
         if ($Mix) { Invoke-Setup; Invoke-Build }
         Invoke-Audio -Info $info -TargetLufs $TargetLufs -MaxOnsetMs $MaxOnsetMs -Mix:$Mix -Seconds $(if ($PSBoundParameters.ContainsKey('Seconds')) { $Seconds } else { 60 }) `
-            -Scene ($scenes -join ',') -GameArgs $GameArgs -ResultsDir $commandResultsDir
+            -Scene ($scenes -join ',') -GameArgs $GameArgs -ResultsDir $commandResultsDir -SoundSet $SoundSet -Baseline $Baseline
     }
 }
 Add-RunHistory $true ''

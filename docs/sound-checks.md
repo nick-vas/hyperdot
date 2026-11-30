@@ -14,7 +14,7 @@ defaults.
 ## 2. STYLE.md
 
 The `## Sound` section's lines `- Pillars: dry, wooden, small` and `- Is never: metallic, epic` are read and reported
-(`audio.style.pillars`, `never`), for a person or agent choosing sounds by ear (`/listen`, #358, is to read them);
+(`audio.style.pillars`, `never`), for a person or agent choosing sounds by ear (`/listen` reads them);
 they are not checked. Lines still holding the template's `<...>` placeholder are skipped. Three tables are:
 
 **Sound levels**: one row per kind of sound (music, voice, ambience, ui, sfx).
