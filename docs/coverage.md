@@ -11,7 +11,7 @@ gives the percentages and the floors CI holds them to.
 |---|---|---|
 | [Commands](#commands) | 24 | 24 |
 | [Error codes](#error-codes) | 80 | 77 |
-| [Library files](#library-files) | 43 | 43 |
+| [Library files](#library-files) | 44 | 43 |
 | [Tools](#tools) | 24 | 24 |
 | [Skills](#skills) | 55 | 55 |
 | [Subagents](#subagents) | 2 | 2 |
@@ -175,6 +175,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Setup.ps1` | 11/16 | `Test-DownloadFailed.ps1`, `Test-BenchSweep.ps1`, `Test-Flows.ps1`, `Test-InstallLock.ps1`, `Test-GameVersion.ps1`, `Test-InstallAddon.ps1`, `Test-ReportPins.ps1`, `Test-SelectJobs.ps1` and 37 more |
 | `Sfx.ps1` | 5/6 | `Test-SelectJobs.ps1`, `Test-Sfx.ps1` |
 | `Soak.ps1` | 6/14 | `Test-Soak.ps1` |
+| `SoundUsage.ps1` | 0/6 | **none** |
 | `Status.ps1` | 18/19 | `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-Brief.ps1`, `Test-ArchitectureFixtures.ps1`, `Test-Art.ps1`, `Test-Data.ps1`, `Test-Localization.ps1`, `Test-Telemetry.ps1` and 14 more |
 | `Steam.ps1` | 9/10 | `Test-Steam.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-ErrorCodes.ps1`, `Test-Flaky.ps1` and 6 more |
 | `Store.ps1` | 8/12 | `Test-Store.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-ErrorCodes.ps1`, `Test-Flaky.ps1` and 6 more |
@@ -335,6 +336,7 @@ A job of `self-test.yml` is a test itself (it lists what it runs); another workf
 - Code `export-no-keystore`
 - Code `export-template-missing`
 - Code `checksum-mismatch`
+- File `SoundUsage.ps1`
 - Job `canary.yml/propose`: opens the pull request and the issues with the write token, from the patch `try` made; `Test-WorkflowLint.ps1` checks that it runs no upstream code; the rest needs the real repository
 - Job `pages.yml/deploy`: publishes the site the build job made and `Test-Site.ps1` checked; runs on main only
 - Job `promo.yml/promo`

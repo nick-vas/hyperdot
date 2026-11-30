@@ -457,6 +457,23 @@ whose names differ only by a final number or letter: `step1`..`step5`, `hit_a`..
 and 15 dB above the takes' median (counting a take without one as -120), and for `sfx` and `ui` takes a tail over twice
 the median and 250 ms longer (baked reverb), a spectral centroid more than 1.3 times above or below the median (brighter
 or duller) and a `shortLevelDb` more than 6 dB from the median.
+`usage` (#355): `file` (`audio-results/sound-usage.json`), `players` and `containers` (how many were found). The file
+holds `players[]` (`scene`, `node`, `line`, `type`, `positional` (2D or 3D), `bus`, `stream` (`file`, a container type,
+`unknown` or `null`), `files` (the sound files under it)), `containers[]` (`file`, `id` (the sub-resource, `null` for a
+`.tres` of its own), `line`, `type`, `streams` (the files of each stream or clip), and `randomPitch` and
+`randomVolumeOffsetDb` for a randomizer, `transitions[]` (`from`, `to` (-1 for any clip), `fromTime`: `immediate`,
+`next-beat`, `next-bar` or `end`) for an interactive stream) and `files[]` (`file`, `players`, `positional`, `import`
+(`normalize`, `forceMono`, `loop`, `bpm`, `beatCount`, `barBeats`, or `null` without an `.import` file)). It is read
+from the scenes and resources outside `addons/` and `tests/` (an add-on's streams are followed when the game plays
+them): players and streams made in code, and a player's stream set in an inherited or instanced scene's override, are
+not in it. `streams` is by number: Godot leaves out a clip with no stream, which is an empty entry here. Its
+warnings carry a `rule`: `import-normalize` (a WAV imported with `edit/normalize`), `positional-stereo` (a stereo file
+played by a 2D or 3D player without `force/mono`), `loop-not-marked` (ambience not imported as a loop; music over 20 s
+that is no loop and in no playlist or interactive stream), `interactive-timing` (a clip a NextBeat or NextBar transition
+leaves from without `bpm` and `beat_count`, or a WAV), `randomizer-few` (under 3 streams), `randomizer-spread`
+(`random_pitch` over 1.2 or `random_volume_offset_db` over 6) and `repeat-no-randomizer` (a player of one file whose
+node or file name has a whole word footstep(s), step(s), hit(s), impact, pickup, coin, jump, land(ing), shot, shoot,
+swing, punch or slash: `Island` and `white_noise` do not count).
 
 **sfx**: `sfx` with `outputDir`, `peakDb` (the peak every sound was scaled to), `files[]` (`path` of the WAV, `bfxr` (its
 parameters, which bfxr2's editor and library open), `sound` (the preset, or the source file's name with `-Vary`), `seed`,

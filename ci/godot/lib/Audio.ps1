@@ -425,6 +425,11 @@ function Invoke-Audio {
             }
         }
     }
+    # Where each sound is used, and the import settings that go with that use (#355, lib/SoundUsage.ps1).
+    $usage = Get-SoundUsage $project $assets
+    foreach ($warning in $usage.Warnings) { $warnings.Add($warning) }
+    $usageFile = Join-Path $ResultsDir 'sound-usage.json'
+    $usage.Map | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $usageFile -Encoding utf8
     Export-InvariantCsv @($assets | ForEach-Object { [pscustomobject]$_ }) (Join-Path $ResultsDir 'loudness.csv')
 
     # --- The game's own mix -----------------------------------------------------------------------
@@ -452,6 +457,7 @@ function Invoke-Audio {
     $result = [ordered]@{
         targetLufs = $TargetLufs; toleranceLu = $toleranceLu; truePeakMaxDbtp = $truePeakMax; onsetMaxMs = $MaxOnsetMs
         files = $assets; warnings = @($warnings); mix = $mixResult; csv = Join-Path $ResultsDir 'loudness.csv'
+        usage = [ordered]@{ file = $usageFile; players = @($usage.Map.players).Count; containers = @($usage.Map.containers).Count }
     }
     $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $ResultsDir 'audio.json') -Encoding utf8
     Set-JsonField audio $result
