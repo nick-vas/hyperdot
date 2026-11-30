@@ -167,7 +167,10 @@ pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 audio -Mix -Seconds 120 -GameAr
 
 - `audio` measures each file (category from its folder: `music/`, `voice/`, `ambience/`, `ui/`, else effects) and warns
   about files that peak over -1 dBTP, voice and music files more than 3 LU from the others, and action sounds that start
-  late (section 6). It needs ffmpeg.
+  late (section 6). Among the takes of one sound (`step1`..`step5` in one folder) it also names the odd one out: a baked-in
+  reverb tail, hiss, a brighter or duller take, a level far from the rest. Anywhere it warns about DC offset, effects
+  cut off instead of faded, an ambience loop with an audible seam, effects that are only bass (gone on phone speakers)
+  and stereo that cancels in mono. Placeholders in `assets.json` are measured, not judged. It needs ffmpeg.
 - `audio -Mix` records what the game sends to the speakers with Movie Maker (a display is needed; `--fixed-fps 60`) and fails
   with `audio-off-target`, `audio-clipping` or `audio-silent`. `-TargetLufs -18` for handhelds. ASWG asks for at least 30
   minutes of representative play; a two-minute bot run is a check, not a certificate.

@@ -135,6 +135,36 @@ The FMOD and Wwise manuals give none of these figures, so the skill offers them 
 
 The FMOD compressor's own defaults are 2.5:1, 20 ms attack and 200 ms release.
 
+## Hygiene checks (#354)
+
+`audio` measures each file in one ffmpeg run (the decoded sound split between the loudness meter, 10 ms RMS windows,
+whole-file statistics, spectral statistics, a high-pass and, for stereo, a mono sum) and warns about what gives away a
+sound from another pack, a baked room, a cut or a sound only headphones carry. The fields and exact limits are in
+[json.md](json.md). All the limits are the kit's own starting points, set against generated sounds in
+`tests/Test-Audio.ps1`, not figures from a standard:
+
+- Takes are compared with each other: three or more files of one category in one folder whose names differ only by a
+  final number or letter (`step1`..`step5`). A folder or a category is too mixed: different music tracks, a pitched set
+  of UI blips or seven `sfx` presets are meant to differ.
+- Placeholders (`assets.json` `"placeholder": true`, which `sfx` writes) are measured but not warned about. bfxr's sounds
+  often end cut off and some presets (explosion, powerup, hit) carry a DC offset of 0.04 to 0.25.
+- Short sounds are compared by their loudest 50 ms. Integrated and momentary loudness both use 400 ms blocks, which a
+  150 ms click does not fill, so they leave it out or read it lower the shorter it is.
+- Brightness is the spectral centroid. Pink-noise footsteps from different seeds stayed within 1.07 times of each other,
+  and one high-passed at 3 kHz measured 1.4 times their median; the limit is 1.3. It needs ffmpeg 5.1 or later
+  (`aspectralstats`); Ubuntu 22.04's 4.4 measures everything else.
+- Hiss is a steady floor under the sound. astats' own "noise floor" reads the quietest short window, which a linear
+  fade-out reaches as surely as a hissy one, so the kit looks for the quietest fifth of the 10 ms windows holding level
+  (within 6 dB) at least 20 dB under the loudest. Generated hiss at about -50 dBFS under a -26 dBFS hit held within
+  1 dB; linear and exponential fades kept falling.
+- A loop seam is checked only on ambience that loops from its end back to its start. Music loops usually start on a
+  beat and decay into the wrap, which looks the same to a level meter as a bad seam.
+- Phone speakers: content under about 300 Hz is what small speakers drop, so an effect, UI or voice sound that loses
+  over 15 dB through a 300 Hz high-pass is warned about (a 60 Hz rumble loses about 30 dB; a thud low-passed at 400 Hz
+  about 10). Music and ambience may live in the bass. DC offset is taken out first, as the high-pass removes it too.
+- Run time: on 25 short generated files `audio` took 6.7 s against 5.5 s before, and on one 3-minute stereo Ogg 13.7 s
+  against 10.5 s (the two earlier passes per file, loudness and onset, became this one).
+
 ## Mono and voice budgets (measured October 2026)
 
 - **Mono.** Godot has no mono switch, but `AudioEffectStereoEnhance` with `pan_pullout` 0 removes the difference between the
