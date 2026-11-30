@@ -979,7 +979,7 @@ $script:KitCommandFlags = [ordered]@{
         'Resolution')
     soak      = @('Clients', 'Seconds', 'Warmup', 'GameArgs', 'MaxGrowthMbPerHour', 'MaxMetricGrowth', 'JunkPps', 'PlayersPerClient',
         'StopGraceSeconds', 'RequireCleanStop')
-    audio     = @('Mix', 'TargetLufs', 'MaxOnsetMs', 'Seconds', 'Scene', 'GameArgs')
+    audio     = @('Mix', 'TargetLufs', 'MaxOnsetMs', 'Seconds', 'Scene', 'GameArgs', 'SoundSet', 'Baseline')
     sfx       = @('Sound', 'Count', 'Seed', 'Vary', 'Amount', 'PeakDb')
     playtest  = @('Sessions', 'Schema', 'HotspotCell')
     credits   = @()

@@ -290,6 +290,26 @@ if ($Mix) {
     $rows = @(if ($d -and $d.PSObject.Properties['audio']) { (Get-Content -LiteralPath $d.audio.usage.file -Raw | ConvertFrom-Json).players | Where-Object { $_.scene -eq 'res://talk.tscn' -or ($_.PSObject.Properties['heard'] -and $_.heard) } })
     $seen = @($rows | ForEach-Object { "$($_.node)>$(if ($_.PSObject.Properties['heardAs']) { $_.heardAs } else { '-' })" } | Sort-Object) -join ' '
     if ($seen -ne 'Hit>Talk/Hit Line>Talk/Line Theme>Talk/Theme') { $failures += "the players heard should mark talk.tscn's rows: $seen" }
+    # /listen (#358): the same play again against the first is the same mix (the determinism check); with a sound set whose
+    # voice line is 12 dB quieter it is a different one; each run leaves a copy at matched loudness.
+    $d = Invoke-Kit @('audio', '-Mix', '-Seconds', '2', '-Scene', 'res://talk.tscn', '-TargetLufs', '-20', '-Baseline', (Join-Path $game 'mix-talk'), '-Results', (Join-Path $game 'mix-again'))
+    $again = if ($d -and $d.PSObject.Properties['audio'] -and $d.audio.mix) { $d.audio.mix.baseline }
+    if (-not $again -or -not $again.same -or $again.windows -lt 15 -or -not (Test-Path -LiteralPath $d.audio.mix.matched)) { $failures += "the same play should be the same mix: $($again | ConvertTo-Json -Depth 4 -Compress) $(if ($d -and -not $d.ok) { $d.error.message })" }
+    $matchedLufs = if ($again -and $d.audio.mix.matched) { (& ffmpeg -hide_banner -nostats -i $d.audio.mix.matched -af ebur128 -f null - 2>&1 | Select-String 'I:\s+(-?[\d.]+) LUFS' | Select-Object -Last 1).Matches[0].Groups[1].Value }
+    if (-not $matchedLufs -or [math]::Abs([double]::Parse($matchedLufs, [cultureinfo]::InvariantCulture) + 23) -gt 1) { $failures += "mix-matched.wav should be at -23 LUFS: $matchedLufs" }
+    $set = Join-Path $game '../quieter-voice'
+    New-Item -ItemType Directory -Force (Join-Path $set 'voice') | Out-Null
+    & ffmpeg -hide_banner -loglevel error -y -i (Join-Path $game 'voice/line2.wav') -af 'volume=-12dB' (Join-Path $set 'voice/line2.wav')
+    # The same time as the original, as after a checkout: Godot would skip the import and play the old line.
+    (Get-Item -LiteralPath (Join-Path $set 'voice/line2.wav')).LastWriteTimeUtc = (Get-Item -LiteralPath (Join-Path $game 'voice/line2.wav')).LastWriteTimeUtc
+    $d = Invoke-Kit @('audio', '-Mix', '-Seconds', '2', '-Scene', 'res://talk.tscn', '-TargetLufs', '-20', '-SoundSet', $set, '-Baseline', (Join-Path $game 'mix-talk'), '-Results', (Join-Path $game 'mix-set'))
+    $setMix = if ($d -and $d.PSObject.Properties['audio'] -and $d.audio.mix) { $d.audio.mix }
+    if (-not $setMix -or $setMix.baseline.same -or $setMix.baseline.changedPercent -lt 50 -or (@($setMix.soundSet.replaced) -join ',') -ne 'res://voice/line2.wav' -or @(Get-ChildItem ([System.IO.Path]::GetTempPath()) -Filter 'hyperdot-soundset-*' -Directory).Count) {
+        $failures += "a sound set should change the mix and leave no copy behind: $(if ($setMix) { "$($setMix.soundSet | ConvertTo-Json -Depth 4 -Compress) $($setMix.baseline | ConvertTo-Json -Depth 4 -Compress)" }) $(if ($d -and -not $d.ok) { "$($d.error.code) $($d.error.message)" })"
+    }
+    Remove-Item -LiteralPath $set -Recurse -Force
+    $d = Invoke-Kit @('audio', '-SoundSet', $game, '-Results', (Join-Path $game 'audio-no-mix'))
+    if ($d.ok -or $d.error.code -ne 'invalid-arguments') { $failures += "-SoundSet without -Mix should be invalid-arguments: $($d.error.code)" }
     $d = Invoke-Kit @('audio', '-Mix', '-Seconds', '2', '-Scene', 'res://ducked.tscn', '-TargetLufs', '-20', '-Results', (Join-Path $game 'mix-ducked'))
     $pair = @(if ($d -and $d.PSObject.Properties['audio'] -and $d.audio.mix) { $d.audio.mix.order | Where-Object { $_.louder -eq 'Voice' } })
     if ($pair.Count -ne 1 -or -not $pair[0].holds -or @($d.audio.warnings | Where-Object { $_.PSObject.Properties['rule'] -and $_.rule -eq 'mix-order' }).Count) { $failures += "with the music 12 dB down the order should hold: $($pair | ConvertTo-Json -Depth 4 -Compress)" }

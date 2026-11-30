@@ -165,6 +165,14 @@ sound from another pack, a baked room, a cut or a sound only headphones carry. T
 - Run time: on 25 short generated files `audio` took 6.7 s against 5.5 s before, and on one 3-minute stereo Ogg 13.7 s
   against 10.5 s (the two earlier passes per file, loudness and onset, became this one).
 
+## Listening (#358)
+
+`/listen` chooses a sound direction by ear. Two things make that fair: the same play for each direction (`audio -Mix
+-Baseline <earlier results>` compares Master window by window; the same game, play and sounds measured within 1 dB in 95%
+of windows in `tests/Test-Audio.ps1`) and the same loudness (`mix-matched.wav`, -23 LUFS by loudnorm's two passes). A
+direction is a folder of sound files laid out like the project; `-SoundSet` copies the project to a temporary folder,
+lays the set over it, imports it and records from there, then deletes the copy.
+
 ## The game's own rules (#357)
 
 STYLE.md's sound tables and `sound.json`, and the audio lock: [sound-checks.md](sound-checks.md).
