@@ -165,6 +165,26 @@ sound from another pack, a baked room, a cut or a sound only headphones carry. T
 - Run time: on 25 short generated files `audio` took 6.7 s against 5.5 s before, and on one 3-minute stereo Ogg 13.7 s
   against 10.5 s (the two earlier passes per file, loudness and onset, became this one).
 
+## Where each sound is used (#355)
+
+`audio` also reads the scenes and resources (`.tscn`, `.tres`, outside `addons/` and `tests/`) for the audio players and
+the randomizers, playlists, synchronized and interactive streams they play, follows them to the sound files, and writes
+the map to `sound-usage.json` beside its other results ([json.md](json.md) has the fields and rules). The checks need to
+know how a sound is used: only a sound played in space should be mono, only a clip that a NextBeat or NextBar transition
+leaves from needs its tempo. The formats were read from resources Godot 4.7.2 saved: a randomizer writes
+`streams_count` and `stream_<n>/stream` and leaves `random_pitch` 1.0 out; a playlist writes `stream_<n>`; an interactive
+stream writes `clip_<n>/stream` and `_transitions` as a dictionary keyed by `Vector2i(from, to)`, -1 for any clip, with
+`from_time` 0 Immediate, 1 NextBeat, 2 NextBar and 3 End.
+
+- Players and streams made in code (`new AudioStreamRandomizer()` in C#) are not seen, so these findings stay warnings.
+  `repeat-no-randomizer` says to ignore it when the game picks the takes in code.
+- `repeat-no-randomizer` goes by whole words of the node and file names (footstep, step, hit, impact, pickup, coin,
+  jump, land, landing, shot, shoot, swing, punch, slash): a `hit.wav` played straight from a file is flagged, a
+  `door.wav`, an `Island` node or a `white_noise.wav` is not. A `.tres` it cannot read as a container (a saved
+  `AudioStreamWAV`, a binary `.res`) counts as unknown, not as one file.
+- The limits (3 streams, pitch x1.2, 6 dB of volume) are the kit's starting points; `game-audio` asks for five
+  footsteps.
+
 ## Mono and voice budgets (measured October 2026)
 
 - **Mono.** Godot has no mono switch, but `AudioEffectStereoEnhance` with `pan_pullout` 0 removes the difference between the

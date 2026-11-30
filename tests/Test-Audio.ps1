@@ -45,6 +45,43 @@ New-Sound 'music/drums_loop.wav' 2 'afade=t=out:d=2:curve=exp,volume=-6dB' 'anoi
 Set-Content -LiteralPath (Join-Path $game 'music/drums_loop.wav.import') -Value @('[params]', '', 'edit/loop_mode=2')
 foreach ($blip in @(@('back', 700), @('cancel', 900), @('confirm', 1200), @('select', 1600))) { New-Sound "ui/blips/$($blip[0]).wav" 0.08 'afade=t=out:d=0.08,volume=-12dB' "sine=frequency=$($blip[1]):sample_rate=44100" }
 
+# Sound usage (#355): a level with players and an interactive music stream, and a normalised voice line.
+Set-Content -LiteralPath (Join-Path $game 'usage.tscn') -Value @(
+    '[gd_scene format=3]', '',
+    '[ext_resource type="AudioStream" path="res://sfx/steps/step1.wav" id="1_a"]',
+    '[ext_resource type="AudioStream" path="res://sfx/steps/step2.wav" id="2_b"]',
+    '[ext_resource type="AudioStream" path="res://sfx/steps/step3.wav" id="3_c"]',
+    '[ext_resource type="AudioStream" path="res://ambience/wide.wav" id="4_d"]',
+    '[ext_resource type="AudioStreamInteractive" path="res://music/score.tres" id="5_e"]',
+    '[ext_resource type="AudioStream" path="res://ui/click.wav" id="6_f"]',
+    '[ext_resource type="AudioStreamRandomizer" path="res://addons/pack/steps.tres" id="7_g"]', '',
+    '[sub_resource type="AudioStreamRandomizer" id="AudioStreamRandomizer_few"]', 'random_pitch = 1.5', 'streams_count = 2',
+    'stream_0/stream = ExtResource("1_a")', 'stream_1/stream = ExtResource("2_b")', '',
+    '[sub_resource type="AudioStreamRandomizer" id="AudioStreamRandomizer_good"]', 'random_pitch = 1.1', 'streams_count = 3',
+    'stream_0/stream = ExtResource("1_a")', 'stream_1/stream = ExtResource("2_b")', 'stream_2/stream = ExtResource("3_c")', '',
+    '[node name="Level" type="Node2D"]', '',
+    '[node name="Footstep" type="AudioStreamPlayer2D" parent="."]', 'stream = ExtResource("1_a")', 'bus = &"SFX"', '',
+    '[node name="Wind" type="AudioStreamPlayer3D" parent="."]', 'stream = ExtResource("4_d")', '',
+    '[node name="Few" type="AudioStreamPlayer" parent="."]', 'stream = SubResource("AudioStreamRandomizer_few")', '',
+    '[node name="Steps" type="AudioStreamPlayer2D" parent="."]', 'stream = SubResource("AudioStreamRandomizer_good")', '',
+    '[node name="Door" type="AudioStreamPlayer2D" parent="."]', 'stream = ExtResource("6_f")', '',
+    '[node name="Music" type="AudioStreamPlayer" parent="."]', 'stream = ExtResource("5_e")', 'bus = &"Music"', '',
+    '[node name="Island" type="AudioStreamPlayer2D" parent="."]', 'stream = ExtResource("6_f")', '',
+    '[node name="Footsteps" type="AudioStreamPlayer3D" parent="Island"]', 'stream = ExtResource("7_g")')
+New-Item -ItemType Directory -Force (Join-Path $game 'addons/pack') | Out-Null
+Set-Content -LiteralPath (Join-Path $game 'addons/pack/steps.tres') -Value @('[gd_resource type="AudioStreamRandomizer" format=3]', '',
+    '[ext_resource type="AudioStream" path="res://sfx/steps/step1.wav" id="1"]', '[ext_resource type="AudioStream" path="res://sfx/steps/step2.wav" id="2"]',
+    '[ext_resource type="AudioStream" path="res://sfx/steps/step3.wav" id="3"]', '', '[resource]', 'streams_count = 3',
+    'stream_0/stream = ExtResource("1")', 'stream_1/stream = ExtResource("2")', 'stream_2/stream = ExtResource("3")')
+Set-Content -LiteralPath (Join-Path $game 'music/score.tres') -Value @(
+    '[gd_resource type="AudioStreamInteractive" format=3]', '',
+    '[ext_resource type="AudioStream" path="res://music/theme.wav" id="1_x"]',
+    '[ext_resource type="AudioStream" path="res://music/drums_loop.wav" id="2_y"]', '',
+    '[resource]', 'clip_count = 3', 'clip_0/name = &"calm"', 'clip_0/stream = ExtResource("2_y")', 'clip_1/name = &"unset"', 'clip_2/name = &"fight"',
+    'clip_2/stream = ExtResource("1_x")', '_transitions = {', 'Vector2i(-1, 0): {', '"fade_beats": 1.0,', '"fade_mode": 3,', '"from_time": 0,', '"to_time": 1', '},',
+    'Vector2i(2, 0): {', '"fade_beats": 1.0,', '"fade_mode": 3,', '"from_time": 2,', '"to_time": 1', '}', '}')
+Set-Content -LiteralPath (Join-Path $game 'sfx/jump_fade.wav.import') -Value @('[params]', '', 'edit/normalize=true', 'edit/loop_mode=0')
+
 function Invoke-Kit([string[]]$Arguments) {
     $out = & pwsh -NoProfile -NonInteractive -File $ci @Arguments -Json -Project $game 2>$null
     return ($out -join "`n") | ConvertFrom-Json
@@ -103,6 +140,19 @@ else {
     $step = @($d.audio.files | Where-Object file -eq 'res://sfx/steps/step1.wav')[0]
     if ($wide.channels -ne 2 -or $wide.sampleRate -ne 44100 -or $wide.bits -ne 16 -or $null -ne $step.monoLossDb -or $null -eq $step.shortLevelDb -or $null -eq $step.centroidHz) {
         $failures += "format, shortLevelDb, centroidHz and monoLossDb (stereo only): $($wide | ConvertTo-Json -Depth 4 -Compress) / $($step | ConvertTo-Json -Depth 4 -Compress)"
+    }
+    # Sound usage (#355): each rule once, on the file or resource it is about; the good randomizer and the Door are clean.
+    $rules = @($d.audio.warnings | Where-Object { $_.PSObject.Properties['rule'] } | ForEach-Object { "$($_.rule) $($_.file -replace '^res://')" }) | Sort-Object
+    $want = @('import-normalize sfx/jump_fade.wav', 'interactive-timing music/theme.wav', 'loop-not-marked ambience/wide.wav', 'positional-stereo ambience/wide.wav',
+        'randomizer-few usage.tscn', 'randomizer-spread usage.tscn', 'repeat-no-randomizer usage.tscn', 'repeat-no-randomizer loud.tscn') | Sort-Object
+    if (($rules -join ' | ') -ne ($want -join ' | ')) { $failures += "sound usage rules: got $($rules -join ' | ')" }
+    if (@($d.audio.warnings | Where-Object { $_.message -match 'Door|Island|Footsteps|AudioStreamRandomizer_good|addons/' }).Count) { $failures += "the good randomizer, the Door, the Island (not a 'land') or an add-on's randomizer was flagged: $(@($d.audio.warnings.message) -match 'Door|Island|Footsteps|_good|addons/' -join ' | ')" }
+    if (-not @($d.audio.warnings | Where-Object { $_.message -match '^is clip 2 of res://music/score\.tres' }).Count) { $failures += 'the clip after an empty one should be named clip 2' }
+    $map = Get-Content -LiteralPath $d.audio.usage.file -Raw | ConvertFrom-Json
+    $wind = @($map.players | Where-Object node -eq 'Wind')
+    $music = @($map.players | Where-Object node -eq 'Music')
+    if (@($map.players | Where-Object scene -eq 'res://usage.tscn').Count -ne 8 -or $wind.Count -ne 1 -or -not $wind[0].positional -or $music.Count -ne 1 -or $music[0].stream -ne 'AudioStreamInteractive' -or (@($music[0].files) -join ',') -ne 'res://music/drums_loop.wav,res://music/theme.wav') {
+        $failures += "sound-usage.json: $($d.audio.usage | ConvertTo-Json -Depth 4 -Compress) / $($music | ConvertTo-Json -Depth 4 -Compress)"
     }
     $csv = @(Import-Csv -LiteralPath (Join-Path $game 'audio-results/loudness.csv'))
     if ($csv.Count -eq 0 -or -not ($csv[0].PSObject.Properties.Name -contains 'tailMs' -and $csv[0].PSObject.Properties.Name -contains 'centroidHz')) { $failures += "loudness.csv should have the new columns: $($csv[0].PSObject.Properties.Name -join ',')" }
