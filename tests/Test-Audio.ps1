@@ -221,6 +221,43 @@ if ($Mix) {
     # sfx/hit.wav peaks at about -0.5 dBFS, over the -1 dBTP limit.
     $d = Invoke-Kit @('audio', '-Mix', '-Seconds', '2', '-Scene', 'res://loud.tscn', '-Results', (Join-Path $game 'mix-clip'))
     if ($d.ok -or $d.error.code -ne 'audio-clipping') { $failures += "a mix peaking over -1 dBTP should fail as clipping: $($d | ConvertTo-Json -Depth 4 -Compress)" }
+    # Each bus measured inside the mix (#356): dialogue only about 3 dB over the music is a finding; with the music player
+    # 12 dB down it holds, and the buses stay at 0 dB.
+    # The scene's script checks that it starts as Godot starts it (current_scene set before _ready; an error fails the run)
+    # and inserts a reverb return at run time, named FX, before the others (their indices shift) and has the SFX bus send to
+    # it: a return, not a sound bus off 0 dB, measured by name.
+    Set-Content -LiteralPath (Join-Path $game 'talk.gd') -Value @('extends Node', '', 'func _ready() -> void:',
+        "`tif get_tree().current_scene != self:", "`t`tpush_error(`"current_scene is not the scene in _ready`")",
+        "`tAudioServer.add_bus(1)", "`tvar fx := 1", "`tAudioServer.set_bus_name(fx, `"FX`")",
+        "`tAudioServer.add_bus_effect(fx, AudioEffectReverb.new())", "`tAudioServer.set_bus_volume_db(fx, -6.0)", "`tAudioServer.set_bus_send(fx, `"Master`")",
+        "`tAudioServer.set_bus_send(AudioServer.get_bus_index(`"SFX`"), `"FX`")", "`t`$Hit.play()")
+    foreach ($case in @(@{ Name = 'talk'; MusicDb = 0 }, @{ Name = 'ducked'; MusicDb = -12 })) {
+        Set-Content -LiteralPath (Join-Path $game "$($case.Name).tscn") -Value @('[gd_scene format=3]', '',
+            '[ext_resource type="AudioStream" path="res://music/theme.wav" id="1"]', '[ext_resource type="AudioStream" path="res://voice/line2.wav" id="2"]',
+            '[ext_resource type="Script" path="res://talk.gd" id="3"]', '[ext_resource type="AudioStream" path="res://ui/click.wav" id="4"]', '',
+            '[node name="Talk" type="Node"]', 'script = ExtResource("3")', '', '[node name="Hit" type="AudioStreamPlayer" parent="."]', 'stream = ExtResource("4")', 'bus = &"SFX"', '',
+            '[node name="Theme" type="AudioStreamPlayer" parent="."]', 'stream = ExtResource("1")', "volume_db = $($case.MusicDb).0", 'autoplay = true', 'bus = &"Music"', '',
+            '[node name="Line" type="AudioStreamPlayer" parent="."]', 'stream = ExtResource("2")', 'autoplay = true', 'bus = &"Voice"')
+    }
+    $d = Invoke-Kit @('audio', '-Mix', '-Seconds', '2', '-Scene', 'res://talk.tscn', '-TargetLufs', '-20', '-Results', (Join-Path $game 'mix-talk'))
+    $measuredMix = if ($d -and $d.PSObject.Properties['audio'] -and $d.audio.mix) { $d.audio.mix }
+    $pair = @(if ($measuredMix) { $measuredMix.order | Where-Object { $_.louder -eq 'Voice' -and $_.quieter -eq 'Music' } })
+    $voiceBus = @(if ($measuredMix) { $measuredMix.buses | Where-Object name -eq 'Voice' })
+    if ($pair.Count -ne 1 -or $pair[0].holds -or $pair[0].windows -lt 10 -or [math]::Abs($pair[0].gapDb - 3) -gt 2 -or -not @($d.audio.warnings | Where-Object { $_.PSObject.Properties['rule'] -and $_.rule -eq 'mix-order' }).Count) {
+        $failures += "voice about 3 dB over music should be a mix-order finding: $($pair | ConvertTo-Json -Depth 4 -Compress)"
+    }
+    $fx = @(if ($measuredMix) { $measuredMix.buses | Where-Object name -eq 'FX' })
+    if (-not $d.ok -or $voiceBus.Count -ne 1 -or $voiceBus[0].category -ne 'voice' -or $voiceBus[0].role -ne 'source' -or $voiceBus[0].faderWhilePlayingDb -ne 0 -or $voiceBus[0].activePercent -lt 90 -or
+        $fx.Count -ne 1 -or $fx[0].role -ne 'return' -or $fx[0].activePercent -le 0 -or @($d.audio.warnings | Where-Object { $_.PSObject.Properties['rule'] -and $_.rule -eq 'bus-not-zero' }).Count) {
+        $failures += "the Voice bus and the FX return added at run time: $(@($voiceBus) + @($fx) | Select-Object name, category, role, faderWhilePlayingDb, activePercent, medianDb | ConvertTo-Json -Depth 4 -Compress) $(if (-not $d.ok) { $d.error.message })"
+    }
+    # The players heard are the static rows of talk.tscn, marked, not added again.
+    $rows = @(if ($d -and $d.PSObject.Properties['audio']) { (Get-Content -LiteralPath $d.audio.usage.file -Raw | ConvertFrom-Json).players | Where-Object { $_.scene -eq 'res://talk.tscn' -or ($_.PSObject.Properties['heard'] -and $_.heard) } })
+    $seen = @($rows | ForEach-Object { "$($_.node)>$(if ($_.PSObject.Properties['heardAs']) { $_.heardAs } else { '-' })" } | Sort-Object) -join ' '
+    if ($seen -ne 'Hit>Talk/Hit Line>Talk/Line Theme>Talk/Theme') { $failures += "the players heard should mark talk.tscn's rows: $seen" }
+    $d = Invoke-Kit @('audio', '-Mix', '-Seconds', '2', '-Scene', 'res://ducked.tscn', '-TargetLufs', '-20', '-Results', (Join-Path $game 'mix-ducked'))
+    $pair = @(if ($d -and $d.PSObject.Properties['audio'] -and $d.audio.mix) { $d.audio.mix.order | Where-Object { $_.louder -eq 'Voice' } })
+    if ($pair.Count -ne 1 -or -not $pair[0].holds -or @($d.audio.warnings | Where-Object { $_.PSObject.Properties['rule'] -and $_.rule -eq 'mix-order' }).Count) { $failures += "with the music 12 dB down the order should hold: $($pair | ConvertTo-Json -Depth 4 -Compress)" }
     $d = Invoke-Kit @('audio', '-Mix', '-Seconds', '2', '-Scene', 'res://silent.tscn', '-Results', (Join-Path $game 'mix-silent'))
     if ($d.ok -or $d.error.code -ne 'audio-silent') { $failures += "a silent scene should fail as silent: $($d | ConvertTo-Json -Depth 4 -Compress)" }
 }

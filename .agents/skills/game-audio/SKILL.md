@@ -175,7 +175,9 @@ pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 audio -Mix -Seconds 120 -GameAr
   NextBar clips without BPM and randomizers with too few takes. It needs ffmpeg.
 - `audio -Mix` records what the game sends to the speakers with Movie Maker (a display is needed; `--fixed-fps 60`) and fails
   with `audio-off-target`, `audio-clipping` or `audio-silent`. `-TargetLufs -18` for handhelds. ASWG asks for at least 30
-  minutes of representative play; a two-minute bot run is a check, not a certificate.
+  minutes of representative play; a two-minute bot run is a check, not a certificate. It also measures each bus inside
+  the mix (no game code needed) and warns when dialogue sits under 6 dB over music or ambience where both play, UI under
+  ambience, or a player-facing bus is not at 0 dB (`mix.buses`, `mix.order`).
 - Listen at a very low volume too: what still sticks out is too loud, what disappears is too quiet (a tip from the
   "How to Make Things Pop" GDC talk, in the same doc). It is a check by ear, not a substitute for the meter.
 - A mono option (Xbox Accessibility Guideline 105): an `AudioEffectStereoEnhance` with `pan_pullout = 0` on Master, toggled

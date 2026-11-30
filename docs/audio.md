@@ -165,6 +165,29 @@ sound from another pack, a baked room, a cut or a sound only headphones carry. T
 - Run time: on 25 short generated files `audio` took 6.7 s against 5.5 s before, and on one 3-minute stereo Ogg 13.7 s
   against 10.5 s (the two earlier passes per file, loudness and onset, became this one).
 
+## Each bus inside the mix (#356)
+
+Movie Maker records only Master. `audio -Mix` starts the game through `tools/mix.gd`, which keeps an
+`AudioEffectCapture` at the end of every bus (buses the game adds or loads later included) and sums each bus's power in
+100 ms windows of game time, times the faders on its way to Master at that moment. Checked in Godot 4.7.2 (a tone on a Music bus at -6 dB, a voice line, a hit sent to a 100% wet reverb bus, a
+sidechain compressor on Music keyed from Voice):
+
+- Autoloads are in the tree when the wrapper starts, and their `_ready` runs before the main scene loads. The scene is
+  started with `change_scene_to_packed`, so `current_scene` is set in its `_ready` and an early scene change frees it, as
+  in a normal run. A first version added the scene itself and set `current_scene` a frame late, which the review caught.
+- Godot mixes a send only into a bus earlier in the list: a bus added at the end and sent to from an earlier one stays
+  silent, and so does what is sent to it. The kit counts such a chain as not heard.
+- The capture sits after the bus's effects and before its fader: Music read -21.1 dBFS while Master read -27.1. A bus's
+  level in the mix is its capture plus its fader and every fader on its way to Master (each bus sends to one other).
+- Ducking shows: under the voice, Music fell from -21.1 to -44.4 and came back.
+- Sends keep sources apart: the SFX bus captured only the dry hit, the reverb bus only the reverb and its tail. A bus
+  that only receives sends is a `return` and stays out of the order check; its tail is the room's.
+
+The order checked is the one `game-audio` gives (dialogue over music and ambience, UI over ambience); 6 dB for dialogue
+is the kit's starting point (blogs say 6 to 12 dB of ducking; the skill starts at 3 to 6), measured as the median gap
+over the windows where both play, unweighted RMS rather than LUFS. A compressor or limiter after a bus makes its fader
+sum approximate, and the result says so.
+
 ## Where each sound is used (#355)
 
 `audio` also reads the scenes and resources (`.tscn`, `.tres`, outside `addons/` and `tests/`) for the audio players and

@@ -327,6 +327,107 @@ $script:AudioMaxNoiseFloorExcessDb = 15
 $script:AudioMaxCentroidRatio = 1.3
 $script:AudioMaxShortLevelSpreadDb = 6
 
+# The order between kinds of sound in the mix (#356), until STYLE.md's Levels table sets it (#357): dialogue over music and
+# ambience, UI over ambience (game-audio, section 5). Each pair: the louder kind, the quieter, by how many dB at least, in
+# the windows where both play.
+$script:MixOrder = @(
+    @{ Louder = 'voice'; Quieter = 'music'; MinDb = 6 },
+    @{ Louder = 'voice'; Quieter = 'ambience'; MinDb = 6 },
+    @{ Louder = 'ui'; Quieter = 'ambience'; MinDb = 0 }
+)
+# A window counts as playing when the bus is within this of full scale.
+$script:MixActiveDb = -60
+
+# Each bus as tools/mix.gd measured it: its level in the mix per window (its capture times its fader and every fader on
+# its way to Master at that moment; muted is silent), its own fader per window, its kind and role, how much of the run it
+# played and its median level while playing; the order between kinds where both play; and the players heard.
+# Roles: master; return, a bus other buses send to that carries a reverb, delay or similar effect, or is named like one
+# (FX, Reverb, Room, Echo, Return), whatever else its name says; source, a bus whose name says its kind of sound; other.
+function Measure-MixBuses([string[]]$Lines) {
+    $windowMs = 100
+    $raw = [System.Collections.Generic.List[object]]::new()
+    $players = [System.Collections.Generic.List[object]]::new()
+    $decode = { param([string]$Text) [uri]::UnescapeDataString($Text) }
+    $numbers = { param([string]$Csv) @(foreach ($v in ($Csv -split ',')) { if ($v -eq '' -or $v -eq '-inf') { $null } else { ConvertFrom-FfmpegNumber $v } }) }
+    foreach ($line in $Lines) {
+        if ($line -match '^@@mix window (?<ms>\d+)') { $windowMs = [int]$Matches['ms'] }
+        elseif ($line -match '^@@mix bus (?<rest>.*)$') {
+            $parts = $Matches['rest'] -split '\|'
+            if ($parts.Count -ne 7) { continue }
+            $raw.Add([ordered]@{
+                name = & $decode $parts[0]; volumeDb = $(if ($parts[1] -eq 'gone') { $null } else { ConvertFrom-FfmpegNumber $parts[1] }); gone = $parts[1] -eq 'gone'
+                send = & $decode $parts[2]; effects = @($parts[3] -split ' ' | Where-Object { $_ }); receives = $parts[4] -eq '1'
+                levels = & $numbers $parts[5]; faders = & $numbers $parts[6]
+            })
+        } elseif ($line -match '^@@mix player (?<rest>.*)$') {
+            $parts = $Matches['rest'] -split '\|'
+            if ($parts.Count -ne 6) { continue }
+            $players.Add([ordered]@{ node = & $decode $parts[0]; type = $parts[1]; bus = & $decode $parts[2]; streamClass = $parts[3]; streamPath = & $decode $parts[4]
+                files = @($parts[5] -split ',' | Where-Object { $_ } | ForEach-Object { & $decode $_ }) })
+        }
+    }
+    $buses = @(foreach ($bus in $raw) {
+        $kind = $null
+        if ($bus.name -ne 'Master') { foreach ($category in $script:AudioCategories.Keys) { if ($bus.name -match $script:AudioCategories[$category]) { $kind = $category; break } } }
+        $wet = @($bus.effects | Where-Object { $_ -match 'Reverb|Delay|Chorus|Phaser|Flanger|Echo' }).Count -gt 0
+        $role = if ($bus.name -eq 'Master') { 'master' }
+            elseif ($bus.receives -and ($wet -or $bus.name -match '(?i)^fx$|reverb|room|echo|return')) { 'return' }
+            elseif ($bus.name -match '(?i)reverb|return') { 'return' }
+            elseif ($kind) { 'source' } else { 'other' }
+        $active = @($bus.levels | Where-Object { $null -ne $_ -and $_ -ge $script:MixActiveDb })
+        $playedFaders = @(for ($w = 0; $w -lt [math]::Min($bus.levels.Count, $bus.faders.Count); $w++) {
+            if ($null -ne $bus.levels[$w] -and $bus.levels[$w] -ge $script:MixActiveDb -and $null -ne $bus.faders[$w]) { $bus.faders[$w] }
+        })
+        [ordered]@{
+            name = $bus.name; category = $(if ($role -eq 'source') { $kind }); role = $role; volumeDb = $bus.volumeDb; gone = $bus.gone
+            send = $(if ($bus.name -ne 'Master') { $bus.send }); effects = $bus.effects
+            faderWhilePlayingDb = $(if ($playedFaders.Count) { [math]::Round((Get-Median $playedFaders), 2) })
+            activePercent = $(if ($bus.levels.Count) { [math]::Round(100.0 * $active.Count / $bus.levels.Count, 1) } else { 0 })
+            medianDb = $(if ($active.Count) { [math]::Round((Get-Median $active), 1) })
+            levels = $bus.levels
+        }
+    })
+    # A kind's level per window: the power of its source buses added up, leaving out a bus that sends into another bus of
+    # the same kind (its sound is already in that one).
+    $kindLevels = {
+        param([string]$Kind)
+        $members = @($buses | Where-Object { $_.role -eq 'source' -and $_.category -eq $Kind })
+        $names = @($members | ForEach-Object { $_.name })
+        $top = @($members | Where-Object { $names -notcontains $_.send })
+        if (-not $top.Count) { return $null }
+        $length = [System.Linq.Enumerable]::Max([int[]]@($top | ForEach-Object { $_.levels.Count }))
+        $levels = @(for ($w = 0; $w -lt $length; $w++) {
+            $power = 0.0
+            foreach ($b in $top) { if ($w -lt $b.levels.Count -and $null -ne $b.levels[$w]) { $power += [math]::Pow(10, $b.levels[$w] / 10) } }
+            if ($power -gt 0) { 10 * [math]::Log10($power) } else { $null }
+        })
+        return @{ Names = @($top | ForEach-Object { $_.name }); Levels = $levels }
+    }
+    $warnings = [System.Collections.Generic.List[object]]::new()
+    $order = @(foreach ($pair in $script:MixOrder) {
+        $a = & $kindLevels $pair.Louder
+        $b = & $kindLevels $pair.Quieter
+        if (-not $a -or -not $b) { continue }
+        $gaps = @(for ($w = 0; $w -lt [math]::Min($a.Levels.Count, $b.Levels.Count); $w++) {
+            $x = $a.Levels[$w]; $y = $b.Levels[$w]
+            if ($null -ne $x -and $null -ne $y -and $x -ge $script:MixActiveDb -and $y -ge $script:MixActiveDb) { $x - $y }
+        })
+        $gap = if ($gaps.Count) { [math]::Round((Get-Median $gaps), 1) } else { $null }
+        $louder = $a.Names -join '+'; $quieter = $b.Names -join '+'
+        if ($null -ne $gap -and $gap -lt $pair.MinDb) {
+            $warnings.Add([ordered]@{ file = 'mix'; rule = 'mix-order'; message = "$louder ($($pair.Louder)) sits $gap dB over $quieter ($($pair.Quieter)) where both play ($($gaps.Count) windows of $windowMs ms), not the $($pair.MinDb) dB or more it should: duck $quieter under $louder or lower it" })
+        }
+        [ordered]@{ louder = $louder; louderKind = $pair.Louder; quieter = $quieter; quieterKind = $pair.Quieter; minDb = $pair.MinDb; windows = $gaps.Count; gapDb = $gap; holds = $(if ($null -ne $gap) { $gap -ge $pair.MinDb }) }
+    })
+    foreach ($bus in $buses) {
+        # game-audio: the player-facing buses stay at 0 dB in the layout and carry only the player's setting.
+        if ($bus.role -eq 'source' -and $null -ne $bus.faderWhilePlayingDb -and [math]::Abs($bus.faderWhilePlayingDb) -gt 0.01) {
+            $warnings.Add([ordered]@{ file = 'mix'; rule = 'bus-not-zero'; message = "bus $($bus.name) played with its fader at $($bus.faderWhilePlayingDb) dB (median while it played): keep the player-facing buses at 0 dB for the volume settings and balance on sub-buses or players (game-audio)" })
+        }
+    }
+    return @{ WindowMs = $windowMs; Buses = @($buses); Order = @($order); Players = @($players); Warnings = @($warnings) }
+}
+
 function Invoke-Audio {
     param($Info, [double]$TargetLufs, [double]$MaxOnsetMs = 20, [switch]$Mix, [double]$Seconds, [string]$Scene, [string[]]$GameArgs, [string]$ResultsDir)
     $toleranceLu = 2.0; $truePeakMax = -1.0
@@ -441,17 +542,53 @@ function Invoke-Audio {
         $wav = Join-Path $ResultsDir 'mix.wav'
         # Rendering is not measured: the OpenGL driver needs the least from a virtual display. Movie Maker plays at a fixed
         # 60 fps and records exactly what the game sends to Master, buses and effects included.
-        $engine = @('--path', $project, '--rendering-driver', 'opengl3', '--write-movie', $movie, '--fixed-fps', '60', '--quit-after', "$frames") +
-            $(if ($Scene) { $Scene }) + $(if ($GameArgs) { @('--') + $GameArgs })
+        # tools/mix.gd starts the game and measures each bus on the way (#356); the game's own arguments follow its own.
+        $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/mix.gd')).Path -replace '\\', '/'
+        # The wrapper's settings go by environment, so the game's own arguments are what it gets.
+        $engine = @('--path', $project, '--rendering-driver', 'opengl3', '--write-movie', $movie, '--fixed-fps', '60', '--quit-after', "$frames", '-s', $tool) +
+            $(if ($GameArgs) { @('--') + $GameArgs })
+        $env:HYPERDOT_MIX_SCENE = "$Scene"
         $log = Join-Path $ResultsDir 'mix.log'
         Start-LogGroup "Record the game's mix for $Seconds s"
-        $code = Invoke-Logged $env:GODOT_BIN $engine $log
+        try { $code = Invoke-Logged $env:GODOT_BIN $engine $log } finally { Remove-Item Env:HYPERDOT_MIX_SCENE -ErrorAction SilentlyContinue }
         Stop-LogGroup
         if ($code -ne 0 -or -not (Test-Path -LiteralPath $movie)) { Stop-GodotCi "Godot exited with $code while recording the mix; see $log" 'audio-failed' }
         & ffmpeg -hide_banner -loglevel error -y -i $movie -vn -c:a pcm_s16le $wav 2>&1 | ForEach-Object { Write-RunLog "$_" }
         if ($LASTEXITCODE -ne 0) { Stop-GodotCi "ffmpeg could not take the sound out of $movie" 'audio-failed' }
         Remove-Item -LiteralPath $movie
         $mixResult = [ordered]@{ file = $wav; scene = $(if ($Scene) { $Scene } else { 'main scene' }); gameArgs = @($GameArgs) } + (Measure-Loudness $wav)
+        $buses = Measure-MixBuses @(Get-Content -LiteralPath $log)
+        $mixResult.buses = $buses.Buses
+        $mixResult.order = $buses.Order
+        $mixResult.windowMs = $buses.WindowMs
+        foreach ($warning in $buses.Warnings) { $warnings.Add($warning) }
+        # The players heard join the usage map: a static row is marked heard (its node path is the heard one without the
+        # scene root), others are added, players made in code included. A stereo file one of them played in space is a
+        # finding the static scan could not make.
+        foreach ($heard in $buses.Players) {
+            $stream = if ($heard.streamClass -in $script:SoundContainerTypes) { $heard.streamClass } elseif ($heard.streamClass -match '^AudioStream(WAV|OggVorbis|MP3)$') { 'file' } elseif ($heard.streamClass) { 'unknown' } else { $null }
+            $tail = ($heard.node -split '/', 2)[-1]
+            $static = @($usage.Map.players | Where-Object { -not $_.Contains('heard') -and ($_.node -eq $heard.node -or $_.node -eq $tail) -and $_.bus -eq $heard.bus -and (@($_.files) -join ',') -eq (@($heard.files) -join ',') })
+            if ($static.Count) { foreach ($row in $static) { $row.heardAs = $heard.node } ; continue }
+            $usage.Map.players += , ([ordered]@{ scene = $null; node = $heard.node; line = $null; type = $heard.type; positional = $heard.type -ne 'AudioStreamPlayer'
+                bus = $heard.bus; stream = $stream; files = @($heard.files); heard = $true })
+            if ($heard.type -eq 'AudioStreamPlayer') { continue }
+            foreach ($f in $heard.files) {
+                $asset = @($assets | Where-Object file -eq $f)
+                $import = Read-SoundImport $project $f
+                if ($asset.Count -and $asset[0].channels -eq 2 -and -not ($import -and $import.forceMono) -and
+                    -not @($warnings | Where-Object { $_.Contains('rule') -and $_['rule'] -eq 'positional-stereo' -and $_['file'] -eq $f }).Count) {
+                    $warnings.Add([ordered]@{ file = $f; rule = 'positional-stereo'; message = "is stereo and was heard played in space by $($heard.node) ($($heard.type)) in the mix: Godot pans only a mono source; import it with Force Mono or save it mono" })
+                }
+            }
+        }
+        foreach ($entry in $usage.Map.files) {
+            $users = @($usage.Map.players | Where-Object { @($_.files) -contains $entry.file })
+            $entry.players = $users.Count
+            $entry.positional = @($users | Where-Object { $_.positional }).Count -gt 0
+        }
+        $usage.Map.note = 'Static, and with -Mix the players heard while the game ran (heard: true; heardAs on a static row): players made in code that did not play are not here.'
+        $usage.Map | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $usageFile -Encoding utf8
     }
 
     $result = [ordered]@{
