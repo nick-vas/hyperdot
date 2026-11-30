@@ -47,6 +47,9 @@ so a change is caught without Node.js.
   (-6). Measured with `audio`: the true peak of six of them was 1.2 to 2.3 dB above the sample peak (sharp edges
   overshoot between samples), so a peak of 0 dBFS would clip after conversion.
 - C# compiles in about 5 s the first time in a PowerShell session; a sound then takes about 15 ms.
+- The `assets.json` entry `sfx` adds for its folder is marked `"placeholder": true` (#353), and an existing one gets the
+  flag back when new sounds are written: `doctor` lists the folder and `plan`'s `beta.placeholders` gate stays open
+  until the real sounds replace them and the flag is removed.
 - `-Vary` is bfxr2 library's gentle mutation (each parameter, with even odds, moved by up to 5% of its range), not its
   editor's, which also re-rolls the pitch.
 

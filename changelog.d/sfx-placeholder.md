@@ -1,0 +1,1 @@
+Changed: `sfx` marks the `assets.json` entry for its folder `"placeholder": true` (and marks an existing one again when it writes new sounds), so `doctor` lists the generated sounds and `plan`'s beta gate waits until real sounds replace them (#353)

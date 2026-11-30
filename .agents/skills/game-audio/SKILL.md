@@ -76,7 +76,8 @@ Repetition is what makes game audio sound cheap; unlimited voices are what make 
 
 - No sounds yet: `hyperdot.ps1 sfx -Sound jump,coin,hit -Count 3` writes placeholder WAVs to `sounds/sfx` (bfxr's synth,
   each at -6 dBFS) with a `.bfxr` file that bfxr's editor opens; `sfx -Vary sounds/sfx/jump-1.bfxr -Count 5` makes
-  variations of one sound for a randomizer.
+  variations of one sound for a randomizer. Its `assets.json` entry is a placeholder until the real sounds replace them
+  and you remove the flag; the beta gate waits for that.
 
 - One `AudioStreamRandomizer` per repeated sound: at least five footstep samples, `RandomNoRepeats`, a little pitch and
   volume spread. `RandomPitch` is a ratio, not a percentage: 1.05 picks between 1/1.05 and 1.05 (about ±5%), log-uniform.
