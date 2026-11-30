@@ -72,7 +72,21 @@ else {
 
     $manifest = Get-Content -LiteralPath (Join-Path $project 'assets.json') -Raw | ConvertFrom-Json -AsHashtable
     $entries = @($manifest['assets'] | Where-Object { $_['path'] -eq 'sounds/sfx/**' })
-    if ($entries.Count -ne 1 -or $entries[0]['licence'] -ne 'own' -or @($manifest['assets']).Count -ne 2) { $failures += "assets.json should gain one sounds/sfx/** entry: $($manifest | ConvertTo-Json -Depth 4 -Compress)" }
+    if ($entries.Count -ne 1 -or $entries[0]['licence'] -ne 'own' -or $entries[0]['placeholder'] -ne $true -or @($manifest['assets']).Count -ne 2) { $failures += "assets.json should gain one sounds/sfx/** entry, marked as a placeholder: $($manifest | ConvertTo-Json -Depth 4 -Compress)" }
+    # plan's beta.placeholders gate reads it (#353).
+    . (Join-Path $root 'ci/godot/lib/Common.ps1'); . (Join-Path $root 'ci/godot/lib/Plan.ps1'); . (Join-Path $root 'ci/godot/lib/Assets.ps1')
+    $open = Get-PlanPlaceholders $project $project
+    if (@($open.items) -notcontains 'assets.json: sounds/sfx/**') { $failures += "plan should list sounds/sfx/** as a placeholder: $(@($open.items) -join '; ')" }
+    # And doctor's reader.
+    $listed = @((Get-AssetPlaceholders $project).entries | Where-Object { $_.path -eq 'sounds/sfx/**' })
+    if ($listed.Count -ne 1 -or $listed[0].status -ne 'needed') { $failures += "doctor should list sounds/sfx/** as a needed placeholder: $(@((Get-AssetPlaceholders $project).entries) | ConvertTo-Json -Depth 4 -Compress)" }
+    # The real sounds came in and the flag was removed; new stand-ins written to the folder put it back, once.
+    $manifest['assets'] = @(foreach ($e in $manifest['assets']) { if ($e['path'] -eq 'sounds/sfx/**') { $e.Remove('placeholder') }; $e })
+    $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $project 'assets.json') -Encoding utf8
+    $null = Invoke-Sfx @('-Sound', 'coin', '-Seed', '2')
+    $manifest = Get-Content -LiteralPath (Join-Path $project 'assets.json') -Raw | ConvertFrom-Json -AsHashtable
+    $entries = @($manifest['assets'] | Where-Object { $_['path'] -eq 'sounds/sfx/**' })
+    if ($entries.Count -ne 1 -or $entries[0]['placeholder'] -ne $true -or @($manifest['assets']).Count -ne 2) { $failures += "new stand-ins should mark the folder's entry as a placeholder again: $($manifest | ConvertTo-Json -Depth 4 -Compress)" }
 }
 
 # A sibling folder whose name starts with the project's is outside it: no assets.json entry (once "../<name>-assets/sfx/**").
@@ -104,5 +118,5 @@ if ($stable.ok -and (Split-Path $stable.sfx.files[0].path -Leaf) -ne $slashName)
 
 Remove-Item -Recurse -Force $project
 if ($failures) { $failures | ForEach-Object { Write-Host "FAIL $_" -ForegroundColor Red }; exit 1 }
-Write-Host 'sfx makes every preset as bfxr does, the same file from the same seed, 16-bit mono WAVs at the asked peak, distinct variations, .bfxr files and one assets.json entry, none for a folder outside the project'
+Write-Host 'sfx makes every preset as bfxr does, the same file from the same seed, 16-bit mono WAVs at the asked peak, distinct variations, .bfxr files and one assets.json entry marked as a placeholder, none for a folder outside the project'
 exit 0

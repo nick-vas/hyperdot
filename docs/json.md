@@ -440,8 +440,10 @@ the bound for `sfx` and `ui` files: one that starts later adds a warning.
 
 **sfx**: `sfx` with `outputDir`, `peakDb` (the peak every sound was scaled to), `files[]` (`path` of the WAV, `bfxr` (its
 parameters, which bfxr2's editor and library open), `sound` (the preset, or the source file's name with `-Vary`), `seed`,
-`seconds`, `peakDb`; the file is `<sound>-<seed>.wav`, and a seed that is not a plain file-name word gets a short stable hash appended, so different seeds never share a file; naming a sound twice makes it once), and `assetsEntry` (the `assets.json` entry for the output folder, added to the project's
-`assets.json` when it has one and not already there; `null` when the output is outside the project). An unknown
+`seconds`, `peakDb`; the file is `<sound>-<seed>.wav`, and a seed that is not a plain file-name word gets a short stable hash appended, so different seeds never share a file; naming a sound twice makes it once), and `assetsEntry` (the `assets.json` entry for the output folder, with `"placeholder": true`, added to the project's
+`assets.json` when it has one and not already there, and an existing entry for the folder gets the flag back; `null` when
+the output is outside the project). The flag keeps `plan`'s `beta.placeholders` gate open and `doctor` listing the folder
+until the real sounds are in and the flag is removed (#353). An unknown
 `-Sound` is `invalid-arguments`, with the nearest name.
 
 **playtest**: `playtest` with `sessionsDir`, `resultsDir`, `files` (`.json` and `.jsonl` files read), `batches`, `sessions`
