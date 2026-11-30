@@ -1,0 +1,1 @@
+Added: `audio` measures each file in one ffmpeg run and reports its format, the level of its loudest 50 ms, tail, DC offset, noise floor, spectral centroid, flatness and rolloff, and its loss on phone speakers and in mono; it warns about baked reverb, hiss, DC offset, a brighter or duller sibling, cut ends, loop seams, bass-only effects and stereo that cancels (#354)

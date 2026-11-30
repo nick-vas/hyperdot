@@ -437,6 +437,26 @@ ambience, ui or sfx from the folder or file name; `seconds`, `integratedLufs`, `
 window whose RMS level comes within 10 dB of the file's loudest 10 ms window (0 for a sound that starts on its hit; leading
 silence and a slow fade-in raise it; `null` for silence), also a column of `loudness.csv`. `onsetMaxMs` (20, `-MaxOnsetMs`) is
 the bound for `sfx` and `ui` files: one that starts later adds a warning.
+Each `files[]` entry also has, from the same ffmpeg run (#354; also columns of `loudness.csv`; `null` where it cannot be
+measured): `sampleRate`, `channels`, `bits` (0 for Ogg Vorbis and MP3), `loop` (from the import: `none`; `wrap`, a loop
+from the file's end back to its start, WAV `edit/loop_mode` 2 or 4 from sample 0, Ogg and MP3 `loop=true` from offset 0;
+or `other`, ping-pong or a later loop start), `placeholder` (covered by an `assets.json` entry with `"placeholder": true`),
+`shortLevelDb` (the loudest 50 ms, RMS in dBFS: the level of sounds too short for integrated loudness), `tailMs` (from the
+loudest 10 ms window to the last within 60 dB of it), `startDb` and `endDb` (the first and last 10 ms window against the
+loudest; -120 for digital silence), `dcOffset` (a fraction of full scale), `noiseFloorDb` (a steady floor: the quietest
+fifth of the windows that are not digital silence, when they hold within 6 dB of each other and 20 dB or more under the
+loudest; `null` for a sound that fades away or never gets that quiet), `rmsDb`, `centroidHz`, `flatness` and `rolloffHz`
+(medians over the 2048-sample frames within 20 dB of the loudest; `null` with an ffmpeg older than 5.1, which lacks
+`aspectralstats`), `phoneLossDb` (how much quieter it is through a 300 Hz high-pass, DC offset left out) and `monoLossDb`
+(stereo files only: how much quieter its channels are summed to mono). Warnings, none of which fails the run, and none
+for placeholders: a DC offset over 0.03; an `sfx` or `ui` file that is not a loop and ends less than 20 dB under its
+loudest (cut off); an ambience file that loops end to start and whose first and last windows differ by more than 10 dB
+(an audible seam); an `sfx`, `ui` or voice file that loses more than 15 dB through the high-pass (phone speakers); a file
+that loses more than 6 dB in mono; and among the takes of one sound (three or more files of one category in one folder
+whose names differ only by a final number or letter: `step1`..`step5`, `hit_a`..`hit_c`), a steady floor over -70 dBFS
+and 15 dB above the takes' median (counting a take without one as -120), and for `sfx` and `ui` takes a tail over twice
+the median and 250 ms longer (baked reverb), a spectral centroid more than 1.3 times above or below the median (brighter
+or duller) and a `shortLevelDb` more than 6 dB from the median.
 
 **sfx**: `sfx` with `outputDir`, `peakDb` (the peak every sound was scaled to), `files[]` (`path` of the WAV, `bfxr` (its
 parameters, which bfxr2's editor and library open), `sound` (the preset, or the source file's name with `-Vary`), `seed`,

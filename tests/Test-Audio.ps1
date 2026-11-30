@@ -11,9 +11,9 @@ Copy-Item -Recurse (Join-Path $PSScriptRoot 'audio-fixture') $game
 $failures = @()
 
 # Pink noise normalised to a loudness, or a tone at a peak level, as mono 44.1 kHz WAV.
-function New-Sound([string]$Path, [double]$Seconds, [string]$Filter, [string]$Source = 'anoisesrc=color=pink:seed=7') {
+function New-Sound([string]$Path, [double]$Seconds, [string]$Filter, [string]$Source = 'anoisesrc=color=pink:seed=7', [int]$Channels = 1) {
     New-Item -ItemType Directory -Force (Split-Path (Join-Path $game $Path)) | Out-Null
-    & ffmpeg -hide_banner -loglevel error -y -f lavfi -i "$($Source):duration=$Seconds" -af $Filter -ar 44100 -ac 1 (Join-Path $game $Path)
+    & ffmpeg -hide_banner -loglevel error -y -f lavfi -i "$($Source):duration=$Seconds" -af $Filter -ar 44100 -ac $Channels (Join-Path $game $Path)
     if ($LASTEXITCODE) { throw "ffmpeg could not make $Path" }
 }
 New-Sound 'music/theme.wav' 8 'loudnorm=I=-27:TP=-6:LRA=7,volume=0dB'
@@ -25,6 +25,25 @@ New-Sound 'sfx/hit.wav' 0.5 'volume=17.5dB' 'sine=frequency=1000:sample_rate=441
 New-Sound 'ui/click.wav' 0.2 'afade=t=out:d=0.2,volume=-12dB'
 New-Sound 'sfx/jump_fade.wav' 0.5 'afade=t=in:d=0.15,volume=-12dB'
 New-Sound 'ui/confirm_late.wav' 0.4 'adelay=100' 'sine=frequency=1000:sample_rate=44100'
+# Hygiene (#354): five footsteps of which one is brighter; hits of which one has baked reverb, one hiss, one a DC offset;
+# a bass-only rumble; a stereo bed whose channels cancel in mono; a loop that fades out but starts at full level.
+foreach ($n in 1..3) { New-Sound "sfx/steps/step$n.wav" 0.15 'afade=t=out:d=0.15:curve=exp,volume=-12dB' "anoisesrc=color=pink:seed=$(20 + $n)" }
+# A linear fade (Audacity's default) keeps falling to the end: no steady floor, so not hiss.
+New-Sound 'sfx/steps/step4.wav' 0.15 'afade=t=out:d=0.15,volume=-19dB' 'anoisesrc=color=pink:seed=24'
+New-Sound 'sfx/steps/step5.wav' 0.15 'highpass=f=3000:poles=2,afade=t=out:d=0.15:curve=exp,volume=-2dB' 'anoisesrc=color=pink:seed=25'
+foreach ($n in 1..4) { New-Sound "sfx/hits/hit$n.wav" 0.4 'afade=t=out:d=0.4:curve=exp,volume=-12dB' "anoisesrc=color=pink:seed=$(30 + $n)" }
+New-Sound 'sfx/hits/hit5.wav' 0.4 'afade=t=out:d=0.4:curve=exp,volume=-12dB,apad=pad_dur=2,aecho=0.8:0.8:180|370|560|750|940:0.7|0.6|0.5|0.4|0.3' 'anoisesrc=color=pink:seed=35'
+New-Sound 'sfx/hits/hit6.wav' 0.4 'afade=t=out:d=0.4:curve=exp,volume=-12dB,aeval=val(0)+0.006*(random(1)*2-1):c=same' 'anoisesrc=color=pink:seed=36'
+New-Sound 'sfx/hits/hit7.wav' 0.4 'afade=t=out:d=0.4:curve=exp,volume=-12dB,aeval=val(0)+0.1:c=same' 'anoisesrc=color=pink:seed=37'
+New-Sound 'sfx/rumble/rumble.wav' 0.4 'afade=t=out:d=0.4,volume=10dB' 'sine=frequency=60:sample_rate=44100'
+New-Sound 'ambience/wide.wav' 2 'pan=stereo|c0=c0|c1=-1*c0,volume=-12dB' 'anoisesrc=color=pink:seed=40' -Channels 2
+New-Sound 'ambience/rain_loop.wav' 2 'afade=t=out:st=1.4:d=0.6,volume=-12dB' 'anoisesrc=color=pink:seed=41'
+Set-Content -LiteralPath (Join-Path $game 'ambience/rain_loop.wav.import') -Value @('[remap]', '', 'importer="wav"', 'type="AudioStreamWAV"', '', '[params]', '', 'edit/loop_mode=2')
+# A music loop that starts on its beat and decays into the wrap is how music loops are made: no seam warning. Pitched UI
+# blips are a set, not takes of one sound: not brighter or duller than each other.
+New-Sound 'music/drums_loop.wav' 2 'afade=t=out:d=2:curve=exp,volume=-6dB' 'anoisesrc=color=pink:seed=42'
+Set-Content -LiteralPath (Join-Path $game 'music/drums_loop.wav.import') -Value @('[params]', '', 'edit/loop_mode=2')
+foreach ($blip in @(@('back', 700), @('cancel', 900), @('confirm', 1200), @('select', 1600))) { New-Sound "ui/blips/$($blip[0]).wav" 0.08 'afade=t=out:d=0.08,volume=-12dB' "sine=frequency=$($blip[1]):sample_rate=44100" }
 
 function Invoke-Kit([string[]]$Arguments) {
     $out = & pwsh -NoProfile -NonInteractive -File $ci @Arguments -Json -Project $game 2>$null
@@ -35,7 +54,7 @@ function Invoke-Kit([string[]]$Arguments) {
 $d = Invoke-Kit @('audio', '-Results', (Join-Path $game 'audio-results'))
 if (-not $d.ok) { $failures += "audio failed: $($d.error.message)" }
 else {
-    $categories = (@($d.audio.files | ForEach-Object { "$($_.file)=$($_.category)" }) | Sort-Object) -join ' '
+    $categories = (@($d.audio.files | Where-Object { $_.file -notmatch '/(steps|hits|rumble|blips)/|ambience/|drums_loop' } | ForEach-Object { "$($_.file)=$($_.category)" }) | Sort-Object) -join ' '
     if ($categories -ne 'res://music/theme.wav=music res://sfx/hit.wav=sfx res://sfx/jump_fade.wav=sfx res://ui/click.wav=ui res://ui/confirm_late.wav=ui res://voice/line1.wav=voice res://voice/line2.wav=voice res://voice/line3.wav=voice res://voice/shout.wav=voice') {
         $failures += "categories: $categories"
     }
@@ -61,6 +80,32 @@ else {
     $fade = $onset['sfx/jump_fade.wav']
     if ($fade -isnot [ValueType] -or $fade -lt 30 -or $fade -gt 100) { $failures += "jump_fade.wav fades in over 150 ms, measured: $onsets" }
     if (-not $d.audio.PSObject.Properties['onsetMaxMs'] -or $d.audio.onsetMaxMs -ne 20) { $failures += 'audio.onsetMaxMs should be 20' }
+
+    # Hygiene (#354): each odd file is named, and only by its own problem.
+    $expected = [ordered]@{
+        'sfx/steps/step5.wav' = "is brighter than the other 4 'step' takes in sfx/steps"
+        'sfx/hits/hit5.wav' = 'rings on for \d+ ms after its peak'
+        'sfx/hits/hit6.wav' = 'has a noise floor of'
+        'sfx/hits/hit7.wav' = 'has a DC offset of 0\.1'
+        'sfx/rumble/rumble.wav' = 'loses [\d.]+ dB without its content under 300 Hz'
+        'ambience/wide.wav' = 'loses [\d.]+ dB when its channels are summed to mono'
+        'ambience/rain_loop.wav' = 'loops, and its level jumps'
+        'sfx/hit.wav' = 'ends only [\d.]+ dB under its loudest'
+    }
+    foreach ($file in $expected.Keys) {
+        if (-not ($warned -match "^res://$([regex]::Escape($file)): $($expected[$file])")) { $failures += "no '$($expected[$file])' warning for $($file): $(@($warned -match [regex]::Escape($file)) -join ' | ')" }
+    }
+    foreach ($clean in 'sfx/steps/step[1-4]', 'sfx/hits/hit[1-4]', 'ui/click', 'ui/blips/\w+', 'music/drums_loop') {
+        $noisy = @($warned -match "^res://$($clean)\.wav: ")
+        if ($noisy) { $failures += "a clean sound was flagged: $($noisy -join ' | ')" }
+    }
+    $wide = @($d.audio.files | Where-Object file -eq 'res://ambience/wide.wav')[0]
+    $step = @($d.audio.files | Where-Object file -eq 'res://sfx/steps/step1.wav')[0]
+    if ($wide.channels -ne 2 -or $wide.sampleRate -ne 44100 -or $wide.bits -ne 16 -or $null -ne $step.monoLossDb -or $null -eq $step.shortLevelDb -or $null -eq $step.centroidHz) {
+        $failures += "format, shortLevelDb, centroidHz and monoLossDb (stereo only): $($wide | ConvertTo-Json -Depth 4 -Compress) / $($step | ConvertTo-Json -Depth 4 -Compress)"
+    }
+    $csv = @(Import-Csv -LiteralPath (Join-Path $game 'audio-results/loudness.csv'))
+    if ($csv.Count -eq 0 -or -not ($csv[0].PSObject.Properties.Name -contains 'tailMs' -and $csv[0].PSObject.Properties.Name -contains 'centroidHz')) { $failures += "loudness.csv should have the new columns: $($csv[0].PSObject.Properties.Name -join ',')" }
 }
 
 # Without -Results the results go to audio-results, and the run log with them (it once went to test-results).
@@ -73,6 +118,15 @@ if (-not $d.ok) { $failures += "audio without -Results failed: $($d.error.messag
 elseif ($d.log -ne $expectedLog -or -not (Test-Path -LiteralPath $expectedLog) -or (Test-Path -LiteralPath (Join-Path $work 'test-results'))) {
     $failures += "the run log should be $expectedLog, next to audio's results, and test-results should not be made; log is $($d.log)"
 }
+
+# Placeholders (assets.json "placeholder": true, as sfx writes) are measured but not judged by the hygiene checks.
+Set-Content -LiteralPath (Join-Path $game 'assets.json') -Value '{ "assets": [ { "path": "sfx/rumble/**", "source": "own", "licence": "own", "placeholder": true } ] }'
+$d = Invoke-Kit @('audio', '-Results', (Join-Path $game 'audio-placeholder'))
+$rumble = @(if ($d -and $d.PSObject.Properties['audio']) { $d.audio.files | Where-Object file -eq 'res://sfx/rumble/rumble.wav' })
+if (-not $d.ok -or $rumble.Count -ne 1 -or -not $rumble[0].placeholder -or @($d.audio.warnings | Where-Object file -eq 'res://sfx/rumble/rumble.wav').Count) {
+    $failures += "a placeholder should be measured and not warned about: $($rumble | ConvertTo-Json -Depth 3 -Compress)"
+}
+Remove-Item -LiteralPath (Join-Path $game 'assets.json')
 
 # A game that wants a slower attack raises the bound.
 $d = Invoke-Kit @('audio', '-MaxOnsetMs', '200', '-Results', (Join-Path $game 'audio-slow'))
@@ -126,6 +180,6 @@ if ($failures) {
     foreach ($failure in $failures) { Write-Host "FAIL $failure" }
     exit 1
 }
-Write-Host "audio: categories, clipping, loudness outliers and late onsets reported; the run log sits with the results; doctor names the missing buses$(if ($Mix) { '; the mix is recorded, measured and judged' })"
+Write-Host "audio: categories, clipping, loudness outliers, late onsets and the hygiene findings (tail, hiss, DC, tone, cut ends, loop seams, phone speakers, mono) reported; the run log sits with the results; doctor names the missing buses$(if ($Mix) { '; the mix is recorded, measured and judged' })"
 # The last kit run failed on purpose; GitHub's pwsh wrapper would exit with its code.
 exit 0
