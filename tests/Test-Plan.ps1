@@ -711,6 +711,90 @@ try {
     Remove-Item -LiteralPath $multi -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# Tasks linked to gates (#367): -Gate puts a task in its gate's phase and the gate waits for it; plan -Do done refuses while
+# it is open (gate-tasks-open) unless -Override, which the plan records; an automatic gate is held too; -Phase files later
+# work on purpose; open tasks of a completed phase and a long verify column are warnings.
+$gated = Join-Path ([IO.Path]::GetTempPath()) "plan-gates-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+try {
+    New-Item -ItemType Directory -Force $gated | Out-Null
+    Set-Content -LiteralPath (Join-Path $gated 'project.godot') -Value "config_version=5`n`n[application]`n`nconfig/name=`"Gates`"`n"
+    pwsh -NoProfile -NonInteractive -File $ci plan -Do init -Project $gated *> $null
+    $kit = { param([string[]]$Arguments) pwsh -NoProfile -NonInteractive -File $ci plan @Arguments -Json -Project $gated 2>$null | ConvertFrom-Json }
+    $feel = & $kit @('-Do', 'add', '-Title', 'Feel pass', '-Gate', 'slice.feel')
+    Assert-True ($feel.ok -and $feel.task.gate -eq 'slice.feel' -and $feel.task.phase -eq 'vertical-slice' -and $feel.currentPhase.id -eq 'concept') "-Gate puts the task in its gate's phase, not the current one: $($feel.task | ConvertTo-Json -Compress -Depth 3)"
+    $scope = & $kit @('-Do', 'add', '-Title', 'Scope list', '-Gate', 'concept.scope')
+    $action = @($scope.nextActions | Where-Object id -eq 'concept.scope')
+    Assert-True ($action.Count -eq 1 -and (@($action[0].openTasks) -join ',') -eq $scope.task.id -and (@($action[0].tasks) -join ',') -eq $scope.task.id) 'the gate lists its tasks and the open ones in nextActions'
+    $refused = & $kit @('-Do', 'done', '-Id', 'concept.scope')
+    Assert-True (-not $refused.ok -and $refused.error.code -eq 'gate-tasks-open' -and $refused.error.message -match [regex]::Escape($scope.task.id)) "plan -Do done refuses a gate with open tasks (gate-tasks-open): $($refused.error.code)"
+    $null = & $kit @('-Do', 'move', '-Id', $scope.task.id, '-Column', 'done')
+    $closed = & $kit @('-Do', 'done', '-Id', 'concept.scope')
+    Assert-True ($closed.ok -and -not @($closed.nextActions | Where-Object id -eq 'concept.scope').Count) 'once its tasks are done the gate can be marked done'
+    # An automatic gate: docs/RISKS.md meets concept.risks, but a linked open task holds it.
+    New-Item -ItemType Directory -Force (Join-Path $gated 'docs') | Out-Null
+    Set-Content -LiteralPath (Join-Path $gated 'docs/RISKS.md') -Value '- The jump may feel floaty'
+    $risk = & $kit @('-Do', 'add', '-Title', 'Risk review', '-Gate', 'concept.risks')
+    Assert-True (@($risk.nextActions | Where-Object { $_.id -eq 'concept.risks' -and @($_.openTasks).Count -eq 1 }).Count -eq 1) 'an automatic gate that is met waits for its open task'
+    $null = & $kit @('-Do', 'move', '-Id', $risk.task.id, '-Column', 'done')
+    Assert-True (-not @((& $kit @()).nextActions | Where-Object id -eq 'concept.risks').Count) 'and is met once the task is done'
+    # -Override marks a manual gate done over open tasks and records them; reopen clears it.
+    $name = & $kit @('-Do', 'add', '-Title', 'Name search', '-Gate', 'concept.name')
+    $forced = & $kit @('-Do', 'done', '-Id', 'concept.name', '-Override')
+    $saved = Get-Content -LiteralPath (Join-Path $gated 'plan/plan.json') -Raw | ConvertFrom-Json -Depth 20
+    $gateRecord = @($saved.phases[0].gates | Where-Object id -eq 'concept.name')[0]
+    Assert-True ($forced.ok -and -not @($forced.nextActions | Where-Object id -eq 'concept.name').Count -and (@($gateRecord.overriddenTasks) -join ',') -eq $name.task.id) "-Override marks it done and records the open tasks: $(if (-not $forced.ok) { $forced.error.message })"
+    $null = & $kit @('-Do', 'reopen', '-Id', 'concept.name')
+    $saved = Get-Content -LiteralPath (Join-Path $gated 'plan/plan.json') -Raw | ConvertFrom-Json -Depth 20
+    Assert-True (-not @($saved.phases[0].gates | Where-Object { $_.id -eq 'concept.name' -and $_.PSObject.Properties['overriddenTasks'] }).Count) 'reopen clears the override'
+    # -Phase, -Gate on link, and the refusals.
+    $later = & $kit @('-Do', 'add', '-Title', 'Trailer storyboard', '-Phase', 'prototype')
+    Assert-True ($later.ok -and $later.task.phase -eq 'prototype' -and -not $later.task.gate) '-Phase files a task in a later phase'
+    $linkedTask = & $kit @('-Do', 'link', '-Id', $later.task.id, '-Gate', 'prototype.trailer')
+    Assert-True ($linkedTask.ok -and $linkedTask.task.gate -eq 'prototype.trailer' -and $linkedTask.task.phase -eq 'prototype') 'plan -Do link -Gate ties an existing task to a gate'
+    $mismatch = & $kit @('-Do', 'add', '-Title', 'x', '-Gate', 'slice.feel', '-Phase', 'concept')
+    $unknownPhase = & $kit @('-Do', 'add', '-Title', 'x', '-Phase', 'nowhere')
+    $unknownGate = & $kit @('-Do', 'add', '-Title', 'x', '-Gate', 'slice.nothing')
+    $misplaced = & $kit @('-Do', 'move', '-Id', $later.task.id, '-Column', 'todo', '-Override')
+    Assert-True ($mismatch.error.code -eq 'invalid-arguments' -and $unknownPhase.error.code -eq 'invalid-arguments' -and $unknownGate.error.code -eq 'unknown-gate' -and $misplaced.error.code -eq 'invalid-arguments') "a gate outside -Phase, an unknown phase or gate, and -Override off done are refused: $($mismatch.error.code) $($unknownPhase.error.code) $($unknownGate.error.code) $($misplaced.error.code)"
+    # Warnings: a verify column over verifyLimit; open tasks of a completed phase (the concept's gates all met, its linked tasks done).
+    $null = & $kit @('-Do', 'move', '-Id', $name.task.id, '-Column', 'done')
+    $plan = Get-Content -LiteralPath (Join-Path $gated 'plan/plan.json') -Raw | ConvertFrom-Json -Depth 20
+    $plan | Add-Member -NotePropertyName verifyLimit -NotePropertyValue 1 -Force
+    foreach ($gate in $plan.phases[0].gates) { $gate | Add-Member -NotePropertyName check -NotePropertyValue 'manual' -Force; $gate | Add-Member -NotePropertyName done -NotePropertyValue $true -Force }
+    $plan.phases[1] | Add-Member -NotePropertyName startedAt -NotePropertyValue ([datetime]::UtcNow.ToString('o')) -Force
+    $plan | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $gated 'plan/plan.json')
+    $waiting = @(foreach ($n in 1..2) { (& $kit @('-Do', 'add', '-Title', "Waiting $n", '-Column', 'verify')).task.id })
+    $leftover = & $kit @('-Do', 'add', '-Title', 'Left behind', '-Phase', 'concept')
+    $now = & $kit @()
+    Assert-True ($now.currentPhase.id -eq 'prototype' -and @($now.warnings -match "2 tasks are in 'verify' but the limit is 1").Count -eq 1) "more tasks in verify than verifyLimit is a warning: $(@($now.warnings) -join ' | ')"
+    Assert-True (@($now.warnings -match "is complete but 1 of its task\(s\) are still open: $([regex]::Escape($leftover.task.id))").Count -eq 1) 'an open task of a completed phase is a warning'
+    # The prototype has begun: a task linked now to a gate of the finished concept, or one moved back out of done, does not
+    # send the plan back a phase; it is a warning.
+    $late = & $kit @('-Do', 'add', '-Title', 'Late pitch fix', '-Gate', 'concept.pitch')
+    $null = & $kit @('-Do', 'move', '-Id', $scope.task.id, '-Column', 'todo')
+    $back = & $kit @()
+    Assert-True ($back.currentPhase.id -eq 'prototype' -and @($back.warnings -match "Gate 'concept.pitch' of the finished phase").Count -eq 1 -and @($back.warnings -match "Gate 'concept.scope' of the finished phase").Count -eq 1) "a finished phase stays finished; its gates' open tasks are warnings: $($back.currentPhase.id)"
+    # An override covers the tasks that were open then, not a task linked after; -Gate none unlinks.
+    $first = & $kit @('-Do', 'add', '-Title', 'Loop sketch', '-Gate', 'prototype.loop')
+    $null = & $kit @('-Do', 'done', '-Id', 'prototype.loop', '-Override')
+    $second = & $kit @('-Do', 'add', '-Title', 'Loop retest', '-Gate', 'prototype.loop')
+    $held = @($second.nextActions | Where-Object id -eq 'prototype.loop')
+    Assert-True ($held.Count -eq 1 -and (@($held[0].openTasks) -join ',') -eq "$($first.task.id),$($second.task.id)") 'a task linked after an override holds the gate again'
+    $unlinked = & $kit @('-Do', 'link', '-Id', $second.task.id, '-Gate', 'none')
+    Assert-True ($unlinked.ok -and -not $unlinked.task.gate -and -not @($unlinked.nextActions | Where-Object id -eq 'prototype.loop').Count) "-Gate none unlinks a task: $(if (-not $unlinked.ok) { $unlinked.error.message })"
+    # status carries the gate of each task and the open tasks of each open gate.
+    $stat = pwsh -NoProfile -NonInteractive -File $ci status -Json -Project $gated 2>$null | ConvertFrom-Json
+    $statTask = @($stat.plan.tasks | Where-Object id -eq $first.task.id)
+    Assert-True ($statTask.Count -eq 1 -and $statTask[0].gate -eq 'prototype.loop' -and @($stat.plan.openGates | Where-Object { $_.PSObject.Properties['openTasks'] }).Count -gt 0) 'status gives each task its gate and each open gate its open tasks'
+    # A task linked to a gate plan.json no longer has is a warning.
+    $plan = Get-Content -LiteralPath (Join-Path $gated 'plan/plan.json') -Raw | ConvertFrom-Json -Depth 20
+    @($plan.tasks | Where-Object id -eq $late.task.id)[0].gate = 'concept.gone'
+    $plan | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $gated 'plan/plan.json')
+    Assert-True (@((& $kit @()).warnings -match "linked to gate 'concept.gone'").Count -eq 1) 'a task linked to a gate that is gone is a warning'
+} finally {
+    Remove-Item -LiteralPath $gated -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # -TimeoutSec: a git or gh that hangs costs the limit, not the run. A fake git and gh that sleep stand in for an editor holding git and a hung GitHub call
 # (a shell script, so not on Windows). status and a plain plan print what they gathered, with "partial" naming each step that was skipped and what it waited
 # for; plan -Do sync stops with command-timeout and names the call; -TimeoutSec on another command is refused.

@@ -52,7 +52,7 @@ Branch on `error.code`; `message` can change.
 | `unsafe-results-dir` | `-Results` would delete the project or cwd, or a non-empty folder inside the project that holds no `summary.json` or `hyperdot.log` of the kit's | - |
 | `doctor-problems` | `doctor` found `FAIL` checks | `checks[]` |
 | `invalid-arguments` | Any command: a parameter or environment variable the kit cannot use (an unknown command, flag or runner, a flag of another command, a value outside a parameter's set, a word that belongs to no parameter, several `-Scene`s for `bench` or `audio`, `-Seconds` of 0 or less for `bench`, `deck` or `audio -Mix`, `-Frames` below 1 for `test`, `shot`, `deck` or `export -Run`, `-HotspotCell` of 0 or less for `playtest`, `-MaxGrowthMbPerHour` with a `soak` `-Seconds` too short for 3 memory samples, two `sfx` sounds that would share a file, a malformed `-Sweep` or one on another command, a bad `HYPERDOT_TIMEOUT` or `HYPERDOT_IGNORE_ERRORS`, an out-of-range percentage, a misspelt sound); checked before the work starts where it can be | `error.message` |
-| `no-plan`, `invalid-plan`, `unknown-gate`, `auto-gate`, `unknown-task`, `wip-limit` | `plan` problems (`wip-limit`: too many tasks in `doing`) | - |
+| `no-plan`, `invalid-plan`, `unknown-gate`, `auto-gate`, `unknown-task`, `wip-limit`, `gate-tasks-open` | `plan` problems (`wip-limit`: too many tasks in `doing`; `gate-tasks-open`: `plan -Do done` on a gate whose linked tasks are not all done, without `-Override`) | - |
 | `command-timeout` | a GitHub call of `plan -Do sync` outlived `-TimeoutSec` and was stopped (the message names the call); `status` and a read-only `plan` never fail on it, they return a `partial` result | - |
 | `project-credentials`, `project-error`, `project-column-missing` | `plan -Do sync` could not use the GitHub Project (the GitHub CLI missing or refused: sign in with the project scope; a call failed; the Column field lacks an option) | - |
 | `invalid-mcp-config` | `.mcp.json` exists but is not valid JSON | - |
@@ -585,8 +585,9 @@ help does not know, or a name given to another command, fails with `invalid-argu
 **plan**: `plan` (path), `currentPhase` (`id`, `name`, `goal`, `timeboxWeeks`, `elapsedWeeks`, `timeboxDays`, `elapsedDays`; a jam plan sizes phases in days, the other plan in weeks, and both are given), `nextActions[]`
 (`id`, `text`, `auto`, `check`, `optional`: an open optional gate does not hold the phase back; `detail`: for an
 `export-run` gate, which presets failed or were never launched here and the command to run; for a `verdict:` gate, the
-verdict found or what is missing (no file, no verdict line, or the line of a placeholder); else `null`), `phases[]` (`id`, `name`, `complete`, `gatesDone`, `gatesTotal`), `board`
-(tasks per column), `tasks[]` (`id`, `title`, `column`, `phase`, `feature`, `itemId`, `boardColumn`), `projectBoard` (`<owner>/<number>` or `null`),
+verdict found or what is missing (no file, no verdict line, or the line of a placeholder); else `null`; `tasks` and
+`openTasks`: the ids of the tasks linked to the gate and of those not in `done`, which hold the gate open), `phases[]` (`id`, `name`, `complete`, `gatesDone`, `gatesTotal`), `board`
+(tasks per column), `tasks[]` (`id`, `title`, `column`, `phase`, `gate` (the gate the task is evidence for, or `null`; #367), `feature`, `itemId`, `boardColumn`), `projectBoard` (`<owner>/<number>` or `null`),
 `release` (`null` until plan.json's `release.date` is set: `date`, `daysLeft`, `businessDaysLeft`, `dateLocked`,
 `deadlines` with `steamFee`, `comingSoon`, `buildReview`, `dateLock`, `firstDiscount` (30 days after release: the first day a discount other than the launch discount can start), and `storePageReview` and `demoReview` when
 `release.comingSoon` and `release.nextFest` are set; all yyyy-MM-dd), `warnings[]` (release timeline warnings included;
@@ -611,7 +612,7 @@ in `.gitignore`).
   confirmed GDD (not a draft) warns about steps with neither; a `GDD:S<n>` tag for a step the GDD lacks also warns.
 - `features[]`: `id` (F1...), `title`, `priority`, `fun[]` (the valid kinds of fun on its `Fun:` line; empty for `Fun: none`), `doneWhen[]`, `taggedTests[]` (`file`, `line` of each `GDD:F<n>` tag in
   tests, flows, code and `playthrough.json`; stubs do not count), `tasks[]` (`id`, `column`), `testedAndPassing` (tagged tests exist and the latest full test run passed: every runner of the project, no `-Filter`).
-- `plan`: `path`, `board`, `currentPhase`, `openGates[]`, `wipLimit`, `columns`, `tasks[]` as for `plan`; `null` without a plan, or with one `plan` would refuse as `invalid-plan` (a warning says why).
+- `plan`: `path`, `board`, `currentPhase`, `openGates[]` (`id`, `text`, `auto`, `openTasks`: the linked tasks that hold it, #367), `wipLimit`, `columns`, `tasks[]` as for `plan` (with `gate`); `null` without a plan, or with one `plan` would refuse as `invalid-plan` (a warning says why).
 - `partial`: `null`, or, when `-TimeoutSec` (default 120) ran out before everything was read, `{ reason: "timeout", timeoutSec, skipped[], note }`: `skipped[]` holds `step` (`git activity`, `git repository`, `feature tags`, `project inventory`, `project files`, ...) and `waitingOn` (the git subcommand, the folder it was reading, or the time limit) of each step that was cut short or skipped; its fields in the result are `null` or empty. The same field is on `plan`'s result.
 - `decisions[]`: `number`, `title`, `status` (Proposed, Accepted, ...), `feature`, `path` of each file in `docs/decisions/`.
 - `runs`: the latest history entry per command (`test`, `build`, ...), as in `.godot/hyperdot-history.jsonl`.

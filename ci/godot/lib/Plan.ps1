@@ -32,6 +32,9 @@ function Get-PlanProblems($Plan) {
     if (-not $wip -or -not ($wip.Value -is [int] -or $wip.Value -is [long]) -or $wip.Value -lt 1) {
         $problems.Add('wipLimit must be a whole number of tasks, 1 or more (the template has 2)')
     }
+    if ($Plan.PSObject.Properties['verifyLimit'] -and -not (($Plan.verifyLimit -is [int] -or $Plan.verifyLimit -is [long]) -and $Plan.verifyLimit -ge 1)) {
+        $problems.Add('verifyLimit must be a whole number of tasks, 1 or more (without it: three times wipLimit)')
+    }
     if (-not $Plan.PSObject.Properties['phases']) { $problems.Add('it has no phases') }
     foreach ($phase in @($Plan.PSObject.Properties['phases'] ? $Plan.phases : @())) {
         if ($phase -isnot [pscustomobject] -or -not $phase.PSObject.Properties['id'] -or -not $phase.PSObject.Properties['gates']) { $problems.Add('a phase has no id or no gates'); continue }
@@ -443,10 +446,42 @@ function Get-ReleaseTimeline($Release, [datetime]$Today) {
     return [ordered]@{ timeline = $timeline; warnings = @($warnings); notes = @($notes) }
 }
 
+# How many tasks may wait in verify before plan warns: plan.json's verifyLimit, or three times wipLimit.
+function Get-PlanVerifyLimit($Plan) {
+    if ($Plan.PSObject.Properties['verifyLimit'] -and ($Plan.verifyLimit -is [int] -or $Plan.verifyLimit -is [long]) -and $Plan.verifyLimit -ge 1) { return [int]$Plan.verifyLimit }
+    return 3 * [int]$Plan.wipLimit
+}
+
+# Starts the current phase's clock when it has none: the last gate of the phase before it just closed (plan -Do done, or a
+# task moved to done that its gate waited for).
+function Start-PlanPhaseClock($Plan, $Info) {
+    $state = Get-PlanState $Plan $Info
+    if (-not $state.current) { return }
+    $phase = $Plan.phases | Where-Object { $_.id -eq $state.current.id }
+    if (-not $phase.PSObject.Properties['startedAt']) { $phase | Add-Member -NotePropertyName startedAt -NotePropertyValue ([datetime]::UtcNow.ToString('o')) }
+}
+
+# A gate by id with the phase that holds it, or $null.
+function Find-PlanGate($Plan, [string]$Id) {
+    foreach ($phase in @($Plan.phases)) {
+        foreach ($gate in @($phase.gates)) { if ($gate.id -eq $Id) { return @{ Gate = $gate; Phase = $phase } } }
+    }
+    return $null
+}
+
 function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date) {
     $now = [datetime]::UtcNow
     $warnings = [System.Collections.Generic.List[string]]::new()
     $allPhases = @($Plan.phases)
+    # Tasks linked to a gate (#367): the gate waits for them, whatever checks it.
+    $tasks = @($Plan.tasks | Where-Object { $_ })
+    $linked = @{}
+    foreach ($task in $tasks) {
+        if ($task.PSObject.Properties['gate'] -and $task.gate) {
+            if (-not $linked.ContainsKey("$($task.gate)")) { $linked["$($task.gate)"] = [System.Collections.Generic.List[object]]::new() }
+            $linked["$($task.gate)"].Add($task)
+        }
+    }
     $exportRun = $null
     $phases = @(for ($index = 0; $index -lt $allPhases.Count; $index++) {
         $phase = $allPhases[$index]
@@ -482,9 +517,22 @@ function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date)
                 $warnings.Add("Gate '$($gate.id)' checks only that an export preset exists, but its text asks for export -Run: set its ""check"" to ""export-run"" in plan.json (it then holds once export -Run passes on this machine)")
             }
             $manual = $gate.PSObject.Properties['done'] -and $gate.done -eq $true
+            $own = @(if ($linked.ContainsKey("$($gate.id)")) { $linked["$($gate.id)"] })
+            $open = @($own | Where-Object { $_.column -ne 'done' } | ForEach-Object { "$($_.id)" })
+            # A gate marked done over open tasks (plan -Do done -Override) lets those tasks be; a task linked after holds it.
+            $excused = @(if ($manual -and $gate.PSObject.Properties['overriddenTasks']) { @($gate.overriddenTasks) | ForEach-Object { "$_" } })
+            $holding = @($open | Where-Object { $_ -notin $excused })
+            $overridden = $excused.Count -gt 0
+            # Once a later phase has begun, open tasks no longer send the plan back to this one: they are a warning.
+            if ($holding.Count -and $laterStarted) {
+                $warnings.Add("Gate '$($gate.id)' of the finished phase '$($phase.name)' has open task(s): $($holding -join ', '). They no longer hold the phase; finish them, or move them to the current phase.")
+                $holding = @()
+            }
+            $met = ($null -ne $auto ? [bool]$auto : $manual) -and $holding.Count -eq 0
             [ordered]@{ id = $gate.id; text = $gate.text; check = $check
-                done = ($null -ne $auto ? [bool]$auto : $manual) ; auto = ($null -ne $auto); detail = $detail
-                optional = [bool]($gate.PSObject.Properties['optional'] -and $gate.optional -eq $true) }
+                done = $met; auto = ($null -ne $auto); detail = $detail
+                optional = [bool]($gate.PSObject.Properties['optional'] -and $gate.optional -eq $true)
+                tasks = @($own | ForEach-Object { "$($_.id)" }); openTasks = $open; overridden = $overridden }
         })
         # A phase is sized in weeks (timeboxWeeks) or, in a jam plan, in days (timeboxDays); both are reported.
         $byDays = [bool]$phase.PSObject.Properties['timeboxDays']
@@ -507,10 +555,27 @@ function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date)
             $warnings.Add("Phase '$($current.name)' is $weeks weeks in, over its $($current.timeboxWeeks)-week timebox. Cut scope or kill; don't cut testing.")
         }
     }
-    $tasks = @($Plan.tasks)
     $inProgress = @($tasks | Where-Object { $_.column -eq 'doing' })
     if ($inProgress.Count -gt $Plan.wipLimit) {
         $warnings.Add("$($inProgress.Count) tasks are in 'doing' but the limit is $($Plan.wipLimit). Finish something before starting more.")
+    }
+    # verify is "tests green, waiting for acceptance": a queue to work through, not a place tasks stay (#367).
+    $verifyLimit = Get-PlanVerifyLimit $Plan
+    $waiting = @($tasks | Where-Object { $_.column -eq 'verify' })
+    if ($waiting.Count -gt $verifyLimit) {
+        $warnings.Add("$($waiting.Count) tasks are in 'verify' but the limit is $verifyLimit (verifyLimit). Accept them (plan -Do move -Id t1,t2 -Column done) or send back the ones that fail.")
+    }
+    # A task linked to a gate the plan no longer has holds nothing.
+    $gateIds = @($allPhases | ForEach-Object { @($_.gates) } | ForEach-Object { "$($_.id)" })
+    foreach ($key in $linked.Keys) {
+        if ($key -notin $gateIds) { $warnings.Add("Task(s) $(@($linked[$key] | ForEach-Object { $_.id }) -join ', ') are linked to gate '$key', which plan.json does not have: link them to another gate, or unlink them (plan -Do link -Id <task> -Gate none).") }
+    }
+    # Open tasks of a phase that is complete: it closed without them.
+    foreach ($phase in @($phases | Where-Object { $_.complete })) {
+        $left = @($tasks | Where-Object { "$($_.phase)" -eq "$($phase.id)" -and $_.column -ne 'done' } | ForEach-Object { "$($_.id)" })
+        if ($left.Count) {
+            $warnings.Add("Phase '$($phase.name)' is complete but $($left.Count) of its task(s) are still open: $($left -join ', '). Finish them, link them to a gate of the current phase (plan -Do link -Gate), or remove them.")
+        }
     }
     $board = [ordered]@{}
     foreach ($column in 'backlog', 'design', 'todo', 'doing', 'verify', 'done') {
@@ -519,7 +584,7 @@ function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date)
     $release = [ordered]@{ timeline = $null; warnings = @(); notes = @() }
     if ($Plan.PSObject.Properties['release'] -and $null -ne $Plan.release) { $release = Get-ReleaseTimeline $Plan.release $Today }
     foreach ($warning in $release.warnings) { $warnings.Add($warning) }
-    return [ordered]@{ phases = $phases; current = $current; warnings = @($warnings); board = $board; wipLimit = $Plan.wipLimit
+    return [ordered]@{ phases = $phases; current = $current; warnings = @($warnings); board = $board; wipLimit = $Plan.wipLimit; verifyLimit = $verifyLimit
         release = $release.timeline; releaseNotes = $release.notes }
 }
 
@@ -533,7 +598,7 @@ function Write-PlanMarkdown($Plan, $State, [string]$Path) {
         $mark = $phase.complete ? 'done' : ($phase.id -eq $State.current.id ? 'current' : 'later')
         $size = $phase.byDays ? "$($phase.timeboxDays) day$(if ($phase.timeboxDays -ne 1) { 's' })" : "$($phase.timeboxWeeks) weeks"
         $md.Add(''); $md.Add("## $($phase.name) ($mark, $size)"); $md.Add(''); $md.Add("_$($phase.goal)_"); $md.Add('')
-        foreach ($gate in $phase.gates) { $md.Add("- [$($gate.done ? 'x' : ' ')] $($gate.text)$($gate.auto ? ' _(auto)_' : '')$($gate.optional ? ' _(optional)_' : '')") }
+        foreach ($gate in $phase.gates) { $md.Add("- [$($gate.done ? 'x' : ' ')] $($gate.text)$($gate.auto ? ' _(auto)_' : '')$($gate.optional ? ' _(optional)_' : '')$(if (@($gate.openTasks).Count) { " _(waiting for $(@($gate.openTasks) -join ', '))_" })") }
     }
     $tasks = @($Plan.tasks)
     if ($tasks.Count -gt 0) {
@@ -542,7 +607,7 @@ function Write-PlanMarkdown($Plan, $State, [string]$Path) {
             $inColumn = @($tasks | Where-Object { $_.column -eq $column })
             if ($inColumn.Count -eq 0) { continue }
             $md.Add(''); $md.Add("**$column**")
-            foreach ($task in $inColumn) { $md.Add("- $($task.id): $($task.title) _($($task.phase))_") }
+            foreach ($task in $inColumn) { $md.Add("- $($task.id): $($task.title) _($($task.phase)$(if ($task.PSObject.Properties['gate'] -and $task.gate) { ", $($task.gate)" }))_") }
         }
     }
     Set-Content -LiteralPath $Path -Value $md -Encoding utf8
@@ -598,6 +663,7 @@ function Get-PlanTaskPhase($Plan, $Info) {
 
 function Get-PlanTaskJson($Task) {
     return [ordered]@{ id = $Task.id; title = $Task.title; column = $Task.column; phase = $Task.phase
+        gate = ($Task.PSObject.Properties['gate'] ? $Task.gate : $null)
         feature = ($Task.PSObject.Properties['feature'] ? $Task.feature : $null); itemId = ($Task.PSObject.Properties['itemId'] ? $Task.itemId : $null)
         boardColumn = ($Task.PSObject.Properties['boardColumn'] ? $Task.boardColumn : $null) }
 }
@@ -828,7 +894,7 @@ function Sync-PlanProject([string]$Path, [string]$Dir, $Info, [string]$Board) {
             } elseif ($itemId) {
                 $warnings.Add("Item for $($task.id) is gone from the project (archived or deleted); left as is")
             } else {
-                $item = Invoke-GhProjectJson @('project', 'item-create', "$($ref.number)", '--owner', $ref.owner, '--title', "$($task.title)", '--body', "plan task $($task.id), phase $($task.phase)")
+                $item = Invoke-GhProjectJson @('project', 'item-create', "$($ref.number)", '--owner', $ref.owner, '--title', "$($task.title)", '--body', "plan task $($task.id), phase $($task.phase)$(if ($task.PSObject.Properties['gate'] -and $task.gate) { ", gate $($task.gate)" })")
                 $task | Add-Member -NotePropertyName itemId -NotePropertyValue "$($item.id)" -Force
                 # Linked before the column is set: a failed edit leaves the item in the project and the id in the plan.
                 Set-ProjectItemColumn $columns "$($item.id)" $task.column
@@ -866,7 +932,11 @@ function Sync-PlanProject([string]$Path, [string]$Dir, $Info, [string]$Board) {
     Set-JsonField sync ([ordered]@{ board = "$($ref.owner)/$($ref.number)"; created = $created; moved = $moved; itemsMoved = $itemsMoved; imported = $imported; archived = $archived; madeProject = $madeProject; warnings = @($warnings) })
 }
 
-function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string]$Title, [string]$Column, [string]$Board, [string]$Feature, [string]$Item, [string]$PlanProfile = 'full') {
+function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string]$Title, [string]$Column, [string]$Board, [string]$Feature, [string]$Item, [string]$PlanProfile = 'full',
+    [string]$GateId, [string]$PhaseId, [switch]$Override) {
+    if (($GateId -and $Action -notin 'add', 'link') -or ($PhaseId -and $Action -ne 'add') -or ($Override -and $Action -ne 'done')) {
+        Stop-GodotCi '-Gate goes with plan -Do add or link, -Phase with plan -Do add, -Override with plan -Do done' 'invalid-arguments'
+    }
     $path = Get-PlanPath $Info
     $dir = Split-Path $path
     switch ($Action) {
@@ -892,14 +962,14 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
             if ($gate.PSObject.Properties['check'] -and $gate.check -ne 'manual' -and -not ($gate.check -eq 'export-run' -and $null -eq (Test-PlanGate $gate $Info))) {
                 Stop-GodotCi "Gate '$Id' is checked automatically ($($gate.check)); make it true in the project instead" 'auto-gate'
             }
-            $gate | Add-Member -NotePropertyName done -NotePropertyValue $true -Force
-            # Starting the next phase's clock when the last gate of a phase closes.
-            $state = Get-PlanState $plan $Info
-            $next = $state.current
-            if ($next) {
-                $phase = $plan.phases | Where-Object { $_.id -eq $next.id }
-                if (-not $phase.PSObject.Properties['startedAt']) { $phase | Add-Member -NotePropertyName startedAt -NotePropertyValue ([datetime]::UtcNow.ToString('o')) }
+            # A gate waits for the tasks linked to it (#367); -Override marks it done anyway and records which were open.
+            $open = @($plan.tasks | Where-Object { $_ -and $_.PSObject.Properties['gate'] -and $_.gate -eq $Id -and $_.column -ne 'done' } | ForEach-Object { "$($_.id)" })
+            if ($open.Count -and -not $Override) {
+                Stop-GodotCi "Gate '$Id' has $($open.Count) open task(s): $($open -join ', '). Finish them (plan -Do move -Id $($open -join ',') -Column done), unlink them (plan -Do link -Id <task> -Gate none), or add -Override" 'gate-tasks-open'
             }
+            if ($open.Count) { $gate | Add-Member -NotePropertyName overriddenTasks -NotePropertyValue $open -Force; Write-CiLog "WARN: $Id marked done with open tasks: $($open -join ', ')" }
+            $gate | Add-Member -NotePropertyName done -NotePropertyValue $true -Force
+            Start-PlanPhaseClock $plan $Info
             Save-Plan $plan $path
             Write-PlanMarkdown $plan (Get-PlanState $plan $Info) (Join-Path $dir 'PLAN.md')
             Write-CiLog "Marked $Id done"
@@ -915,6 +985,7 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
             }
             if ($gate.PSObject.Properties['done'] -and $gate.done -eq $true) {
                 $gate.PSObject.Properties.Remove('done')
+                if ($gate.PSObject.Properties['overriddenTasks']) { $gate.PSObject.Properties.Remove('overriddenTasks') }
                 Save-Plan $plan $path
                 Write-PlanMarkdown $plan (Get-PlanState $plan $Info) (Join-Path $dir 'PLAN.md')
                 Write-CiLog "Reopened $Id"
@@ -925,12 +996,25 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
             $plan = Read-Plan $path
             $column = Resolve-PlanColumn $plan ($Column ? $Column : 'backlog')
             $taskId = New-PlanTaskId $plan
-            $task = [pscustomobject]@{ id = $taskId; title = $Title; phase = (Get-PlanTaskPhase $plan $Info); column = $column }
+            # The phase: the gate's, a chosen one, or the current one.
+            $taskPhase = Get-PlanTaskPhase $plan $Info
+            $found = $null
+            if ($GateId) {
+                $found = Find-PlanGate $plan $GateId
+                if (-not $found) { Stop-GodotCi "No gate '$GateId' in $path" 'unknown-gate' }
+                if ($PhaseId -and $PhaseId -ne $found.Phase.id) { Stop-GodotCi "Gate '$GateId' is in phase '$($found.Phase.id)', not '$PhaseId'" 'invalid-arguments' }
+                $taskPhase = $found.Phase.id
+            } elseif ($PhaseId) {
+                if (-not @($plan.phases | Where-Object { $_.id -eq $PhaseId }).Count) { Stop-GodotCi "No phase '$PhaseId' in $path (phases: $(@($plan.phases | ForEach-Object id) -join ', '))" 'invalid-arguments' }
+                $taskPhase = $PhaseId
+            }
+            $task = [pscustomobject]@{ id = $taskId; title = $Title; phase = $taskPhase; column = $column }
+            if ($found) { $task | Add-Member -NotePropertyName gate -NotePropertyValue $GateId }
             if ($Feature) { Assert-FeatureId $Feature; $task | Add-Member -NotePropertyName feature -NotePropertyValue $Feature }
             $plan.tasks = @($plan.tasks) + $task
             Save-Plan $plan $path
             Write-PlanMarkdown $plan (Get-PlanState $plan $Info) (Join-Path $dir 'PLAN.md')
-            Write-CiLog "Added $taskId to ${column}: $Title"
+            Write-CiLog "Added $taskId to ${column}: $Title$(if ($found) { " (for gate $GateId)" } elseif ($PhaseId) { " (phase $PhaseId)" })"
             Set-JsonField task (Get-PlanTaskJson $task)
         }
         'move' {
@@ -950,6 +1034,8 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
                 Stop-GodotCi "$doing task(s) already in 'doing' (limit $($plan.wipLimit))$(if ($moving.Count -gt 1) { ", and $($moving.Count) are being moved there" }). Finish or move one first." 'wip-limit'
             }
             foreach ($task in $moving) { $task.column = $column }
+            # The last task of a gate moved to done can complete a phase: the next one's clock starts, as with plan -Do done.
+            Start-PlanPhaseClock $plan $Info
             Save-Plan $plan $path
             Write-PlanMarkdown $plan (Get-PlanState $plan $Info) (Join-Path $dir 'PLAN.md')
             Write-CiLog "Moved $($ids -join ', ') to $column"
@@ -989,19 +1075,28 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
                     break
                 }
             }
-            if (-not $Id -or (-not $Feature -and -not $Item -and -not $Column)) {
-                Stop-GodotCi 'plan -Do link needs -Board <board>, or -Id <task id> with -Feature <F id>, -Item <item id> and/or -Column <list>' 'invalid-arguments'
+            if (-not $Id -or (-not $Feature -and -not $Item -and -not $Column -and -not $GateId)) {
+                Stop-GodotCi 'plan -Do link needs -Board <board>, or -Id <task id> with -Feature <F id>, -Gate <gate id>, -Item <item id> and/or -Column <list>' 'invalid-arguments'
             }
             $task = @($plan.tasks) | Where-Object { $_.id -eq $Id } | Select-Object -First 1
             if (-not $task) { Stop-GodotCi "No task '$Id' in $path" 'unknown-task' }
             $itemId = $Item ? (ConvertTo-ProjectItemId $Item) : $null
             $column = $Column ? (Resolve-PlanColumn $plan $Column) : $null
             if ($Feature) { Assert-FeatureId $Feature; $task | Add-Member -NotePropertyName feature -NotePropertyValue $Feature -Force }
+            if ($GateId -eq 'none') {
+                # Unlinks: the task keeps its phase and holds no gate.
+                if ($task.PSObject.Properties['gate']) { $task.PSObject.Properties.Remove('gate') }
+            } elseif ($GateId) {
+                $found = Find-PlanGate $plan $GateId
+                if (-not $found) { Stop-GodotCi "No gate '$GateId' in $path" 'unknown-gate' }
+                $task | Add-Member -NotePropertyName gate -NotePropertyValue $GateId -Force
+                $task.phase = $found.Phase.id
+            }
             if ($itemId) { $task | Add-Member -NotePropertyName itemId -NotePropertyValue $itemId -Force }
             if ($column) { $task | Add-Member -NotePropertyName boardColumn -NotePropertyValue $column -Force }
             Save-Plan $plan $path
             Write-PlanMarkdown $plan (Get-PlanState $plan $Info) (Join-Path $dir 'PLAN.md')
-            Write-CiLog "Linked $Id$(if ($Feature) { " to $Feature" })$(if ($itemId) { " to item $itemId" })$(if ($column) { " (on the board in $column)" })"
+            Write-CiLog "Linked $Id$(if ($Feature) { " to $Feature" })$(if ($GateId) { " to gate $GateId" })$(if ($itemId) { " to item $itemId" })$(if ($column) { " (on the board in $column)" })"
             Set-JsonField task (Get-PlanTaskJson $task)
         }
         default { }
@@ -1014,7 +1109,7 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
         timeboxWeeks = $state.current.timeboxWeeks; elapsedWeeks = ($state.current.Contains('elapsedWeeks') ? $state.current.elapsedWeeks : $null)
         timeboxDays = $state.current.timeboxDays; elapsedDays = ($state.current.Contains('elapsedDays') ? $state.current.elapsedDays : $null) } : $null)
     Set-JsonField nextActions @($state.current ? @($state.current.gates | Where-Object { -not $_.done } | ForEach-Object {
-        [ordered]@{ id = $_.id; text = $_.text; auto = $_.auto; check = $_.check; optional = $_.optional; detail = $_.detail } }) : @())
+        [ordered]@{ id = $_.id; text = $_.text; auto = $_.auto; check = $_.check; optional = $_.optional; detail = $_.detail; tasks = @($_.tasks); openTasks = @($_.openTasks) } }) : @())
     Set-JsonField phases @($state.phases | ForEach-Object {
         [ordered]@{ id = $_.id; name = $_.name; complete = $_.complete; gatesDone = @($_.gates | Where-Object done).Count; gatesTotal = $_.gates.Count } })
     Set-JsonField board $state.board
@@ -1037,6 +1132,7 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
         foreach ($gate in $state.current.gates | Where-Object { -not $_.done }) {
             Write-Console "  [ ] $($gate.id): $($gate.text)$($gate.auto ? '  (auto)' : '')$($gate.optional ? '  (optional)' : '')"
             if ($gate.detail) { Write-Console "      $($gate.detail)" }
+            if (@($gate.openTasks).Count) { Write-Console "      waiting for $(@($gate.openTasks) -join ', ')" }
         }
     } else { Write-Console 'Every phase is complete.' }
     if ($state.release) {

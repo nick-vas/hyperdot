@@ -106,6 +106,36 @@ Columns map onto the Work Loop: `backlog` Backlog, `design` Design, `todo` To Do
 prefix as sync matches options, so `"to do"` and `"Done 🎉"` work; `plan.json` always stores the id. `remove` deletes a task;
 a removed task's id is never given again (`lastTaskNumber`), and its item is archived by the next sync (`project.toArchive`).
 
+### Tasks, gates and phases (#367)
+
+A task's `phase` is the phase it belongs to. Without more it is the phase that is current when the task is added (or, for
+an item added on the board, synced). Two options say more:
+
+```powershell
+pwsh ci/godot/hyperdot.ps1 plan -Do add -Title "Whole run on a gamepad" -Gate slice.feel   # evidence for a gate
+pwsh ci/godot/hyperdot.ps1 plan -Do link -Id t38 -Gate slice.style                         # an existing task
+pwsh ci/godot/hyperdot.ps1 plan -Do add -Title "Steam page copy" -Phase launch              # later work, filed on purpose
+pwsh ci/godot/hyperdot.ps1 plan -Do done -Id slice.feel -Override                           # done although its tasks are open
+```
+
+- `-Gate <gate id>` ties a task to a gate. The task's phase becomes the gate's phase, so `-Phase` must agree with it.
+  `plan -Do link -Id t1 -Gate none` unlinks it (it keeps its phase).
+- **A gate waits for its tasks.** It is met only when every task linked to it is in `done`, whatever its check is: an
+  automatic gate that its file or test meets stays open while a linked task is open. `plan -Do done` refuses a manual
+  gate with open tasks (`gate-tasks-open`). `-Override` marks it done anyway, and the gate keeps `overriddenTasks` (the
+  ones that were open) until `plan -Do reopen`; a task linked after the override holds the gate again.
+- **A finished phase stays finished.** Once a later phase has begun, an open task of one of its gates (linked late, or
+  moved back out of `done`) is a warning, not a reason to go back a phase. Moving the last task a gate waited for to
+  `done` starts the next phase's clock, as `plan -Do done` does. `plan`'s next actions list each gate's `tasks` and `openTasks`, and the
+  console prints "waiting for t1, t2" under the gate.
+- **Warnings.** Open tasks of a completed phase (it closed without them: finish them, link them to a gate of the current
+  phase, or remove them), a task linked to a gate `plan.json` no longer has, and more tasks in `verify` than `verifyLimit` (in `plan.json`; three times `wipLimit` without it). A gate with no
+  tasks is not a warning: most gates need none.
+- **`verify` means "tests green, waiting for acceptance".** A task goes there when its change is made and the tests pass
+  (`verify-before-done`). It goes to `done` when its own acceptance is checked: the verifier's PASS for what it can check,
+  or the owner's word for a call by eye or hand. A task the owner drags to Testing on the board counts the same. It does
+  not wait in `verify` until its whole GDD feature is proven.
+
 **GitHub Project sync** (`plan -Do sync`) is **experimental**: it has met only a stand-in `gh` so far (the live run waits, and
 the open items are under GitHub Projects in [roadmap.md](roadmap.md#github-projects)). It keeps the plan the source of truth
 and uses a GitHub Project as the place you drag things. It needs the GitHub CLI signed in with the `project` scope
