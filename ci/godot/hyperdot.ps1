@@ -258,6 +258,13 @@ param(
     [string]$Feature,
     # plan -Do link: a task's project item id (PVTI_...).
     [string]$Item,
+    # plan -Do add|link: the gate a task is evidence for, e.g. slice.feel; the task then belongs to that gate's phase and the
+    # gate waits for it (#367).
+    [string]$Gate,
+    # plan -Do add: the phase a task belongs to, when it is not the current one (later work planned on purpose).
+    [string]$Phase,
+    # plan -Do done: mark a gate done although tasks linked to it are still open; the plan records the override.
+    [switch]$Override,
     # status -Handoff <subagent> -Checked <what> -Verdict <answer>: record one subagent handoff in the project's handoff log
     # (.godot/hyperdot-handoffs.jsonl, the newest 200 kept) instead of reporting; status reads the log back as handoffs[].
     [string]$Handoff,
@@ -838,7 +845,7 @@ switch ($Command) {
         if ($Promo) { New-PromoWorkflow $info }
         Write-CiLog "Done. Next: $(Format-KitCommand 'doctor'), then $(Format-KitCommand 'test')"
     }
-    'plan' { Invoke-Plan $info $Do $Id $Game $Title $Column $Board $Feature $Item $PlanProfile }
+    'plan' { Invoke-Plan $info $Do $Id $Game $Title $Column $Board $Feature $Item $PlanProfile -GateId $Gate -PhaseId $Phase -Override:$Override }
     'status' { if ($Handoff) { Add-Handoff $info.ProjectDir $Handoff $Checked $Verdict } else { Invoke-Status $info } }
     'telemetry' { Invoke-Telemetry $info $Topic $Last }
     'palette' { Invoke-PaletteCommand -Info $info -OutputDir ([System.IO.Path]::GetFullPath($(if ($PSBoundParameters.ContainsKey('Output')) { $Output } else { Join-Path $info.ProjectDir 'style/palette' }))) }

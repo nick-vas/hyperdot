@@ -96,6 +96,7 @@ naming the commands that take it (`soak -BudgetMs`: "-BudgetMs is for bench, dec
 | `-Profile` | `full` | `plan -Do init`: `jam` writes a plan for a game jam of 2 to 9 days, sized in days (`ci/godot/templates/plan-jam.json`) instead of the seven phases |
 | `-Handoff`, `-Checked`, `-Verdict` | | `status`: record one subagent handoff (the subagent's name, what it checked, its verdict) in `.godot/hyperdot-handoffs.jsonl` instead of reporting; the newest 200 are kept and `status` returns them as `handoffs[]` ([json.md](json.md)) |
 | `-Feature`, `-Item` | | `plan add`/`link`: the GDD feature a task delivers (`F3`); `link`: the task's project item id (`PVTI_...`) |
+| `-Gate`, `-Phase`, `-Override` | | `plan add`/`link -Gate`: the gate a task is evidence for (its phase follows, and the gate waits for it); `plan add -Phase`: file a task in another phase; `plan done -Override`: mark a gate done although its tasks are open (recorded) |
 | `-McpDiagnostics` | off | `init`: also register minimal-godot-mcp (GDScript diagnostics, game console) |
 | `-McpAseprite` | none | `init`: also register aseprite-mcp for this Aseprite (the program, or its folder such as `C:\Program Files\Aseprite`) |
 | `-Mcp` | `none` | `init`: `godot-mcp` registers that editor MCP server; `godot-ai` prints its steps |

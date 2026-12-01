@@ -46,6 +46,12 @@ Timeboxes are defaults for ~10 hours a week; set `weeklyHours` and resize at the
    ```
    Columns: `backlog, design, todo, doing, verify, done`: the solo version of a Kanban work loop, with Verify meaning
    "tests green" (`verify-before-done`), not "a person reviewed it". `-Column` also takes the project column's name ("To Do").
+   A task enters `verify` when its change is made and the tests pass, and leaves for `done` when its own acceptance is
+   checked (the verifier's PASS, or the user's word for a call by eye or hand), not when its whole feature is proven;
+   a task the user drags to Testing counts the same. `plan` warns past `verifyLimit`.
+   A task that is a gate's evidence (the style critique for `slice.style`, a gamepad run for `slice.feel`) gets
+   `-Gate <gate id>`: it joins that gate's phase, and the gate waits for it (`plan -Do done` gives `gate-tasks-open`
+   until it is done; `-Override` only on the user's word). Later work goes in its own phase with `-Phase <phase id>`.
 6. The GitHub Project is optional and experimental (tested against a stand-in `gh`); plan.json stays the source of truth.
    `plan -Do sync -Board @me` makes a private project for the user (titled "<game> plan", linked to the game's repository, with
    a Column field: Backlog, Design, To Do, Doing, Testing, Done); `plan -Do sync` after that creates an item per new task, pulls back

@@ -56,6 +56,12 @@ the last edit; it says nothing about whether the design or the code is good.
 Words like "should work", "probably", "looks good", "I believe". Relying on a partial run. Reporting success from a tool's
 own message instead of the JSON. Committing with an unread failure. All of these mean: run the gate.
 
+## On the plan board
+
+Green tests move a task to `verify`, not `done`. It goes to `done` when its own acceptance is checked: the verifier's PASS,
+or the user's word for what only a person can judge (`plan -Do move -Id t1,t2 -Column done`). Never leave a task in
+`verify` waiting for its whole feature.
+
 ## Reporting honestly
 
 If something failed, say which runner, which `error.code` and the failing `name`/`file`/`line`, then fix or ask. If you
