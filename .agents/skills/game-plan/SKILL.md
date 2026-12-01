@@ -58,7 +58,12 @@ Timeboxes are defaults for ~10 hours a week; set `weeklyHours` and resize at the
    items the user dragged, adds a task for each item the user added, archives the items of removed tasks and moves the items
    of tasks moved with `plan -Do move`. It uses the GitHub CLI signed in with the project scope (`gh auth refresh -s project`);
    nothing is stored in a file. The Stop hook of the plugin repeats the sync after a turn that changed the plan.
-7. `status -Json` is the whole picture in one call: GDD features with their tagged tests, the plan, latest runs, git
+7. Production content is sized, not guessed: the GDD's Content table (each kind, how many, a `Where` glob or a `Built`
+   number, a priority). At `slice.verdict` run `plan -Do size`: what one unit cost since the slice began, as a range
+   against production's timebox. Show the user the must and the whole projection, and trim counts and priorities with
+   them; repeat after each milestone. Then fill `docs/MILESTONES.md` (2 to 6 weeks apart, a `Test:` line each) and run
+   `plan -Do milestones` for their tasks.
+8. `status -Json` is the whole picture in one call: GDD features with their tagged tests, the plan, latest runs, git
    activity. The user asks for `/game` to see it judged and written to `plan/STATUS.md`.
 
 What 20 postmortems say went wrong most (`${CLAUDE_PLUGIN_ROOT}/docs/studio-lessons.md`): testing too thin or too late (9), scope

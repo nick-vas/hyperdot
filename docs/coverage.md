@@ -11,7 +11,7 @@ gives the percentages and the floors CI holds them to.
 |---|---|---|
 | [Commands](#commands) | 24 | 24 |
 | [Error codes](#error-codes) | 82 | 79 |
-| [Library files](#library-files) | 45 | 43 |
+| [Library files](#library-files) | 46 | 44 |
 | [Tools](#tools) | 25 | 25 |
 | [Skills](#skills) | 56 | 56 |
 | [Subagents](#subagents) | 2 | 2 |
@@ -153,6 +153,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Calendar.ps1` | 22/22 | `Test-Calendar.ps1`, `Test-Promo.ps1` |
 | `Clip.ps1` | 3/3 | `Test-Promo.ps1`, `Test-Clip.ps1` |
 | `Common.ps1` | 55/70 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Deck.ps1`, `Test-BenchSweep.ps1`, `Test-GpuValidation.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Flows.ps1` and 62 more |
+| `Content.ps1` | 0/6 | `Test-Plan.ps1` |
 | `Context.ps1` | 10/10 | `Test-Context.ps1`, `Test-Help.ps1`, `Test-DoctorFixture.ps1`, `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-Workflow.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1` and 7 more |
 | `Credits.ps1` | 6/7 | `Test-Credits.ps1`, `Test-ErrorCodes.ps1` |
 | `Data.ps1` | 0/20 | `Test-Data.ps1` |

@@ -467,6 +467,10 @@ function Invoke-Status($Info) {
     Set-JsonField gdd ($gdd ? [ordered]@{ path = $gdd.path; draft = $gdd.draft; pitch = $gdd.pitch; featureCount = $features.Count
         firstSession = $firstSession; problems = @($gddProblems); supportFeatures = @(Get-SupportFeatures $gdd) } : $null)
     Set-JsonField features $features
+    # The GDD's Content table, built against planned where the kit can count (#370); plan -Do size projects the rest.
+    $contentRead = if ($gdd) { Read-GddContent $Info } else { $null }
+    Set-JsonField content $(if ($contentRead) { @($contentRead.Rows) } else { @() })
+    if ($contentRead) { foreach ($problem in $contentRead.Problems) { $warnings.Add($problem) } }
     Set-JsonField plan $plan
     Set-JsonField decisions $decisions
     $look = Get-LookSetup $Info

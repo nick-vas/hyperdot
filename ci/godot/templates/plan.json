@@ -159,7 +159,7 @@
         },
         {
           "id": "slice.verdict",
-          "text": "Slice verdict recorded: PROCEED, PIVOT or KILL. PROCEED only if it plays as the intended experience (not a feature list or a tech demo), core gameplay is settled and the tech debt fits; otherwise take more slice time. Scope ladder re-sized from real velocity",
+          "text": "Slice verdict recorded: PROCEED, PIVOT or KILL. PROCEED only if it plays as the intended experience (not a feature list or a tech demo), core gameplay is settled and the tech debt fits; otherwise take more slice time. Scope ladder re-sized from real velocity (plan -Do size: what one unit of content cost, and what the GDD's Content table needs)",
           "check": "manual"
         }
       ]
@@ -172,13 +172,14 @@
       "gates": [
         {
           "id": "production.milestones",
-          "text": "Milestones listed in docs/MILESTONES.md, each a playable build 2-6 weeks apart",
-          "check": "file:docs/MILESTONES.md"
+          "text": "Milestones listed in docs/MILESTONES.md, each a playable build 2-6 weeks apart with a Test line, together building the GDD's must content (plan -Do size first; plan -Do milestones makes their tasks)",
+          "check": "milestones"
         },
         {
           "id": "production.content",
-          "text": "All 'must' scope items implemented",
-          "check": "manual"
+          "text": "All 'must' scope items implemented: the must features, and the must content of the GDD's Content table (its counts hold this gate open while short)",
+          "check": "manual",
+          "contentCounts": true
         },
         {
           "id": "production.balance",

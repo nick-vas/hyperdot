@@ -587,12 +587,17 @@ help does not know, or a name given to another command, fails with `invalid-argu
 `export-run` gate, which presets failed or were never launched here and the command to run; for a `verdict:` gate, the
 verdict found or what is missing (no file, no verdict line, or the line of a placeholder); else `null`; `tasks` and
 `openTasks`: the ids of the tasks linked to the gate and of those not in `done`, which hold the gate open), `phases[]` (`id`, `name`, `complete`, `gatesDone`, `gatesTotal`), `board`
-(tasks per column), `tasks[]` (`id`, `title`, `column`, `phase`, `gate` (the gate the task is evidence for, or `null`; #367), `feature`, `itemId`, `boardColumn`), `projectBoard` (`<owner>/<number>` or `null`),
+(tasks per column), `tasks[]` (`id`, `title`, `column`, `phase`, `gate` (the gate the task is evidence for, or `null`; #367), `milestone` (`M<n>` for a task `plan -Do milestones` made), `contentKind` (the kind of content of that milestone line), `addedAt`, `doneAt` (when it reached `done`; `null` elsewhere), `feature`, `itemId`, `boardColumn`), `projectBoard` (`<owner>/<number>` or `null`),
 `release` (`null` until plan.json's `release.date` is set: `date`, `daysLeft`, `businessDaysLeft`, `dateLocked`,
 `deadlines` with `steamFee`, `comingSoon`, `buildReview`, `dateLock`, `firstDiscount` (30 days after release: the first day a discount other than the launch discount can start), and `storePageReview` and `demoReview` when
 `release.comingSoon` and `release.nextFest` are set; all yyyy-MM-dd), `warnings[]` (release timeline warnings included;
 see [plan.md](plan.md#release-dates); the launch discount and the planned discounts are checked against Steam's discount rules there too).
-`plan -Do add`, `move`, `remove` and `link` also return `task` (as in `tasks[]`; for `remove`, the task removed, whose item the next sync archives; for `move` with several ids, the first); `plan -Do move` also returns `movedTasks[]` (every task moved, as in `tasks[]`); `plan -Do sync` (experimental) returns `sync` (`board` (`<owner>/<number>`), `created` (items made), `moved` (tasks moved to follow the board), `itemsMoved` (items moved to follow the plan), `imported` (tasks added for items a person added on the board), `archived` (items of removed tasks archived), `madeProject` (whether this call made the project), `warnings`).
+`plan -Do add`, `move`, `remove` and `link` also return `task` (as in `tasks[]`; for `remove`, the task removed, whose item the next sync archives; for `move` with several ids, the first); `plan -Do move` also returns `movedTasks[]` (every task moved, as in `tasks[]`); `plan -Do sync` (experimental) returns `sync` (`board` (`<owner>/<number>`), `created` (items made), `moved` (tasks moved to follow the board), `itemsMoved` (items moved to follow the plan), `imported` (tasks added for items a person added on the board), `archived` (items of removed tasks archived), `madeProject` (whether this call made the project), `warnings`). `plan -Do size` (#370) adds `sizing`: `gdd`, `problems`, `kinds[]` (`kind`, `planned`, `built` (counted by `where`, or the
+Built column; `null` when neither), `priority`, `where`, `source`, `line`), `measuredFrom` (the vertical slice's start),
+`calendarDays`, `unitsBuilt`, `daysPerUnit`, `productionDaysLeft`, `must` and `all` (`units` left, `daysLow`, `daysHigh`,
+`fits`: `yes`, `maybe`, `no` or `null`), `lowConfidence` (fewer than 3 units built) and `notes`. `plan -Do milestones`
+adds `addedTasks[]` and `updatedTasks[]` (tasks whose milestone line changed its count; as `tasks[]`). The gate check `milestones` reads docs/MILESTONES.md (its `detail` names what is
+missing); a gate with `"contentCounts": true` is held while must content is short of the Content table's count.
 
 **status -Handoff** `<subagent>` **-Checked** `<what>` **-Verdict** `<answer>` records one subagent handoff instead of
 reporting: one line in `.godot/hyperdot-handoffs.jsonl` (`time`, `subagent`, `checked`, `verdict`, `commit`; each text on
@@ -612,6 +617,7 @@ in `.gitignore`).
   confirmed GDD (not a draft) warns about steps with neither; a `GDD:S<n>` tag for a step the GDD lacks also warns.
 - `features[]`: `id` (F1...), `title`, `priority`, `fun[]` (the valid kinds of fun on its `Fun:` line; empty for `Fun: none`), `doneWhen[]`, `taggedTests[]` (`file`, `line` of each `GDD:F<n>` tag in
   tests, flows, code and `playthrough.json`; stubs do not count), `tasks[]` (`id`, `column`), `testedAndPassing` (tagged tests exist and the latest full test run passed: every runner of the project, no `-Filter`).
+- `content[]`: the GDD's Content table as `plan -Do size` gives `kinds[]` (#370).
 - `plan`: `path`, `board`, `currentPhase`, `openGates[]` (`id`, `text`, `auto`, `openTasks`: the linked tasks that hold it, #367), `wipLimit`, `columns`, `tasks[]` as for `plan` (with `gate`); `null` without a plan, or with one `plan` would refuse as `invalid-plan` (a warning says why).
 - `partial`: `null`, or, when `-TimeoutSec` (default 120) ran out before everything was read, `{ reason: "timeout", timeoutSec, skipped[], note }`: `skipped[]` holds `step` (`git activity`, `git repository`, `feature tags`, `project inventory`, `project files`, ...) and `waitingOn` (the git subcommand, the folder it was reading, or the time limit) of each step that was cut short or skipped; its fields in the result are `null` or empty. The same field is on `plan`'s result.
 - `decisions[]`: `number`, `title`, `status` (Proposed, Accepted, ...), `feature`, `path` of each file in `docs/decisions/`.
