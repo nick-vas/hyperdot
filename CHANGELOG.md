@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-01
+### Added
+- `plan` links tasks to gates: `plan -Do add|link -Gate <gate>` puts a task in its gate's phase and the gate waits for it (automatic gates too); `plan -Do done` refuses a gate with open tasks (`gate-tasks-open`) unless `-Override`, which the plan records; `-Phase` files later work on purpose; `plan` warns about open tasks of a completed phase and more tasks in `verify` than `verifyLimit`, and the skills say when a task enters and leaves `verify` (#367)
+
 ## 0.5.0 - 2026-11-30
 ### Added
 - `shot -ColorVision achroma` saves each picture in greyscale of the same CIE L*, for total colour blindness and as the value view; the look skill uses it to compare style directions and to check that characters read by lightness alone (#333).
