@@ -766,7 +766,7 @@ try {
     $waiting = @(foreach ($n in 1..2) { (& $kit @('-Do', 'add', '-Title', "Waiting $n", '-Column', 'verify')).task.id })
     $leftover = & $kit @('-Do', 'add', '-Title', 'Left behind', '-Phase', 'concept')
     $now = & $kit @()
-    Assert-True ($now.currentPhase.id -eq 'prototype' -and @($now.warnings -match "2 tasks are in 'verify' but the limit is 1").Count -eq 1) "more tasks in verify than verifyLimit is a warning: $(@($now.warnings) -join ' | ')"
+    Assert-True ($now.currentPhase.id -eq 'prototype' -and $waiting.Count -eq 2 -and @($now.warnings -match "2 tasks are in 'verify' but the limit is 1").Count -eq 1) "more tasks in verify than verifyLimit is a warning: $(@($now.warnings) -join ' | ')"
     Assert-True (@($now.warnings -match "is complete but 1 of its task\(s\) are still open: $([regex]::Escape($leftover.task.id))").Count -eq 1) 'an open task of a completed phase is a warning'
     # The prototype has begun: a task linked now to a gate of the finished concept, or one moved back out of done, does not
     # send the plan back a phase; it is a warning.
