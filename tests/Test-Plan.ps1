@@ -73,7 +73,7 @@ Assert-True ($trailer -match '(?m)^\| Mechanic \|.*\| On-screen feedback a viewe
 
 # The release timeline (plan.json "release"), on fixed days: Steam's 21 days after the fee, 2 weeks of Coming Soon,
 # 7 business days per review (the store page before the build), the date lock, and the Next Fest demo deadline.
-foreach ($lib in 'Common', 'Detect', 'Report', 'Assets', 'Palette', 'Status', 'Plan') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
+foreach ($lib in 'Common', 'Detect', 'Report', 'Assets', 'Palette', 'Status', 'Plan', 'Content') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
 $fields = @($template.release.PSObject.Properties.Name)
 Assert-True (@($script:ReleaseDateFields | Where-Object { $_ -notin $fields }).Count -eq 0 -and $fields -contains 'pressPreview') "the plan template has every release field: $($fields -join ', ')"
 Assert-True ((Get-BusinessDayCount ([datetime]'2027-03-04') ([datetime]'2027-03-15')) -eq 7 -and (Get-BusinessDayBefore ([datetime]'2027-03-15') 7) -eq [datetime]'2027-03-04') 'business days skip the weekend'
@@ -793,6 +793,95 @@ try {
     Assert-True (@((& $kit @()).warnings -match "linked to gate 'concept.gone'").Count -eq 1) 'a task linked to a gate that is gone is a warning'
 } finally {
     Remove-Item -LiteralPath $gated -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# Production content (#370): the GDD's Content table (counted by glob or a Built number), docs/MILESTONES.md in the
+# template's format (spacing, Test lines, the must counts covered) or the game's own (existence only), plan -Do size,
+# plan -Do milestones (once per item), production.content held while must content is short, an overdue milestone, and
+# task dates.
+$content = Join-Path ([IO.Path]::GetTempPath()) "plan-content-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+try {
+    New-Item -ItemType Directory -Force (Join-Path $content 'levels') | Out-Null
+    Set-Content -LiteralPath (Join-Path $content 'project.godot') -Value "config_version=5`n`n[application]`n`nconfig/name=`"Content`"`n"
+    pwsh -NoProfile -NonInteractive -File $ci plan -Do init -Project $content *> $null
+    $kit = { param([string[]]$Arguments) pwsh -NoProfile -NonInteractive -File $ci plan @Arguments -Json -Project $content 2>$null | ConvertFrom-Json }
+    $milestonesPath = Join-Path $content 'docs/MILESTONES.md'
+    Assert-True ((Test-Path -LiteralPath $milestonesPath) -and (Get-Content -LiteralPath $milestonesPath -TotalCount 1) -eq '<!-- hyperdot milestones -->') 'plan -Do init writes docs/MILESTONES.md from the template'
+    foreach ($n in 1, 2) { Set-Content -LiteralPath (Join-Path $content "levels/level$n.tscn") -Value '[gd_scene format=3]' }
+    Set-Content -LiteralPath (Join-Path $content 'docs/GDD.md') -Value @('# Content game', '', '## Content', '',
+        '| Kind (levels, enemies, items...) | How many the first release needs | Where | Priority | Built |', '|---|---|---|---|---|',
+        '| levels | 4 | levels/*.tscn | | |', '| enemies | 6 | | should | 2 |', '| bosses | 1 | | must | |')
+    $start = (Get-Date).Date.AddDays(7)
+    $write = { param([string[]]$Sections) Set-Content -LiteralPath $milestonesPath -Value (@('<!-- hyperdot milestones -->', '# Milestones', '') + $Sections) }
+    & $write @("## M1 Chapter one - $($start.ToString('yyyy-MM-dd'))", '- levels: 2', '- bosses: 1', 'Test: the bot reaches the chapter-one checkpoint', '',
+        "## M2 Chapter two - $($start.AddDays(21).ToString('yyyy-MM-dd'))", '- levels: 2', '- enemies: 4', 'Test: a playtest of both chapters')
+    $plan = Get-Content -LiteralPath (Join-Path $content 'plan/plan.json') -Raw | ConvertFrom-Json -Depth 20
+    $info = [pscustomobject]@{ ProjectDir = $content; Runners = @(); Presets = @() }
+    $gate = Get-MilestonesGate $info
+    Assert-True ($gate.met -and -not $gate.detail) "milestones 3 weeks apart with Test lines that build the must counts meet production.milestones: $($gate.detail)"
+    & $write @("## M1 Chapter one - $($start.ToString('yyyy-MM-dd'))", '- levels: 1', '', "## M2 Chapter two - $($start.AddDays(5).ToString('yyyy-MM-dd'))", '- levels: 1', 'Test: x')
+    $gate = Get-MilestonesGate $info
+    Assert-True (-not $gate.met -and $gate.detail -match 'M1 has no Test' -and $gate.detail -match '5 days' -and $gate.detail -match 'build 2 of the 4 levels' -and $gate.detail -match 'build 0 of the 1 bosses') "a missing Test line, milestones 5 days apart and must content not covered keep it open: $($gate.detail)"
+    # Headings in other forms, ### inside a milestone, a note after a count; a ## M<n> heading without a date is reported.
+    # Dates come out the same under a culture with another calendar.
+    & $write @("## M1 - $($start.ToString('yyyy-MM-dd'))", '### Levels', '- levels: 2 (forest)', '- bosses: 1', 'Test: x', '',
+        "## M2 Chapter two $($start.AddDays(21).ToString('yyyy-MM-dd'))", '- levels: 2', 'Test: y', '', '## M3 Chapter three', '- levels: 1')
+    $culture = [cultureinfo]::CurrentCulture
+    try { [cultureinfo]::CurrentCulture = [cultureinfo]::new('th-TH'); $read = Read-Milestones $info } finally { [cultureinfo]::CurrentCulture = $culture }
+    Assert-True (@($read.Milestones).Count -eq 2 -and $read.Milestones[0].date -eq $start.ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture) -and $read.Milestones[1].name -eq 'Chapter two' -and @($read.Milestones[0].items).Count -eq 2 -and $read.Milestones[0].items[0].count -eq 2 -and @($read.Problems -match "M3 Chapter three' has no date").Count -eq 1) "milestone headings and items in other forms are read, dates in the invariant calendar, an undated heading reported: $(@($read.Milestones | ForEach-Object { "$($_.id)=$($_.date)" }) -join ' '); $(@($read.Problems) -join ' | ')"
+    # Glob counts skip add-ons, Godot's sidecar files and folders with a .gdignore.
+    New-Item -ItemType Directory -Force (Join-Path $content 'addons/kit/levels'), (Join-Path $content 'levels/old') | Out-Null
+    Set-Content -LiteralPath (Join-Path $content 'addons/kit/levels/a.tscn') -Value 'x'
+    Set-Content -LiteralPath (Join-Path $content 'levels/level1.tscn.uid') -Value 'x'
+    Set-Content -LiteralPath (Join-Path $content 'levels/old/.gdignore') -Value ''
+    Set-Content -LiteralPath (Join-Path $content 'levels/old/b.tscn') -Value 'x'
+    $script:ContentFiles.Clear()
+    $files = @(Get-ContentFiles $info)
+    Assert-True ('levels/level1.tscn' -in $files -and @($files -match '^addons/|\.uid$|^levels/old/').Count -eq 0) "content files leave out add-ons, sidecars and .gdignore'd folders: $($files -join ', ')"
+    Set-Content -LiteralPath $milestonesPath -Value @('# Our milestones', 'Alpha in March.')
+    $gate = Get-MilestonesGate $info
+    Assert-True ($gate.met -and $gate.detail -match "game's own format") "a file of the game's own format is checked for existence only: $($gate.detail)"
+    # plan -Do size: 4 units (2 levels by glob, 2 enemies by the Built column) in 10 days of the slice; bosses uncounted.
+    $plan.phases[2] | Add-Member -NotePropertyName startedAt -NotePropertyValue ((Get-Date).ToUniversalTime().AddDays(-10).ToString('o')) -Force
+    $plan | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $content 'plan/plan.json')
+    $size = & $kit @('-Do', 'size')
+    $kinds = @($size.sizing.kinds | ForEach-Object { "$($_.kind)=$($_.built)/$($_.planned)" }) -join ' '
+    Assert-True ($size.ok -and $kinds -eq 'levels=2/4 enemies=2/6 bosses=/1' -and $size.sizing.unitsBuilt -eq 4 -and [math]::Abs($size.sizing.daysPerUnit - 2.5) -lt 0.2 -and -not $size.sizing.lowConfidence) "plan -Do size counts the content and the rate: $kinds, $($size.sizing.unitsBuilt) unit(s), $($size.sizing.daysPerUnit) days each"
+    Assert-True ($size.sizing.must.units -eq 3 -and $size.sizing.must.daysLow -lt $size.sizing.must.daysHigh -and $size.sizing.must.fits -eq 'yes' -and $size.sizing.all.units -eq 7 -and @($size.sizing.notes -match 'bosses is not counted').Count -eq 1) "the must content left (3) and all of it (7) as day ranges against production's timebox, with what was not counted: $($size.sizing.must | ConvertTo-Json -Depth 4 -Compress)"
+    $stat = pwsh -NoProfile -NonInteractive -File $ci status -Json -Project $content 2>$null | ConvertFrom-Json
+    Assert-True ((@($stat.content | ForEach-Object { "$($_.kind)=$($_.built)/$($_.planned)" }) -join ' ') -eq 'levels=2/4 enemies=2/6 bosses=/1') "status reports the Content table, built against planned: $(@($stat.content | ForEach-Object kind) -join ',')"
+    # plan -Do milestones: a task per item, linked to production.content; a second run adds nothing.
+    & $write @("## M1 Chapter one - $((Get-Date).Date.AddDays(-3).ToString('yyyy-MM-dd'))", '- levels: 2', '- bosses: 1', 'Test: x', '',
+        "## M2 Chapter two - $((Get-Date).Date.AddDays(18).ToString('yyyy-MM-dd'))", '- levels: 2', 'Test: y')
+    $first = & $kit @('-Do', 'milestones')
+    $second = & $kit @('-Do', 'milestones')
+    $made = @($first.addedTasks)
+    Assert-True ($first.ok -and $made.Count -eq 3 -and @($made | Where-Object { $_.gate -eq 'production.content' -and $_.milestone -and $_.phase -eq 'production' -and $_.addedAt }).Count -eq 3 -and @($second.addedTasks).Count -eq 0) "plan -Do milestones makes one task per item once: $(@($made | ForEach-Object title) -join ', ')"
+    # A changed count updates its task in place; a removed task is not made again.
+    & $write @("## M1 Chapter one - $((Get-Date).Date.AddDays(-3).ToString('yyyy-MM-dd'))", '- levels: 2', '- bosses: 1', 'Test: x', '',
+        "## M2 Chapter two - $((Get-Date).Date.AddDays(18).ToString('yyyy-MM-dd'))", '- levels: 3', 'Test: y')
+    $third = & $kit @('-Do', 'milestones')
+    $bossTask = @($made | Where-Object contentKind -eq 'bosses')[0].id
+    & $kit @('-Do', 'remove', '-Id', $bossTask) | Out-Null
+    $fourth = & $kit @('-Do', 'milestones')
+    Assert-True (@($third.addedTasks).Count -eq 0 -and @($third.updatedTasks).Count -eq 1 -and $third.updatedTasks[0].title -eq 'M2: levels x3' -and @($fourth.addedTasks).Count -eq 0 -and @($fourth.tasks | Where-Object contentKind -eq 'bosses').Count -eq 0) "a changed count updates its task, a removed one stays removed: updated $(@($third.updatedTasks | ForEach-Object title) -join ', '); added after remove $(@($fourth.addedTasks).Count)"
+    $made = @($made | Where-Object id -ne $bossTask)
+    # M1 is past its date with open tasks: a warning that names it.
+    $now = & $kit @()
+    Assert-True (@($now.warnings -match 'Milestone M1 \(Chapter one\) was due').Count -eq 1) "an overdue milestone with open tasks is a warning: $(@($now.warnings) -join ' | ')"
+    # Task dates: done sets doneAt, leaving done clears it.
+    $moved = & $kit @('-Do', 'move', '-Id', $made[0].id, '-Column', 'done')
+    $back = & $kit @('-Do', 'move', '-Id', $made[0].id, '-Column', 'todo')
+    Assert-True ($moved.task.doneAt -and -not $back.task.doneAt) 'moving to done records doneAt; moving out clears it'
+    # production.content: with every earlier gate met, must content short of its count holds it open, with the counts.
+    $plan = Get-Content -LiteralPath (Join-Path $content 'plan/plan.json') -Raw | ConvertFrom-Json -Depth 20
+    foreach ($phase in $plan.phases[0..2]) { foreach ($g in $phase.gates) { $g | Add-Member -NotePropertyName check -NotePropertyValue 'manual' -Force; $g | Add-Member -NotePropertyName done -NotePropertyValue $true -Force } }
+    foreach ($task in $plan.tasks) { $task.column = 'done' }
+    $plan | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $content 'plan/plan.json')
+    $held = @((& $kit @()).nextActions | Where-Object id -eq 'production.content')
+    Assert-True ($held.Count -eq 1 -and $held[0].detail -match 'Must content not all built yet: 2 of 4 levels') "production.content waits for the must content: $(if ($held.Count) { $held[0].detail })"
+} finally {
+    Remove-Item -LiteralPath $content -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 # -TimeoutSec: a git or gh that hangs costs the limit, not the run. A fake git and gh that sleep stand in for an editor holding git and a hung GitHub call

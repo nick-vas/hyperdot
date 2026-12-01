@@ -1,7 +1,7 @@
 # A-to-Z plan for a solo developer
 
 `hyperdot.ps1 plan` tracks a game from first idea to post-launch as seven phases with gates. This page explains
-where the pipeline comes from and why the gates are what they are. Commands: `plan -Do init [-Profile jam] | status | done -Id <gate> | reopen -Id <gate>`, tasks with `add | move | remove | link | sync`,
+where the pipeline comes from and why the gates are what they are. Commands: `plan -Do init [-Profile jam] | status | done -Id <gate> | reopen -Id <gate>`, tasks with `add | move | remove | link | sync`, production content with `size | milestones`,
 all with `-Json` (see [json.md](json.md)).
 
 ## Where it comes from
@@ -105,6 +105,42 @@ Columns map onto the Work Loop: `backlog` Backlog, `design` Design, `todo` To Do
 `-Column` (in `add`, `move` and `link`) takes a column id or the name of the project column it maps to, case-insensitive and by
 prefix as sync matches options, so `"to do"` and `"Done 🎉"` work; `plan.json` always stores the id. `remove` deletes a task;
 a removed task's id is never given again (`lastTaskNumber`), and its item is archived by the next sync (`project.toArchive`).
+
+### Production content (#370)
+
+How much the first release builds is the GDD's **Content table**: each kind of content (levels, enemies, items...), how
+many the first release needs, `Where` (a glob of the files one unit is, `levels/*.tscn`, so the kit counts what exists),
+`Priority` (must when empty, should or could) and `Built` (a number for what the kit cannot count). `status` reports built
+against planned.
+
+```powershell
+pwsh ci/godot/hyperdot.ps1 plan -Do size          # at slice.verdict, and again after each milestone
+pwsh ci/godot/hyperdot.ps1 plan -Do milestones    # a task per line of docs/MILESTONES.md, linked to production.content
+```
+
+- **`plan -Do size`** measures the rate since the vertical slice began: every unit built so far (counted, or the Built
+  column), all kinds pooled, over the calendar days since the slice's clock started, so content that existed before
+  the slice makes the rate look faster than it is. A `Where` glob counts the project's files outside `addons/`, hidden
+  folders and folders with a `.gdignore`, and not Godot's `.import` and `.uid` files. It projects the must content left, and all of it, as a range (the rate times
+  0.67 to 1.5), against what is left of production's timebox: `fits` yes, maybe or no. Fewer than three units built is
+  marked `lowConfidence`, since a slice builds one or two and the first may carry the systems' cost. Calendar days answer
+  "does it fit the timebox", not effort; measure again after each milestone, where the cost is production's own.
+  `slice.verdict` asks for the scope ladder to be re-sized with it.
+- **`docs/MILESTONES.md`**, written by `plan -Do init` from the template: `## M<n> <name> - yyyy-mm-dd` sections with
+  `- <kind>: <count>` lines (a note may follow the count: `- levels: 4 (forest)`; `###` headings inside a milestone
+  are fine) and a `Test:` line (what a person or a bot plays end to end, such as a playthrough
+  checkpoint). `production.milestones` (check `milestones`) holds until the milestones are 2 to 6 weeks apart, each has
+  a Test line, and together they build every must count of the Content table. A file without the template's first line
+  (`<!-- hyperdot milestones -->`), a game's own format, is checked for existence only, as before.
+- **`plan -Do milestones`** adds a task per milestone line (`M2: levels x3`), with its `milestone`, linked to
+  `production.content`, keyed on milestone and kind; run again, it adds only new lines, updates the title of a line
+  whose count changed, and does not bring back a task removed with `plan -Do remove`. A `## M<n>` heading without a
+  readable date is reported, not skipped. Milestones are due by the local date. A milestone past its date with open tasks is a warning: cut
+  its could, then should scope, never testing.
+- **`production.content`** (`"contentCounts": true` in the template) stays manual, but must content short of its count
+  holds it open, with the counts in its detail. Counts never pass it; the milestone tasks are the evidence.
+- Tasks record `addedAt`, and `doneAt` while in `done`, so later reports can measure from tasks too.
+- Jam plans have no Content table and none of this.
 
 ### Tasks, gates and phases (#367)
 

@@ -76,9 +76,12 @@ Done when:
 
 ## Content
 
-| Kind (levels, enemies, items...) | How many the first release needs |
-|---|---|
-| | |
+| Kind (levels, enemies, items...) | How many the first release needs | Where | Priority | Built |
+|---|---|---|---|---|
+| | | | | |
+
+Where: a glob of the files one unit is (`levels/*.tscn`), so `plan -Do size` counts what exists; Built: a number for what
+it cannot count. Priority: must (empty), should or could.
 
 Length: the main path in hours, and everything in hours.
 
