@@ -70,7 +70,7 @@ The degradation cliff is between 10,000 and 50,000 junk packets a second: a Godo
 most 256 datagrams per service call, on the main thread) copes with tens of thousands of junk packets a second, then
 collapses, which sits between the talk's "naive 100-1,000" and "well-written ~250,000". These are **derived** figures
 for this machine and fixture, not the talk's, and the cliff can move with the machine: later runs of 100,000 pps with 2
-clients lost 6-12% of input and a client on another 4-core machine, and one GitHub runner run lost 0.3% and no client where
+clients lost 6-96% of input over three runs, and a client, on another 4-core machine, and one GitHub runner run lost 0.3% and no client where
 others degraded (#375). On the 4-core machine the server read about 700,000 of the 2.2 million junk datagrams, near the
 ceiling of ENet's read (at most 256 datagrams per poll, about 144 polls a second headless). `tests/Test-Soak.ps1` therefore checks
 that the flood reaches the server's socket (the fixture's `received_packets`), not how much input is lost.
