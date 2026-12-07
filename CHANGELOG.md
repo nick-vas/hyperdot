@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-07
+### Added
+- `plan` links tasks to gates: `plan -Do add|link -Gate <gate>` puts a task in its gate's phase and the gate waits for it (automatic gates too); `plan -Do done` refuses a gate with open tasks (`gate-tasks-open`) unless `-Override`, which the plan records; `-Phase` files later work on purpose; `plan` warns about open tasks of a completed phase and more tasks in `verify` than `verifyLimit`, and the skills say when a task enters and leaves `verify` (#367)
+- production content is sized from the slice's measured cost: the GDD's Content table gains Where (a glob the kit counts), Priority and Built columns, `status` reports built against planned, `plan -Do size` projects the content left as a day range against production's timebox, `docs/MILESTONES.md` (written by `plan -Do init`) is checked for spacing, Test lines and must counts by the new `milestones` gate check, `plan -Do milestones` makes their tasks, `production.content` is held while must content is short, overdue milestones warn, and tasks record `addedAt` and `doneAt` (#370)
+
 ## 0.5.0 - 2026-11-30
 ### Added
 - `shot -ColorVision achroma` saves each picture in greyscale of the same CIE L*, for total colour blindness and as the value view; the look skill uses it to compare style directions and to check that characters read by lightness alone (#333).
