@@ -135,8 +135,8 @@ try {
     $r = Invoke-ReleasePr $e @('-Version', '1.0.0') @{ FAKE_PR = '7' }
     Assert-True ($r.Code -eq 0 -and $r.Calls -match 'gh pr close 7' -and $r.Calls -notmatch 'pr (create|edit)') "-Version with no fragments closes, not fails: $($r.Out.Trim())"
 
-    # Get-PendingRelease.ps1, what release.yml releases after Self-test: the highest untagged section, only from the commit
-    # that added it.
+    # Get-PendingRelease.ps1, what release.yml releases after Self-test: the highest untagged section, from the commit that
+    # added it or a later one with the same CHANGELOG.md and no fragment.
     $pending = Join-Path $root '.github/scripts/Get-PendingRelease.ps1'
     function Get-Pending($Work, [string]$Sha) {
         Push-Location -LiteralPath $Work.Dir
@@ -154,14 +154,32 @@ try {
     Invoke-Git $g.Dir @('add', '-A') | Out-Null
     Invoke-Git $g.Dir @('commit', '--quiet', '-m', 'Release 0.2.0') | Out-Null
     $merge = Invoke-Git $g.Dir @('rev-parse', 'HEAD')
+    # A later commit with no fragment (a workflow change, say) may take the tag: its notes would read the same (#376).
+    Set-Content -LiteralPath (Join-Path $g.Dir 'quiet.txt') 'quiet'
+    Invoke-Git $g.Dir @('add', '-A') | Out-Null
+    Invoke-Git $g.Dir @('commit', '--quiet', '-m', 'quiet') | Out-Null
+    $quiet = Invoke-Git $g.Dir @('rev-parse', 'HEAD')
+    # A later commit with a fragment may not: its change would ship without a note.
     Set-Content -LiteralPath (Join-Path $g.Dir 'later.txt') 'later'
+    Set-Content -LiteralPath (Join-Path $g.Dir 'changelog.d/b-later.md') 'Fixed: a later thing'
     Invoke-Git $g.Dir @('add', '-A') | Out-Null
     Invoke-Git $g.Dir @('commit', '--quiet', '-m', 'later') | Out-Null
     $later = Invoke-Git $g.Dir @('rev-parse', 'HEAD')
+    # The fragment gone again but CHANGELOG.md edited (a note under Unreleased): not the same notes either.
+    Remove-Item -LiteralPath (Join-Path $g.Dir 'changelog.d/b-later.md')
+    $cl = Join-Path $g.Dir 'CHANGELOG.md'
+    Set-Content -LiteralPath $cl ((Get-Content -Raw -LiteralPath $cl) -replace '(## Unreleased\n)', "`$1`n- Fixed: noted by hand.`n") -NoNewline
+    Invoke-Git $g.Dir @('add', '-A') | Out-Null
+    Invoke-Git $g.Dir @('commit', '--quiet', '-m', 'edited') | Out-Null
+    $edited = Invoke-Git $g.Dir @('rev-parse', 'HEAD')
     $d = Get-Pending $g $merge
     Assert-True ($d.release -eq $true -and $d.version -eq '0.2.0' -and $d.sha -eq $merge) "the commit that added 0.2.0 releases it: $($d.reason)"
+    $d = Get-Pending $g $quiet
+    Assert-True ($d.release -eq $true -and $d.version -eq '0.2.0' -and $d.sha -eq $quiet -and $d.reason -match [regex]::Escape($merge)) "a later commit with the same CHANGELOG.md and no fragment releases it: $($d.reason)"
     $d = Get-Pending $g $later
-    Assert-True ($d.release -eq $false -and $d.reason -match [regex]::Escape($merge)) "a later commit whose run ends first does not take the tag: $($d.reason)"
+    Assert-True ($d.release -eq $false -and $d.reason -match [regex]::Escape($merge) -and $d.reason -match 'b-later\.md') "a later commit with a fragment does not take the tag: $($d.reason)"
+    $d = Get-Pending $g $edited
+    Assert-True ($d.release -eq $false -and $d.reason -match 'CHANGELOG\.md changed') "a later commit with a note under Unreleased does not take the tag: $($d.reason)"
     Invoke-Git $g.Dir @('tag', 'v0.2.0', $merge) | Out-Null
     Invoke-Git $g.Dir @('push', '--quiet', 'origin', 'v0.2.0') | Out-Null
     $d = Get-Pending $g $merge

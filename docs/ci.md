@@ -312,11 +312,20 @@ assembled on a branch, and merging it is the decision to release:
    `1.0.0`) and the pull request is rebuilt at that version.
 3. The release pull request stays open and collects every merge until the owner decides to release: it is not merged
    with each change, so one release can hold many. Merging it puts the section on `main`. When `Self-test` passes on that push, `release.yml` asks
-   `.github/scripts/Get-PendingRelease.ps1`: the highest `## x.y.z - ` section without a `v<x.y.z>` tag is released, but
-   only from the commit that added it (`git log --first-parent -S`, so a squash or a merge commit). A later commit whose
-   run ends first does not take the tag; its changes are not in the notes. If the run of the release commit fails, re-run
-   it, or run Release by hand with that version and commit (the skipped run names both). After every other push all
-   sections are tagged and it does nothing.
+   `.github/scripts/Get-PendingRelease.ps1`: the highest `## x.y.z - ` section without a `v<x.y.z>` tag is released from
+   the commit that added it (`git log --first-parent -S`, so a squash or a merge commit), or from a later commit of main
+   when `CHANGELOG.md` is the same there (a note under `## Unreleased` counts as a change) and `changelog.d/` holds only
+   `README.md`: nothing merged since has a note the release would leave out, so whichever of the two runs passes first takes the tag. A later commit with fragments does
+   not take it; its changes are not in the notes. If the run of the release commit fails, re-run it, or run Release by
+   hand with that version and commit (the skipped run names both). After every other push all sections are tagged and
+   it does nothing.
+4. Do not merge a change to `.github/workflows/` while a release is pending (from merging the release pull request until
+   `v<x.y.z>` exists). GitHub refuses a tag whose commit has other workflow files than `main`'s unless the token has the
+   `workflows` permission, which a workflow's own token never has (0.6.0, #376). If it happens, the tag step says so and
+   what to do: the run of `main`'s head releases the version by itself when the rule in 3 allows; otherwise run Release
+   by hand with the version and an empty sha (`main`'s head) or a later commit whose `.github/workflows/` matches
+   `main`'s; a run by hand does not check the notes, so first make sure that commit has no fragment in `changelog.d/`
+   and nothing new under `## Unreleased`.
 
 The repository must let workflows open pull requests (Settings > Actions > General > Workflow permissions > "Allow GitHub
 Actions to create and approve pull requests"); without it the Release PR run fails and names that setting, with the
