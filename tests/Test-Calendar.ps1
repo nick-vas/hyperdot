@@ -167,14 +167,23 @@ $pastStart = $today.AddDays(-40); $pastEnd = $today.AddDays(-30)
 $steamHtml = @"
 <div class="documentation_bbcode">Intro<h2 class="bb_section"><a name="1"></a>Seasonal Sales</h2>Four times a year.<br><h2 class="bb_subsection"><a name="1"></a><strong>Past Sale</strong> | $(Format-Long $pastStart) - $(Format-Long $pastEnd)</h2> <h2 class="bb_subsection"><a name="1"></a><strong>Big Sale</strong> | $(Format-Long $saleStart) - $(Format-Long $saleEnd)</h2> <h2 class="bb_subsection"><a name="1"></a><strong>Later Sale</strong> | TBD</h2><h2 class="bb_section"><a name="3"></a>Themed Sale Events (Fests)</h2>Text<h2 class="bb_subsection"><a name="4"></a><strong>$($themeStart.Year) Fests</strong></h2><table><tr><th>Event Dates</th><th>Theme</th><th>Registration</th><th>Eligibility &amp; Notes</th></tr><tr><td>$(Format-Short $themeStart)<br>$(Format-Short $themeEnd)</td><td>Test Fest</td><td><a href="https://partner.steamgames.com/optin/sale/test" target="_blank">Registration details</a></td><td>Games about tests. <a href="https://partner.steamgames.com/doc/marketing/upcoming_events/themed_sales/test" class="bb_doclink">More info</a>.</td></tr></table><h2 class="bb_section"><a name="6"></a>Next Fest</h2>Text<h2 class="bb_subsection"><a name="8"></a>Next Fest | $(Format-Long $festStart) - $(Format-Long $festEnd)</h2><strong>Registration</strong>: <a href="https://partner.steamgames.com/optin/sale/nextfest_test" target="_blank">View</a><br><strong>More Info</strong>: <a href="https://partner.steamgames.com/doc/marketing/upcoming_events/nextfest/test" class="bb_doclink">View documentation</a><br></div>
 "@
+# itch.io's and Epic's snapshots with every date moved by the days since they were taken (2026-11-16), so the runs below see
+# them as on that day: with their own dates, a jam or giveaway that ends drops out of the counts as the real date passes.
+function Copy-ShiftedFixture([string]$Name, [string]$Destination) {
+    $shift = ([datetime]::UtcNow.Date - [datetime]::new(2026, 11, 16)).Days
+    $text = [System.IO.File]::ReadAllText((Join-Path $fixture $Name))
+    $text = [regex]::Replace($text, '(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)', {
+            param($m) [datetime]::new([int]$m.Groups[1].Value, [int]$m.Groups[2].Value, [int]$m.Groups[3].Value).AddDays($shift).ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture) })
+    [System.IO.File]::WriteAllText($Destination, $text)
+}
 function New-CalendarProject([hashtable]$Release, [string[]]$Cached = @('steam', 'itch', 'epic', 'lootradar')) {
     $dir = Join-Path ([System.IO.Path]::GetTempPath()) "calendar-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
     New-Item -ItemType Directory -Force (Join-Path $dir '.godot/hyperdot-calendar'), (Join-Path $dir 'plan') | Out-Null
     Set-Content -LiteralPath (Join-Path $dir 'project.godot') "config_version=5`n`n[application]`n`nconfig/name=`"Calendar Test`"`n"
     $cache = Join-Path $dir '.godot/hyperdot-calendar'
     if ('steam' -in $Cached) { Set-Content -LiteralPath (Join-Path $cache 'steam.html') $steamHtml -NoNewline }
-    if ('itch' -in $Cached) { Copy-Item -LiteralPath (Join-Path $fixture 'itch-2026-11-16.html') (Join-Path $cache 'itch.html') }
-    if ('epic' -in $Cached) { Copy-Item -LiteralPath (Join-Path $fixture 'epic-2026-11-16.json') (Join-Path $cache 'epic.json') }
+    if ('itch' -in $Cached) { Copy-ShiftedFixture 'itch-2026-11-16.html' (Join-Path $cache 'itch.html') }
+    if ('epic' -in $Cached) { Copy-ShiftedFixture 'epic-2026-11-16.json' (Join-Path $cache 'epic.json') }
     if ('lootradar' -in $Cached) { Copy-Item -LiteralPath (Join-Path $fixture 'lootradar-hades-ii-2026-11-16.json') (Join-Path $cache 'lootradar-hades-ii.json') }
     if ($null -ne $Release) {
         $plan = [ordered]@{ schema = 'godot-plan/1'; game = 'Calendar Test'; wipLimit = 2; release = $Release; phases = @(); tasks = @() }
