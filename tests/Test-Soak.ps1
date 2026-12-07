@@ -177,19 +177,34 @@ if ($crash.ok -or $crash.error.code -ne 'soak-failed' -or $crash.error.message -
     $failures += "a server that quits should fail as soak-failed: $($crash.error.code) $($crash.error.message)"
 }
 
-# -JunkPps floods the server's own port on 127.0.0.1. 100k packets a second crowd legitimate input out of the ENet
-# socket buffer: the server loses a large share of its input or drops clients outright (the soak run then fails).
+# -JunkPps floods the server's own port on 127.0.0.1. What the flood does to the server depends on the machine: on a
+# 4-core machine 100k packets a second cost half the input and dropped clients, on a fast runner 0.3% (#375). So the test
+# checks what holds everywhere: the flood ran near its rate and its datagrams reached the server's ENet socket (the
+# fixture's received_packets counts every datagram the host read, junk included). The damage is printed, not judged.
 $flood = Invoke-Soak @('-Clients', '2', '-JunkPps', '100000')
 if ($flood.soak.junk.pps -ne 100000) { $failures += "a junk flood should record its rate: $($flood.soak.junk | ConvertTo-Json -Depth 10 -Compress)" }
-if ($flood.soak.junk.packetsSent -le 0) { $failures += "a junk flood should send packets to the server: $($flood.soak.junk.packetsSent)" }
-$degraded = (-not $flood.ok -and $flood.error.code -eq 'soak-failed') -or ($flood.soak.server.metrics.input_loss_pct -gt 5)
-if (-not $degraded) {
-    $failures += "a 100k-pps flood should degrade the server: ok $($flood.ok), input loss $($flood.soak.server.metrics.input_loss_pct)%, $($flood.soak.junk.packetsSent) packets sent in $($flood.soak.seconds) s"
+# A quarter of the rate, so a slow runner whose flood loop falls behind still passes; the fast one sent 99%.
+if ($flood.soak.junk.packetsSent -lt 0.25 * 100000 * 20) { $failures += "a junk flood should send at least a quarter of 100k a second for 20 s: $($flood.soak.junk.packetsSent)" }
+function Get-ServerMetric($Run, [string]$Name) {
+    if ($null -eq $Run -or -not $Run.PSObject.Properties['soak'] -or $null -eq $Run.soak) { return $null }
+    if (-not $Run.soak.PSObject.Properties['server'] -or $null -eq $Run.soak.server) { return $null }
+    if (-not $Run.soak.server.PSObject.Properties['metrics']) { return $null }
+    $m = $Run.soak.server.metrics
+    if ($null -ne $m -and $m.PSObject.Properties[$Name]) { return $m.$Name }
+    return $null
 }
+$received = Get-ServerMetric $flood 'received_packets'
+# Without junk the server of 4 clients reads about 2,700 datagrams in 20 s, of 2 clients about 1,300; with it, 700,000.
+$baseline = Get-ServerMetric $healthy 'received_packets'
+if ($null -eq $baseline) { $baseline = 2700 }
+if ($null -eq $received -or $received -lt 50000 -or $received -lt 10 * $baseline) {
+    $failures += "a junk flood should reach the server's socket: it read $received datagrams, against $baseline without junk"
+}
+Write-Host "junk flood, 100k pps: ok $($flood.ok) $(if (-not $flood.ok) { $flood.error.code }), server read $received datagrams (healthy run $baseline), input loss $(Get-ServerMetric $flood 'input_loss_pct')%, $($flood.soak.junk.packetsSent) sent in $($flood.soak.seconds) s"
 } finally {
     foreach ($temp in $tempDirs) { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 if ($failures) { $failures | ForEach-Object { Write-Host "FAIL $_" -ForegroundColor Red }; exit 1 }
-Write-Host 'soak passes a healthy server and clients, catches a leak, a climbing metric and a crash, a junk flood degrades the server, and the SIGTERM stop tells a server with a handler from one without'
+Write-Host 'soak passes a healthy server and clients, catches a leak, a climbing metric and a crash, a junk flood reaches the server socket, and the SIGTERM stop tells a server with a handler from one without'
 exit 0

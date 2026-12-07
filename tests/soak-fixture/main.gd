@@ -5,7 +5,9 @@
 # --grow makes the server's backlog metric climb (10 a second) with no memory behind it, for -MaxMetricGrowth.
 # The server reports input_loss_pct (inputs it never saw, counted from gaps in each client's sequence numbers) and
 # frame_ms_max (its longest real frame): both rise when junk traffic crowds legitimate packets out of the socket buffer,
-# which is what `soak -JunkPps` floods the port to measure. Each client reports its last and worst round trip.
+# which is what `soak -JunkPps` floods the port to measure. How much they rise depends on the machine, so the server also
+# reports received_packets: every UDP datagram its ENet host read, junk included (ENet counts a datagram before it checks
+# it), which shows the flood reached the socket on any machine. Each client reports its last and worst round trip.
 extends Node
 
 var _role := ""
@@ -28,6 +30,7 @@ var _inputs_applied := 0      # server: inputs delivered
 var _inputs_lost := 0         # server: inputs missing from sequence gaps
 var _frame_ms_max := 0.0      # server: longest real frame, after warm-up
 var _last_frame_usec := 0
+var _received_packets := 0    # server: datagrams the ENet host read, valid or not
 
 
 func _ready() -> void:
@@ -75,6 +78,10 @@ func _physics_process(delta: float) -> void:
 		if _last_frame_usec > 0 and _elapsed > 2.0:   # skip the warm-up, where connecting peers spike the frame time
 			_frame_ms_max = max(_frame_ms_max, (now - _last_frame_usec) / 1000.0)
 		_last_frame_usec = now
+		# pop_statistic returns the count since the last call and resets it, so it is added up here.
+		var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+		if enet != null and enet.host != null:
+			_received_packets += int(enet.host.pop_statistic(ENetConnection.HOST_TOTAL_RECEIVED_PACKETS))
 		var state := PackedVector2Array()
 		for id in _positions:
 			state.append(_positions[id])
@@ -90,6 +97,7 @@ func _physics_process(delta: float) -> void:
 			print("[soak] metric players %d" % _players)
 			print("[soak] metric input_loss_pct %.1f" % loss)
 			print("[soak] metric frame_ms_max %.1f" % _frame_ms_max)
+			print("[soak] metric received_packets %d" % _received_packets)
 			print("[soak] metric backlog %d" % (int(_elapsed * 10) if _grow else 0))
 	elif _role == "client" and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		_sequence += 1

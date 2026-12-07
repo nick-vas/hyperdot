@@ -47,7 +47,7 @@ secondary source.
 | The same, after the fix (`AClientSendingExtraInputsDoesNotMoveFaster` in `NetcodeTests.cs`) | No more than 2% over 2000 px (the test's bound); the extra inputs counted in `InputsRejected` |
 | An honest client whose packets are held for half a second (`AnHonestClientCatchesUpAfterAStall`) | Catches up to the exact distance; `InputsRejected` stays 0 |
 | A `.tres` with an embedded GDScript, loaded with `ResourceLoader.load` (standard 4.7.2) | The script ran: an edited save in that format is code execution |
-| A junk-UDP flood against a Godot 4.7.2 ENet server's own port on 127.0.0.1 (`soak -JunkPps`, standard 4.7.2, 4 cores); full table in [multiplayer.md](multiplayer.md) | No effect to ~10,000 packets a second; collapse by ~50,000 (input loss ~38-57%, round trips into the seconds, dropped clients). The talk's "naive 100 to 1,000" and "well-written ~250,000" bracket it |
+| A junk-UDP flood against a Godot 4.7.2 ENet server's own port on 127.0.0.1 (`soak -JunkPps`, standard 4.7.2, 4 cores); full table in [multiplayer.md](multiplayer.md) | On that machine: no effect to ~10,000 packets a second; collapse by ~50,000 (input loss ~38-57%, round trips into the seconds, dropped clients). The talk's "naive 100 to 1,000" and "well-written ~250,000" bracket it. The cliff can move with the machine: one GitHub runner run held 100,000 with 0.3% loss where others degraded (#375), so measure on the server's own hardware |
 
 The fix gives each player one input of credit per tick of real time, up to `MaxCredit` (60, one second of catching up
 after a stall), and spends one per input applied. Inputs queued beyond `MaxQueue` (60) are refused and counted in

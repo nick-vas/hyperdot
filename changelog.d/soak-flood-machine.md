@@ -1,0 +1,1 @@
+Changed: the `servers` skill and the flood figures in the docs say the point where a junk flood overwhelms a Godot ENet server depends on the machine, and to measure it on the real server; the soak self-test checks that the flood reaches the server rather than how much input it costs (#375).
