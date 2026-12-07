@@ -746,6 +746,10 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # actions: write only to cancel its own run (Stop-CoveredNightly.ps1).
+    permissions:
+      contents: read
+      actions: write
     outputs:
       zero-config: ${{ steps.select.outputs.zero-config }}
       csharp: ${{ steps.select.outputs.csharp }}
@@ -784,6 +788,13 @@ jobs:
       hit-web: ${{ steps.lookup-web.outputs.cache-hit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # GitHub starts the nightly run hours late, often just after a merge whose push run tests the same commit.
+      - name: A nightly run of a commit that another run in the last 12 hours tested (or is testing) cancels itself
+        if: github.event_name == 'schedule'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./.github/scripts/Stop-CoveredNightly.ps1 -Cancel
       - name: Which jobs and which genre and language pairs does this change need?
         id: select
         shell: pwsh
@@ -1112,7 +1123,8 @@ jobs:
   # it only reports what was reached. Pushes to main, the nightly run and manual runs enforce the floors.
   coverage:
     needs: [changes, lint, zero-config, csharp, explicit-runners, init, measure, game-benchmark, field-test, web, action, local-windows]
-    if: always()
+    # Not on a cancelled run (a newer push, a covered nightly run): its jobs stopped part-way and the floors would fail.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

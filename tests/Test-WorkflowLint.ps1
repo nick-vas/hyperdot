@@ -1,6 +1,8 @@
 #!/usr/bin/env pwsh
 # Static checks of the workflows (they cannot run here): the YAML is read as text and each property below must hold.
-#   self-test.yml   a pull request's concurrency group is its number, not its branch name (two forks can share a branch name)
+#   self-test.yml   a pull request's concurrency group is its number, not its branch name (two forks can share a branch name);
+#                   a nightly run that another run of its commit covers cancels itself (Stop-CoveredNightly.ps1, on made-up
+#                   runs), and coverage skips a cancelled run
 #   godot.yml       `release` with no export preset fails loudly, and the release job needs a successful export
 #   canary.yml      the job that runs upstream code has no write permission, no token and no stored credentials; the job that
 #                   has them runs none of that code
@@ -36,6 +38,23 @@ function Get-JobBlocks([string]$Text) {
 $selfTest = Get-Workflow 'self-test.yml'
 $group = [regex]::Match($selfTest, '(?m)^  group: (.+)$').Groups[1].Value
 Assert-True ($group -match 'pull_request\.number' -and $group -notmatch 'head_ref') "a pull request's concurrency group is its number, not its branch name ($group)"
+$selfTestJobs = Get-JobBlocks $selfTest
+Assert-True ($selfTestJobs['changes'] -match "(?s)if: github\.event_name == 'schedule'\s+shell: pwsh\s+env:\s+GH_TOKEN: \$\{\{ github\.token \}\}\s+run: \./\.github/scripts/Stop-CoveredNightly\.ps1 -Cancel" -and $selfTestJobs['changes'] -match '(?m)^      actions: write$') 'on the schedule only, the changes job cancels a nightly run another run already covers, with actions: write'
+Assert-True ($selfTestJobs['coverage'] -match '(?m)^    if: \$\{\{ !cancelled\(\) \}\}$') 'coverage skips a cancelled run instead of failing its floors'
+# Stop-CoveredNightly.ps1 on made-up runs of commit abc (this run is 9, now is 12:00).
+$covered = Join-Path $root '.github/scripts/Stop-CoveredNightly.ps1'
+$now = [datetime]::new(2026, 12, 7, 12, 0, 0, [DateTimeKind]::Utc)
+function Get-Covering([object[]]$Runs) {
+    $json = [ordered]@{ workflow_runs = @($Runs | ForEach-Object { [ordered]@{ id = $_[0]; head_sha = $_[1]; event = $_[2]; status = $_[3]; conclusion = $_[4]; created_at = $_[5] } }) } | ConvertTo-Json -Depth 5
+    return "$(& $covered -Repository 'o/r' -Sha 'abc' -RunId 9 -RunsJson $json -Now $now)"
+}
+$self = , @(9, 'abc', 'schedule', 'in_progress', $null, '2026-12-07T11:48:00Z')
+Assert-True ((Get-Covering ($self + , @(5, 'abc', 'push', 'in_progress', $null, '2026-12-07T11:46:00Z'))) -eq '5') 'a push run of the same commit, still running, covers the nightly run'
+Assert-True ((Get-Covering ($self + , @(5, 'abc', 'push', 'completed', 'success', '2026-12-07T01:00:00Z'))) -eq '5') 'a green run of the same commit 11 hours ago covers it'
+Assert-True ((Get-Covering ($self + , @(5, 'abc', 'push', 'completed', 'success', '2026-12-06T23:00:00Z'))) -eq '') 'a green run 13 hours ago does not: what ages with the date gets its nightly check'
+Assert-True ((Get-Covering ($self + , @(5, 'abc', 'push', 'completed', 'failure', '2026-12-07T11:00:00Z'))) -eq '') 'a failed run does not cover it'
+Assert-True ((Get-Covering ($self + @(@(5, 'abc', 'pull_request', 'completed', 'success', '2026-12-07T11:00:00Z'), @(6, 'def', 'push', 'completed', 'success', '2026-12-07T11:00:00Z')))) -eq '') "a pull request's run and another commit's run do not cover it"
+Assert-True ((Get-Covering $self) -eq '') 'the run itself does not cover it'
 
 # godot.yml
 $godot = Get-Workflow 'godot.yml'
