@@ -81,9 +81,11 @@ The refused client sees `ServerDisconnected`, not `ConnectionFailed`.
 
 ## 4. Floods
 
-- Measured here: flooding a Godot 4.7.2 ENet server's port on loopback with junk UDP (`soak -JunkPps`) has no effect up
-  to ~10,000 packets a second, then collapses by ~50,000 (input loss ~38-57%, round trips into the seconds, dropped
-  clients). Well-written transports cope to ~250,000; Godot's single-threaded ENet poll sits well below that.
+- Measured on one 4-core machine: flooding a Godot 4.7.2 ENet server's port on loopback with junk UDP (`soak -JunkPps`)
+  had no effect up to ~10,000 packets a second, then collapsed by ~50,000 (input loss ~38-57%, round trips into the
+  seconds, dropped clients); one GitHub runner run held 100,000 with 0.3% loss where others degraded. The cliff depends on the machine, so run the
+  flood against the real server on its own hardware. Well-written transports cope to ~250,000; Godot's single-threaded
+  ENet poll sits below that.
 - Inside Godot nothing runs before ENet: filter in the OS firewall (nftables, a per-address limit), in a proxy (Quilkin
   drops packets without a known token), and against a flood that fills the link, at the provider's edge.
 - Keep no state for anyone who has not passed a check yet, and never answer an unchecked packet with more bytes than it
