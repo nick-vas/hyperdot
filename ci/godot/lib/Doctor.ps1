@@ -125,24 +125,24 @@ function Get-RepositoryHygiene([string]$ProjectDir) {
 
 # The shapes of API keys and private keys, at their real lengths (a stand-in such as sk-ant-api03-stand-in is far shorter),
 # as POSIX extended expressions that git grep and .NET both read. A game that calls a model or a store service (the llm
-# skill) is one paste away from committing one. A private key header counts with the key after it: alone on its line, at
-# most after a YAML key, an assignment (KEY =, const KEY :=, var key: String =) and a quote (a key file, a YAML block, a
-# string that runs over lines), or before an escaped
-# line break and key text (a key in a JSON or code string); not in a comment or a sentence about it, nor a string a script
-# compares with. Tabs and carriage returns are written as characters, since POSIX brackets read \t as two letters.
+# skill) is one paste away from committing one. Private keys are found by their header and judged by what follows it
+# (Get-TrackedKeys), since what comes before it varies with every language that holds one.
 $script:KeyShapes = [ordered]@{
     'Anthropic key'      = 'sk-ant-[a-z]+[0-9]{2}-[A-Za-z0-9_-]{80,}'
     'OpenAI key'         = 'sk-(proj|svcacct|admin|None)-[A-Za-z0-9_-]{40,}|sk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}'
     'GitHub token'       = 'gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{80,}'
     'AWS access key'     = '(^|[^A-Za-z0-9])(AKIA|ASIA)[0-9A-Z]{16}([^A-Za-z0-9]|$)'
     'Google API key'     = '(^|[^A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}'
-    'Slack token'        = 'xox[abposr]-[0-9]+-[0-9A-Za-z-]{20,}|xoxe(\.xox[bp])?-[0-9]-[0-9A-Za-z]{140,}'
+    'Slack token'        = 'xox[abposr]-[0-9]{8,}-[0-9A-Za-z-]{20,}|xoxe(\.xox[bp])?-[0-9]-[0-9A-Za-z]{140,}'
     'Stripe live key'    = '(sk|rk)_live_[0-9A-Za-z]{24,}'
     'Hugging Face token' = '(^|[^A-Za-z0-9_])hf_[A-Za-z0-9]{34}([^A-Za-z0-9]|$)'
-    'private key'        = "^[ `t]*([A-Za-z0-9_.`$-]+[ `t]*:|([A-Za-z_`$][A-Za-z0-9_`$]*[ `t]+)?[A-Za-z_`$][A-Za-z0-9_.`$]*[ `t]*(:[ `t]*[A-Za-z_]+[ `t]*)?:?=)?[ `t]*" +
-        "[`"'``]{0,3}-----BEGIN ([A-Z]+ )*PRIVATE KEY( BLOCK)?-----[ `t`r]*`$|" +
-        '-----BEGIN ([A-Z]+ )*PRIVATE KEY( BLOCK)?-----(\\+r)?\\+n[A-Za-z0-9+/=]'
 }
+# A private key header (PEM, OpenSSH, PGP) counts when key text follows it: a run of 40 base64 characters later on its line
+# (after an escaped line break, in a JSON or code string) or on one of the 4 lines after it (a key file, a YAML block, a
+# string over lines or in pieces; an encrypted PEM or a PGP block puts up to 3 header lines and a blank one first). A
+# comment, a sentence or a check that names the header has none.
+$script:PrivateKeyHeader = '-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----'
+$script:KeyText = '[A-Za-z0-9+/]{40,}'
 
 # Keys in the repository's tracked text files, and tracked .env files, from the git root: anyone who can clone the
 # repository can use them. Every folder is scanned, steam/ and store/ with their .gdignore too, and a copy of the kit placed
@@ -161,7 +161,7 @@ function Get-TrackedKeys([string]$ProjectDir) {
 
     $patterns = @(foreach ($shape in $script:KeyShapes.Values) { '-e'; $shape })
     $grep = Invoke-GitBounded $gitRoot (@('grep', '--no-color', '-z', '-n', '-I', '-E') + $patterns + @('--', '.')) 'key scan'
-    $found = [System.Collections.Generic.List[string]]::new()
+    $found = [System.Collections.Generic.List[object]]::new()
     foreach ($line in @($grep.Lines)) {
         $parts = $line -split "`0", 3
         if ($parts.Count -lt 3) { continue }
@@ -179,9 +179,25 @@ function Get-TrackedKeys([string]$ProjectDir) {
             if ($kind) { break }
         }
         if (-not $kind -and $examples) { continue }
-        $found.Add("$($parts[0]):$($parts[1]) ($(if ($kind) { $kind } else { 'key' }))")
+        $found.Add([pscustomobject]@{ Path = $parts[0]; Line = [int]::Parse($parts[1], [cultureinfo]::InvariantCulture); Kind = $(if ($kind) { $kind } else { 'key' }) })
     }
-    $result.keys = @($found)
+
+    # git grep -z prints context lines like matches (path, line, text), with -- between groups.
+    $pem = Invoke-GitBounded $gitRoot @('grep', '--no-color', '-z', '-n', '-I', '-E', '-A4', '-e', $script:PrivateKeyHeader, '--', '.') 'key scan'
+    $rows = @(foreach ($line in @($pem.Lines)) {
+        $parts = $line -split "`0", 3
+        if ($parts.Count -eq 3) { [pscustomobject]@{ Path = $parts[0]; Line = [int]::Parse($parts[1], [cultureinfo]::InvariantCulture); Text = $parts[2] } }
+    })
+    for ($i = 0; $i -lt $rows.Count; $i++) {
+        $header = [regex]::Match($rows[$i].Text, $script:PrivateKeyHeader)
+        if (-not $header.Success) { continue }
+        $hasKey = $rows[$i].Text.Substring($header.Index + $header.Length) -match $script:KeyText
+        for ($j = $i + 1; -not $hasKey -and $j -lt $rows.Count -and $rows[$j].Path -eq $rows[$i].Path -and $rows[$j].Line -le $rows[$i].Line + 4; $j++) {
+            $hasKey = $rows[$j].Text -match $script:KeyText
+        }
+        if ($hasKey) { $found.Add([pscustomobject]@{ Path = $rows[$i].Path; Line = $rows[$i].Line; Kind = 'private key' }) }
+    }
+    $result.keys = @(foreach ($key in @($found | Sort-Object Path, Line)) { "$($key.Path):$($key.Line) ($($key.Kind))" })
     return $result
 }
 

@@ -69,7 +69,9 @@ $github = 'gh' + 'p_' + ('x7' * 18)
 $aws = 'AK' + 'IA' + 'QWERTYUIOPASDFGH'
 Set-Content -LiteralPath (Join-Path $repo 'game/scripts/llm.gd') "extends Node`n`nconst KEY := `"$anthropic`"`n"
 Set-Content -LiteralPath (Join-Path $repo 'server/deploy.js') "const token = '$github';`nconst id = `"$aws`";`n"
-Set-Content -LiteralPath (Join-Path $repo 'server/id_rsa') ('-----BEGIN ' + "RSA PRIVATE KEY-----`nMIIE`n-----END RSA PRIVATE KEY-----")
+# A private key line is 64 base64 characters (70 in OpenSSH); doctor wants 40 after the header.
+$keyLine = 'MIIEow' + ('IBAAKCAQEA0Z3V' * 4)
+Set-Content -LiteralPath (Join-Path $repo 'server/id_rsa') ('-----BEGIN ' + "RSA PRIVATE KEY-----`n$keyLine`n-----END RSA PRIVATE KEY-----")
 Set-Content -LiteralPath (Join-Path $repo 'server/.env') "STORE_KEY=1"
 # A template, with AWS's documented example key (not a key), and an untracked .env; the example key beside a real one does
 # not hide it.
@@ -77,13 +79,14 @@ $awsExample = 'AK' + 'IA' + 'IOSFODNN7EXAMPLE'
 Set-Content -LiteralPath (Join-Path $repo '.env.example') "STORE_KEY=`nAWS_ACCESS_KEY_ID=$awsExample"
 Set-Content -LiteralPath (Join-Path $repo 'server/ids.txt') "$awsExample,$aws"
 Set-Content -LiteralPath (Join-Path $repo 'game/.env') "NOT_COMMITTED=1"
-# Private keys in a JSON string (a service account file, escaped CRLF) and in a YAML block count; a script that compares
-# with the header, and a comment or a sentence about it, do not.
+# Private keys in a JSON string (a service account file, escaped CRLF), in a YAML block and in a C# string in pieces count;
+# a script that compares with the header, a comment, a sentence or a sample with no key text after the header do not.
 $header = '-----BEGIN ' + 'PRIVATE KEY-----'
-Set-Content -LiteralPath (Join-Path $repo 'server/account.json') ('{' + "`n  `"private_key`": `"$header" + '\r\nMIIEvQIBADANBg\r\n-----END PRIVATE KEY-----\r\n"' + "`n}")
-Set-Content -LiteralPath (Join-Path $repo 'server/deploy.yml') "ssh_key: |`n  $header`n  MIIEvQIBADANBg`n"
+Set-Content -LiteralPath (Join-Path $repo 'server/account.json') ('{' + "`n  `"private_key`": `"$header" + "\r\n$keyLine\r\n-----END PRIVATE KEY-----\r\n`"" + "`n}")
+Set-Content -LiteralPath (Join-Path $repo 'server/deploy.yml') "ssh_key: |`n  $header`n  $keyLine`n"
+Set-Content -LiteralPath (Join-Path $repo 'game/scripts/Signer.cs') "static class Signer`n{`n    const string Key = @`"$header\n`" +`n        `"$keyLine\n`";`n}"
 Set-Content -LiteralPath (Join-Path $repo 'game/scripts/pem.gd') "# Accepts text that starts with $header`nfunc is_key(text: String) -> bool:`n`treturn text.begins_with(`"$header`")"
-Set-Content -LiteralPath (Join-Path $repo 'notes/keys.md') "Paste the key, which starts with: $header"
+Set-Content -LiteralPath (Join-Path $repo 'notes/keys.md') "Paste the key, which starts with: $header`n`n``````n$header`n...`n``````"
 # A folder Godot skips that is not the kit (the steam skill's): its keys and .env count.
 Set-Content -LiteralPath (Join-Path $repo 'game/steam/.gdignore') ''
 Set-Content -LiteralPath (Join-Path $repo 'game/steam/upload.ps1') "`$token = '$github'"
@@ -92,12 +95,12 @@ Set-Content -LiteralPath (Join-Path $repo 'game/steam/.env') "STEAM_PASSWORD=1"
 Set-Content -LiteralPath (Join-Path $repo 'notes/setup.md') "Set ANTHROPIC_API_KEY (it starts sk-ant-api03-) and GH_TOKEN (ghp_...)."
 Set-Content -LiteralPath (Join-Path $repo 'notes/scratch.txt') $github
 & git -C $repo init -q
-& git -C $repo add -- game/project.godot game/scripts/llm.gd game/scripts/pem.gd server/deploy.js server/id_rsa server/account.json server/deploy.yml server/ids.txt server/.env .env.example game/steam notes/setup.md notes/keys.md
+& git -C $repo add -- game/project.godot game/scripts/llm.gd game/scripts/pem.gd game/scripts/Signer.cs server/deploy.js server/id_rsa server/account.json server/deploy.yml server/ids.txt server/.env .env.example game/steam notes/setup.md notes/keys.md
 $messages = Get-DoctorMessages (Join-Path $repo 'game')
 $keyMessage = @($messages -match '^API keys or private keys in tracked files')
 $envMessage = @($messages -match '^\.env files are committed')
 $text = $keyMessage -join ' '
-foreach ($expected in 'game/scripts/llm\.gd:3 \(Anthropic key\)', 'server/deploy\.js:1 \(GitHub token\)', 'server/deploy\.js:2 \(AWS access key\)', 'server/id_rsa:1 \(private key\)', 'server/account\.json:2 \(private key\)', 'server/deploy\.yml:2 \(private key\)', 'server/ids\.txt:1 \(AWS access key\)', 'game/steam/upload\.ps1:1 \(GitHub token\)') {
+foreach ($expected in 'game/scripts/llm\.gd:3 \(Anthropic key\)', 'server/deploy\.js:1 \(GitHub token\)', 'server/deploy\.js:2 \(AWS access key\)', 'server/id_rsa:1 \(private key\)', 'server/account\.json:2 \(private key\)', 'server/deploy\.yml:2 \(private key\)', 'game/scripts/Signer\.cs:3 \(private key\)', 'server/ids\.txt:1 \(AWS access key\)', 'game/steam/upload\.ps1:1 \(GitHub token\)') {
     if ($text -notmatch $expected) { $failures += "doctor should name /$expected/: $text" }
 }
 foreach ($unexpected in 'notes/', 'pem\.gd', '\.env\.example', [regex]::Escape($anthropic), [regex]::Escape($github), [regex]::Escape($aws)) {
@@ -110,7 +113,7 @@ Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue
 
 # The kit holds no whole key, so a copy of it placed in a game is scanned like the rest and passes: a test that needs one
 # builds it from pieces, as above.
-$kitKeys = & pwsh -NoProfile -NonInteractive -Command "Set-StrictMode -Version 3.0; `$ErrorActionPreference = 'Stop'; . '$root/ci/godot/lib/Common.ps1'; . '$root/ci/godot/lib/Doctor.ps1'; `$r = Get-TrackedKeys '$root'; @(`$r.keys) + @(`$r.envFiles)"
+$kitKeys = & pwsh -NoProfile -NonInteractive -Command "Set-StrictMode -Version 3.0; `$ErrorActionPreference = 'Stop'; . '$root/ci/godot/lib/Common.ps1'; . '$root/ci/godot/lib/Doctor.ps1'; `$r = Get-TrackedKeys '$root'; @(`$r.keys) + @(`$r.envFiles) + @(foreach (`$s in `$script:PartialSteps) { 'cut short: ' + `$s.step })"
 if ($LASTEXITCODE -ne 0 -or @($kitKeys | Where-Object { $_ }).Count) { $failures += "the kit's own files should hold no whole key or .env (a copy in a game would fail doctor): $($kitKeys -join ', ')" }
 
 

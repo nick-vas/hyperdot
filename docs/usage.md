@@ -94,8 +94,8 @@ It fails when the repository tracks a key: an API key (Anthropic, OpenAI, GitHub
 Face) or a private key in any tracked text file, from the repository's root, or a `.env` file. It names the file and the
 line, never the key, and its fix starts with revoking the key, since a committed key stays in the git history. Keys are
 matched at their real lengths, so a short stand-in in a test is not one, and a documented example such as AWS's
-`AKIAIOSFODNN7EXAMPLE` is skipped. A private key counts with its key: a key file, a YAML block, or a string with an escaped
-line break after the header, not a comment or a sentence that names the header. Every folder is scanned, `steam/` and
+`AKIAIOSFODNN7EXAMPLE` is skipped. A private key header counts when key text follows it, on its own line or within the next
+four (a key file, a YAML block, a string in any language), not in a comment, a sentence or a sample that only names it. Every folder is scanned, `steam/` and
 `store/` too; the kit holds no whole key, so a copy of it inside the game passes.
 
 ### 3. The same tests on a GitHub Linux runner, with a PR comment
