@@ -139,15 +139,23 @@ $script:KeyShapes = [ordered]@{
     # A PEM private key encoded once more in base64, as a Kubernetes secret holds it: the encoded header is exact.
     'encoded private key' = 'LS0tLS1CRUdJTiB(SU0EgUFJJVkFURSBLRVkt|QUklWQVRFIEtFWS0t|FQyBQUklWQVRFIEtFWS0t|PUEVOU1NIIFBSSVZBVEUgS0VZLS0t|EU0EgUFJJVkFURSBLRVkt|FTkNSWVBURUQgUFJJVkFURSBLRVkt|QR1AgUFJJVkFURSBLRVkgQkxPQ0st)'
 }
-# A private key header (PEM, OpenSSH, PGP, SSH2, PuTTY) counts when key text, a run of 40 base64 characters, follows it:
-# later on its line after nothing but quotes, + and an escaped line break (a JSON or code string), or at the start of one of
-# the 6 lines after it, after indentation and a quote (a key file, a YAML block, a string over lines or in pieces; an
-# encrypted PEM, a PGP block or a PuTTY file puts header lines first), and before the next BEGIN or END line. A comment, a
-# sentence, a check that names the header, a URL or a base64 asset near it has none. KeyText patterns are .NET only.
+# A private key header (PEM, OpenSSH, PGP, SSH2, PuTTY) counts when its key text follows: later on its line or on one of the
+# 6 lines after it, before the next BEGIN or END line, in any layout (a key file, a JSON or XML string, a YAML block, code in
+# pieces, an echo, a comment). Key text is a run of 40 base64 characters (JSON's \/ included) after a boundary or an escaped
+# line break, beginning as that kind of key begins: DER (PEM) with M, OpenSSH with openssh-key-v1, a PGP secret key packet
+# with l or x, a PuTTY public blob with AAAA, SSH2 with its magic; a legacy encrypted PEM, after its DEK-Info line, with
+# anything. So a sentence, a check that names the header, a URL, an identifier or an image near it is not one. .NET only.
 $script:PrivateKeyHeader = '-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----|---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----|PuTTY-User-Key-File-[0-9]+:'
-$script:KeyTextSameLine = '^((\\+r)?\\+n|[ \t"''`+])*[A-Za-z0-9+/]{40,}'
-$script:KeyTextNextLine = '^[ \t]*["''`]?[A-Za-z0-9+/]{40,}'
-$script:KeyArmour = '^[ \t"''`]*-{4,5} ?(BEGIN|END) '
+$script:KeyArmour = '-{4,5} ?(BEGIN|END) '
+function Get-KeyTextPattern([string]$Header, [bool]$Encrypted) {
+    $lead = if ($Encrypted) { '[A-Za-z0-9+/]' }
+    elseif ($Header -cmatch 'PGP') { '[lx]' }
+    elseif ($Header -cmatch '^PuTTY') { 'AAAA' }
+    elseif ($Header -cmatch 'SSH2') { 'P2/56w' }
+    elseif ($Header -cmatch 'OPENSSH') { 'b3BlbnNzaC1rZXktdjE' }
+    else { 'M' }
+    return "(^|[^A-Za-z0-9+/\\]|\\+[nr])$lead([A-Za-z0-9+/]|\\/){36,}"
+}
 
 # Keys in the repository's tracked text files, and tracked .env files, from the git root: anyone who can clone the
 # repository can use them. Every folder is scanned, steam/ and store/ with their .gdignore too, and a copy of the kit placed
@@ -196,10 +204,12 @@ function Get-TrackedKeys([string]$ProjectDir) {
     for ($i = 0; $i -lt $rows.Count; $i++) {
         $header = [regex]::Match($rows[$i].Text, $script:PrivateKeyHeader)
         if (-not $header.Success) { continue }
-        $hasKey = $rows[$i].Text.Substring($header.Index + $header.Length) -cmatch $script:KeyTextSameLine
+        $keyText = Get-KeyTextPattern $header.Value $false
+        $hasKey = $rows[$i].Text.Substring($header.Index + $header.Length) -cmatch $keyText
         for ($j = $i + 1; -not $hasKey -and $j -lt $rows.Count -and $rows[$j].Path -ceq $rows[$i].Path -and $rows[$j].Line -le $rows[$i].Line + 6; $j++) {
             if ($rows[$j].Text -cmatch $script:KeyArmour) { break }
-            $hasKey = $rows[$j].Text -cmatch $script:KeyTextNextLine
+            if ($rows[$j].Text -cmatch 'DEK-Info:') { $keyText = Get-KeyTextPattern $header.Value $true; continue }
+            $hasKey = $rows[$j].Text -cmatch $keyText
         }
         if ($hasKey) { $found.Add([pscustomobject]@{ Path = $rows[$i].Path; Line = $rows[$i].Line; Kind = 'private key' }) }
     }

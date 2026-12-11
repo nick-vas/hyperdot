@@ -94,10 +94,10 @@ It fails when the repository tracks a key: an API key (Anthropic, OpenAI, GitHub
 Face) or a private key in any tracked text file, from the repository's root, or a `.env` file. It names the file and the
 line, never the key, and its fix starts with revoking the key, since a committed key stays in the git history. Keys are
 matched at their real lengths, so a short stand-in in a test is not one, and a documented example such as AWS's
-`AKIAIOSFODNN7EXAMPLE` is skipped. A private key header (PEM, OpenSSH, PGP, PuTTY) counts when key text follows it, after an
-escaped line break on its own line or at the start of one of the next six (a key file, a YAML block, a string in any
-language), not in a comment, a sentence or a sample that only names it; a PEM key encoded in base64 (a Kubernetes secret)
-counts too. Every folder is scanned, `steam/` and
+`AKIAIOSFODNN7EXAMPLE` is skipped. A private key header (PEM, OpenSSH, PGP, PuTTY) counts when its key text follows it on its
+line or within the next six, in any layout (a key file, a JSON string, a YAML block, code in pieces, a commented-out key);
+key text is recognised by how that kind of key begins, so a sentence, a sample, a URL or an image near the header is not
+one. A PEM key encoded in base64 (a Kubernetes secret) counts too. Every folder is scanned, `steam/` and
 `store/` too; the kit holds no whole key, so a copy of it inside the game passes.
 
 ### 3. The same tests on a GitHub Linux runner, with a PR comment
