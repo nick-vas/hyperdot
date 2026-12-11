@@ -93,8 +93,10 @@ stale line does not break the build, but every session follows it.
 It fails when the repository tracks a key: an API key (Anthropic, OpenAI, GitHub, AWS, Google, Slack, Stripe, Hugging
 Face) or a private key in any tracked text file, from the repository's root, or a `.env` file. It names the file and the
 line, never the key, and its fix starts with revoking the key, since a committed key stays in the git history. Keys are
-matched at their real lengths, so a short stand-in in a test is not one, and a copy of the kit inside the game (a folder
-with `ci/godot/hyperdot.ps1`) is left out; `steam/` and `store/` are scanned like any other folder.
+matched at their real lengths, so a short stand-in in a test is not one, and a documented example such as AWS's
+`AKIAIOSFODNN7EXAMPLE` is skipped. A private key counts with its key: a key file, a YAML block, or a string with an escaped
+line break after the header, not a comment or a sentence that names the header. Every folder is scanned, `steam/` and
+`store/` too; the kit holds no whole key, so a copy of it inside the game passes.
 
 ### 3. The same tests on a GitHub Linux runner, with a PR comment
 
