@@ -60,3 +60,13 @@ We rejected nothing else this month.
 <!--
 - 2026-01-01 rejected inside a comment
 -->
+- 2026-03-20: reworked the jump after playtesters rejected the floaty one
+- **2026-03-22** , Rejected: Weather cycles: "maybe never" <!-- asked twice -->
+```md
+## Example
+- 2026-01-01, rejected: Example idea: example words
+<!-- not a comment inside a fence
+```
+- 2026-02-15, rejected: Daily challenges: "not for launch"
+<!--
+old note --> - 2026-02-16, rejected: Mounts: "no"

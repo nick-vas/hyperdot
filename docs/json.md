@@ -650,7 +650,8 @@ in `.gitignore`).
   whose `Fun:` line is `none`: work the game needs that serves no kind of fun, listed for a design review, not a problem),
   `rejected[]` (every idea the owner turned down, for an agent to read before proposing a feature: `idea`, `date`,
   `words` (the owner's words), `line`, `feature` (`null`); first each `- yyyy-mm-dd, rejected: <the idea>: <the owner's
-  words>` line under "Changes" or a jam's "Cut list", then each `won't` feature with its title as `idea`, its id as
+  words>` line (any case, no colon in the idea; outside HTML comments and code fences) under a heading that starts with
+  "Changes" or "Cut list", then each `won't` feature with its title as `idea`, its id as
   `feature` and `date` and `words` `null`; a malformed rejected line is a warning here and a WARN in `doctor`, never a
   failure), or `null` when the project has no `docs/GDD.md`.
   `firstSession[]` holds the numbered steps of its "First session, step by step" section: `id` (`S1`... from the step's

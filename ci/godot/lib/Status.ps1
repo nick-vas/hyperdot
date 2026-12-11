@@ -38,31 +38,47 @@ $script:GddPriorities = @('must', 'should', 'could', "won't")
 
 # A rejected idea, one line under "## Changes" (or a jam's "## Cut list"): the date, the idea and the owner's words, so an
 # agent can find it before proposing the idea again (game-design). Ideas that were features stay as "Priority: won't".
-$script:GddRejectedLine = '^\s*[-*]\s+(?<date>\d{4}-\d{2}-\d{2}),\s*rejected:\s*(?<idea>[^:]*?\S)\s*:\s*(?<words>\S.*?)\s*$'
+# A line is one when its date is followed by "rejected" ("2026-03-01: ... the playtesters rejected it" is an ordinary
+# change); the form is then read without regard to case, and the idea ends at its first colon.
+$script:GddRejectedCandidate = '(?i)^\s*(?:(?:[-*]|\d+\.)\s+)?\**\d{4}-\d{2}-\d{2}\**\s*,?\s*rejected\b'
+$script:GddRejectedLine = '(?i)^\s*(?:[-*]|\d+\.)\s+\**(?<date>\d{4}-\d{2}-\d{2})\**\s*,\s*rejected\s*:\s*(?<idea>[^:]*?\S)\s*:\s*(?<words>\S.*?)\s*$'
 $script:GddRejectedForm = '- yyyy-mm-dd, rejected: <the idea>: <the owner''s words>'
 
 # Features are "### F<n> <name>" headings with one "Priority:" line, one "Fun:" line and "Done when:" bullets
 # (templates/GDD.md). The lines are kept as written, with their line numbers, so Get-GddProblems can name each mistake
-# and its one fix; nothing here guesses what a malformed line meant. Rejected ideas are read the same way: a list line
-# under Changes or Cut list that says "rejected" is one, or a malformed one for Get-GddRejectionProblems.
+# and its one fix; nothing here guesses what a malformed line meant. Rejected ideas are read the same way: a line under
+# Changes or Cut list whose date is followed by "rejected" is one, or a malformed one for Get-GddRejectionProblems. Text in
+# HTML comments and code fences is not read for them, and a heading in either does not change the section.
 function Read-Gdd([string]$Path) {
     $text = Get-Content -LiteralPath $Path -Raw
     $features = [System.Collections.Generic.List[object]]::new()
     $rejected = [System.Collections.Generic.List[object]]::new()
     $rejectedMalformed = [System.Collections.Generic.List[object]]::new()
-    $current = $null; $inDoneWhen = $false; $afterFun = $false; $section = ''; $inComment = $false
+    $current = $null; $inDoneWhen = $false; $afterFun = $false; $section = ''; $inComment = $false; $inFence = $false
     $lines = @($text -split "`\r?`\n")
     for ($i = 0; $i -lt $lines.Count; $i++) {
         $line = $lines[$i]; $number = $i + 1
-        if ($line -match '^##\s+(?<s>.+?)\s*$') { $section = $Matches.s } elseif ($line -match '^#\s') { $section = '' }
-        if ($inComment) { if ($line -match '-->') { $inComment = $false } }
-        elseif ($line -match '<!--' -and $line -notmatch '<!--.*-->') { $inComment = $true }
-        elseif ($section -match '^(Changes|Cut list)\b' -and $line -match '(?i)\brejected\b' -and $line -match '^\s*(([-*]|\d+\.)\s|\d{4}-)') {
-            $m = [regex]::Match($line, $script:GddRejectedLine)
+        # What a reader sees of the line: no code fence, no HTML comment (whole, opened here or closed here).
+        $visible = $line
+        if ($inComment) {
+            $end = $visible.IndexOf('-->')
+            if ($end -lt 0) { $visible = '' } else { $inComment = $false; $visible = $visible.Substring($end + 3) }
+        }
+        if ($inFence -or $visible -match '^\s*(```|~~~)') {
+            if ($visible -match '^\s*(```|~~~)') { $inFence = -not $inFence }
+            $visible = ''
+        } else {
+            $visible = $visible -replace '<!--.*?-->', ''
+            $start = $visible.IndexOf('<!--')
+            if ($start -ge 0) { $inComment = $true; $visible = $visible.Substring(0, $start) }
+        }
+        if ($visible -match '^##\s+(?<s>.+?)\s*$') { $section = $Matches.s } elseif ($visible -match '^#\s') { $section = '' }
+        if ($section -match '^(Changes|Cut list)\b' -and $visible -match $script:GddRejectedCandidate) {
+            $m = [regex]::Match($visible, $script:GddRejectedLine)
             $day = [datetime]::MinValue
             $dated = $m.Success -and [datetime]::TryParseExact($m.Groups['date'].Value, 'yyyy-MM-dd', [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$day)
             if ($dated) { $rejected.Add([ordered]@{ idea = $m.Groups['idea'].Value; date = $m.Groups['date'].Value; words = $m.Groups['words'].Value; line = $number; feature = $null }) }
-            else { $rejectedMalformed.Add([ordered]@{ line = $number; text = $line.Trim(); date = $(if ($m.Success) { $m.Groups['date'].Value } else { '' }) }) }
+            else { $rejectedMalformed.Add([ordered]@{ line = $number; text = $visible.Trim(); date = $(if ($m.Success) { $m.Groups['date'].Value } else { '' }) }) }
         }
         # The line right after "Fun:" must not carry on its text (explanations go after a blank line or on a line of their own key).
         if ($afterFun -and $current) {
@@ -124,7 +140,7 @@ function Get-GddRejectionProblems($Gdd) {
     return @(foreach ($bad in $Gdd.rejectedMalformed) {
         $shown = if ($bad.text.Length -gt 80) { $bad.text.Substring(0, 77) + '...' } else { $bad.text }
         $problem = if ($bad.date) { "'$($bad.date)' is not a date (rejected idea)" } else { "'$shown' is not a rejected idea in the form status reads" }
-        [ordered]@{ line = $bad.line; problem = $problem; fix = "Write it as ""$script:GddRejectedForm"" (a real date, the idea without a colon, then the owner's words), one per line" }
+        [ordered]@{ line = $bad.line; problem = $problem; fix = "Write it as ""$script:GddRejectedForm"" (a list item with a real date, the idea without a colon, then the owner's words), one per line" }
     })
 }
 
