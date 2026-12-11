@@ -231,10 +231,10 @@ function New-GameCredits {
 }
 
 # The .NET runtime's notices, for a C# export (the export itself ships none): the newest runtime pack in the NuGet cache of
-# the .NET the game targets (its csproj's netN.0: .NET 10 on Godot 4.8, .NET 8 on 4.7).
-function Find-DotnetNotices([string]$ProjectDir) {
+# the .NET the game targets (its csproj's netN.0), else the one its Godot needs (.NET 10 on Godot 4.8, .NET 8 on 4.7).
+function Find-DotnetNotices([string]$ProjectDir, [string]$GodotVersion) {
     $root = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $HOME '.nuget/packages' }
-    $major = '8'
+    $major = (Get-GodotDotnetChannel $GodotVersion).Split('.')[0]
     foreach ($csproj in @(Get-ChildItem -LiteralPath $ProjectDir -File -Filter '*.csproj')) {
         if ((Get-Content -LiteralPath $csproj.FullName -Raw) -match '<TargetFramework>net(?<n>\d+)\.0</TargetFramework>') { $major = $Matches.n; break }
     }
@@ -258,7 +258,7 @@ function Invoke-Credits($Info, [string]$OutputDir) {
         Stop-GodotCi "Could not read the engine's notices (Godot exited with $code$(if ($tail) { ": $tail" })); no credits files were written" 'engine-notices-failed'
     }
     Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
-    $dotnet = if ($Info.IsCSharp) { Find-DotnetNotices $Info.ProjectDir } else { $null }
+    $dotnet = if ($Info.IsCSharp) { Find-DotnetNotices $Info.ProjectDir $Info.GodotVersion } else { $null }
     $projectGodot = Get-Content -LiteralPath (Join-Path $Info.ProjectDir 'project.godot') -Raw
     $name = [regex]::Match($projectGodot, '(?m)^config/name="([^"]*)"').Groups[1].Value
     $result = New-GameCredits -ManifestPath $manifest -OutDir $OutputDir -GameName $(if ($name) { $name } else { 'This game' }) `

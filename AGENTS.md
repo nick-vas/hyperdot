@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repository is a toolkit that lets AI coding agents build, test, export and plan Godot 4.7 games (GDScript or C#),
+This repository is a toolkit that lets AI coding agents build, test, export and plan Godot 4 games (GDScript or C#),
 for any genre. One PowerShell 7 script runs locally on Windows and, packed into a workflow, on GitHub Linux runners.
 
 ## Layout

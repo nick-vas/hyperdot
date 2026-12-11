@@ -110,7 +110,7 @@ exclude_filter="test/*, addons/gut/*, gdunit4_testadapter*/*"
   before that point (a flow or rule never judged) is run once more by `flows` and `juice`, and fails if it crashes again. Any other nonzero exit, and a crash
   after a failed case, still fail.
 - On Linux, if Microsoft's download servers are blocked (as in sandboxed cloud sessions), setup falls back
-  to the distro's `dotnet-sdk-8.0` package.
+  to the distro's `dotnet-sdk-<version>` package (`dotnet-sdk-10.0` for Godot 4.8).
 
 Every program the kit starts (Godot for each runner, `shot`, `clip`, `audio -Mix`, `soak`, `export -Run`, and `dotnet test`
 with the Godot it starts) has `HYPERDOT_RUN=1` in its environment, so a game can tell a kit run from a player's and keep away

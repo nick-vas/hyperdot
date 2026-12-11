@@ -332,6 +332,8 @@ try {
     Assert-True ($net8 -and $net8.Status -eq 'FAIL' -and $net8.Message -match 'targets net8\.0, but Godot\.NET\.Sdk/4\.8\.0 needs net10\.0' -and $net8.Fix -match 'net10\.0') "Godot.NET.Sdk 4.8 on net8.0 fails: $($net8.Message)"
     $multi = Get-SdkFrameworkProblem '<Project Sdk="Godot.NET.Sdk/4.8"><TargetFrameworks>net10.0;net9.0</TargetFrameworks>' 'Game.csproj'
     Assert-True ($multi -and $multi.Message -match 'targets net9\.0,') 'each framework of TargetFrameworks is checked'
+    $android = Get-SdkFrameworkProblem "<Project Sdk=`"Godot.NET.Sdk/4.8.0`"><TargetFramework>net10.0</TargetFramework>`n<TargetFramework Condition=`" '`$(GodotTargetPlatform)' == 'android' `">net9.0</TargetFramework>" 'Game.csproj'
+    Assert-True ($android -and $android.Message -match 'targets net9\.0,') "4.7's Android condition (net9.0) fails on 4.8: $($android.Message)"
     Assert-True ($null -eq (Get-SdkFrameworkProblem '<Project Sdk="Godot.NET.Sdk/4.8.0"><TargetFramework>net10.0</TargetFramework>' 'Game.csproj') -and
         $null -eq (Get-SdkFrameworkProblem '<Project Sdk="Godot.NET.Sdk/4.7.2"><TargetFramework>net8.0</TargetFramework>' 'Game.csproj') -and
         $null -eq (Get-SdkFrameworkProblem '<Project Sdk="Microsoft.NET.Sdk"><TargetFramework>net8.0</TargetFramework>' 'Core.csproj')) 'net10.0 on 4.8, net8.0 on 4.7 and a plain library are quiet'

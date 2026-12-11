@@ -229,7 +229,7 @@
         },
         {
           "label": "C#",
-          "description": ".NET; no Web export in Godot 4.7"
+          "description": ".NET; no Web export in Godot 4 (4.8 too)"
         }
       ],
       "target": "project setup"

@@ -3,6 +3,6 @@
   "owner": { "name": "nick-vas" },
   "description": "Hyperdot as a Claude Code plugin.",
   "plugins": [
-    { "name": "hyperdot", "source": "./", "description": "Skills, a verifier subagent and a test gate for Godot 4.7 games." }
+    { "name": "hyperdot", "source": "./", "description": "Skills, a verifier subagent and a test gate for Godot 4 games." }
   ]
 }

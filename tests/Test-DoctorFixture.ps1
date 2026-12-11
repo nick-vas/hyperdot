@@ -72,11 +72,13 @@ try {
             $saved = $env:GODOT_BIN; $env:GODOT_BIN = $fake
             try { return @(Get-DoctorChecks $Project) } finally { $env:GODOT_BIN = $saved }
         }
-        # The fixture is GDScript and was saved by Godot 4.8 (config/features "4.8"): the kit's 4.8.
-        Assert-True (-not ((Get-GodotBinChecks '4.8.stable.official.6b1d9928d') -match 'GODOT_BIN is Godot')) 'a project saved by 4.8 accepts GODOT_BIN 4.8'
-        Assert-True ([bool]((Get-GodotBinChecks '4.7.2.stable.official.abcdef123') -match '^FAIL GODOT_BIN is Godot 4\.7\.2\.stable\S*, but the project needs 4\.8')) 'a project saved by 4.8 refuses GODOT_BIN 4.7.2'
-        # One still saved by 4.7 keeps 4.7.2, the last 4.7 the kit was verified on, until 4.8 saves it.
-        $saved47 = New-FixtureCopy 'saved47' { param($t) $t -replace 'config/features=PackedStringArray\("4\.8"', 'config/features=PackedStringArray("4.7"' }
+        # The fixture is GDScript and saved by the kit's Godot (config/features moves with it, Update-Versions.ps1).
+        $savedBy = [regex]::Match((Get-Content -LiteralPath (Join-Path $fixture 'project.godot') -Raw), '(?m)^config/features=PackedStringArray\("(?<v>\d+\.\d+)"').Groups['v'].Value
+        Assert-True ($savedBy -and $savedBy -ne '4.7') "the fixture is saved by a Godot after 4.7: '$savedBy'"
+        Assert-True (-not ((Get-GodotBinChecks "$savedBy.stable.official.6b1d9928d") -match 'GODOT_BIN is Godot')) "a project saved by $savedBy accepts GODOT_BIN $savedBy"
+        Assert-True ([bool]((Get-GodotBinChecks '4.7.2.stable.official.abcdef123') -match "^FAIL GODOT_BIN is Godot 4\.7\.2\.stable\S*, but the project needs $([regex]::Escape($savedBy))")) "a project saved by $savedBy refuses GODOT_BIN 4.7.2"
+        # One still saved by 4.7 keeps 4.7.2, the last 4.7 the kit was verified on, until a newer Godot saves it.
+        $saved47 = New-FixtureCopy 'saved47' { param($t) $t.Replace("config/features=PackedStringArray(`"$savedBy`"", 'config/features=PackedStringArray("4.7"') }
         Assert-True (-not ((Get-GodotBinChecks '4.7.2.stable.official.abcdef123' $saved47) -match 'GODOT_BIN is Godot')) 'a project saved by 4.7 accepts GODOT_BIN 4.7.2'
         # A pin of only major.minor (a Godot.NET.Sdk/4.7.0 pin reads as 4.7) is met by Godot 4.7.2.
         Set-Content -LiteralPath $fake -Value "#!/bin/sh`necho '4.7.2.stable.official.abcdef123'`n" -NoNewline
@@ -84,7 +86,7 @@ try {
         $savedBin = $env:GODOT_BIN; $env:GODOT_BIN = $fake
         try { $minor = @((& pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') doctor -Json -GodotVersion 4.7 -Project $fixture 2>$null | Out-String | ConvertFrom-Json).checks | ForEach-Object message) } finally { $env:GODOT_BIN = $savedBin }
         Assert-True (-not ($minor -match 'GODOT_BIN is Godot')) "a pin of only 4.7 accepts GODOT_BIN 4.7.2: $($minor -match 'GODOT_BIN')"
-        Assert-True ([bool]((Get-GodotBinChecks '4.6.1.stable.official.abcdef123') -match '^FAIL GODOT_BIN is Godot 4\.6\.1')) 'a project saved by 4.8 refuses GODOT_BIN 4.6.1'
+        Assert-True ([bool]((Get-GodotBinChecks '4.6.1.stable.official.abcdef123') -match '^FAIL GODOT_BIN is Godot 4\.6\.1')) "a project saved by $savedBy refuses GODOT_BIN 4.6.1"
     }
 } finally {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

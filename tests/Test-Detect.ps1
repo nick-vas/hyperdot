@@ -129,6 +129,19 @@ EndProject
     if (($txt -join ',') -ne 'Notes.TXT') { $failures += "the filter ignores case: *.txt should find Notes.TXT, got '$($txt -join ', ')'" }
     $all = @(Find-ProjectFiles -Root $walk -Filter '*' | ForEach-Object Name)
     if ('Notes.TXT' -notin $all -or 'Bad.cs' -in $all) { $failures += "* should list every kept file and none of the skipped: $($all -join ', ')" }
+
+    # The Godot a project without a Godot.NET.Sdk pin was saved with: the kit's own for its minor, the table's patch for an
+    # older one, a newer minor's first release, and nothing for a minor older than the table (no GUT for it: the default).
+    $kitMinor = ($script:KitGodotVersion -split '\.')[0..1] -join '.'
+    $features = { param($v) "config_version=5`n[application]`nconfig/features=PackedStringArray(`"$v`", `"Forward Plus`")`n" }
+    $oldest = @($script:GodotPatchByMinor.Keys | Sort-Object { [version]$_ })[0]
+    $cases = [ordered]@{ $kitMinor = $script:KitGodotVersion; '4.7' = '4.7.2'; '4.6' = '4.6.3'; '4.4' = '4.4.1'; '4.10' = '4.10'; '4.3' = '' }
+    foreach ($case in $cases.GetEnumerator()) {
+        $got = Get-GodotVersionFromFeatures (& $features $case.Key) $script:KitGodotVersion
+        if ($got -ne $case.Value) { $failures += "config/features `"$($case.Key)`" should give '$($case.Value)', got '$got'" }
+    }
+    if ($oldest -ne '4.4') { $failures += "the table's oldest minor should be 4.4, the oldest the kit has a GUT for: $oldest" }
+    if ((Get-GodotVersionFromFeatures "config_version=5`n" '4.8.0') -ne '') { $failures += 'a project.godot without config/features should give nothing' }
 } finally {
     Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
 }

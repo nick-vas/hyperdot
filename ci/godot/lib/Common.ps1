@@ -847,8 +847,6 @@ function Get-GitRoot([string]$Dir) {
     return $git.Lines[0]
 }
 
-# Godot's release tags drop a .0 patch and write prereleases as rc1, not rc.1: Godot.NET.Sdk 4.6.0 is
-# tag 4.6-stable and 4.7.0-rc.1 is 4.7-rc1.
 # The .NET a Godot's C# needs (GodotSharp/Api/*/GodotPlugins.runtimeconfig.json): 10.0 from Godot 4.8 (its upgrade guide:
 # "The new minimum required .NET version is 10.0"), 8.0 before.
 function Get-GodotDotnetChannel([string]$GodotVersion) {
@@ -856,6 +854,8 @@ function Get-GodotDotnetChannel([string]$GodotVersion) {
     return '8.0'
 }
 
+# Godot's release tags drop a .0 patch and write prereleases as rc1, not rc.1: Godot.NET.Sdk 4.6.0 is
+# tag 4.6-stable and 4.7.0-rc.1 is 4.7-rc1.
 function ConvertTo-GodotVersion([string]$Version) {
     $v = $Version -replace '-(rc|beta|dev|alpha)\.(\d)', '-$1$2'
     return $v -replace '^(\d+\.\d+)\.0(?=-|$)', '$1'

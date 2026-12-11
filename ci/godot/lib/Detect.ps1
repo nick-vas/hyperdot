@@ -49,7 +49,7 @@ function Get-GodotVersionFromProject([string]$ProjectDir) {
 
 # The .NET versions a C# project needs installed, as major.minor channels (10.0), lowest first: the one its Godot asks for
 # (Godot 4.8 needs .NET 10, 4.7 and older .NET 8) and every netN.0 a csproj of the project or its solution targets (a test
-# project on net8.0 needs the .NET 8 runtime; an Android build on net9.0 the .NET 9 SDK).
+# project on net8.0 gets the .NET 8 SDK, though DOTNET_ROLL_FORWARD=Major would also run it on 10; an Android build on net9.0 the .NET 9 SDK).
 function Get-DotnetChannels([string]$ProjectDir, [string]$Solution, [string]$GodotVersion) {
     $majors = [System.Collections.Generic.SortedSet[int]]::new()
     [void]$majors.Add([int](Get-GodotDotnetChannel $GodotVersion).Split('.')[0])
@@ -68,17 +68,20 @@ function Get-DotnetChannels([string]$ProjectDir, [string]$Solution, [string]$God
 }
 # The Godot a project without a Godot.NET.Sdk pin was last saved with: the major.minor in config/features of project.godot
 # ("4.7"), which the editor rewrites when a newer Godot saves the project. The kit's default when it is the same minor,
-# else the newest patch the kit was verified on for that minor, else that minor's first release. So a GDScript game made
-# on 4.7 keeps 4.7.2 when the kit moves to 4.8, until the game is opened and saved in 4.8. '' when there is none.
+# else the newest patch of that minor in the table, else, for a minor newer than the kit's, that minor's first release.
+# So a GDScript game made on 4.7 keeps 4.7.2 when the kit moves to 4.8, until the game is opened and saved in 4.8. ''
+# when there is none, or for a minor older than the table (the kit has no GUT for it): the caller's default then.
 # Both are moved by ci/godot/tools/Update-Versions.ps1: a new minor adds the old version to the table.
 $script:KitGodotVersion = '4.8.0'
-$script:GodotPatchByMinor = @{ '4.7' = '4.7.2' }
+$script:GodotPatchByMinor = @{ '4.7' = '4.7.2'; '4.6' = '4.6.3'; '4.5' = '4.5.2'; '4.4' = '4.4.1' }
 function Get-GodotVersionFromFeatures([string]$ProjectGodot, [string]$Default) {
     if ($ProjectGodot -notmatch '(?m)^config/features=PackedStringArray\((?<list>[^)]*)\)') { return '' }
     $minor = [regex]::Match($Matches.list, '"(?<v>\d+\.\d+)"').Groups['v'].Value
     if (-not $minor) { return '' }
     if ($Default -match ('^' + [regex]::Escape($minor) + '(\.|$)')) { return $Default }
     if ($script:GodotPatchByMinor.ContainsKey($minor)) { return $script:GodotPatchByMinor[$minor] }
+    $oldest = @($script:GodotPatchByMinor.Keys | ForEach-Object { [version]$_ } | Sort-Object)[0]
+    if ([version]$minor -lt $oldest) { return '' }
     return $minor
 }
 

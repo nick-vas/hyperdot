@@ -191,7 +191,7 @@ if (-not $wantVersion) {
         if ($m.Success) { $wantVersion = ConvertTo-VersionKey $m.Groups[1].Value; break }
     }
 }
-# The kit decides the version itself: from Godot.NET.Sdk in a .csproj, else its own default; project.godot's feature tag is not used.
+# The kit decides the version itself (detect): Godot.NET.Sdk in a .csproj, else GODOT_VERSION, else the minor in project.godot's config/features, else its own default.
 if (-not $wantVersion) { Stop-Setup 'Could not tell which Godot version the kit will use for this game (`detect` gave none).' }
 $flavor = if ($isCSharp) { 'mono' } else { 'standard' }
 Write-Info "The game needs Godot $wantVersion ($flavor build, stable)"

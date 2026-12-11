@@ -224,20 +224,22 @@ function Get-SdkPinProblem([string]$Csproj, [string]$GodotVersion, [string]$Name
 
 # A target framework below the .NET the csproj's Godot.NET.Sdk needs (net10.0 from 4.8): restore stops with NU1202
 # ("Package GodotSharp 4.8.0 is not compatible with net8.0"), measured on 4.8.0. An upgrade that moves only the Sdk pin
-# leaves exactly this. Conditioned frameworks (Android's) are lib/Platforms.ps1's.
+# leaves exactly this, and so does a 4.7 game's Android condition (net9.0, for 4.7's prebuilt template) on 4.8: every
+# Android build sets GodotTargetPlatform=android, Gradle or not.
 function Get-SdkFrameworkProblem([string]$Csproj, [string]$Name) {
     $pin = [regex]::Match($Csproj, 'Sdk="Godot\.NET\.Sdk/(?<v>\d+\.\d+(\.\d+)?)')
     if (-not $pin.Success) { return $null }
     $needed = [int](Get-GodotDotnetChannel $pin.Groups['v'].Value).Split('.')[0]
-    $low = @(foreach ($m in [regex]::Matches($Csproj, '<TargetFrameworks?>(?<f>[^<]+)</TargetFrameworks?>')) {
+    $low = @(foreach ($m in [regex]::Matches($Csproj, '<TargetFrameworks?(\s[^>]*)?>(?<f>[^<]+)</TargetFrameworks?>')) {
         foreach ($framework in $m.Groups['f'].Value.Split(';')) {
             $tfm = [regex]::Match($framework.Trim(), '^net(?<n>\d+)\.0$')
             if ($tfm.Success -and [int]$tfm.Groups['n'].Value -lt $needed) { $framework.Trim() }
         }
     })
+    $low = @($low | Select-Object -Unique)
     if ($low.Count -eq 0) { return $null }
     return [pscustomobject]@{ Status = 'FAIL'; Message = "$Name targets $($low -join ', '), but Godot.NET.Sdk/$($pin.Groups['v'].Value) needs net$needed.0 or later: restore stops with NU1202"
-        Fix = "Set <TargetFramework> to net$needed.0 in $Name and install the .NET $needed SDK" }
+        Fix = "Set each <TargetFramework> (an Android condition too) to net$needed.0 in $Name and install the .NET $needed SDK" }
 }
 
 # Workflow files that pin another Godot minor than the project, and disabled ones (a name ending .disabled).
