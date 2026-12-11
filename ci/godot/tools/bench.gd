@@ -416,7 +416,7 @@ func _drawn_2d(item: CanvasItem) -> bool:
 	var local: Variant = _rect_2d(item)
 	if local == null:
 		return false
-	var viewport := item.get_viewport()
+	var viewport := _drawing_viewport(item)
 	if not _viewport_shown(viewport) or (item.visibility_layer & viewport.canvas_cull_mask) == 0:
 		return false
 	var alpha := item.self_modulate.a
@@ -446,8 +446,9 @@ func _drawn_2d(item: CanvasItem) -> bool:
 # with the camera's offset, zoom, rotation, limits (a room smaller than the view is centred), drag margins and smoothing.
 # A smoothed copy moves itself each frame, as the camera does: a setting is copied only when it changed (setting zoom,
 # offset or a limit scrolls the camera, which would take an extra smoothing step), and its scroll is forced only when it
-# starts following a camera, after align() puts its drag and smoothing where the camera is. Without smoothing the scroll
-# is forced every frame, as a moved camera would otherwise scroll only after the count.
+# starts following a camera, after align() puts its drag and smoothing where the camera is. Without position smoothing
+# the scroll is forced every frame: Godot scrolls such a camera as soon as it moves, and the copy would otherwise scroll
+# only after the count.
 func _sync_window_camera() -> void:
 	if not _headless():
 		return
@@ -475,14 +476,28 @@ func _sync_window_camera() -> void:
 		_window_camera.align()
 		_window_camera.reset_smoothing()
 		_window_camera.force_update_scroll()
-	elif not camera.position_smoothing_enabled and not camera.rotation_smoothing_enabled:
+	elif not camera.position_smoothing_enabled:
 		_window_camera.force_update_scroll()
 
 
-# The transform from a 2D node's canvas to the screen, as the renderer places it: the viewport's canvas transform, or
-# that of the nearest CanvasLayer between the node and its viewport. A layer that follows a viewport (its custom_viewport,
-# else the node's) comes after that viewport's transform, and its follow_viewport_scale (parallax) scales about that
-# viewport's centre, not about the canvas origin as CanvasLayer.get_final_transform() has it.
+# The viewport a 2D node is drawn in: the custom_viewport of the nearest CanvasLayer above it when it has one, else the
+# node's own.
+func _drawing_viewport(item: CanvasItem) -> Viewport:
+	var node := item.get_parent()
+	while node != null and not node is Viewport:
+		if node is CanvasLayer:
+			var layer := node as CanvasLayer
+			if layer.custom_viewport is Viewport:
+				return layer.custom_viewport as Viewport
+			break
+		node = node.get_parent()
+	return item.get_viewport()
+
+
+# The transform from a 2D node's canvas to the screen of the viewport it is drawn in (_drawing_viewport), as the renderer
+# places it: the viewport's canvas transform, or that of the nearest CanvasLayer between the node and its viewport. A
+# layer that follows the viewport comes after the viewport's transform, and its follow_viewport_scale (parallax) scales
+# about the viewport's centre, not about the canvas origin as CanvasLayer.get_final_transform() has it.
 func _canvas_transform(item: CanvasItem, viewport: Viewport) -> Transform2D:
 	var node := item.get_parent()
 	while node != null and not node is Viewport:
@@ -490,12 +505,9 @@ func _canvas_transform(item: CanvasItem, viewport: Viewport) -> Transform2D:
 			var layer := node as CanvasLayer
 			if not layer.follow_viewport_enabled:
 				return layer.transform
-			var followed := viewport
-			if layer.custom_viewport is Viewport:
-				followed = layer.custom_viewport as Viewport
-			var follow := _viewport_canvas(followed) * layer.transform
+			var follow := _viewport_canvas(viewport) * layer.transform
 			if layer.follow_viewport_scale != 1.0:
-				var centre := _screen(followed).get_center()
+				var centre := _screen(viewport).get_center()
 				var scale := Transform2D.IDENTITY.scaled(Vector2.ONE * layer.follow_viewport_scale)
 				follow = Transform2D(0.0, centre) * scale * Transform2D(0.0, -centre) * follow
 			return follow

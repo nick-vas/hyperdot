@@ -15,8 +15,9 @@
 # - --parallax: the camera is at (1000, 1000) and every card is on a layer that follows it at half scale, which the
 #   renderer scales about the window's centre, so the window shows 680 to 1320 across: cards at 700 and 1300 are drawn,
 #   at 650 and 1400 are not (and none would be scaled about the origin, nor unscaled): 2 of 4.
-# - --teleport: the camera and a card under it jump between x 0 and 3000 every frame, without smoothing: the card is
-#   always drawn (the view must be where the camera is this frame, not the last): 1 of 1.
+# - --teleport: the camera and a card under it jump between x 0 and 3000 every frame, without position smoothing (with
+#   rotation smoothing, which does not delay a move): the card is always drawn (the view must be where the camera is
+#   this frame, not the last): 1 of 1.
 # - --minimap: a HUD layer holds a SubViewportContainer whose SubViewport has its own camera at (1000, 1000) and a card
 #   there: drawn, placed by the SubViewport's camera, not the layer's: 1 of 1.
 extends Node2D
@@ -32,6 +33,7 @@ func _ready() -> void:
 		_jumper = Node2D.new()
 		add_child(_jumper)
 		_jumper.add_child(camera)
+		camera.rotation_smoothing_enabled = true
 		_card(_jumper, Vector2(-5, -5))
 	else:
 		add_child(camera)
