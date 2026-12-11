@@ -97,14 +97,18 @@ function Expand-Zip([string]$Archive, [string]$Destination) {
     [System.IO.Compression.ZipFile]::ExtractToDirectory($Archive, $Destination, $true)
 }
 
-function Test-DotnetSdk([string]$Channel) {
+# OrNewer: a channel only for building (a csproj's newer netN.0, Get-DotnetChannels), which any newer SDK serves.
+function Test-DotnetSdk([string]$Channel, [switch]$OrNewer) {
     if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) { return $false }
-    $major = $Channel.Split('.')[0]
-    return [bool](& dotnet --list-sdks 2>$null | Where-Object { $_ -match "^$major\." })
+    $major = [int]$Channel.Split('.')[0]
+    foreach ($line in @(& dotnet --list-sdks 2>$null)) {
+        if ("$line" -match '^(?<m>\d+)\.' -and ([int]$Matches.m -eq $major -or ($OrNewer -and [int]$Matches.m -gt $major))) { return $true }
+    }
+    return $false
 }
 
-function Install-DotnetSdk([string]$Channel) {
-    if (Test-DotnetSdk $Channel) { return }
+function Install-DotnetSdk([string]$Channel, [switch]$OrNewer) {
+    if (Test-DotnetSdk $Channel -OrNewer:$OrNewer) { return }
     if ($IsWindows) {
         Stop-GodotCi ".NET $Channel SDK not found. Install it with: winget install Microsoft.DotNet.SDK.$($Channel.Split('.')[0])"
     }
@@ -215,12 +219,13 @@ function Get-MissingExportTemplates($Preset, [string]$TemplatesDir) {
 }
 
 function Install-GodotTools {
-    # DotnetChannels: every .NET the project needs (Get-DotnetChannels); by default the one its Godot asks for.
+    # DotnetChannels: the .NET SDKs the project needs (Get-DotnetChannels): its Godot's, then a csproj's newer one for
+    # building only, which a newer SDK serves; by default the one its Godot asks for.
     param([string]$Version, [string]$Release = 'stable', [switch]$Templates, [bool]$Mono = $true, [string[]]$DotnetChannels = @())
 
     if ($Mono) {
         if ($DotnetChannels.Count -eq 0) { $DotnetChannels = @(Get-GodotDotnetChannel $Version) }
-        foreach ($channel in $DotnetChannels) { Install-DotnetSdk $channel }
+        for ($i = 0; $i -lt $DotnetChannels.Count; $i++) { Install-DotnetSdk $DotnetChannels[$i] -OrNewer:($i -gt 0) }
     }
     $paths = Get-GodotPaths $Version $Release $Mono
 

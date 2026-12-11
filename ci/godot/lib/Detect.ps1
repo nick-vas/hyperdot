@@ -47,13 +47,16 @@ function Get-GodotVersionFromProject([string]$ProjectDir) {
     return ''
 }
 
-# The .NET SDK a C# project needs installed, as a one-item list of its major.minor channel (10.0): the newest of the one its
-# Godot asks for (Godot 4.8 needs .NET 10, 4.7 and older .NET 8) and every netN.0 its csprojs target, Android conditions
-# included (an Android build on net9.0 needs the .NET 9 SDK). One SDK builds every older target, and the kit's
-# DOTNET_ROLL_FORWARD=Major runs a net8.0 test project on the newer runtime, so a 4.8 game's net8.0 tests need no .NET 8.
-# The csprojs read are the project folder's own and those the solution lists: no walk, as every command reads this.
+# The .NET SDKs a C# project needs installed, as major.minor channels (10.0). First the one its Godot was built for (Godot
+# 4.8 .NET 10, 4.7 and older .NET 8): its runtime keeps Godot off a newer .NET under DOTNET_ROLL_FORWARD=Major (#264).
+# Then the newest netN.0 its csprojs target when it is newer, Android conditions included (an Android build on net9.0
+# needs the .NET 9 SDK): one SDK builds every older target, and the roll-forward runs a net8.0 test project on a newer
+# runtime, so a 4.8 game's net8.0 tests need no .NET 8. That second channel is for building only: a newer SDK serves it
+# (Test-DotnetSdk -OrNewer). The csprojs read are the project folder's own and those the solution lists: no walk, as
+# every command reads this.
 function Get-DotnetChannels([string]$ProjectDir, [string]$Solution, [string]$GodotVersion) {
-    $newest = [int](Get-GodotDotnetChannel $GodotVersion).Split('.')[0]
+    $godot = [int](Get-GodotDotnetChannel $GodotVersion).Split('.')[0]
+    $newest = $godot
     $csprojs = [System.Collections.Generic.List[string]]::new()
     foreach ($file in @(Get-ChildItem -LiteralPath $ProjectDir -File -Filter '*.csproj')) { $csprojs.Add($file.FullName) }
     if ($Solution -and $Solution -like '*.csproj') { $csprojs.Add($Solution) }
@@ -68,7 +71,7 @@ function Get-DotnetChannels([string]$ProjectDir, [string]$Solution, [string]$God
     foreach ($csproj in @($csprojs | Select-Object -Unique)) {
         foreach ($major in @(Get-CsprojDotnetMajors (Get-Content -LiteralPath $csproj -Raw))) { if ($major -gt $newest) { $newest = $major } }
     }
-    return @("$newest.0")
+    return @(@("$godot.0") + @(if ($newest -gt $godot) { "$newest.0" }))
 }
 # The Godot a project without a Godot.NET.Sdk pin was last saved with: the major.minor in config/features of project.godot
 # ("4.7"), which the editor rewrites when a newer Godot saves the project. The kit's default when it is the same minor,

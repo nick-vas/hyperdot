@@ -855,9 +855,11 @@ function Get-GodotDotnetChannel([string]$GodotVersion) {
 }
 
 # The .NET majors a csproj targets: every netN.0 in <TargetFramework> and <TargetFrameworks>, an Android or other condition
-# included (-Unconditioned: only those without one), commented-out ones left out. Sorted, unique; empty when none.
+# included (-Unconditioned: only those without one on the element or its PropertyGroup), commented-out ones left out.
+# Sorted, unique; empty when none.
 function Get-CsprojDotnetMajors([string]$Csproj, [switch]$Unconditioned) {
     $text = [regex]::Replace($Csproj, '(?s)<!--.*?-->', '')
+    if ($Unconditioned) { $text = [regex]::Replace($text, '(?s)<PropertyGroup\s[^>]*\bCondition\s*=[^>]*>.*?</PropertyGroup>', '') }
     $majors = foreach ($m in [regex]::Matches($text, '<TargetFrameworks?(?<attrs>\s[^>]*)?>(?<f>[^<]+)</TargetFrameworks?>')) {
         if ($Unconditioned -and $m.Groups['attrs'].Value -match '\bCondition\s*=') { continue }
         foreach ($framework in $m.Groups['f'].Value.Split(';')) {

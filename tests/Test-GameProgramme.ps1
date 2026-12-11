@@ -42,7 +42,7 @@ foreach ($name in 'Write-BenchLog', 'Test-BenchmarkTerm', 'Remove-CertaintyLine'
 }
 . (Join-Path $root 'benchmark/GameProgramme.ps1')
 
-if (-not $env:GODOT_BIN -or -not (Test-Path -LiteralPath $env:GODOT_BIN -PathType Leaf)) { throw 'Set GODOT_BIN to Godot 4.7 (hyperdot.ps1 setup does): the grading runs the kit''s tests' }
+if (-not $env:GODOT_BIN -or -not (Test-Path -LiteralPath $env:GODOT_BIN -PathType Leaf)) { throw 'Set GODOT_BIN to a .NET (mono) Godot (hyperdot.ps1 setup does): the grading runs the kit''s tests, each game on its own Godot' }
 $spec = Read-JsonFile $SpecPath
 if (-not $spec.Contains('programme')) { throw "$SpecPath is not a staged programme" }
 

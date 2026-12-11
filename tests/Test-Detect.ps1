@@ -154,13 +154,13 @@ EndProject
     Set-Content -LiteralPath (Join-Path $net 'src/Example.Core/Example.Core.csproj') '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>'
     $listed = (Get-Content -LiteralPath $sln -Raw) -match 'src[\\/]Example\.Core[\\/]Example\.Core\.csproj'
     $channels = @(Get-DotnetChannels (Join-Path $net 'game') $sln '4.8')
-    if ($listed -and ($channels -join ',') -ne '11.0') { $failures += "a project the solution lists on net11.0 makes it .NET 11: $($channels -join ',')" }
+    if ($listed -and ($channels -join ',') -ne '10.0,11.0') { $failures += "a project the solution lists on net11.0 adds .NET 11 to Godot's .NET 10: $($channels -join ',')" }
     if (-not $listed) { $failures += 'the example solution no longer lists src/Example.Core/Example.Core.csproj; update this test' }
     Set-Content -LiteralPath (Join-Path $net 'unlisted.csproj') '<Project><PropertyGroup><TargetFramework>net12.0</TargetFramework></PropertyGroup></Project>'
     Set-Content -LiteralPath $gameCsproj "<Project Sdk=`"Godot.NET.Sdk/4.7.2`"><PropertyGroup><TargetFramework>net8.0</TargetFramework><TargetFramework Condition=`" '`$(GodotTargetPlatform)' == 'android' `">net9.0</TargetFramework><!-- <TargetFramework>net13.0</TargetFramework> --></PropertyGroup></Project>"
     Remove-Item -LiteralPath (Join-Path $net 'src') -Recurse
     $channels = @(Get-DotnetChannels (Join-Path $net 'game') $sln '4.7.2')
-    if (($channels -join ',') -ne '9.0') { $failures += "a 4.7 game with a net9.0 Android condition needs .NET 9, and neither a csproj the solution does not list nor a comment counts: $($channels -join ',')" }
+    if (($channels -join ',') -ne '8.0,9.0') { $failures += "a 4.7 game with a net9.0 Android condition needs .NET 8 for Godot and 9 to build, and neither a csproj the solution does not list nor a comment counts: $($channels -join ',')" }
 } finally {
     Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
 }
