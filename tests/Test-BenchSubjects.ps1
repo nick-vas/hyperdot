@@ -3,7 +3,7 @@
 # subjects_2d.tscn (2D). Each scene has members of a group in view and others that are there but not drawn (behind the
 # camera, hidden, see-through, shadow-only, beyond their visibility range, on a layer the camera leaves out, off screen,
 # under a parent faded to nothing, a holder whose only part is hidden, a light or notifier, a body's collision shape, a
-# sprite without a texture, outside a clip_contents Control): only the members in view count. A monitor the game
+# sprite without a texture, outside a clip_contents Control, beyond a zoomed Camera2D's view): only the members in view count. A monitor the game
 # registers counts too, and one it never registered, or a group with no member, is named. A run that does not meet -Expect
 # fails with bench-subject-missing before any limit; -Expect <group>=sweep takes each -Sweep run's value exactly, so a game
 # that ignores the swept flag fails; -Resolution sets the headless window's size; malformed -Expect
@@ -48,6 +48,10 @@ try {
         $d = Invoke-SubjectBench 'res://subjects_2d.tscn' @('-Expect', 'card=3') -Window:$window
         $card = if ($d -and $d.ok) { Get-Subject $d 'card' } else { $null }
         Assert-True ($card -and $card.count.max -eq 3 -and $card.members.max -eq 11) "${how}: only what is drawn on screen counts: $(Show-Doc $d)"
+        # Through a zoomed Camera2D far from the origin: 3 of 5, headless too.
+        $d = Invoke-SubjectBench 'res://subjects_camera_2d.tscn' @('-Expect', 'card=3') -Window:$window
+        $card = if ($d -and $d.ok) { Get-Subject $d 'card' } else { $null }
+        Assert-True ($card -and $card.count.max -eq 3 -and $card.members.max -eq 5) "${how}: a Camera2D's view is counted where the player's window has it: $(Show-Doc $d)"
     }
 
     # Headless, -Resolution is the window: 100 px wide leaves out the card on the CanvasLayer at x=100.

@@ -13,7 +13,7 @@
 # to: a benchmark that says a hair system costs nothing has measured nothing if only 2 of 16 characters wore it. A subject
 # is a node group, counted as the members drawn, or "monitor:<name>", a Performance monitor the game registers (its own
 # count, which knows its own LOD). Counting samples about 10 times a second; unless V-Sync or a frame cap paces the run,
-# the time it takes is left out of the next frame's time (--bench-size=WxH is the window's size for a headless run).
+# the time it takes is left out of the next frame's time (--bench-size=WxH is -Resolution, for a headless run).
 extends SceneTree
 
 const MAX_HITCHES := 50
@@ -86,7 +86,8 @@ func _initialize() -> void:
 	var last := start
 	var last_count := start - SUBJECT_INTERVAL_USEC
 	var count_ms := PackedFloat64Array()
-	var paced := Engine.max_fps > 0 or (not _headless() and DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED)
+	var vsync := DisplayServer.window_get_vsync_mode()
+	var paced := Engine.max_fps > 0 or (not _headless() and (vsync == DisplayServer.VSYNC_ENABLED or vsync == DisplayServer.VSYNC_ADAPTIVE))
 	while last - start < seconds * 1000000.0:
 		await process_frame
 		var now := Time.get_ticks_usec()
@@ -310,7 +311,9 @@ func _has_content_3d(part: GeometryInstance3D) -> bool:
 	if part is Sprite3D:
 		return (part as Sprite3D).texture != null
 	if part is AnimatedSprite3D:
-		return (part as AnimatedSprite3D).sprite_frames != null
+		var frames := (part as AnimatedSprite3D).sprite_frames
+		var animation := (part as AnimatedSprite3D).animation
+		return frames != null and frames.has_animation(animation) and frames.get_frame_count(animation) > 0
 	if part is Label3D:
 		return (part as Label3D).text != ""
 	if part is GPUParticles3D:
@@ -328,12 +331,14 @@ func _viewport_shown(viewport: Viewport) -> bool:
 
 
 # The camera's frustum. A headless run has a 64x64 window whatever the project says (and ignores a new size), so the
-# root camera's frustum is built at the size the player's window has: -Resolution, else the project's viewport size.
-# h_offset and v_offset are in get_camera_transform().
+# root camera's frustum is built at the size the player's window shows (_window_size). A frustum camera's is built here
+# in a window too: get_frustum() leaves out its keep_aspect, which the renderer applies. h_offset and v_offset are in
+# get_camera_transform().
 func _frustum(camera: Camera3D) -> Array[Plane]:
-	if not _headless() or camera.get_viewport() != root:
+	var headless_root := _headless() and camera.get_viewport() == root
+	if not headless_root and camera.projection != Camera3D.PROJECTION_FRUSTUM:
 		return camera.get_frustum()
-	var size := _window_size()
+	var size := _window_size() if headless_root else camera.get_viewport().get_visible_rect().size
 	var aspect := size.x / size.y
 	var flip := camera.keep_aspect == Camera3D.KEEP_WIDTH
 	var view: Projection
@@ -361,14 +366,17 @@ func _headless() -> bool:
 	return DisplayServer.get_name() == "headless"
 
 
-# -Resolution (passed as --bench-size), else the project's viewport size.
+# What the player's window shows, for a headless run: with a stretch mode, the project's viewport size (what the window
+# shows whatever its pixels; an "expand" aspect that shows more is left out); without one, -Resolution (passed as
+# --bench-size), else the project's viewport size.
 func _window_size() -> Vector2:
-	var given := str(_options.get("size", ""))
-	if given.contains("x"):
-		return Vector2(float(given.get_slice("x", 0)), float(given.get_slice("x", 1)))
-	return Vector2(
+	var base := Vector2(
 		float(ProjectSettings.get_setting("display/window/size/viewport_width", 1152)),
 		float(ProjectSettings.get_setting("display/window/size/viewport_height", 648)))
+	var given := str(_options.get("size", ""))
+	if str(ProjectSettings.get_setting("display/window/stretch/mode", "disabled")) != "disabled" or not given.contains("x"):
+		return base
+	return Vector2(float(given.get_slice("x", 0)), float(given.get_slice("x", 1)))
 
 
 # A box is outside the frustum when all its corners lie beyond one of the planes (their normals point out of it).
@@ -402,17 +410,39 @@ func _drawn_2d(item: CanvasItem) -> bool:
 		node = node.get_parent()
 	if alpha <= 0.0:
 		return false
-	var on_screen: Rect2 = item.get_global_transform_with_canvas() * (local as Rect2)
-	var visible_area := _screen(viewport)
+	# Headless, a Camera2D centres its view on the 64x64 window: the area it shows is worked out in world coordinates
+	# instead, centred where the camera looks and as large as the player's window at the camera's zoom (its rotation and
+	# limits are left out). Nodes on a CanvasLayer that does not follow the viewport are placed on the screen as usual.
+	var camera_2d := root.get_camera_2d() if _headless() and viewport == root and _follows_camera(item) else null
+	var on_screen: Rect2
+	var visible_area: Rect2
+	if camera_2d != null:
+		var seen := _window_size() / camera_2d.zoom
+		visible_area = Rect2(camera_2d.get_screen_center_position() - seen / 2.0, seen)
+		on_screen = item.get_global_transform() * (local as Rect2)
+	else:
+		visible_area = _screen(viewport)
+		on_screen = item.get_global_transform_with_canvas() * (local as Rect2)
 	node = item.get_parent()
 	while node is CanvasItem:
 		if node is Control and (node as Control).clip_contents:
 			var clip := node as Control
-			visible_area = visible_area.intersection(clip.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, clip.size))
+			var clip_transform := clip.get_global_transform() if camera_2d != null else clip.get_global_transform_with_canvas()
+			visible_area = visible_area.intersection(clip_transform * Rect2(Vector2.ZERO, clip.size))
 		node = node.get_parent()
 	if on_screen.has_area():
 		return on_screen.intersects(visible_area)
 	return visible_area.has_point(on_screen.position)
+
+
+# Whether a 2D node moves with the viewport's camera: it is on no CanvasLayer, or on one that follows the viewport.
+func _follows_camera(item: CanvasItem) -> bool:
+	var node := item.get_parent()
+	while node != null:
+		if node is CanvasLayer:
+			return (node as CanvasLayer).follow_viewport_enabled
+		node = node.get_parent()
+	return true
 
 
 # What a 2D node draws, in its own coordinates, or null when it draws nothing. A zero-size rectangle is a point: its
@@ -424,7 +454,10 @@ func _rect_2d(item: CanvasItem) -> Variant:
 			return null
 		if item is Label and (item as Label).text == "":
 			return null
-		var plain := item.get_class() == "Control" or (item is Container and not item is PanelContainer)
+		if (item is TextureButton and (item as TextureButton).texture_normal == null) or (item is NinePatchRect and (item as NinePatchRect).texture == null):
+			return null
+		var paints := item is PanelContainer or item is TabContainer or item.get_class() == "FoldableContainer"
+		var plain := item.get_class() == "Control" or (item is Container and not paints)
 		if plain and not item.has_method("_draw"):
 			return null
 		return Rect2(Vector2.ZERO, control.size)
@@ -448,10 +481,13 @@ func _rect_2d(item: CanvasItem) -> Variant:
 	if item is TileMapLayer:
 		var layer := item as TileMapLayer
 		var used := layer.get_used_rect()
-		if layer.tile_set == null or not used.has_area():
+		if not layer.enabled or layer.tile_set == null or not used.has_area():
 			return null
-		var half := Vector2(layer.tile_set.tile_size) / 2.0
-		return _bounds(PackedVector2Array([layer.map_to_local(used.position), layer.map_to_local(used.end - Vector2i.ONE)]), Vector2.ZERO, half.length())
+		# All four corner cells: in an isometric layout the top-left and bottom-right ones line up vertically.
+		var last := used.end - Vector2i.ONE
+		var corners := PackedVector2Array([layer.map_to_local(used.position), layer.map_to_local(last),
+			layer.map_to_local(Vector2i(last.x, used.position.y)), layer.map_to_local(Vector2i(used.position.x, last.y))])
+		return _bounds(corners, Vector2.ZERO, (Vector2(layer.tile_set.tile_size) / 2.0).length())
 	if item is MeshInstance2D:
 		var mesh := (item as MeshInstance2D).mesh
 		return _flat(mesh.get_aabb()) if mesh != null else null

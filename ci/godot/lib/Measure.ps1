@@ -141,7 +141,7 @@ function ConvertFrom-BenchExpect([string[]]$Expect, $Sweep) {
         if ($percent -le 0 -or $percent -gt 100) { Stop-GodotCi "-Expect '$entry': the share of samples must be above 0 and at most 100, not $percent" 'invalid-arguments' }
         if ($countText -eq 'sweep') {
             if (-not $Sweep) { Stop-GodotCi "-Expect '$entry' takes its count from -Sweep, and there is no -Sweep" 'invalid-arguments' }
-            $bad = @($Sweep.Values | Where-Object { $_ -notmatch '^\d+$' })
+            $bad = @($Sweep.Values | Where-Object { $_ -notmatch '^\d{1,9}$' })
             if ($bad.Count -gt 0) { Stop-GodotCi "-Expect '$entry' takes its count from -Sweep $($Sweep.Name), whose values must be whole numbers, not $($bad -join ', ')" 'invalid-arguments' }
             $count = 'sweep'
         } else {
@@ -174,7 +174,7 @@ function Complete-BenchSubjects([object[]]$Subjects, [object[]]$Expect) {
         $met = if ($subject['samples'] -gt 0) { 100.0 * $subject['met'] / $subject['samples'] } else { 0.0 }
         $subject['requiredPercent'] = $required
         $subject['metPercent'] = [math]::Round($met, 1)
-        $subject['ok'] = $subject['samples'] -gt 0 -and $met -ge $required
+        $subject['ok'] = $subject['samples'] -gt 0 -and $met -ge $required -and ($subject['kind'] -ne 'monitor' -or $subject['registered'])
         $subject
     }
 }

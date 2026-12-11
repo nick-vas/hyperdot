@@ -343,15 +343,19 @@ emitting particles, CSG; in 2D a sprite with a texture, polygon, line, tiles, me
 paints, or a node whose script has `_draw`; lights, decals, notifiers, bodies, areas, shapes and markers do not) and is
 visible in the tree, in a viewport that is shown, in the camera's view and cull mask, not fully transparent, not
 shadow-only and within its visibility range (3D), or on screen, inside every `clip_contents` Control above it and not
-faded to nothing (2D); occlusion culling, the engine's mesh LOD and `visibility_parent` are not seen; headless, the
-screen is `-Resolution`, else the project's viewport size; `monitor`: the value of a Performance monitor the game
+faded to nothing (2D); occlusion culling, the engine's mesh LOD and `visibility_parent` are not seen. Headless, the
+window is 64x64, so the screen is taken to be the project's viewport size (`-Resolution` instead when the project has
+no stretch mode) and a Camera2D's view is centred where it looks at its zoom (its rotation and limits left out); what
+depends on the real window's size, such as anchored Controls, can still differ: count with a window for the exact
+answer; `monitor`: the value of a Performance monitor the game
 registered), `expected` (the count), `exact` (`true` for `=sweep`: the count must be met exactly), `samples`, `met`
 (samples that reached the count), `count` (`min`, `avg`, `max`), `members` (`min`, `max`: nodes in the group, for
 `group`) or `registered` (`false` when the game never registered the monitor while it was counted, for `monitor`),
 `requiredPercent` (95 unless given), `metPercent` and `ok`. `subjectSampling`: `samples`, `intervalMs` (100: subjects are
 counted about 10 times a second during the measured run), `costMs` (`avg`, `max`: the time one count took) and
-`costExcluded` (`true` when that time is left out of the next frame's time: headless or `-Uncapped` without a frame cap;
-under V-Sync or a cap the wait for the next frame absorbs it). The same object is written to
+`costExcluded` (`true` when that time is left out of the next frame's time: when no frame cap is set and V-Sync is off,
+mailbox or cannot be set, as on Xvfb, or the run is headless; under V-Sync or a cap the wait for the next frame absorbs
+it, unless a count pushes a frame past it, which `costMs` shows). The same object is written to
 `bench-results/bench.json`, and a row is appended to `bench-results/bench.csv` (not when a subject was not met).
 
 **sweep** (`bench -Sweep <name>=<v1,v2,...>`, in place of `bench`): `name`, `values[]`, `rounds` (`-Rounds`, 1 by default), `budgetMs`, `maxDrawCalls`,
