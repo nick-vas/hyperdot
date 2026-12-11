@@ -332,6 +332,9 @@ function Add-AgentFiles($Info, [string]$SuiteScript, [bool]$Copy, [string]$Plugi
     if (Test-Path -LiteralPath $agents) { Write-InitStep skipped 'AGENTS.md exists' }
     else {
         $text = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '../templates/AGENTS.md') -Raw).Replace('{{SUITE}}', $suitePath)
+        # The template names the kit's Godot; a game still on another one (4.7.2) gets its own (4.8 is shown as 4.8.0).
+        $gameGodot = if ($Info.GodotVersion -match '^\d+\.\d+$') { "$($Info.GodotVersion).0" } else { $Info.GodotVersion }
+        if ($gameGodot) { $text = $text.Replace("Godot $script:KitGodotVersion game", "Godot $gameGodot game") }
         $text = if ($kitLocation) { $text.Replace('{{KIT_LOCATION}}', $kitLocation) } else { $text -replace '\{\{KIT_LOCATION\}\}\r?\n\r?\n', '' }
         Set-Content -LiteralPath $agents -Value $text -NoNewline -Encoding utf8
         Write-InitStep added 'AGENTS.md'

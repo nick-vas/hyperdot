@@ -598,6 +598,18 @@ try {
         # which git ignores, so Claude Code has the variable here.
         $agentsText = Get-Content -LiteralPath (Join-Path $agentsGame 'AGENTS.md') -Raw
         Assert-True ($agentsText.Contains('pwsh "$HYPERDOT_KIT/ci/godot/hyperdot.ps1" test -Json -Quiet') -and $agentsText.Contains('$env:HYPERDOT_KIT') -and -not $agentsText.Contains($kitFolder) -and -not $agentsText.Contains('{{')) "init -Agents with the kit outside the game writes `$HYPERDOT_KIT, not this machine's path: $($agentsText.Substring(0, [Math]::Min(600, $agentsText.Length)))"
+        # AGENTS.md names the game's own Godot: the kit's for a game saved by it, 4.7.2 for one still saved by 4.7.
+        $kitGodot = [regex]::Match((Get-Content -LiteralPath (Join-Path $root 'ci/godot/lib/Detect.ps1') -Raw), "KitGodotVersion = '(?<v>[\d.]+)'").Groups['v'].Value
+        Assert-True ($agentsText.Contains("Godot $kitGodot game")) "AGENTS.md of a game saved by the kit's Godot names $kitGodot"
+        $oldGame = & $newGame 'init-agents47'
+        try {
+            $projectFile = Join-Path $oldGame 'project.godot'
+            $saved47 = [regex]::Replace((Get-Content -LiteralPath $projectFile -Raw), '(?m)^(config/features=PackedStringArray\(")\d+\.\d+', { param($m) "$($m.Groups[1].Value)4.7" })
+            Set-Content -LiteralPath $projectFile -Value $saved47 -NoNewline
+            pwsh -NoProfile -NonInteractive -File $ci init -Agents -Project $oldGame 2>$null | Out-Null
+            $oldText = Get-Content -LiteralPath (Join-Path $oldGame 'AGENTS.md') -Raw
+            Assert-True ($oldText.Contains('Godot 4.7.2 game') -and -not $oldText.Contains("Godot $kitGodot game")) "AGENTS.md of a game still saved by 4.7 names 4.7.2: $($oldText.Substring(0, [Math]::Min(200, $oldText.Length)))"
+        } finally { Remove-Item -LiteralPath $oldGame -Recurse -Force -ErrorAction SilentlyContinue }
         $localSettings = Get-Content -LiteralPath (Join-Path $agentsGame '.claude/settings.local.json') -Raw | ConvertFrom-Json -AsHashtable
         Assert-True ($localSettings.env.HYPERDOT_KIT -eq $kitFolder) "init sets HYPERDOT_KIT in .claude/settings.local.json: $($localSettings | ConvertTo-Json -Compress -Depth 4)"
         Assert-True ((Get-Content -LiteralPath (Join-Path $agentsGame '.gitignore')) -contains '.claude/settings.local.json') 'init keeps .claude/settings.local.json out of git'

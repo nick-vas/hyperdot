@@ -230,13 +230,7 @@ function Get-SdkFrameworkProblem([string]$Csproj, [string]$Name) {
     $pin = [regex]::Match($Csproj, 'Sdk="Godot\.NET\.Sdk/(?<v>\d+\.\d+(\.\d+)?)')
     if (-not $pin.Success) { return $null }
     $needed = [int](Get-GodotDotnetChannel $pin.Groups['v'].Value).Split('.')[0]
-    $low = @(foreach ($m in [regex]::Matches($Csproj, '<TargetFrameworks?(\s[^>]*)?>(?<f>[^<]+)</TargetFrameworks?>')) {
-        foreach ($framework in $m.Groups['f'].Value.Split(';')) {
-            $tfm = [regex]::Match($framework.Trim(), '^net(?<n>\d+)\.0$')
-            if ($tfm.Success -and [int]$tfm.Groups['n'].Value -lt $needed) { $framework.Trim() }
-        }
-    })
-    $low = @($low | Select-Object -Unique)
+    $low = @(foreach ($major in @(Get-CsprojDotnetMajors $Csproj)) { if ($major -lt $needed) { "net$major.0" } })
     if ($low.Count -eq 0) { return $null }
     return [pscustomobject]@{ Status = 'FAIL'; Message = "$Name targets $($low -join ', '), but Godot.NET.Sdk/$($pin.Groups['v'].Value) needs net$needed.0 or later: restore stops with NU1202"
         Fix = "Set each <TargetFramework> (an Android condition too) to net$needed.0 in $Name and install the .NET $needed SDK" }

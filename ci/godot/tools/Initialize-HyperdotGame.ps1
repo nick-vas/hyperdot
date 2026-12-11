@@ -133,11 +133,16 @@ Write-Info "Game: $Game (branch $mainBranch, $(if ($isCSharp) { 'C#' } else { 'G
 Write-Step '2. Tools: PowerShell, .NET'
 Write-Info "PowerShell $($PSVersionTable.PSVersion): ok"
 if ($isCSharp) {
-    # The .NET the game needs: 10 for Godot 4.8 (Godot.NET.Sdk/4.8 or later), 8 before, or the csproj's own netN.0 if higher.
+    # The .NET the game needs: 10 for Godot 4.8 (Godot.NET.Sdk/4.8 or later), 8 before, or the newest netN.0 its csproj
+    # targets if higher (an Android condition too; a commented-out one not). As Get-DotnetChannels, which this script cannot load.
     $gameCsproj = Get-Content -LiteralPath (@(Get-ChildItem -LiteralPath $Game -File -Filter '*.csproj')[0].FullName) -Raw
     $dotnetMajor = 8
     if ($gameCsproj -match 'Godot\.NET\.Sdk/(?<a>\d+)\.(?<b>\d+)' -and [version]::new([int]$Matches.a, [int]$Matches.b) -ge [version]'4.8') { $dotnetMajor = 10 }
-    if ($gameCsproj -match '<TargetFramework>net(?<n>\d+)\.0</TargetFramework>' -and [int]$Matches.n -gt $dotnetMajor) { $dotnetMajor = [int]$Matches.n }
+    foreach ($m in [regex]::Matches([regex]::Replace($gameCsproj, '(?s)<!--.*?-->', ''), '<TargetFrameworks?(?:\s[^>]*)?>(?<f>[^<]+)</TargetFrameworks?>')) {
+        foreach ($framework in $m.Groups['f'].Value.Split(';')) {
+            if ($framework.Trim() -match '^net(?<n>\d+)\.0$' -and [int]$Matches.n -gt $dotnetMajor) { $dotnetMajor = [int]$Matches.n }
+        }
+    }
     function Test-DotnetMajor { return [bool](Get-Command dotnet -ErrorAction SilentlyContinue) -and [bool](& dotnet --list-sdks 2>$null | Where-Object { $_ -match "^$dotnetMajor\." }) }
     if (-not (Test-DotnetMajor)) {
         foreach ($candidate in @("$env:DOTNET_ROOT") + $(if ($IsWindows) { @('C:\Program Files\dotnet') } else { @('/usr/lib/dotnet', '/usr/share/dotnet', "$HOME/.dotnet") })) {

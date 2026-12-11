@@ -231,12 +231,14 @@ function New-GameCredits {
 }
 
 # The .NET runtime's notices, for a C# export (the export itself ships none): the newest runtime pack in the NuGet cache of
-# the .NET the game targets (its csproj's netN.0), else the one its Godot needs (.NET 10 on Godot 4.8, .NET 8 on 4.7).
+# the .NET the game's desktop build targets (the newest netN.0 without a condition in its csproj), else the one its Godot
+# needs (.NET 10 on Godot 4.8, .NET 8 on 4.7).
 function Find-DotnetNotices([string]$ProjectDir, [string]$GodotVersion) {
     $root = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $HOME '.nuget/packages' }
     $major = (Get-GodotDotnetChannel $GodotVersion).Split('.')[0]
     foreach ($csproj in @(Get-ChildItem -LiteralPath $ProjectDir -File -Filter '*.csproj')) {
-        if ((Get-Content -LiteralPath $csproj.FullName -Raw) -match '<TargetFramework>net(?<n>\d+)\.0</TargetFramework>') { $major = $Matches.n; break }
+        $targets = @(Get-CsprojDotnetMajors (Get-Content -LiteralPath $csproj.FullName -Raw) -Unconditioned)
+        if ($targets.Count) { $major = "$($targets[-1])"; break }
     }
     $files = @(Get-ChildItem -Path (Join-Path $root "microsoft.netcore.app.runtime.*/$major.*/THIRD-PARTY-NOTICES.TXT") -ErrorAction SilentlyContinue |
         Sort-Object { [version](($_.Directory.Name -split '-')[0]) } -Descending)

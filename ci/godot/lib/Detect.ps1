@@ -47,30 +47,34 @@ function Get-GodotVersionFromProject([string]$ProjectDir) {
     return ''
 }
 
-# The .NET versions a C# project needs installed, as major.minor channels (10.0), lowest first: the one its Godot asks for
-# (Godot 4.8 needs .NET 10, 4.7 and older .NET 8) and every netN.0 a csproj of the project or its solution targets (a test
-# project on net8.0 gets the .NET 8 SDK, though DOTNET_ROLL_FORWARD=Major would also run it on 10; an Android build on net9.0 the .NET 9 SDK).
+# The .NET SDK a C# project needs installed, as a one-item list of its major.minor channel (10.0): the newest of the one its
+# Godot asks for (Godot 4.8 needs .NET 10, 4.7 and older .NET 8) and every netN.0 its csprojs target, Android conditions
+# included (an Android build on net9.0 needs the .NET 9 SDK). One SDK builds every older target, and the kit's
+# DOTNET_ROLL_FORWARD=Major runs a net8.0 test project on the newer runtime, so a 4.8 game's net8.0 tests need no .NET 8.
+# The csprojs read are the project folder's own and those the solution lists: no walk, as every command reads this.
 function Get-DotnetChannels([string]$ProjectDir, [string]$Solution, [string]$GodotVersion) {
-    $majors = [System.Collections.Generic.SortedSet[int]]::new()
-    [void]$majors.Add([int](Get-GodotDotnetChannel $GodotVersion).Split('.')[0])
-    $roots = @($ProjectDir; if ($Solution) { Split-Path $Solution }) | Where-Object { $_ }
-    foreach ($root in $roots | Select-Object -Unique) {
-        foreach ($csproj in @(Find-ProjectFiles -Root $root -Filter '*.csproj')) {
-            $text = Get-Content -LiteralPath $csproj.FullName -Raw
-            foreach ($m in [regex]::Matches($text, '<TargetFrameworks?\b[^>]*>(?<v>[^<]+)</TargetFrameworks?>')) {
-                foreach ($tfm in $m.Groups['v'].Value -split ';') {
-                    if ($tfm.Trim() -match '^net(?<n>\d+)\.0$') { [void]$majors.Add([int]$Matches.n) }
-                }
-            }
+    $newest = [int](Get-GodotDotnetChannel $GodotVersion).Split('.')[0]
+    $csprojs = [System.Collections.Generic.List[string]]::new()
+    foreach ($file in @(Get-ChildItem -LiteralPath $ProjectDir -File -Filter '*.csproj')) { $csprojs.Add($file.FullName) }
+    if ($Solution -and $Solution -like '*.csproj') { $csprojs.Add($Solution) }
+    elseif ($Solution -and (Test-Path -LiteralPath $Solution -PathType Leaf)) {
+        $solutionDir = Split-Path -Parent $Solution
+        # .sln: Project("{guid}") = "Name", "src\Name\Name.csproj", "{guid}"; .slnx: <Project Path="src/Name/Name.csproj" />
+        foreach ($m in [regex]::Matches((Get-Content -LiteralPath $Solution -Raw), '"(?<p>[^"]+\.csproj)"')) {
+            $path = Join-Path $solutionDir ($m.Groups['p'].Value -replace '[\\/]', [IO.Path]::DirectorySeparatorChar)
+            if (Test-Path -LiteralPath $path -PathType Leaf) { $csprojs.Add([IO.Path]::GetFullPath($path)) }
         }
     }
-    return @(foreach ($n in $majors) { "$n.0" })
+    foreach ($csproj in @($csprojs | Select-Object -Unique)) {
+        foreach ($major in @(Get-CsprojDotnetMajors (Get-Content -LiteralPath $csproj -Raw))) { if ($major -gt $newest) { $newest = $major } }
+    }
+    return @("$newest.0")
 }
 # The Godot a project without a Godot.NET.Sdk pin was last saved with: the major.minor in config/features of project.godot
 # ("4.7"), which the editor rewrites when a newer Godot saves the project. The kit's default when it is the same minor,
-# else the newest patch of that minor in the table, else, for a minor newer than the kit's, that minor's first release.
-# So a GDScript game made on 4.7 keeps 4.7.2 when the kit moves to 4.8, until the game is opened and saved in 4.8. ''
-# when there is none, or for a minor older than the table (the kit has no GUT for it): the caller's default then.
+# else the newest patch of that minor in the table. So a GDScript game made on 4.7 keeps 4.7.2 when the kit moves to 4.8,
+# until the game is opened and saved in 4.8. '' when there is none, and for a minor the table does not hold: an older one
+# (the kit has no GUT for it) or a newer one (a beta editor's 4.9, which has no stable build yet): the caller's default then.
 # Both are moved by ci/godot/tools/Update-Versions.ps1: a new minor adds the old version to the table.
 $script:KitGodotVersion = '4.8.0'
 $script:GodotPatchByMinor = @{ '4.7' = '4.7.2'; '4.6' = '4.6.3'; '4.5' = '4.5.2'; '4.4' = '4.4.1' }
@@ -80,9 +84,7 @@ function Get-GodotVersionFromFeatures([string]$ProjectGodot, [string]$Default) {
     if (-not $minor) { return '' }
     if ($Default -match ('^' + [regex]::Escape($minor) + '(\.|$)')) { return $Default }
     if ($script:GodotPatchByMinor.ContainsKey($minor)) { return $script:GodotPatchByMinor[$minor] }
-    $oldest = @($script:GodotPatchByMinor.Keys | ForEach-Object { [version]$_ } | Sort-Object)[0]
-    if ([version]$minor -lt $oldest) { return '' }
-    return $minor
+    return ''
 }
 
 function Test-ContainsText([System.IO.FileInfo[]]$Files, [string]$Pattern) {

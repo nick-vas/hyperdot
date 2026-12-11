@@ -337,6 +337,10 @@ try {
     Assert-True ($null -eq (Get-SdkFrameworkProblem '<Project Sdk="Godot.NET.Sdk/4.8.0"><TargetFramework>net10.0</TargetFramework>' 'Game.csproj') -and
         $null -eq (Get-SdkFrameworkProblem '<Project Sdk="Godot.NET.Sdk/4.7.2"><TargetFramework>net8.0</TargetFramework>' 'Game.csproj') -and
         $null -eq (Get-SdkFrameworkProblem '<Project Sdk="Microsoft.NET.Sdk"><TargetFramework>net8.0</TargetFramework>' 'Core.csproj')) 'net10.0 on 4.8, net8.0 on 4.7 and a plain library are quiet'
+    Assert-True ($null -eq (Get-SdkFrameworkProblem "<Project Sdk=`"Godot.NET.Sdk/4.8.0`"><TargetFramework>net10.0</TargetFramework>`n<!-- was: <TargetFramework>net8.0</TargetFramework> -->" 'Game.csproj')) 'a commented-out framework is not read'
+    $majors = Get-CsprojDotnetMajors "<TargetFrameworks>net10.0; net8.0</TargetFrameworks><TargetFramework Condition=`"x`">net9.0</TargetFramework><!-- <TargetFramework>net6.0</TargetFramework> -->"
+    $plain = Get-CsprojDotnetMajors "<TargetFramework>net8.0</TargetFramework><TargetFramework Condition=`"x`">net9.0</TargetFramework>" -Unconditioned
+    Assert-True (($majors -join ',') -eq '8,9,10' -and ($plain -join ',') -eq '8' -and @(Get-CsprojDotnetMajors '<Project />').Count -eq 0) "a csproj's .NET majors, conditions included unless -Unconditioned, comments not: $($majors -join ','); $($plain -join ',')"
 
     $world = Join-Path $wave 'world'
     New-Item -ItemType Directory -Force (Join-Path $world 'actors') | Out-Null
@@ -348,6 +352,17 @@ try {
     Assert-True ($on47 -and $on47.Status -eq 'WARN' -and $on47.Message -match 'stop running on Godot 4\.8') 'on 4.7 it warns before the upgrade'
     Remove-Item -LiteralPath (Join-Path $world 'actors/door.gd')
     Assert-True ($null -eq (Get-WorldCallbackProblem $world '4.8.0')) 'the notification form is quiet'
+    # Only a 3D node's: through class_name and res:// parents; a 2D or plain node's own method of that name is quiet.
+    Set-Content -LiteralPath (Join-Path $world 'actors/base.gd') "class_name ActorBase extends CharacterBody3D`n"
+    Set-Content -LiteralPath (Join-Path $world 'actors/enemy.gd') "extends ActorBase`n`nfunc _exit_world():`n`tpass`n"
+    Set-Content -LiteralPath (Join-Path $world 'actors/boss.gd') "extends `"res://actors/enemy.gd`"`n`nfunc _enter_world():`n`tpass`n"
+    Set-Content -LiteralPath (Join-Path $world 'hud.gd') "extends Control`n`nfunc _enter_world():`n`tpass`n"
+    Set-Content -LiteralPath (Join-Path $world 'map.gd') "class_name Map`nextends Node2D`n`nfunc _enter_world(name: String):`n`tpass`n"
+    Set-Content -LiteralPath (Join-Path $world 'helper.gd') "func _exit_world():`n`tpass`n"
+    $chain = Get-WorldCallbackProblem $world '4.8.0'
+    Assert-True ($chain -and $chain.Message -match 'actors/boss\.gd, actors/enemy\.gd never run' -and $chain.Message -notmatch 'hud|map|helper') "a 3D node's override is found through class_name and res:// parents, a 2D, UI or plain script's is not: $($chain.Message)"
+    foreach ($file in 'actors/base.gd', 'actors/enemy.gd', 'actors/boss.gd') { Remove-Item -LiteralPath (Join-Path $world $file) }
+    Assert-True ($null -eq (Get-WorldCallbackProblem $world '4.8.0')) 'methods of that name on 2D, UI and plain scripts are quiet'
 
     $ci = Join-Path $wave 'ci/.github/workflows'
     New-Item -ItemType Directory -Force $ci | Out-Null

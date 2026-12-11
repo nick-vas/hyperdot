@@ -324,7 +324,7 @@ function Install-Addon([string]$ProjectDir, [string]$Spec) {
 # GUT release that matches the Godot minor version.
 function Get-GutTag([string]$GodotVersion) {
     switch -Regex ($GodotVersion) {
-        # No GUT release for Godot 4.8 yet: 4.7's v9.7.1 runs the kit's GUT suites on 4.8.0 (stand-in, verified 2026-12-11).
+        # No GUT release for Godot 4.8 yet: 4.7's v9.7.1 runs the kit's GUT suites on 4.8 (stand-in, verified 2026-12-11).
         '^4\.8' { 'v9.7.1' } '^4\.7' { 'v9.7.1' } '^4\.6' { 'v9.6.1' } '^4\.5' { 'v9.5.0' } '^4\.4' { 'v9.4.0' }
         default { Stop-GodotCi "No known GUT release for Godot $GodotVersion; commit addons/gut yourself" }
     }

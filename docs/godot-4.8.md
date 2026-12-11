@@ -17,7 +17,7 @@ on both versions unless it says it was read.
 
 | What | 4.7.2 | 4.8.0 | What the kit does |
 |---|---|---|---|
-| A C# game on `Godot.NET.Sdk/4.8.0` targeting `net8.0` | builds (on 4.7.2's Sdk) | restore stops: `NU1202 Package GodotSharp 4.8.0 is not compatible with net8.0` | `doctor` fails it; `setup` and the action install each .NET SDK the project needs (`detect`'s `dotnetVersions[]`) |
+| A C# game on `Godot.NET.Sdk/4.8.0` targeting `net8.0` | builds (on 4.7.2's Sdk) | restore stops: `NU1202 Package GodotSharp 4.8.0 is not compatible with net8.0` | `doctor` fails it; `setup` and the action install the .NET SDK the project needs, the newest of its Godot's and its csprojs' (`detect`'s `dotnetVersions[]`) |
 | GDScript `func _enter_world()` / `_exit_world()` on a `Node3D` | called | never called, and nothing is printed | `doctor` fails it on 4.8 and warns on 4.7; `_notification` with `NOTIFICATION_ENTER_WORLD` works on both |
 | Alt+Enter | nothing | toggles fullscreen: new action `ui_toggle_fullscreen` (Ctrl+Cmd+F too on macOS), `display/window/size/enable_toggle_fullscreen_shortcut` true | `input` skill, `godot-pitfalls` |
 | `ui_accept` / `ui_cancel` defaults | Enter, Kp Enter, Space / Escape | the same: still no gamepad button | `ui-accessibility` skill |

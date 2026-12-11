@@ -202,12 +202,30 @@ function Test-MaxFpsAtTickRate([string]$ProjectDir, [string]$ProjectGodot) {
 }
 
 # GDScript overrides of Node3D's _enter_world/_exit_world: Godot 4.7.2 calls them, 4.8.0 removed the virtuals and calls
-# neither, with no warning (measured on both). NOTIFICATION_ENTER_WORLD/EXIT_WORLD in _notification works on both.
+# neither, with no warning (measured on both). NOTIFICATION_ENTER_WORLD/EXIT_WORLD in _notification works on both. Only a
+# script that is a 3D node counts: its extends chain, through the project's class_name and res:// scripts, ends at an
+# engine class named ...3D (Node3D, CharacterBody3D). A 2D or plain node's own method of that name is just a method.
 function Get-WorldCallbackProblem([string]$ProjectDir, [string]$GodotVersion) {
-    $found = @(foreach ($file in @(Find-ProjectFiles $ProjectDir '*.gd')) {
-        if ([System.IO.File]::ReadAllText($file.FullName) -match '(?m)^\s*func\s+_(enter|exit)_world\s*\(') {
-            [System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName).Replace('\', '/')
+    $scripts = @{}   # res:// path -> @{ Extends; Text }
+    $byName = @{}    # class_name -> res:// path
+    foreach ($file in @(Find-ProjectFiles $ProjectDir '*.gd')) {
+        $text = [System.IO.File]::ReadAllText($file.FullName)
+        $res = 'res://' + [System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName).Replace('\', '/')
+        $extends = [regex]::Match($text, '(?m)^(?:class_name\s+\w+\s+)?extends\s+(?<e>"[^"]+"|''[^'']+''|[\w.]+)')
+        $scripts[$res] = @{ Extends = $(if ($extends.Success) { $extends.Groups['e'].Value.Trim('"', "'") } else { 'RefCounted' }); Text = $text }
+        $name = [regex]::Match($text, '(?m)^class_name\s+(?<n>\w+)')
+        if ($name.Success) { $byName[$name.Groups['n'].Value] = $res }
+    }
+    $found = @(foreach ($res in @($scripts.Keys | Sort-Object)) {
+        if ($scripts[$res].Text -notmatch '(?m)^\s*func\s+_(enter|exit)_world\s*\(') { continue }
+        # Up the chain to the engine class (at most 32 steps, so a cycle ends); a script it cannot find is not a 3D node.
+        $base = $scripts[$res].Extends
+        for ($step = 0; $step -lt 32; $step++) {
+            $next = if ($base -like 'res://*') { $base } elseif ($byName.ContainsKey($base)) { $byName[$base] } else { $null }
+            if (-not $next) { break }
+            $base = if ($scripts.ContainsKey($next)) { $scripts[$next].Extends } else { '' }
         }
+        if ($base -cmatch '^\w+3D$') { $res.Substring('res://'.Length) }
     })
     if ($found.Count -eq 0) { return $null }
     $list = "$(@($found | Select-Object -First 3) -join ', ')$(if ($found.Count -gt 3) { " and $($found.Count - 3) more" })"
@@ -324,7 +342,7 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     if (Get-Command git -ErrorAction SilentlyContinue) { Add-Check OK "Git $((& git --version) -replace '^git version ', '')" }
     else { Add-Check FAIL 'Git not found' 'winget install Git.Git' }
     if ($isCSharp) {
-        # Godot 4.8 needs .NET 10, 4.7 .NET 8, and each netN.0 a csproj targets its own (Get-DotnetChannels).
+        # Godot 4.8 needs .NET 10, 4.7 .NET 8, or a newer one a csproj targets (Get-DotnetChannels: one SDK, the newest).
         foreach ($channel in @($Info.DotnetChannels)) {
             $major = $channel.Split('.')[0]
             if (Test-DotnetSdk $channel) { Add-Check OK ".NET $major SDK found" }
