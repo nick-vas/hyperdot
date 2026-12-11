@@ -155,13 +155,14 @@ try {
     $gutNow = [regex]::Match($setupText, "'\^4\\\.$m' \{ '(?<t>v[\d.]+)' \}").Groups['t'].Value
     if ($setupText -notmatch "No GUT release for Godot $([regex]::Escape($kitMinor)) yet") {
         # The kit has its minor's GUT already: plant the stand-in notes so the removal is tested all the same.
-        $setupText = $setupText -replace "(?m)^(\s*)('\^4\\\.$m')", "`$1# No GUT release for Godot $kitMinor yet: a stand-in (stand-in, verified).`n`$1`$2"
+        $note = "# No GUT release for Godot $kitMinor yet: a stand-in (stand-in, verified)."
+        $setupText = [regex]::Replace($setupText, "(?m)^(\s*)('\^4\\\.$m')", { param($g) "$($g.Groups[1].Value)$note`n$($g.Groups[1].Value)$($g.Groups[2].Value)" })
         Set-Content -LiteralPath $setupPath -Value $setupText -NoNewline
-        $skillText = (Get-Content -LiteralPath $skillPath -Raw) -replace 'keeps it in step when you upgrade Godot\.', "keeps it in step when you upgrade Godot. No GUT release for Godot $kitMinor yet:`nthe previous one passes (stand-in)."
+        $skillText = (Get-Content -LiteralPath $skillPath -Raw).Replace('keeps it in step when you upgrade Godot.', "keeps it in step when you upgrade Godot. No GUT release for Godot $kitMinor yet:`nthe previous one passes (stand-in).")
         Set-Content -LiteralPath $skillPath -Value $skillText -NoNewline
     }
     $latestOwn = Join-Path $temp 'latest-own.json'
-    @{ godot = $current; gut = "v9.$m.98" } | ConvertTo-Json | Set-Content -LiteralPath $latestOwn
+    @{ godot = $current; gut = "v9.$m.98" } | ConvertTo-Json -Depth 2 | Set-Content -LiteralPath $latestOwn
     $out = & pwsh -NoProfile -NonInteractive -File $tool -Root $standIn -LatestFile $latestOwn -Apply -Only gut -Json 2>&1
     if ($LASTEXITCODE) { $failures += "the minor's own GUT release should apply: $($out -join ' ')" }
     else {
