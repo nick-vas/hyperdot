@@ -29,6 +29,14 @@ for the `godot-verifier` subagent, which returns the numbers without the logs. `
   (`--stress`: a boss that never dies, every effect on) and pass it with `-GameArgs` (`automation-hooks`).
 - **Sweep one knob** to find where it crosses the budget: `bench -Sweep enemies=10,50,200 -BudgetMs 16.7` runs once per
   value with `--enemies=<n>`, one CSV row each; `sweep.lastWithinLimits` is the last value under the budget.
+- **Prove the run measured its subject.** A feature that costs nothing in a scene where it never appeared has not been
+  measured. Put its nodes in a group (the hair, not the character) and pass `-Expect hair=16`: fewer than 16 drawn in 95%
+  of samples fails the run (`bench-subject-missing`, `bench.subjects[]`), and so does an empty group. A count only the
+  game knows (strands after LOD) goes in a custom monitor: `-Expect monitor:hair/strands=4000`. In a sweep,
+  `-Expect hair=sweep` expects exactly each run's value, so a game that ignores `--hair` fails.
+- **A/B with rounds, not one run each.** `bench -Sweep hair=0,16 -Rounds 5 -Expect hair=sweep` runs both values five
+  times, every other round in reverse order, and gives each value's median. Claim a cost only when
+  `sweep.rows[].vsFirst.withinNoise` is `false`; `true` means the rounds overlap, `null` too few rounds to tell.
 - **Uncapped, then capped.** `-Uncapped` (V-Sync off) shows the headroom; `-MaxFps 60` or V-Sync on shows whether pacing is stable.
 - **Skip the warm-up** (`-Warmup`); first frames compile shaders and fill caches.
 - **Use a display.** Without `-Headless`, frames are really drawn. `-Headless` measures CPU time only (draw calls 0) and is what CI can run.
@@ -195,26 +203,8 @@ A one-frame spike the first time something appears (first enemy hit, first popup
 
 ## A Unity checklist, in Godot 4.7
 
-Items from The Gamedev Guru's *Performance Optimization Checklist* (Unity 2020+, Lite v2) whose Godot counterpart exists
-in 4.7.2 (checked headless); its draw-call targets ("< 100 on mobile, < 1000 on desktop") are a starting point for a
-budget, not Godot measurements.
-
-- "Restrict cameras' culling mask": `Camera3D.CullMask` against `VisualInstance3D.Layers`, so a minimap or second
-  camera draws only its layers.
-- "Use occlusion culling in interiors": `OccluderInstance3D` does nothing until
-  `rendering/occlusion_culling/use_occlusion_culling` is on (default off; `doctor` warns).
-- "Pause out-of-screen subsystems": `VisibleOnScreenEnabler2D/3D` stops its target's processing off screen.
-- "Adapt the budget allocated to physics": `physics/common/max_physics_steps_per_frame` (default 8) caps the steps one
-  frame may catch up on, so a slow frame cannot snowball into ever slower ones.
-- Simple colliders: `ConcavePolygonShape3D` (the importer's `-col`) for static level geometry only; moving bodies get
-  convex or primitive shapes. Give each kind of body its own `CollisionLayer` and a `CollisionMask` with only the
-  pairs that must meet.
-- Baked over real-time light: `LightmapGI` with static lights instead of SDFGI or VoxelGI where the scene allows;
-  `ReflectionProbe.UpdateModeEnum.Once`, not `Always`.
-- "Avoid multi-pass shaders": `Material.NextPass` draws the mesh again. "Don't use GrabPass on mobile": a shader that
-  reads `hint_screen_texture` copies the screen.
-- Loading screens: a small scene that stays animated while `ResourceLoader.LoadThreadedRequest` loads the next one and
-  `LoadThreadedGetStatus` reports progress. Measure load time too (a test scene and the real one, debug build included).
+The Godot counterparts of a Unity performance checklist (culling masks, occlusion, physics steps, colliders, baked light,
+multi-pass shaders, loading screens) are in [unity-checklist.md](unity-checklist.md).
 
 ## Done means
 

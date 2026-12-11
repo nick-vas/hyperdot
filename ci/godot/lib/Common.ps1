@@ -999,7 +999,7 @@ $script:KitCommandFlags = [ordered]@{
     plan      = @('Do', 'Id', 'Game', 'Title', 'Column', 'Board', 'Feature', 'Item', 'PlanProfile', 'Gate', 'Phase', 'Override', 'TimeoutSec')
     status    = @('Runners', 'Handoff', 'Checked', 'Verdict', 'TimeoutSec')
     bench     = @('Scene', 'Seconds', 'Warmup', 'Resolution', 'Uncapped', 'MaxFps', 'Headless', 'BudgetMs', 'Label', 'GameArgs', 'HotspotCell',
-        'MaxDrawCalls', 'MaxLoadMs', 'GpuValidation', 'Sweep')
+        'MaxDrawCalls', 'MaxLoadMs', 'GpuValidation', 'Sweep', 'Rounds', 'Expect')
     shot      = @('Scene', 'Frames', 'Resolution', 'GameArgs', 'Baseline', 'MaxChangedPercent', 'Locale', 'Pseudo', 'ColorVision',
         'MaxOffPalettePercent', 'PaletteTolerance', 'Palette', 'GpuValidation', 'RequireResolution', 'NameBySize')
     deck      = @('Scene', 'Seconds', 'Warmup', 'Frames', 'BudgetMs', 'MaxDrawCalls', 'MaxLoadMs', 'GameArgs', 'Locale', 'Pseudo', 'GpuValidation',
@@ -1030,6 +1030,8 @@ $script:KitFlagHints = @{
     Last         = ' (how many runs of each command to read)'
     TimeoutSec   = ' (a Godot run has HYPERDOT_TIMEOUT)'
     Sweep        = ' (one run per value)'
+    Rounds       = ' (bench -Sweep -Rounds repeats the sweep)'
+    Expect       = ' (what the benchmark must have measured)'
 }
 
 # A parameter given to a command that does not read it: invalid-arguments, naming the commands that do.

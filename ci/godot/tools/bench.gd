@@ -9,6 +9,11 @@
 # "loadMs" is how long the scene took from load() until its first frame was done: reading the resource, instantiating
 # it, adding it to the tree (its _ready) and drawing that frame. "frameHistogram" puts every frame in a fixed bucket by the
 # frame rate it would sustain: 120, 60, 30 and 20 fps (8.33, 16.67, 33.33 and 50 ms), and slower.
+# "subjects" (--bench-subject=<n>:<name>, one per -Expect; "=<n>" for exactly n) proves the run measured what it was meant
+# to: a benchmark that says a hair system costs nothing has measured nothing if only 2 of 16 characters wore it. A subject
+# is a node group, counted as the members drawn, or "monitor:<name>", a Performance monitor the game registers (its own
+# count, which knows its own LOD). Counting samples about 10 times a second; unless V-Sync or a frame cap paces the run,
+# the time it takes is left out of the next frame's time (--bench-size=WxH is -Resolution, for a headless run).
 extends SceneTree
 
 const MAX_HITCHES := 50
@@ -18,13 +23,33 @@ const CELL_3D := 10.0
 const CELL_2D := 512.0
 # Upper bounds of the frame-time histogram's buckets, in ms: a frame at most this long sustains 120, 60, 30 and 20 fps.
 const HISTOGRAM_MS := [1000.0 / 120.0, 1000.0 / 60.0, 1000.0 / 30.0, 1000.0 / 20.0]
+# How often subjects are counted: often enough to see a crowd come and go, rarely enough to cost nothing measurable.
+const SUBJECT_INTERVAL_USEC := 100000
 
 var _options := {}
+# One entry per --bench-subject: name, expected (the count a sample must reach, or equal when exact), monitor (true for
+# "monitor:<name>"), and
+# the running tallies.
+var _subjects := []
+# Headless with a Camera2D: a SubViewport of the player's window's size, the copy of the camera in it, and the camera
+# it copies (see _sync_window_camera).
+var _window_viewport: SubViewport
+var _window_camera: Camera2D
+var _window_followed: Camera2D
+# The Camera2D settings that place its view, copied to that copy when the camera has them. Rotation smoothing is not
+# copied: the copy takes the camera's smoothed angle instead (see _sync_window_camera).
+const CAMERA_2D_SETTINGS := ["anchor_mode", "ignore_rotation", "offset", "zoom", "process_callback", "limit_enabled",
+	"limit_left", "limit_top", "limit_right", "limit_bottom", "limit_smoothed", "position_smoothing_enabled",
+	"position_smoothing_speed", "drag_horizontal_enabled",
+	"drag_vertical_enabled", "drag_horizontal_offset", "drag_vertical_offset", "drag_left_margin", "drag_top_margin",
+	"drag_right_margin", "drag_bottom_margin"]
 
 
 func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--bench-") and arg.contains("="):
+		if arg.begins_with("--bench-subject="):
+			_add_subject(arg.trim_prefix("--bench-subject="))
+		elif arg.begins_with("--bench-") and arg.contains("="):
 			_options[arg.get_slice("=", 0).trim_prefix("--bench-")] = arg.get_slice("=", 1)
 	var scene_path := str(_options.get("scene", ""))
 	if scene_path == "":
@@ -52,6 +77,9 @@ func _initialize() -> void:
 	var warm_start := Time.get_ticks_usec()
 	while Time.get_ticks_usec() - warm_start < warmup * 1000000.0:
 		await process_frame
+		# The copy of a Camera2D follows from the start, so its smoothing and drag have caught up when measuring begins.
+		if not _subjects.is_empty():
+			_sync_window_camera()
 
 	var monitors := {}
 	for monitor_name in Performance.get_custom_monitor_names():
@@ -71,6 +99,10 @@ func _initialize() -> void:
 	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
 	var start := Time.get_ticks_usec()
 	var last := start
+	var last_count := start - SUBJECT_INTERVAL_USEC
+	var count_ms := PackedFloat64Array()
+	var vsync := DisplayServer.window_get_vsync_mode()
+	var paced := Engine.max_fps > 0 or (not _headless() and (vsync == DisplayServer.VSYNC_ENABLED or vsync == DisplayServer.VSYNC_ADAPTIVE))
 	while last - start < seconds * 1000000.0:
 		await process_frame
 		var now := Time.get_ticks_usec()
@@ -80,7 +112,20 @@ func _initialize() -> void:
 		primitives.append(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
 		gpu_ms.append(RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid()))
 		_sample_camera(places, kinds)
+		if not _subjects.is_empty():
+			_sync_window_camera()
 		last = now
+		if not _subjects.is_empty() and now - last_count >= SUBJECT_INTERVAL_USEC:
+			var count_start := Time.get_ticks_usec()
+			_count_subjects()
+			var spent := Time.get_ticks_usec() - count_start
+			count_ms.append(spent / 1000.0)
+			last_count = now
+			# Unpaced, the next frame's time starts after the counting: it is the benchmark's work, not the game's. Paced by
+			# V-Sync or a frame cap, the wait for the next frame absorbs it, and leaving it out would make frames look
+			# shorter than the pacing allows.
+			if not paced:
+				last = now + spent
 
 	for monitor_name in monitors:
 		var end_value: Variant = Performance.get_custom_monitor(StringName(monitor_name))
@@ -157,6 +202,8 @@ func _initialize() -> void:
 			"end": snappedf(Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, 0.01),
 		},
 		"customMonitors": monitors,
+		"subjects": _subject_results(),
+		"subjectSampling": {"samples": count_ms.size(), "intervalMs": SUBJECT_INTERVAL_USEC / 1000.0, "costMs": _avg_max(count_ms, 0.001), "costExcluded": not paced},
 		"display": DisplayServer.get_name(),
 		"renderer": RenderingServer.get_current_rendering_method(),
 		"driver": RenderingServer.get_current_rendering_driver_name(),
@@ -164,6 +211,400 @@ func _initialize() -> void:
 		"maxFps": Engine.max_fps,
 		"resolution": "%dx%d" % [root.size.x, root.size.y],
 	})
+
+
+# --bench-subject=<n>:<name>: n is the count a sample must reach; the name may hold ":" (monitor:game/hair).
+func _add_subject(value: String) -> void:
+	var colon := value.find(":")
+	var name := value.substr(colon + 1)
+	var count := value.left(colon)
+	_subjects.append({
+		"name": name, "expected": int(count.trim_prefix("=")), "exact": count.begins_with("="), "monitor": name.begins_with("monitor:"),
+		"samples": 0, "met": 0, "total": 0.0, "lo": INF, "hi": -INF, "members_lo": INF, "members_hi": -INF, "registered": false,
+	})
+
+
+# One sample of every subject: a monitor's value, or how many of a group's members are drawn and how many there are.
+func _count_subjects() -> void:
+	for subject in _subjects:
+		var count := 0.0
+		if subject.monitor:
+			var monitor := StringName(subject.name.trim_prefix("monitor:"))
+			if Performance.has_custom_monitor(monitor):
+				count = float(Performance.get_custom_monitor(monitor))
+				subject.registered = true
+		else:
+			var members := get_nodes_in_group(subject.name)
+			for member in members:
+				if _member_drawn(member):
+					count += 1.0
+			subject.members_lo = minf(subject.members_lo, members.size())
+			subject.members_hi = maxf(subject.members_hi, members.size())
+		subject.samples += 1
+		subject.total += count
+		subject.lo = minf(subject.lo, count)
+		subject.hi = maxf(subject.hi, count)
+		if count == subject.expected if subject.exact else count >= subject.expected:
+			subject.met += 1
+
+
+func _subject_results() -> Array:
+	var results := []
+	for subject in _subjects:
+		var samples: int = subject.samples
+		var entry := {
+			"name": subject.name,
+			"kind": "monitor" if subject.monitor else "group",
+			"expected": subject.expected,
+			"exact": subject.exact,
+			"samples": samples,
+			"met": subject.met,
+			"count": {
+				"min": subject.lo if samples > 0 else 0.0,
+				"avg": snappedf(subject.total / maxi(samples, 1), 0.01),
+				"max": subject.hi if samples > 0 else 0.0,
+			},
+		}
+		if subject.monitor:
+			entry["registered"] = subject.registered
+		else:
+			entry["members"] = {"min": subject.members_lo if samples > 0 else 0.0, "max": subject.members_hi if samples > 0 else 0.0}
+		results.append(entry)
+	return results
+
+
+# A group member is drawn when it, or a node under it, puts something on screen: the group can sit on the mesh itself or
+# on a character's root. Put it on the part being measured (the hair, not the character) to count that part.
+func _member_drawn(member: Node) -> bool:
+	if _part_drawn(member):
+		return true
+	for part in member.find_children("*", "", true, false):
+		if _part_drawn(part):
+			return true
+	return false
+
+
+# Only nodes that put pixels on screen count: meshes, sprites, labels, particles, CSG and the like in 3D (lights, decals,
+# notifiers and occluders do not); sprites, polygons, lines, tiles, meshes, particles, Controls that paint, and nodes whose
+# script has _draw in 2D (bodies, areas, shapes, markers, notifiers and plain groupings do not).
+func _part_drawn(node: Node) -> bool:
+	if node is GeometryInstance3D:
+		return _drawn_3d(node)
+	if node is CanvasItem:
+		return _drawn_2d(node)
+	return false
+
+
+# Drawn in 3D: something to draw, visible in the tree, in a viewport that is shown, on a layer its camera draws, not
+# see-through or shadow-only, inside its visibility range (the distance from the camera to its box's centre) and with its
+# box inside the camera's frustum. Not seen: occlusion culling, a mesh LOD the engine picks, a material's alpha,
+# visibility_parent; a game that swaps detail itself reports what it draws as a monitor instead.
+func _drawn_3d(part: GeometryInstance3D) -> bool:
+	if not part.is_visible_in_tree() or not _has_content_3d(part):
+		return false
+	var viewport := part.get_viewport()
+	var camera := viewport.get_camera_3d()
+	if camera == null or not _viewport_shown(viewport) or (part.layers & camera.cull_mask) == 0:
+		return false
+	if part.transparency >= 1.0 or part.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+		return false
+	var box := part.global_transform * part.get_aabb()
+	var distance := camera.global_position.distance_to(box.get_center())
+	if part.visibility_range_end > 0.0 and distance > part.visibility_range_end + part.visibility_range_end_margin:
+		return false
+	if part.visibility_range_begin > 0.0 and distance < part.visibility_range_begin - part.visibility_range_begin_margin:
+		return false
+	return _box_in_frustum(box, _frustum(camera))
+
+
+func _has_content_3d(part: GeometryInstance3D) -> bool:
+	if part is MeshInstance3D:
+		return (part as MeshInstance3D).mesh != null
+	if part is MultiMeshInstance3D:
+		var multimesh := (part as MultiMeshInstance3D).multimesh
+		if multimesh == null or multimesh.mesh == null:
+			return false
+		return multimesh.visible_instance_count > 0 or (multimesh.visible_instance_count < 0 and multimesh.instance_count > 0)
+	if part is Sprite3D:
+		return (part as Sprite3D).texture != null
+	if part is AnimatedSprite3D:
+		var frames := (part as AnimatedSprite3D).sprite_frames
+		var animation := (part as AnimatedSprite3D).animation
+		return frames != null and frames.has_animation(animation) and frames.get_frame_count(animation) > 0
+	if part is Label3D:
+		return (part as Label3D).text != ""
+	if part is GPUParticles3D:
+		return (part as GPUParticles3D).emitting and (part as GPUParticles3D).amount > 0
+	if part is CPUParticles3D:
+		return (part as CPUParticles3D).emitting and (part as CPUParticles3D).amount > 0
+	return true
+
+
+# A SubViewport whose picture is never updated shows nothing.
+func _viewport_shown(viewport: Viewport) -> bool:
+	if viewport is SubViewport:
+		return (viewport as SubViewport).render_target_update_mode != SubViewport.UPDATE_DISABLED
+	return true
+
+
+# The camera's frustum. A headless run has a 64x64 window whatever the project says (and ignores a new size), so the
+# root camera's frustum is built at the size the player's window shows (_window_size). A frustum camera's is built here
+# in a window too: get_frustum() leaves out its keep_aspect, which the renderer applies. h_offset and v_offset are in
+# get_camera_transform().
+func _frustum(camera: Camera3D) -> Array[Plane]:
+	var headless_root := _headless() and camera.get_viewport() == root
+	if not headless_root and camera.projection != Camera3D.PROJECTION_FRUSTUM:
+		return camera.get_frustum()
+	var size := _window_size() if headless_root else camera.get_viewport().get_visible_rect().size
+	var aspect := size.x / size.y
+	var flip := camera.keep_aspect == Camera3D.KEEP_WIDTH
+	var view: Projection
+	match camera.projection:
+		Camera3D.PROJECTION_ORTHOGONAL:
+			view = Projection.create_orthogonal_aspect(camera.size, aspect, camera.near, camera.far, flip)
+		Camera3D.PROJECTION_FRUSTUM:
+			view = Projection.create_frustum_aspect(camera.size, aspect, camera.frustum_offset, camera.near, camera.far, flip)
+		_:
+			view = Projection.create_perspective(camera.fov, aspect, camera.near, camera.far, flip)
+	var planes: Array[Plane] = []
+	for i in 6:
+		planes.append(camera.get_camera_transform() * view.get_projection_plane(i))
+	return planes
+
+
+# The 2D area a viewport shows: in a headless run, the root viewport's is the window's size (see _frustum).
+func _screen(viewport: Viewport) -> Rect2:
+	if _headless() and viewport == root:
+		return Rect2(Vector2.ZERO, _window_size())
+	return viewport.get_visible_rect()
+
+
+func _headless() -> bool:
+	return DisplayServer.get_name() == "headless"
+
+
+# What the player's window shows, for a headless run: with a stretch mode, the project's viewport size (what the window
+# shows whatever its pixels; an "expand" aspect that shows more is left out); without one, -Resolution (passed as
+# --bench-size), else the project's viewport size.
+func _window_size() -> Vector2:
+	var base := Vector2(
+		float(ProjectSettings.get_setting("display/window/size/viewport_width", 1152)),
+		float(ProjectSettings.get_setting("display/window/size/viewport_height", 648)))
+	var given := str(_options.get("size", ""))
+	if str(ProjectSettings.get_setting("display/window/stretch/mode", "disabled")) != "disabled" or not given.contains("x"):
+		return base
+	return Vector2(float(given.get_slice("x", 0)), float(given.get_slice("x", 1)))
+
+
+# A box is outside the frustum when all its corners lie beyond one of the planes (their normals point out of it).
+func _box_in_frustum(box: AABB, planes: Array[Plane]) -> bool:
+	for plane in planes:
+		var outside := true
+		for i in 8:
+			if not plane.is_point_over(box.get_endpoint(i)):
+				outside = false
+				break
+		if outside:
+			return false
+	return true
+
+
+# Drawn in 2D: something to draw, visible in the tree, in a viewport that is shown, on a canvas layer its viewport draws,
+# not faded out (its own and its parents' alpha), inside the viewport and inside every clip_contents Control above it.
+func _drawn_2d(item: CanvasItem) -> bool:
+	if not item.is_visible_in_tree():
+		return false
+	var local: Variant = _rect_2d(item)
+	if local == null:
+		return false
+	var viewport := _drawing_viewport(item)
+	if not _viewport_shown(viewport) or (item.visibility_layer & viewport.canvas_cull_mask) == 0:
+		return false
+	var alpha := item.self_modulate.a
+	var node: Node = item
+	while node is CanvasItem:
+		alpha *= (node as CanvasItem).modulate.a
+		node = node.get_parent()
+	if alpha <= 0.0:
+		return false
+	var canvas := _canvas_transform(item, viewport)
+	var on_screen: Rect2 = canvas * item.get_global_transform() * (local as Rect2)
+	var visible_area := _screen(viewport)
+	node = item.get_parent()
+	while node is CanvasItem:
+		if node is Control and (node as Control).clip_contents:
+			var clip := node as Control
+			visible_area = visible_area.intersection(canvas * clip.get_global_transform() * Rect2(Vector2.ZERO, clip.size))
+		node = node.get_parent()
+	if on_screen.has_area():
+		return on_screen.intersects(visible_area)
+	return visible_area.has_point(on_screen.position)
+
+
+# Headless, Godot's window is 64x64 and a Camera2D lays its view out for that size. So that a count sees what the
+# player's window would, a copy of the root's current Camera2D (its settings and place, synced every measured frame)
+# runs in a SubViewport of the window's size that is never drawn: its canvas transform is Godot's own for that size,
+# with the camera's offset, zoom, rotation, limits (a room smaller than the view is centred), drag margins and smoothing.
+# A smoothed copy moves itself each frame, as the camera does: a setting is copied only when it changed (setting zoom,
+# offset or a limit scrolls the camera, which would take an extra smoothing step), and its scroll is forced only when it
+# starts following a camera, after align() puts its drag and smoothing where the camera is. Without position smoothing,
+# Godot scrolls a camera as soon as it moves: the copy's scroll is forced on the frames the camera moved (its own
+# transform notification, which would come only after the count and scroll it a second time, is off).
+func _sync_window_camera() -> void:
+	if not _headless():
+		return
+	var camera := root.get_camera_2d()
+	if camera == null:
+		return
+	if _window_viewport == null:
+		_window_viewport = SubViewport.new()
+		_window_viewport.name = "HyperdotBenchWindow"
+		_window_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_window_camera = Camera2D.new()
+		_window_viewport.add_child(_window_camera)
+		root.add_child(_window_viewport)
+		_window_camera.make_current()
+		_window_camera.set_notify_transform(false)
+	var size := Vector2i(_window_size().round())
+	if _window_viewport.size != size:
+		_window_viewport.size = size
+	for property in CAMERA_2D_SETTINGS:
+		if property in camera and _window_camera.get(property) != camera.get(property):
+			_window_camera.set(property, camera.get(property))
+	# A smoothed angle is the camera's own, whatever the window's size: the copy turns to it rather than smoothing its own
+	# (Godot takes a smoothing step each time the camera's transform is set, even to the same value, which a copy that
+	# only sees where the camera is could not follow).
+	var place := camera.global_transform
+	if not camera.ignore_rotation and camera.rotation_smoothing_enabled:
+		place = Transform2D(camera.get_screen_rotation(), place.get_scale(), place.get_skew(), place.origin)
+	# Exact: is_equal_approx's tolerance grows with the coordinates and would miss a slow walk far from the origin, while a
+	# false "moved" only scrolls the copy again, which without its own smoothing changes nothing.
+	var moved := _window_camera.global_transform != place
+	if moved:
+		_window_camera.global_transform = place
+	if camera != _window_followed:
+		_window_followed = camera
+		_window_camera.align()
+		_window_camera.reset_smoothing()
+		_window_camera.force_update_scroll()
+	elif moved and not camera.position_smoothing_enabled:
+		_window_camera.force_update_scroll()
+
+
+# The viewport a 2D node is drawn in: the custom_viewport of the nearest CanvasLayer above it when it has one, else the
+# node's own.
+func _drawing_viewport(item: CanvasItem) -> Viewport:
+	var node := item.get_parent()
+	while node != null and not node is Viewport:
+		if node is CanvasLayer:
+			var layer := node as CanvasLayer
+			if layer.custom_viewport is Viewport:
+				return layer.custom_viewport as Viewport
+			break
+		node = node.get_parent()
+	return item.get_viewport()
+
+
+# The transform from a 2D node's canvas to the screen of the viewport it is drawn in (_drawing_viewport), as the renderer
+# places it: the viewport's canvas transform, or that of the nearest CanvasLayer between the node and its viewport. A
+# layer that follows the viewport comes after the viewport's transform, and its follow_viewport_scale (parallax) scales
+# about the viewport's centre, not about the canvas origin as CanvasLayer.get_final_transform() has it.
+func _canvas_transform(item: CanvasItem, viewport: Viewport) -> Transform2D:
+	var node := item.get_parent()
+	while node != null and not node is Viewport:
+		if node is CanvasLayer:
+			var layer := node as CanvasLayer
+			if not layer.follow_viewport_enabled:
+				return layer.transform
+			var follow := _viewport_canvas(viewport) * layer.transform
+			if layer.follow_viewport_scale != 1.0:
+				var centre := _screen(viewport).get_center()
+				var scale := Transform2D.IDENTITY.scaled(Vector2.ONE * layer.follow_viewport_scale)
+				follow = Transform2D(0.0, centre) * scale * Transform2D(0.0, -centre) * follow
+			return follow
+		node = node.get_parent()
+	return _viewport_canvas(viewport)
+
+
+# A viewport's canvas transform; headless with a Camera2D, the root's is that of the window-sized copy of the camera
+# (see _sync_window_camera).
+func _viewport_canvas(viewport: Viewport) -> Transform2D:
+	if _headless() and viewport == root and _window_viewport != null and root.get_camera_2d() != null:
+		return _window_viewport.canvas_transform
+	return viewport.canvas_transform
+
+
+# What a 2D node draws, in its own coordinates, or null when it draws nothing. A zero-size rectangle is a point: its
+# origin is tested.
+func _rect_2d(item: CanvasItem) -> Variant:
+	if item is Control:
+		var control := item as Control
+		if item is TextureRect and (item as TextureRect).texture == null:
+			return null
+		if item is Label and (item as Label).text == "":
+			return null
+		if (item is TextureButton and (item as TextureButton).texture_normal == null) or (item is NinePatchRect and (item as NinePatchRect).texture == null):
+			return null
+		var paints := item is PanelContainer or item is TabContainer or item.get_class() == "FoldableContainer"
+		var plain := item.get_class() == "Control" or (item is Container and not paints)
+		if plain and not item.has_method("_draw"):
+			return null
+		return Rect2(Vector2.ZERO, control.size)
+	if item is Sprite2D:
+		return (item as Sprite2D).get_rect() if (item as Sprite2D).texture != null else null
+	if item is AnimatedSprite2D:
+		var animated := item as AnimatedSprite2D
+		if animated.sprite_frames == null or not animated.sprite_frames.has_animation(animated.animation):
+			return null
+		var texture := animated.sprite_frames.get_frame_texture(animated.animation, animated.frame)
+		if texture == null:
+			return null
+		var size := texture.get_size()
+		return Rect2(animated.offset - (size / 2.0 if animated.centered else Vector2.ZERO), size)
+	if item is Polygon2D:
+		var polygon := (item as Polygon2D).polygon
+		return _bounds(polygon, (item as Polygon2D).offset, 0.0) if polygon.size() >= 3 else null
+	if item is Line2D:
+		var points := (item as Line2D).points
+		return _bounds(points, Vector2.ZERO, (item as Line2D).width / 2.0) if points.size() >= 2 else null
+	if item is TileMapLayer:
+		var layer := item as TileMapLayer
+		var used := layer.get_used_rect()
+		if not layer.enabled or layer.tile_set == null or not used.has_area():
+			return null
+		# All four corner cells: in an isometric layout the top-left and bottom-right ones line up vertically.
+		var last := used.end - Vector2i.ONE
+		var corners := PackedVector2Array([layer.map_to_local(used.position), layer.map_to_local(last),
+			layer.map_to_local(Vector2i(last.x, used.position.y)), layer.map_to_local(Vector2i(used.position.x, last.y))])
+		return _bounds(corners, Vector2.ZERO, (Vector2(layer.tile_set.tile_size) / 2.0).length())
+	if item is MeshInstance2D:
+		var mesh := (item as MeshInstance2D).mesh
+		return _flat(mesh.get_aabb()) if mesh != null else null
+	if item is MultiMeshInstance2D:
+		var multimesh := (item as MultiMeshInstance2D).multimesh
+		if multimesh == null or multimesh.mesh == null or multimesh.instance_count == 0 or multimesh.visible_instance_count == 0:
+			return null
+		return _flat(multimesh.get_aabb())
+	if item is GPUParticles2D:
+		var gpu := item as GPUParticles2D
+		return gpu.visibility_rect if gpu.emitting and gpu.amount > 0 else null
+	if item is CPUParticles2D:
+		var cpu := item as CPUParticles2D
+		return Rect2() if cpu.emitting and cpu.amount > 0 else null
+	if item.has_method("_draw"):
+		return Rect2()
+	return null
+
+
+func _bounds(points: PackedVector2Array, offset: Vector2, grow: float) -> Rect2:
+	var rect := Rect2(points[0] + offset, Vector2.ZERO)
+	for point in points:
+		rect = rect.expand(point + offset)
+	return rect.grow(grow)
+
+
+func _flat(box: AABB) -> Rect2:
+	return Rect2(box.position.x, box.position.y, box.size.x, box.size.y)
 
 
 # The camera the player sees through: the root viewport's Camera3D, else its Camera2D. A 2D camera's place is the centre of
