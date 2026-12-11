@@ -15,14 +15,44 @@
 # - --parallax: the camera is at (1000, 1000) and every card is on a layer that follows it at half scale, which the
 #   renderer scales about the window's centre, so the window shows 680 to 1320 across: cards at 700 and 1300 are drawn,
 #   at 650 and 1400 are not (and none would be scaled about the origin, nor unscaled): 2 of 4.
+# - --teleport: the camera and a card under it jump between x 0 and 3000 every frame, without smoothing: the card is
+#   always drawn (the view must be where the camera is this frame, not the last): 1 of 1.
+# - --minimap: a HUD layer holds a SubViewportContainer whose SubViewport has its own camera at (1000, 1000) and a card
+#   there: drawn, placed by the SubViewport's camera, not the layer's: 1 of 1.
 extends Node2D
+
+var _jumper: Node2D
+var _frames := 0
 
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var camera := Camera2D.new()
-	add_child(camera)
-	if args.has("--top-left"):
+	if args.has("--teleport"):
+		_jumper = Node2D.new()
+		add_child(_jumper)
+		_jumper.add_child(camera)
+		_card(_jumper, Vector2(-5, -5))
+	else:
+		add_child(camera)
+	if args.has("--minimap"):
+		var hud := CanvasLayer.new()
+		add_child(hud)
+		var box := SubViewportContainer.new()
+		box.stretch = true
+		box.size = Vector2(320, 180)
+		hud.add_child(box)
+		var minimap := SubViewport.new()
+		minimap.size = Vector2i(320, 180)
+		box.add_child(minimap)
+		var minimap_camera := Camera2D.new()
+		minimap_camera.position = Vector2(1000, 1000)
+		minimap.add_child(minimap_camera)
+		minimap_camera.make_current()
+		_card(minimap, Vector2(1000, 1000))
+	elif args.has("--teleport"):
+		pass
+	elif args.has("--top-left"):
 		camera.anchor_mode = Camera2D.ANCHOR_MODE_FIXED_TOP_LEFT
 		camera.position = Vector2(1000, 1000)
 		camera.zoom = Vector2(2, 2)
@@ -72,6 +102,12 @@ func _ready() -> void:
 		for x in [880, 900, 1060]:
 			_card(following, Vector2(x, 1000))
 	camera.make_current()
+
+
+func _process(_delta: float) -> void:
+	if _jumper != null:
+		_frames += 1
+		_jumper.position.x = 3000.0 if _frames % 2 == 1 else 0.0
 
 
 func _card(parent: Node, where: Vector2) -> ColorRect:

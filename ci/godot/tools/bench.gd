@@ -444,9 +444,10 @@ func _drawn_2d(item: CanvasItem) -> bool:
 # player's window would, a copy of the root's current Camera2D (its settings and place, synced every measured frame)
 # runs in a SubViewport of the window's size that is never drawn: its canvas transform is Godot's own for that size,
 # with the camera's offset, zoom, rotation, limits (a room smaller than the view is centred), drag margins and smoothing.
-# The copy moves itself each frame, as the camera does: a setting is copied only when it changed (setting zoom, offset or
-# a limit scrolls the camera, which would take an extra smoothing step), and the scroll is forced only when it starts
-# following a camera, after align() puts its drag and smoothing where the camera is.
+# A smoothed copy moves itself each frame, as the camera does: a setting is copied only when it changed (setting zoom,
+# offset or a limit scrolls the camera, which would take an extra smoothing step), and its scroll is forced only when it
+# starts following a camera, after align() puts its drag and smoothing where the camera is. Without smoothing the scroll
+# is forced every frame, as a moved camera would otherwise scroll only after the count.
 func _sync_window_camera() -> void:
 	if not _headless():
 		return
@@ -474,30 +475,40 @@ func _sync_window_camera() -> void:
 		_window_camera.align()
 		_window_camera.reset_smoothing()
 		_window_camera.force_update_scroll()
+	elif not camera.position_smoothing_enabled and not camera.rotation_smoothing_enabled:
+		_window_camera.force_update_scroll()
 
 
-# The transform from a 2D node's canvas to the screen, as the renderer places it: the viewport's canvas transform
-# (headless with a Camera2D, that of the window-sized copy, see _sync_window_camera), or a CanvasLayer's own. A layer
-# that follows the viewport comes after the viewport's transform, and its follow_viewport_scale (parallax) scales about
-# the screen's centre, not about the canvas origin as CanvasLayer.get_final_transform() has it.
+# The transform from a 2D node's canvas to the screen, as the renderer places it: the viewport's canvas transform, or
+# that of the nearest CanvasLayer between the node and its viewport. A layer that follows a viewport (its custom_viewport,
+# else the node's) comes after that viewport's transform, and its follow_viewport_scale (parallax) scales about that
+# viewport's centre, not about the canvas origin as CanvasLayer.get_final_transform() has it.
 func _canvas_transform(item: CanvasItem, viewport: Viewport) -> Transform2D:
-	var canvas := viewport.canvas_transform
-	if _headless() and viewport == root and _window_viewport != null and root.get_camera_2d() != null:
-		canvas = _window_viewport.canvas_transform
 	var node := item.get_parent()
-	while node != null:
+	while node != null and not node is Viewport:
 		if node is CanvasLayer:
 			var layer := node as CanvasLayer
 			if not layer.follow_viewport_enabled:
 				return layer.transform
-			var follow := canvas * layer.transform
+			var followed := viewport
+			if layer.custom_viewport is Viewport:
+				followed = layer.custom_viewport as Viewport
+			var follow := _viewport_canvas(followed) * layer.transform
 			if layer.follow_viewport_scale != 1.0:
-				var centre := _screen(viewport).get_center()
+				var centre := _screen(followed).get_center()
 				var scale := Transform2D.IDENTITY.scaled(Vector2.ONE * layer.follow_viewport_scale)
 				follow = Transform2D(0.0, centre) * scale * Transform2D(0.0, -centre) * follow
 			return follow
 		node = node.get_parent()
-	return canvas
+	return _viewport_canvas(viewport)
+
+
+# A viewport's canvas transform; headless with a Camera2D, the root's is that of the window-sized copy of the camera
+# (see _sync_window_camera).
+func _viewport_canvas(viewport: Viewport) -> Transform2D:
+	if _headless() and viewport == root and _window_viewport != null and root.get_camera_2d() != null:
+		return _window_viewport.canvas_transform
+	return viewport.canvas_transform
 
 
 # What a 2D node draws, in its own coordinates, or null when it draws nothing. A zero-size rectangle is a point: its
