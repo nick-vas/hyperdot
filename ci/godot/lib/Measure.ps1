@@ -41,7 +41,8 @@ function Invoke-Bench {
     $engine = @('--path', $Info.ProjectDir) + (Get-WindowArgs $Resolution -Uncapped:$Uncapped -MaxFps $MaxFps) + @(Get-GpuValidationArgs -On:$GpuValidation)
     if ($Headless) { $engine = @('--headless') + $engine }
     $user = @("--bench-seconds=$Seconds", "--bench-warmup=$Warmup") + $(if ($Scene) { "--bench-scene=$Scene" }) +
-        $(if ($HotspotCell -gt 0) { "--bench-cell=$HotspotCell" }) + @(foreach ($e in $Expect) { "--bench-subject=$($e.Count):$($e.Subject)" }) +
+        $(if ($HotspotCell -gt 0) { "--bench-cell=$HotspotCell" }) + $(if ($Resolution) { "--bench-size=$Resolution" }) +
+        @(foreach ($e in $Expect) { "--bench-subject=$(if ($e.Exact) { '=' })$($e.Count):$($e.Subject)" }) +
         @(Split-GameArgs $GameArgs)
 
     New-Item -ItemType Directory -Force $ResultsDir | Out-Null
@@ -65,8 +66,10 @@ function Invoke-Bench {
     $result['maxLoadMs'] = $MaxLoadMs
     $subjects = @(Complete-BenchSubjects @($result['subjects']) @($Expect))
     $result['subjects'] = $subjects
+    $short = @($subjects | Where-Object { -not $_.ok })
     $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $ResultsDir "$stem.json") -Encoding utf8
-    Add-BenchCsvRow (Join-Path $ResultsDir 'bench.csv') $result
+    # A run that did not measure its subject keeps its bench.json (subjects[] says why) but adds no row to the trend.
+    if ($short.Count -eq 0) { Add-BenchCsvRow (Join-Path $ResultsDir 'bench.csv') $result }
     Set-JsonField bench $result
 
     $summary = "{0} frames: avg {1} fps, 1% low {2}, 0.1% low {3}, p99 {4} ms, max {5} ms, {6} frame(s) over 33 ms, {7} hitch(es)" -f
@@ -92,7 +95,6 @@ function Invoke-Bench {
     if ($validation) { Set-JsonField gpuValidation $validation.Report; Assert-GpuValidation $validation.Report 'The benchmark' }
     Assert-GodotLogClean $log 'The benchmark' -Expected $(if ($validation) { $validation.Lines } else { @() })
     # A run that did not measure its subject has numbers about something else: that comes before any limit.
-    $short = @($subjects | Where-Object { -not $_.ok })
     if ($short.Count -gt 0) {
         Stop-GodotCi ("The benchmark did not measure what -Expect says it should: $(@($short | ForEach-Object { Format-BenchSubject $_ }) -join '; '). " +
             'The numbers are about a scene without it: check that the scene sets it up, that its nodes are in the group, and that the camera sees them') 'bench-subject-missing'
@@ -124,12 +126,12 @@ function ConvertFrom-BenchSweep([string[]]$Sweep) {
 
 # bench -Expect <subject>=<n>[@<percent>]: what the run must have measured, or a stop (invalid-arguments). The subject is a
 # node group, counted as the members drawn, or monitor:<name>, a Performance monitor the game registers; n is the count a
-# sample must reach, or "sweep" for the -Sweep value of each run; percent is the share of samples that must reach it
+# sample must reach, or "sweep" for exactly the -Sweep value of each run; percent is the share of samples that must reach it
 # (95 when left out). -Expect wig=16,crowd=8 arrives as one 'wig=16,crowd=8' through pwsh -File: split on commas.
 function ConvertFrom-BenchExpect([string[]]$Expect, $Sweep) {
     $entries = @($Expect | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     $parsed = foreach ($entry in $entries) {
-        if ($entry -notmatch '^(?<subject>[^=@]+?)=(?<count>\d+|sweep)(?:@(?<percent>\d+(?:\.\d+)?))?$') {
+        if ($entry -notmatch '^(?<subject>[^=@]+?)=(?<count>\d{1,9}|sweep)(?:@(?<percent>\d{1,3}(?:\.\d+)?))?$') {
             Stop-GodotCi ("-Expect takes <subject>=<count>[@<percent>], e.g. -Expect hair=16 (16 nodes of group hair drawn in 95% of " +
                 "samples), monitor:enemies/active=40@80 or wig=sweep (the -Sweep value), not '$entry'") 'invalid-arguments'
         }
@@ -146,17 +148,19 @@ function ConvertFrom-BenchExpect([string[]]$Expect, $Sweep) {
             $count = [int]::Parse($countText, [cultureinfo]::InvariantCulture)
             if ($count -lt 1) { Stop-GodotCi "-Expect '$entry': a count of 0 is always met, so it proves nothing; expect 1 or more" 'invalid-arguments' }
         }
-        [pscustomobject]@{ Subject = $subject; Count = $count; Percent = $percent }
+        [pscustomobject]@{ Subject = $subject; Count = $count; Percent = $percent; Exact = $false }
     }
-    $twice = @($parsed | Group-Object Subject | Where-Object Count -gt 1 | ForEach-Object Name)
+    $twice = @($parsed | Group-Object Subject -CaseSensitive | Where-Object Count -gt 1 | ForEach-Object Name)
     if ($twice) { Stop-GodotCi "-Expect names $($twice -join ', ') more than once" 'invalid-arguments' }
     return @($parsed)
 }
 
-# -Expect for one run, its "sweep" counts replaced by that run's -Sweep value.
+# -Expect for one run, its "sweep" counts replaced by that run's -Sweep value, which must then be met exactly: the run
+# with hair=0 must draw none, and a game that ignores --hair and always draws 16 fails the runs that ask for fewer.
 function Resolve-BenchExpect([object[]]$Expect, [string]$Value) {
     @(foreach ($e in $Expect) {
-            [pscustomobject]@{ Subject = $e.Subject; Count = $(if ($e.Count -eq 'sweep') { [int]::Parse($Value, [cultureinfo]::InvariantCulture) } else { $e.Count }); Percent = $e.Percent }
+            $sweep = $e.Count -eq 'sweep'
+            [pscustomobject]@{ Subject = $e.Subject; Count = $(if ($sweep) { [int]::Parse($Value, [cultureinfo]::InvariantCulture) } else { $e.Count }); Percent = $e.Percent; Exact = $sweep }
         })
 }
 
@@ -181,11 +185,12 @@ function Format-BenchSubject($Subject) {
     if ($Subject['kind'] -eq 'monitor' -and -not $Subject['registered']) {
         return "$name is not registered: the game never called Performance.add_custom_monitor(`"$($name.Substring(8))`", ...)"
     }
-    if ($Subject['kind'] -eq 'group' -and $Subject['members']['max'] -eq 0) { return "no node is in group '$name'" }
+    if ($Subject['kind'] -eq 'group' -and $Subject['members']['max'] -eq 0 -and -not $Subject['ok']) { return "no node is in group '$name'" }
     $what = if ($Subject['kind'] -eq 'group') { "drawn min {0}, avg {1}, max {2} of up to {3} in the group" } else { 'read min {0}, avg {1}, max {2}' }
     $what = $what -f $count['min'], $count['avg'], $count['max'], $(if ($Subject['kind'] -eq 'group') { $Subject['members']['max'] })
     $verdict = if ($Subject['ok']) { 'ok' } else { "needs $($Subject['requiredPercent'])%" }
-    return "${name}: at least $($Subject['expected']) in $($Subject['metPercent'])% of $($Subject['samples']) samples ($verdict); $what"
+    $target = if ($Subject['exact']) { 'exactly' } else { 'at least' }
+    return "${name}: $target $($Subject['expected']) in $($Subject['metPercent'])% of $($Subject['samples']) samples ($verdict); $what"
 }
 
 # One bench per value of -Sweep, the game getting --<name>=<value> after -GameArgs, labelled "<-Label> <name>=<value>":
@@ -196,8 +201,8 @@ function Format-BenchSubject($Subject) {
 # -Rounds N runs the whole sweep N times, every other round in reverse order (A B, then B A), so a machine that warms up or
 # slows down during the sweep weighs on every value alike. Each round is its own run (bench.<name>-<value>-r<round>.json,
 # labelled "... round <n>"); a value's numbers are the medians of its rounds, p99Range the lowest and highest p99 among
-# them, and vsFirst how far its p99 is from the first value's: withinNoise is true while the two values' p99 ranges
-# overlap, which means no round settles which one is faster. A value is ok when every round of it is.
+# them, and vsFirst how far its p99 is from the first value's and whether the rounds tell the two apart (below). A value
+# is ok when every round of it is.
 function Invoke-BenchSweep {
     param($Info, $Sweep, [string]$Scene, [double]$Seconds, [double]$Warmup, [string]$Resolution, [switch]$Uncapped, [int]$MaxFps,
         [switch]$Headless, [double]$BudgetMs, [string]$Label, [string]$ResultsDir, [string[]]$GameArgs, [double]$HotspotCell,
@@ -257,18 +262,29 @@ function Invoke-BenchSweep {
         $row['p99Range'] = if ($p99s.Count -gt 0) { [ordered]@{ min = ($p99s | Measure-Object -Minimum).Minimum; max = ($p99s | Measure-Object -Maximum).Maximum } } else { $null }
         $row['vsFirst'] = $null
         $row['rounds'] = $done
-        $row['result'] = $done[0].result
+        $row['result'] = @($done | Where-Object { $_.result } | ForEach-Object { $_.result }) | Select-Object -First 1
         $rows.Add($row)
     }
-    # How far each value is from the first one, and whether the rounds tell them apart.
+    # How far each value is from the first one, and whether the rounds tell them apart: every round of one slower than
+    # every round of the other, which two values with no real difference do by chance in 2 of the C(n+m, n) ways their
+    # n and m rounds can be ordered (33% with 2 rounds each, 10% with 3, 2.9% with 4, 0.8% with 5). Called a difference
+    # only when that chance is at most 5%; with fewer rounds a separation is "too few rounds to tell" (null).
     $base = $rows[0]
     foreach ($row in @($rows | Select-Object -Skip 1)) {
         if ($null -eq $row.p99Ms -or $null -eq $base.p99Ms) { continue }
         $delta = [math]::Round($row.p99Ms - $base.p99Ms, 2)
-        $noise = if ($Rounds -gt 1 -and @($row.rounds | Where-Object { $null -ne $_.p99Ms }).Count -gt 1 -and @($base.rounds | Where-Object { $null -ne $_.p99Ms }).Count -gt 1) {
-            $row.p99Range.min -le $base.p99Range.max -and $base.p99Range.min -le $row.p99Range.max
-        } else { $null }
-        $row.vsFirst = [ordered]@{ deltaMs = $delta; deltaPercent = $(if ($base.p99Ms -gt 0) { [math]::Round(100 * $delta / $base.p99Ms, 1) } else { $null }); withinNoise = $noise }
+        $n = @($row.rounds | Where-Object { $null -ne $_.p99Ms }).Count
+        $k = @($base.rounds | Where-Object { $null -ne $_.p99Ms }).Count
+        $chance = $null; $noise = $null
+        if ($n -gt 1 -and $k -gt 1) {
+            $ways = 1.0
+            for ($i = 1; $i -le $k; $i++) { $ways = $ways * ($n + $i) / $i }
+            $chance = [math]::Round([math]::Min(100.0, 200.0 / $ways), 1)
+            $overlap = $row.p99Range.min -le $base.p99Range.max -and $base.p99Range.min -le $row.p99Range.max
+            $noise = if ($overlap) { $true } elseif ($chance -le 5) { $false } else { $null }
+        }
+        $row.vsFirst = [ordered]@{ deltaMs = $delta; deltaPercent = $(if ($base.p99Ms -gt 0) { [math]::Round(100 * $delta / $base.p99Ms, 1) } else { $null })
+            withinNoise = $noise; chancePercent = $chance }
     }
     # The sweep's own table replaces the last run's bench object.
     if ($script:JsonMode -and $script:JsonDoc.Contains('bench')) { $script:JsonDoc.Remove('bench') }
@@ -286,7 +302,8 @@ function Invoke-BenchSweep {
         if ($Rounds -gt 1) {
             $range = if ($row.p99Range) { "$($row.p99Range.min)-$($row.p99Range.max)" } else { '' }
             $versus = if ($null -eq $row.vsFirst) { '' } else {
-                '{0:+0.##;-0.##;0} ms {1}' -f $row.vsFirst.deltaMs, $(if ($null -eq $row.vsFirst.withinNoise) { '' } elseif ($row.vsFirst.withinNoise) { '(within noise)' } else { '(beyond noise)' })
+                '{0:+0.##;-0.##;0} ms {1}' -f $row.vsFirst.deltaMs, $(if ($null -ne $row.vsFirst.withinNoise) { if ($row.vsFirst.withinNoise) { '(within noise)' } else { "(beyond noise, $($row.vsFirst.chancePercent)% by chance)" } }
+                    elseif ($null -ne $row.vsFirst.chancePercent) { '(too few rounds to tell; -Rounds 5)' } else { '' })
             }
             $noise = '  {0,-13}  {1}' -f $range, $versus
         }

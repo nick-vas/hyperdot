@@ -33,11 +33,10 @@ for the `godot-verifier` subagent, which returns the numbers without the logs. `
   measured. Put its nodes in a group (the hair, not the character) and pass `-Expect hair=16`: fewer than 16 drawn in 95%
   of samples fails the run (`bench-subject-missing`, `bench.subjects[]`), and so does an empty group. A count only the
   game knows (strands after LOD) goes in a custom monitor: `-Expect monitor:hair/strands=4000`. In a sweep,
-  `-Expect hair=sweep` expects each run's value.
-- **A/B with rounds, not one run each.** `bench -Sweep hair=0,16 -Rounds 3 -Expect hair=sweep` runs both values three
-  times, every other round in reverse order, and gives each value's median. `sweep.rows[].vsFirst.withinNoise` is `true`
-  while the two values' p99 ranges overlap: the difference is not shown, so do not report one. Claim a cost only when it
-  is `false`.
+  `-Expect hair=sweep` expects exactly each run's value, so a game that ignores `--hair` fails.
+- **A/B with rounds, not one run each.** `bench -Sweep hair=0,16 -Rounds 5 -Expect hair=sweep` runs both values five
+  times, every other round in reverse order, and gives each value's median. Claim a cost only when
+  `sweep.rows[].vsFirst.withinNoise` is `false`; `true` means the rounds overlap, `null` too few rounds to tell.
 - **Uncapped, then capped.** `-Uncapped` (V-Sync off) shows the headroom; `-MaxFps 60` or V-Sync on shows whether pacing is stable.
 - **Skip the warm-up** (`-Warmup`); first frames compile shaders and fill caches.
 - **Use a display.** Without `-Headless`, frames are really drawn. `-Headless` measures CPU time only (draw calls 0) and is what CI can run.

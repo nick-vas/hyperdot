@@ -17,7 +17,7 @@
 .EXAMPLE
     ./ci/godot/hyperdot.ps1 bench -Sweep particles=1000,5000,20000 -BudgetMs 16.7   # one run per value: p99 against the value
 .EXAMPLE
-    ./ci/godot/hyperdot.ps1 bench -Sweep hair=0,16 -Rounds 3 -Expect wig=sweep   # A/B, each value 3 times: is the difference noise?
+    ./ci/godot/hyperdot.ps1 bench -Sweep hair=0,16 -Rounds 5 -Expect hair=sweep   # A/B, each value 5 times: is the difference noise?
 .EXAMPLE
     ./ci/godot/hyperdot.ps1 shot -Scene res://ui/Menu.tscn,res://ui/Map.tscn -Resolution 1920x1080
 .EXAMPLE
@@ -141,7 +141,7 @@ param(
     [int]$Rounds = 1,
     # bench: what the run must have measured, <subject>=<count>[@<percent>]: a node group (its members drawn) or
     # monitor:<name> (a Performance monitor of the game) reaching the count in that share of samples (95% when left out);
-    # the count may be "sweep", the -Sweep value of each run. Not met: bench-subject-missing.
+    # the count may be "sweep", exactly the -Sweep value of each run. Not met: bench-subject-missing.
     [string[]]$Expect,
     # bench, shot: window size, e.g. 1920x1080.
     [string]$Resolution,

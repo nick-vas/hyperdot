@@ -41,21 +41,26 @@ try {
     Assert-True ($rows.Count -eq 3 -and (@($rows | ForEach-Object label) -join '|') -eq 'fixture cost=0|fixture cost=10|fixture cost=60') "bench.csv has a labelled row per value: $(@($rows | ForEach-Object label) -join '|')"
     Assert-True (@('bench.cost-0.json', 'bench.cost-10.json', 'bench.cost-60.log' | Where-Object { -not (Test-Path -LiteralPath (Join-Path $results $_)) }).Count -eq 0 -and $last.result -like '*bench.cost-60.json') 'each run keeps its own result and log'
 
-    # -Rounds 2: A B, then B A; each round its own run and CSV row, the value's numbers the median of its rounds. 30 ms a
-    # frame against none is a difference no round can blur.
+    # -Rounds 4: A B, B A, A B, B A; each round its own run and CSV row, the value's numbers the median of its rounds. 30 ms
+    # a frame against none is a difference no round can blur, and 4 rounds each make it 2.9% likely by chance.
     $results = Join-Path $temp 'rounds'
-    $d = Invoke-Sweep $results @('-Sweep', 'cost=0,30', '-Rounds', '2', '-Label', 'ab')
-    Assert-True ($d -and $d.ok -and $d.sweep.rounds -eq 2 -and @($d.sweep.rows).Count -eq 2) "-Rounds 2 passes: $(if ($d -and -not $d.ok) { $d.error | ConvertTo-Json -Depth 10 -Compress })"
+    $d = Invoke-Sweep $results @('-Sweep', 'cost=0,30', '-Rounds', '4', '-Label', 'ab')
+    Assert-True ($d -and $d.ok -and $d.sweep.rounds -eq 4 -and @($d.sweep.rows).Count -eq 2) "-Rounds 4 passes: $(if ($d -and -not $d.ok) { $d.error | ConvertTo-Json -Depth 10 -Compress })"
     $rows = @(Import-Csv -LiteralPath (Join-Path $results 'bench.csv'))
-    Assert-True ((@($rows | ForEach-Object label) -join '|') -eq 'ab cost=0 round 1|ab cost=30 round 1|ab cost=30 round 2|ab cost=0 round 2') "the second round runs in reverse order: $(@($rows | ForEach-Object label) -join '|')"
-    Assert-True (@('bench.cost-0-r1.json', 'bench.cost-30-r2.json' | Where-Object { -not (Test-Path -LiteralPath (Join-Path $results $_)) }).Count -eq 0) 'each round keeps its own result'
+    $order = 'ab cost=0 round 1|ab cost=30 round 1|ab cost=30 round 2|ab cost=0 round 2|ab cost=0 round 3|ab cost=30 round 3|ab cost=30 round 4|ab cost=0 round 4'
+    Assert-True ((@($rows | ForEach-Object label) -join '|') -eq $order) "every other round runs in reverse order: $(@($rows | ForEach-Object label) -join '|')"
+    Assert-True (@('bench.cost-0-r1.json', 'bench.cost-30-r4.json' | Where-Object { -not (Test-Path -LiteralPath (Join-Path $results $_)) }).Count -eq 0) 'each round keeps its own result'
     if ($d -and $d.ok) {
         $a, $b = @($d.sweep.rows)
         $p50s = @($b.rounds | ForEach-Object p50Ms | Sort-Object)
-        Assert-True (@($b.rounds | ForEach-Object round) -join ',' -eq '1,2' -and [math]::Abs($b.p50Ms - ($p50s[0] + $p50s[1]) / 2) -lt 0.01) "a value's p50 is the median of its rounds: $($b.p50Ms) from $($p50s -join ', ')"
+        Assert-True ((@($b.rounds | ForEach-Object round) -join ',') -eq '1,2,3,4' -and [math]::Abs($b.p50Ms - ($p50s[1] + $p50s[2]) / 2) -lt 0.01) "a value's p50 is the median of its rounds: $($b.p50Ms) from $($p50s -join ', ')"
         Assert-True ($b.p99Range.min -le $b.p99Ms -and $b.p99Ms -le $b.p99Range.max -and $a.p99Range.max -lt $b.p99Range.min) "p99Range holds the rounds: $($a.p99Range | ConvertTo-Json -Depth 3 -Compress) and $($b.p99Range | ConvertTo-Json -Depth 3 -Compress)"
-        Assert-True ($null -eq $a.vsFirst -and $b.vsFirst.deltaMs -gt 15 -and $b.vsFirst.withinNoise -eq $false) "a difference beyond the noise is called so: $($b.vsFirst | ConvertTo-Json -Depth 3 -Compress)"
+        Assert-True ($null -eq $a.vsFirst -and $b.vsFirst.deltaMs -gt 15 -and $b.vsFirst.withinNoise -eq $false -and $b.vsFirst.chancePercent -eq 2.9) "a difference beyond the noise is called so: $($b.vsFirst | ConvertTo-Json -Depth 3 -Compress)"
     }
+    # 2 rounds each: even a clear separation happens by chance a third of the time, so there is no verdict.
+    $d = Invoke-Sweep (Join-Path $temp 'two') @('-Sweep', 'cost=0,30', '-Rounds', '2')
+    $b = if ($d -and $d.ok) { @($d.sweep.rows)[1] } else { $null }
+    Assert-True ($b -and $null -eq $b.vsFirst.withinNoise -and $b.vsFirst.chancePercent -eq 33.3) "2 rounds are too few to tell: $(if ($b) { $b.vsFirst | ConvertTo-Json -Depth 3 -Compress })"
 
     # A value whose run prints an engine error: the sweep runs every value, then fails naming it.
     $d = Invoke-Sweep (Join-Path $temp 'error') @('-Sweep', 'cost=0,error,5')

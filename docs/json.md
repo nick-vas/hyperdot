@@ -62,7 +62,7 @@ Branch on `error.code`; `message` can change.
 | `bench-over-load-time` | `bench -MaxLoadMs <n>`: the scene took more than n ms from `load()` to its first frame drawn (after `bench-over-budget` and `bench-over-draw-calls`) | `bench.loadMs`, `bench.loadBreakdownMs` |
 | `bench-failed` | `bench` could not load the scene, Godot exited non-zero, no result was printed, or no frame was measured | `error.message` |
 | `bench-sweep-failed` | `bench -Sweep`: the run for one or more values (or rounds of `-Rounds`) could not be measured or did not meet `-Expect` (its own code: `bench-failed`, `engine-errors`, `gpu-validation-errors`, `bench-subject-missing`...); every value still ran, and a value over a limit is not a failure | `sweep.rows[]` (`ok`, `code`, `message`, `rounds[]`) |
-| `bench-subject-missing` | `bench -Expect <subject>=<count>[@<percent>]`: the run did not measure its subject: fewer than `count` members of the group were drawn (or the monitor read less) in more than the allowed share of samples, the group had no member, or the game never registered the monitor. Checked after the engine error check and before `bench-over-budget`, whose numbers are about a scene without the subject | `bench.subjects[]` |
+| `bench-subject-missing` | `bench -Expect <subject>=<count>[@<percent>]`: the run did not measure its subject: fewer than `count` members of the group were drawn (or the monitor read less; with `=sweep`, other than exactly the value) in more than the allowed share of samples, the group had no member, or the game never registered the monitor. Such a run adds no `bench.csv` row. Checked after the engine error check and before `bench-over-budget`, whose numbers are about a scene without the subject | `bench.subjects[]` |
 | `shot-failed` | `shot` could not load a scene or save an image | `shots[]` (pictures that did work) |
 | `deck-failed` | `deck`: one or more of its parts (`textsize`, `layout`, `shot`, `bench`) failed; every part still ran | `deck.parts[]` (each part's own `code`) |
 | `gpu-validation-errors` | `bench`, `shot` or `export -Run` with `-GpuValidation`: the graphics API's validation layer reported errors (Vulkan VUIDs such as `VUID-vkCmdDispatch-format-07753`); checked before the engine error check, which then leaves those lines out | `gpuValidation` (`exports[].gpuValidation` for `export`) |
@@ -338,14 +338,21 @@ and `percent`; the frames add up to `frames`. A run capped by V-Sync jitters aro
 some frames land just over 16.67: read the histogram of an `-Uncapped` run for headroom. `subjects[]` (empty without
 `-Expect`) says whether the run measured what it was meant to, one per `-Expect <subject>=<count>[@<percent>]` in the
 order given: `name` (the group, or `monitor:<name>`), `kind` (`group`: the members drawn are counted; a member counts when
-it or a node under it is visible in the tree, in the camera's view and cull mask, not fully transparent, not shadow-only,
-within its visibility range (3D) or on screen and not faded to nothing (2D); `monitor`: the value of a Performance monitor
-the game registered), `expected` (the count), `samples`, `met` (samples that reached the count), `count` (`min`, `avg`,
-`max`), `members` (`min`, `max`: nodes in the group, for `group`) or `registered` (`false` when the game never registered
-the monitor, for `monitor`), `requiredPercent` (95 unless given), `metPercent` and `ok`. `subjectSampling`: `samples`,
-`intervalMs` (100: subjects are counted about 10 times a second during the measured run) and `costMs` (`avg`, `max`: the
-time one count took, which is left out of the next frame's time). The same object is written to
-`bench-results/bench.json`, and a row is appended to `bench-results/bench.csv`.
+it or a node under it draws something (in 3D a mesh, multimesh with instances, sprite with a texture, label with text,
+emitting particles, CSG; in 2D a sprite with a texture, polygon, line, tiles, mesh, emitting particles, a Control that
+paints, or a node whose script has `_draw`; lights, decals, notifiers, bodies, areas, shapes and markers do not) and is
+visible in the tree, in a viewport that is shown, in the camera's view and cull mask, not fully transparent, not
+shadow-only and within its visibility range (3D), or on screen, inside every `clip_contents` Control above it and not
+faded to nothing (2D); occlusion culling, the engine's mesh LOD and `visibility_parent` are not seen; headless, the
+screen is `-Resolution`, else the project's viewport size; `monitor`: the value of a Performance monitor the game
+registered), `expected` (the count), `exact` (`true` for `=sweep`: the count must be met exactly), `samples`, `met`
+(samples that reached the count), `count` (`min`, `avg`, `max`), `members` (`min`, `max`: nodes in the group, for
+`group`) or `registered` (`false` when the game never registered the monitor while it was counted, for `monitor`),
+`requiredPercent` (95 unless given), `metPercent` and `ok`. `subjectSampling`: `samples`, `intervalMs` (100: subjects are
+counted about 10 times a second during the measured run), `costMs` (`avg`, `max`: the time one count took) and
+`costExcluded` (`true` when that time is left out of the next frame's time: headless or `-Uncapped` without a frame cap;
+under V-Sync or a cap the wait for the next frame absorbs it). The same object is written to
+`bench-results/bench.json`, and a row is appended to `bench-results/bench.csv` (not when a subject was not met).
 
 **sweep** (`bench -Sweep <name>=<v1,v2,...>`, in place of `bench`): `name`, `values[]`, `rounds` (`-Rounds`, 1 by default), `budgetMs`, `maxDrawCalls`,
 `maxLoadMs`, and `rows[]`, one per value in the order given, each run with `--<name>=<value>` after `-GameArgs`: `value`,
@@ -360,11 +367,15 @@ other round in reverse order (A B, then B A, so a machine that warms up or slows
 round is its own run (`bench.<name>-<value>-r<round>.json`, labelled `... round <n>` in `bench.csv`). Each row then has
 `rounds[]` (`round`, `ok`, `withinLimits`, `code`, `message`, the same numbers and `result`, one per round; a single one
 without `-Rounds`), its numbers are the medians of its measured rounds, `ok` and `withinLimits` hold only when they hold
-in every round (`code` and `message` are the first round's that failed or crossed a limit), `result` is round 1's,
-`p99Range` (`min`, `max` of its rounds' p99; `null` with none measured) and `vsFirst` (`null` on the first row):
-`deltaMs` and `deltaPercent` (its p99 against the first value's) and `withinNoise`, `true` when the two values' p99
-ranges overlap, so no round settles which is faster, `false` when every round of one was slower than every round of the
-other, `null` with fewer than 2 measured rounds of either.
+in every round (`code` and `message` are the first round's that failed or crossed a limit), `result` is the first
+round's that has one, `p99Range` (`min`, `max` of its rounds' p99; `null` with none measured) and `vsFirst` (`null` on
+the first row): `deltaMs` and `deltaPercent` (its p99 against the first value's), `chancePercent` (how often two values
+with no real difference would have every round of one slower than every round of the other: 2 in C(n+m, n) for n and m
+measured rounds; 33.3 with 2 rounds each, 10 with 3, 2.9 with 4, 0.8 with 5; `null` with fewer than 2 of either) and
+`withinNoise`: `true` when the two values' p99 ranges overlap, so no round settles which is faster; `false` when they do
+not and `chancePercent` is at most 5 (a difference); `null` when they do not but there were too few rounds to tell
+(fewer than 4 each), or with fewer than 2 measured rounds of either. Each row is compared with the first on its own: with
+many values, some will look different by chance.
 
 **deck**: `deck` with `resolution` (`1280x800`), `budgetMs` (`-BudgetMs`, 33.3 by default), `ok`, and `parts[]`, one per
 part in the order run: `part` (`textsize`, `layout`, `shot`, `bench`), `ok`, `code` (`null` when it passed; `tests-failed`

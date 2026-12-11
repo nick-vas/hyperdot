@@ -1,7 +1,8 @@
 # bench -Expect's 3D scene. The camera looks down -Z; --wigs=<n> puts n wigs (group "wig") in front of it, 2 by default,
 # and one more wig for each way of being there but not drawn: behind the camera, hidden, fully see-through, shadow-only,
-# beyond its visibility range, and on a layer the camera does not draw. "crowd" has a member drawn through its child mesh
-# and one whose only mesh is hidden. The game's own count is the "fixture/wigs" monitor. --hide-after=<s> hides the wigs
+# beyond its visibility range, and on a layer the camera does not draw. "crowd" has a member drawn through its child mesh,
+# one whose only mesh is hidden, one whose mesh is hidden beside a light and a screen notifier (which draw nothing), and an
+# empty MultiMeshInstance3D: 1 drawn of 4. The game's own count is the "fixture/wigs" monitor. --hide-after=<s> hides the wigs
 # in view that many seconds after _ready, so only part of the run has them.
 extends Node3D
 
@@ -38,6 +39,20 @@ func _ready() -> void:
 		body.visible = not hidden
 		member.add_child(body)
 		add_child(member)
+	var lit := Node3D.new()
+	lit.add_to_group("crowd")
+	lit.position = Vector3(0.0, 1.0, -6.0)
+	lit.add_child(OmniLight3D.new())
+	lit.add_child(VisibleOnScreenNotifier3D.new())
+	var unlit_body := MeshInstance3D.new()
+	unlit_body.mesh = BoxMesh.new()
+	unlit_body.visible = false
+	lit.add_child(unlit_body)
+	add_child(lit)
+	var empty := MultiMeshInstance3D.new()
+	empty.add_to_group("crowd")
+	empty.position = Vector3(0.0, -1.0, -6.0)
+	add_child(empty)
 	Performance.add_custom_monitor("fixture/wigs", func() -> int: return _shown.filter(func(w: Node3D) -> bool: return w.visible).size())
 
 
