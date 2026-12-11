@@ -213,11 +213,31 @@ function Get-SdkPinProblem([string]$Csproj, [string]$GodotVersion, [string]$Name
         return [pscustomobject]@{ Status = 'WARN'; Message = "$Name pins Godot.NET.Sdk/$pinned, but the project is on Godot $($engine.Value): the editor rewrites the pin when it opens the project"
             Fix = "Set the Sdk to Godot.NET.Sdk/$($engine.Value) in $Name" }
     }
-    if ($pinned -ne $engine.Value -and ($pinned -split '\.').Count -eq 3) {
+    # A Godot named by its minor (4.8, from the 4.8-stable build) is x.y.0, the Sdk version its editor writes.
+    $full = if (($engine.Value -split '\.').Count -eq 2) { "$($engine.Value).0" } else { $engine.Value }
+    if ($pinned -ne $full -and ($pinned -split '\.').Count -eq 3) {
         return [pscustomobject]@{ Status = 'INFO'; Message = "$Name pins Godot.NET.Sdk/$pinned and the project runs on Godot $($engine.Value): the editor rewrites the pin when it opens the project, so expect a changed $Name"
             Fix = "Set the Sdk to Godot.NET.Sdk/$($engine.Value) to keep the file unchanged" }
     }
     return $null
+}
+
+# A target framework below the .NET the csproj's Godot.NET.Sdk needs (net10.0 from 4.8): restore stops with NU1202
+# ("Package GodotSharp 4.8.0 is not compatible with net8.0"), measured on 4.8.0. An upgrade that moves only the Sdk pin
+# leaves exactly this. Conditioned frameworks (Android's) are lib/Platforms.ps1's.
+function Get-SdkFrameworkProblem([string]$Csproj, [string]$Name) {
+    $pin = [regex]::Match($Csproj, 'Sdk="Godot\.NET\.Sdk/(?<v>\d+\.\d+(\.\d+)?)')
+    if (-not $pin.Success) { return $null }
+    $needed = [int](Get-GodotDotnetChannel $pin.Groups['v'].Value).Split('.')[0]
+    $low = @(foreach ($m in [regex]::Matches($Csproj, '<TargetFrameworks?>(?<f>[^<]+)</TargetFrameworks?>')) {
+        foreach ($framework in $m.Groups['f'].Value.Split(';')) {
+            $tfm = [regex]::Match($framework.Trim(), '^net(?<n>\d+)\.0$')
+            if ($tfm.Success -and [int]$tfm.Groups['n'].Value -lt $needed) { $framework.Trim() }
+        }
+    })
+    if ($low.Count -eq 0) { return $null }
+    return [pscustomobject]@{ Status = 'FAIL'; Message = "$Name targets $($low -join ', '), but Godot.NET.Sdk/$($pin.Groups['v'].Value) needs net$needed.0 or later: restore stops with NU1202"
+        Fix = "Set <TargetFramework> to net$needed.0 in $Name and install the .NET $needed SDK" }
 }
 
 # Workflow files that pin another Godot minor than the project, and disabled ones (a name ending .disabled).

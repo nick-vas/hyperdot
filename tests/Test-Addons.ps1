@@ -324,6 +324,28 @@ try {
     $patch = Get-SdkPinProblem '<Project Sdk="Godot.NET.Sdk/4.7.0">' '4.7.2' 'Game.csproj'
     Assert-True ($patch -and $patch.Status -eq 'INFO' -and $patch.Message -match 'rewrites the pin') 'a pin of another patch says the editor rewrites it'
     Assert-True ($null -eq (Get-SdkPinProblem '<Project Sdk="Godot.NET.Sdk/4.7.2">' '4.7.2' 'Game.csproj') -and $null -eq (Get-SdkPinProblem '<Project Sdk="Godot.NET.Sdk/4.7">' '4.7.2' 'Game.csproj')) 'the matching pin, or one with only a minor, is quiet'
+    Assert-True ($null -eq (Get-SdkPinProblem '<Project Sdk="Godot.NET.Sdk/4.8.0">' '4.8' 'Game.csproj')) 'a 4.8.0 pin on Godot 4.8 (the 4.8-stable build) is quiet'
+    $minorEngine = Get-SdkPinProblem '<Project Sdk="Godot.NET.Sdk/4.8.1">' '4.8' 'Game.csproj'
+    Assert-True ($minorEngine -and $minorEngine.Status -eq 'INFO') 'a 4.8.1 pin on Godot 4.8 still says the editor rewrites it'
+
+    $net8 = Get-SdkFrameworkProblem "<Project Sdk=`"Godot.NET.Sdk/4.8.0`">`n<PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>" 'Game.csproj'
+    Assert-True ($net8 -and $net8.Status -eq 'FAIL' -and $net8.Message -match 'targets net8\.0, but Godot\.NET\.Sdk/4\.8\.0 needs net10\.0' -and $net8.Fix -match 'net10\.0') "Godot.NET.Sdk 4.8 on net8.0 fails: $($net8.Message)"
+    $multi = Get-SdkFrameworkProblem '<Project Sdk="Godot.NET.Sdk/4.8"><TargetFrameworks>net10.0;net9.0</TargetFrameworks>' 'Game.csproj'
+    Assert-True ($multi -and $multi.Message -match 'targets net9\.0,') 'each framework of TargetFrameworks is checked'
+    Assert-True ($null -eq (Get-SdkFrameworkProblem '<Project Sdk="Godot.NET.Sdk/4.8.0"><TargetFramework>net10.0</TargetFramework>' 'Game.csproj') -and
+        $null -eq (Get-SdkFrameworkProblem '<Project Sdk="Godot.NET.Sdk/4.7.2"><TargetFramework>net8.0</TargetFramework>' 'Game.csproj') -and
+        $null -eq (Get-SdkFrameworkProblem '<Project Sdk="Microsoft.NET.Sdk"><TargetFramework>net8.0</TargetFramework>' 'Core.csproj')) 'net10.0 on 4.8, net8.0 on 4.7 and a plain library are quiet'
+
+    $world = Join-Path $wave 'world'
+    New-Item -ItemType Directory -Force (Join-Path $world 'actors') | Out-Null
+    Set-Content -LiteralPath (Join-Path $world 'actors/door.gd') "extends Node3D`n`nfunc _enter_world() -> void:`n`tpass`n"
+    Set-Content -LiteralPath (Join-Path $world 'ok.gd') "extends Node3D`n`nfunc _notification(what):`n`tif what == NOTIFICATION_ENTER_WORLD: pass`n"
+    $on48 = Get-WorldCallbackProblem $world '4.8.0'
+    Assert-True ($on48 -and $on48.Status -eq 'FAIL' -and $on48.Message -match 'actors/door\.gd never run' -and $on48.Fix -match 'NOTIFICATION_ENTER_WORLD') "an _enter_world override fails on 4.8: $($on48.Message)"
+    $on47 = Get-WorldCallbackProblem $world '4.7.2'
+    Assert-True ($on47 -and $on47.Status -eq 'WARN' -and $on47.Message -match 'stop running on Godot 4\.8') 'on 4.7 it warns before the upgrade'
+    Remove-Item -LiteralPath (Join-Path $world 'actors/door.gd')
+    Assert-True ($null -eq (Get-WorldCallbackProblem $world '4.8.0')) 'the notification form is quiet'
 
     $ci = Join-Path $wave 'ci/.github/workflows'
     New-Item -ItemType Directory -Force $ci | Out-Null

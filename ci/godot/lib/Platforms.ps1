@@ -1,4 +1,4 @@
-# doctor's checks of Web, Android and iOS presets: what makes their export fail or ship broken in Godot 4.7.2
+# doctor's checks of Web, Android and iOS presets: what makes their export fail or ship broken in Godot 4.7.2 and 4.8
 # (each found by exporting here; docs/mobile-web.md). Returns @(status, message, fix) triples.
 
 function Get-PlatformPresetProblems([string]$ProjectDir, [string]$ProjectGodot, [string]$Csproj, $Details) {
@@ -10,7 +10,7 @@ function Get-PlatformPresetProblems([string]$ProjectDir, [string]$ProjectGodot, 
 
     foreach ($preset in $web) {
         if ($isCSharp) {
-            $problems.Add(@('FAIL', "Export preset '$($preset.Name)' targets the web, but Godot 4.7 cannot export C# games to the web (the export stops with an error)",
+            $problems.Add(@('FAIL', "Export preset '$($preset.Name)' targets the web, but Godot 4 cannot export C# games to the web (4.8 too) (the export stops with an error)",
                 'Remove the preset; for a web build, the game (or a demo of it) needs to be GDScript only'))
         }
         if ("$($preset.Options['variant/thread_support'])" -eq 'true') {
@@ -28,11 +28,19 @@ function Get-PlatformPresetProblems([string]$ProjectDir, [string]$ProjectGodot, 
             $problems.Add(@('WARN', 'No project icon: Android builds get Godot''s icon (the export logs "No project icon specified")',
                 'Project Settings > Application > Config > Icon'))
         }
+        # The prebuilt Android template takes one target framework (platform/android/export/export_plugin.cpp): net9.0 on
+        # Godot 4.7, net10.0 on 4.8, which is a 4.8 game's own. Android builds use the TargetFramework conditioned on
+        # GodotTargetPlatform 'android' when there is one, else the game's.
+        $sdk = if ($Csproj -match 'Godot\.NET\.Sdk/(?<a>\d+)\.(?<b>\d+)') { [version]::new([int]$Matches.a, [int]$Matches.b) } else { $null }
+        $required = if ($null -ne $sdk -and $sdk -ge [version]'4.8') { 'net10.0' } else { 'net9.0' }
+        $androidTfm = if ($Csproj -match "GodotTargetPlatform\)'\s*==\s*'android'[^>]*>(?<t>net\d+\.\d+)<") { $Matches.t }
+            elseif ($Csproj -match '<TargetFramework>(?<t>[^<]+)</TargetFramework>') { $Matches.t } else { '' }
         foreach ($preset in $android) {
             $gradle = "$($preset.Options['gradle_build/use_gradle_build'])" -eq 'true'
-            if ($isCSharp -and -not $gradle -and $Csproj -notmatch "GodotTargetPlatform\)'\s*==\s*'android'[^>]*>net9\.0") {
-                $problems.Add(@('FAIL', "Export preset '$($preset.Name)' builds C# for Android without Gradle: Godot 4.7's prebuilt Android template needs net9.0",
-                    'Turn on Gradle Build (gradle_build/use_gradle_build, and AAB for Google Play), or add <TargetFramework Condition=" ''$(GodotTargetPlatform)'' == ''android'' ">net9.0</TargetFramework> and install the .NET 9 SDK'))
+            if ($isCSharp -and -not $gradle -and $androidTfm -ne $required) {
+                $fix = if ($required -eq 'net10.0') { 'Turn on Gradle Build (gradle_build/use_gradle_build, and AAB for Google Play), or target net10.0 for Android (remove an older android TargetFramework condition)' }
+                    else { 'Turn on Gradle Build (gradle_build/use_gradle_build, and AAB for Google Play), or add <TargetFramework Condition=" ''$(GodotTargetPlatform)'' == ''android'' ">net9.0</TargetFramework> and install the .NET 9 SDK' }
+                $problems.Add(@('FAIL', "Export preset '$($preset.Name)' builds C# for Android without Gradle: the prebuilt Android template of Godot $(if ($required -eq 'net10.0') { '4.8' } else { '4.7' }) needs $required, and Android builds target $(if ($androidTfm) { $androidTfm } else { 'nothing the kit can read' })", $fix))
             }
         }
     }

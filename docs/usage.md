@@ -44,7 +44,7 @@ already enables the plugin, because each skill would load twice. `docs/kit-help.
 ends with the next tasks to pick from ([plan.md](plan.md#the-gdd-status-and-game)).
 
 **One script for the whole setup, and a second working copy for a parallel chat.** `ci/godot/tools/Initialize-HyperdotGame.ps1`
-checks the game's Git repository, git and the .NET 8 SDK, finds the kit, runs `doctor`, adds the kit on a branch
+checks the game's Git repository, git and the .NET SDK the game needs (10 for Godot 4.8, 8 for 4.7), finds the kit, runs `doctor`, adds the kit on a branch
 (`init -Plugin`, the same as `init -Agents`), runs the tests, commits and merges the branch, and makes a Git worktree on a new branch so a second
 Claude Code chat can work on the game while you keep working in the editor:
 ```powershell

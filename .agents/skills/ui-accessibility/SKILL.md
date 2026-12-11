@@ -13,7 +13,7 @@ Guidelines (XAG) are stricter, plus what the Game Accessibility Guidelines add. 
 ## Gamepad and keyboard (2.1.1, 2.1.2, 2.4.3, 2.4.7, 3.2.1)
 
 - Every menu works with a keyboard alone and with a gamepad alone, through Godot's focus and the `ui_*` actions.
-- **Godot 4.7's default `ui_accept` and `ui_cancel` have no gamepad button**: a pad can move focus but not press or go
+- **Godot 4.7 and 4.8's default `ui_accept` and `ui_cancel` have no gamepad button**: a pad can move focus but not press or go
   back. Add Joypad Button 0 (A) to `ui_accept` and Button 1 (B) to `ui_cancel` in Project Settings > Input Map, or at
   start-up:
 

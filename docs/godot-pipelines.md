@@ -44,7 +44,7 @@ their own.
 
 [`examples/csharp`](../examples/csharp) uses all of them at once, and
 [`examples/gdscript`](../examples/gdscript) is the minimal GDScript setup. Versions that work with Godot
-4.7.2 and .NET 8:
+4.8.0 and .NET 10:
 
 **gdUnit4Net**: add to the Godot project's csproj, write `[TestSuite]` classes and mark engine tests with
 `[RequireGodotRuntime]`. The kit writes the `.runsettings` (`GODOT_BIN`, `--headless`, a 3-minute limit on the adapter's in-Godot rebuild
@@ -65,7 +65,7 @@ usually passes. On CI runners it has not happened.
 ```
 gdUnit4Net writes a `gdunit4_testadapter_v5/` folder into the project; add it to `.gitignore`.
 
-**GoDotTest**: reference `Chickensoft.GoDotTest`. 2.0.49 is verified on Godot 4.7.2; older
+**GoDotTest**: reference `Chickensoft.GoDotTest`. 2.0.49 is verified on Godot 4.8.0; older
 GoDotTest versions target older Godot minors. Add a small scene whose script calls `GoTest.RunTests(...)`, like
 [`GoDotTestRunner.cs`](../examples/csharp/game/test/godottest/GoDotTestRunner.cs); the kit finds it.
 

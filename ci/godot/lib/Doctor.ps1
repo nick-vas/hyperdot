@@ -33,7 +33,7 @@ function Get-InputActionDevices([string]$ProjectGodot) {
             keyboard = $events -match 'Object\(InputEvent(Key|MouseButton),'
             gamepad = $events -match 'Object\(InputEventJoypad(Button|Motion),'
             # Only the mouse wheel (button 4 to 7): there is no useful gamepad equivalent to ask for.
-            wheelOnly = ($events -match 'Object\(InputEventMouseButton,') -and -not ($events -match 'Object\(InputEventKey,') -and -not ($events -match '"button_index":(?![4-7]\b)\d+')
+            wheelOnly = ($events -match 'Object\(InputEventMouseButton,') -and -not ($events -match 'Object\(InputEventKey,') -and -not ($events -match '"button_index":\s*(?![4-7]\b)\d+')
         }
     }
     return $actions
@@ -201,6 +201,23 @@ function Test-MaxFpsAtTickRate([string]$ProjectDir, [string]$ProjectGodot) {
     return $false
 }
 
+# GDScript overrides of Node3D's _enter_world/_exit_world: Godot 4.7.2 calls them, 4.8.0 removed the virtuals and calls
+# neither, with no warning (measured on both). NOTIFICATION_ENTER_WORLD/EXIT_WORLD in _notification works on both.
+function Get-WorldCallbackProblem([string]$ProjectDir, [string]$GodotVersion) {
+    $found = @(foreach ($file in @(Find-ProjectFiles $ProjectDir '*.gd')) {
+        if ([System.IO.File]::ReadAllText($file.FullName) -match '(?m)^\s*func\s+_(enter|exit)_world\s*\(') {
+            [System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName).Replace('\', '/')
+        }
+    })
+    if ($found.Count -eq 0) { return $null }
+    $list = "$(@($found | Select-Object -First 3) -join ', ')$(if ($found.Count -gt 3) { " and $($found.Count - 3) more" })"
+    $fix = 'Move the body into _notification(what), under what == NOTIFICATION_ENTER_WORLD (or NOTIFICATION_EXIT_WORLD), which works on 4.7 and 4.8'
+    if ($GodotVersion -match '^(?<a>\d+)\.(?<b>\d+)' -and [version]::new([int]$Matches.a, [int]$Matches.b) -ge [version]'4.8') {
+        return [pscustomobject]@{ Status = 'FAIL'; Message = "_enter_world/_exit_world in $list never run: Godot 4.8 removed these Node3D callbacks"; Fix = $fix }
+    }
+    return [pscustomobject]@{ Status = 'WARN'; Message = "_enter_world/_exit_world in $list stop running on Godot 4.8, which removed these Node3D callbacks"; Fix = $fix }
+}
+
 # The files `init` and the kit's skills write into a game, as git pathspecs from the project folder. Never
 # .claude/settings.local.json: that file is the machine's own.
 $script:KitManagedFiles = @('AGENTS.md', 'CLAUDE.md', 'docs/kit-notes.md', 'docs/kit-help.md', '.claude/settings.json', '.mcp.json',
@@ -307,8 +324,12 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     if (Get-Command git -ErrorAction SilentlyContinue) { Add-Check OK "Git $((& git --version) -replace '^git version ', '')" }
     else { Add-Check FAIL 'Git not found' 'winget install Git.Git' }
     if ($isCSharp) {
-        if (Test-DotnetSdk '8.0') { Add-Check OK ".NET SDK $(& dotnet --version)" }
-        else { Add-Check FAIL '.NET 8 SDK not found (needed for C# projects)' 'winget install Microsoft.DotNet.SDK.8' }
+        # Godot 4.8 needs .NET 10, 4.7 .NET 8, and each netN.0 a csproj targets its own (Get-DotnetChannels).
+        foreach ($channel in @($Info.DotnetChannels)) {
+            $major = $channel.Split('.')[0]
+            if (Test-DotnetSdk $channel) { Add-Check OK ".NET $major SDK found" }
+            else { Add-Check FAIL ".NET $major SDK not found (needed for this C# project)" "winget install Microsoft.DotNet.SDK.$major" }
+        }
     }
     $version, $release = $Info.GodotVersion -split '-', 2
     $paths = Get-GodotPaths $version ($release ? $release : 'stable') $isCSharp
@@ -419,12 +440,16 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     foreach ($problem in @(Get-GdextensionHostProblems $project)) { Add-Check $problem.Status $problem.Message $problem.Fix }
     $csProblem = Get-CsWithoutProjectProblem $project ([bool]($isCSharp -or $Info.Solution))
     if ($csProblem) { Add-Check $csProblem.Status $csProblem.Message $csProblem.Fix }
+    $worldCallbacks = Get-WorldCallbackProblem $project $Info.GodotVersion
+    if ($worldCallbacks) { Add-Check $worldCallbacks.Status $worldCallbacks.Message $worldCallbacks.Fix }
     $staticSuites = Get-StaticTestSuiteProblem $project
     if ($staticSuites) { Add-Check $staticSuites.Status $staticSuites.Message $staticSuites.Fix }
     if ($isCSharp) {
         foreach ($csproj in $csprojs) {
             $sdkProblem = Get-SdkPinProblem (Get-Content -LiteralPath $csproj.FullName -Raw) $Info.GodotVersion $csproj.Name
             if ($sdkProblem) { Add-Check $sdkProblem.Status $sdkProblem.Message $sdkProblem.Fix }
+            $frameworkProblem = Get-SdkFrameworkProblem (Get-Content -LiteralPath $csproj.FullName -Raw) $csproj.Name
+            if ($frameworkProblem) { Add-Check $frameworkProblem.Status $frameworkProblem.Message $frameworkProblem.Fix }
         }
     }
     foreach ($problem in @(Get-CiVersionProblems $project $Info.GodotVersion)) { Add-Check $problem.Status $problem.Message $problem.Fix }

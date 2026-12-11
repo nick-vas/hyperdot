@@ -19,7 +19,7 @@ each job imports from scratch unless the action's import cache restores it.
 templates in Godot's own folder (`~/.local/share/godot/export_templates`, `%APPDATA%\Godot\export_templates`,
 `~/Library/Application Support/Godot/export_templates`), and NuGet packages in `~/.nuget/packages`. A second run finds
 Godot and its templates and does not download them, so the action's cache steps are redundant there: they still restore
-from and save to GitHub's cache over the network. Install the .NET 8 SDK on the machine itself (the kit's own install,
+from and save to GitHub's cache over the network. Install the .NET SDK your game needs on the machine itself (10 for Godot 4.8, 8 for 4.7; `detect` lists them as `dotnetVersions`) (the kit's own install,
 in `~/.hyperdot/dotnet`, is only on the `PATH` of the job that installed it). A Godot you installed yourself works too: set
 `GODOT_BIN` in the runner's environment (exports then need its templates in the folder above).
 

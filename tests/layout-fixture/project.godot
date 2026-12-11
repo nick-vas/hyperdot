@@ -8,7 +8,7 @@ config_version=5
 
 config/name="layout-fixture"
 run/main_scene="res://ui/menu.tscn"
-config/features=PackedStringArray("4.7")
+config/features=PackedStringArray("4.8")
 
 [autoload]
 

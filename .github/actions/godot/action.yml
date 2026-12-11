@@ -8,7 +8,7 @@ inputs:
     description: Folder with project.godot (default - detected)
     default: ""
   godot-version:
-    description: "e.g. 4.7.2 or 4.8-rc1 (default - from Godot.NET.Sdk in the csproj, else 4.7.2)"
+    description: "e.g. 4.7.2 or 4.8-rc1 (default - from Godot.NET.Sdk in the csproj, else the Godot minor in project.godot config/features, else 4.8.0)"
     default: ""
   runners:
     description: "Comma list of runners (validate, architecture, dotnet, gdunit4, godottest, gut, flows, smoke, l10n, data, juice, playthrough, textsize, layout, placement, art), or none (default - detected)"
@@ -86,6 +86,12 @@ runs:
           elseif ($IsMacOS) { Join-Path $HOME 'Library/Application Support/Godot/export_templates' }
           else { Join-Path $HOME '.local/share/godot/export_templates' }
         "templates=$templates" >> $env:GITHUB_OUTPUT
+        # setup-dotnet takes one version a line: 8.0,10.0 from detect becomes 8.0.x and 10.0.x (Godot 4.8 needs .NET 10,
+        # 4.7 .NET 8, and a test project on another netN.0 that runtime too). This step's output file holds only its own lines.
+        $line = @(Get-Content -LiteralPath $env:GITHUB_OUTPUT | Where-Object { $_ -like 'dotnet-versions=*' }) | Select-Object -Last 1
+        $channels = @(if ($line) { ($line -replace '^dotnet-versions=', '') -split ',' | Where-Object { $_ } | ForEach-Object { "$_.x" } })
+        $eof = "EOF_$([guid]::NewGuid().ToString('n'))"
+        @("dotnet-install<<$eof") + $channels + @($eof) | Add-Content -LiteralPath $env:GITHUB_OUTPUT
 
     # What the LFS and Gradle caches need: a hash of the LFS file list (empty when no file is in LFS), and whether an
     # exported preset is for Android (Godot's Gradle build downloads Gradle and its dependencies on every run).
@@ -133,7 +139,7 @@ runs:
     - if: steps.detect.outputs.csharp == 'true'
       uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
       with:
-        dotnet-version: 8.0.x
+        dotnet-version: ${{ steps.detect.outputs.dotnet-install }}
 
     # Restored here, saved at the end even when the tests fail (actions/cache saves only after a green job, so a red
     # branch would download Godot and its templates again on every run). The flavour is in each key: C# projects use

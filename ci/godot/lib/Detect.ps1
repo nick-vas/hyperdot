@@ -47,6 +47,41 @@ function Get-GodotVersionFromProject([string]$ProjectDir) {
     return ''
 }
 
+# The .NET versions a C# project needs installed, as major.minor channels (10.0), lowest first: the one its Godot asks for
+# (Godot 4.8 needs .NET 10, 4.7 and older .NET 8) and every netN.0 a csproj of the project or its solution targets (a test
+# project on net8.0 needs the .NET 8 runtime; an Android build on net9.0 the .NET 9 SDK).
+function Get-DotnetChannels([string]$ProjectDir, [string]$Solution, [string]$GodotVersion) {
+    $majors = [System.Collections.Generic.SortedSet[int]]::new()
+    [void]$majors.Add([int](Get-GodotDotnetChannel $GodotVersion).Split('.')[0])
+    $roots = @($ProjectDir; if ($Solution) { Split-Path $Solution }) | Where-Object { $_ }
+    foreach ($root in $roots | Select-Object -Unique) {
+        foreach ($csproj in @(Find-ProjectFiles -Root $root -Filter '*.csproj')) {
+            $text = Get-Content -LiteralPath $csproj.FullName -Raw
+            foreach ($m in [regex]::Matches($text, '<TargetFrameworks?\b[^>]*>(?<v>[^<]+)</TargetFrameworks?>')) {
+                foreach ($tfm in $m.Groups['v'].Value -split ';') {
+                    if ($tfm.Trim() -match '^net(?<n>\d+)\.0$') { [void]$majors.Add([int]$Matches.n) }
+                }
+            }
+        }
+    }
+    return @(foreach ($n in $majors) { "$n.0" })
+}
+# The Godot a project without a Godot.NET.Sdk pin was last saved with: the major.minor in config/features of project.godot
+# ("4.7"), which the editor rewrites when a newer Godot saves the project. The kit's default when it is the same minor,
+# else the newest patch the kit was verified on for that minor, else that minor's first release. So a GDScript game made
+# on 4.7 keeps 4.7.2 when the kit moves to 4.8, until the game is opened and saved in 4.8. '' when there is none.
+# Both are moved by ci/godot/tools/Update-Versions.ps1: a new minor adds the old version to the table.
+$script:KitGodotVersion = '4.8.0'
+$script:GodotPatchByMinor = @{ '4.7' = '4.7.2' }
+function Get-GodotVersionFromFeatures([string]$ProjectGodot, [string]$Default) {
+    if ($ProjectGodot -notmatch '(?m)^config/features=PackedStringArray\((?<list>[^)]*)\)') { return '' }
+    $minor = [regex]::Match($Matches.list, '"(?<v>\d+\.\d+)"').Groups['v'].Value
+    if (-not $minor) { return '' }
+    if ($Default -match ('^' + [regex]::Escape($minor) + '(\.|$)')) { return $Default }
+    if ($script:GodotPatchByMinor.ContainsKey($minor)) { return $script:GodotPatchByMinor[$minor] }
+    return $minor
+}
+
 function Test-ContainsText([System.IO.FileInfo[]]$Files, [string]$Pattern) {
     foreach ($file in $Files) {
         if ([System.IO.File]::ReadAllText($file.FullName) -match $Pattern) { return $true }
@@ -144,7 +179,9 @@ function Get-ProjectInfo {
     $sln = if ($Solution) { (Resolve-Path -LiteralPath $Solution).Path } else { Find-Solution $projectDir }
 
     $version = if ($GodotVersion) { $GodotVersion } else { Get-GodotVersionFromProject $projectDir }
-    if (-not $version) { $version = if ($env:GODOT_VERSION) { $env:GODOT_VERSION } else { '4.7.2' } }
+    if (-not $version) { $version = $env:GODOT_VERSION }
+    if (-not $version) { $version = Get-GodotVersionFromFeatures $projectGodot $script:KitGodotVersion }
+    if (-not $version) { $version = $script:KitGodotVersion }
     $version = ConvertTo-GodotVersion $version
     $isCSharp = @(Get-ChildItem -LiteralPath $projectDir -File -Filter '*.csproj').Count -gt 0
 
@@ -208,5 +245,6 @@ function Get-ProjectInfo {
         Runners        = @($selected)
         GoDotTestScene = $(if ($SkipRunners) { $null } else { Find-GoDotTestScene $projectDir })
         Presets        = @(Get-ExportPresets $projectDir)
+        DotnetChannels = @(if ($isCSharp) { Get-DotnetChannels $projectDir $sln $version })
     }
 }

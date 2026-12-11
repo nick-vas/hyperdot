@@ -202,7 +202,7 @@ $godotPins = @(
     @{ File = 'tests/capture-fixture/CaptureFixture.csproj'; Pattern = 'Godot\.NET\.Sdk/{v}' }
     @{ File = 'tests/soak-fixture-cs/SoakCs.csproj'; Pattern = 'Godot\.NET\.Sdk/{v}' }
     @{ File = '.agents/skills/godot-test-loop/SKILL.md'; Pattern = 'Godot\.NET\.Sdk/{v}|verified on Godot {v}' }
-    @{ File = 'ci/godot/lib/Detect.ps1'; Pattern = "else \{ '{v}' \}" }
+    @{ File = 'ci/godot/lib/Detect.ps1'; Pattern = "KitGodotVersion = '{v}'" }
     @{ File = 'ci/godot/hyperdot.ps1'; Pattern = 'else {v}\.' }
     @{ File = '.github/actions/godot/action.yml'; Pattern = 'else {v}\)' }
     @{ File = '.github/workflows/godot.yml'; Pattern = 'else {v}\)' }
@@ -210,7 +210,7 @@ $godotPins = @(
     @{ File = 'docs/godot-pipelines.md'; Pattern = 'work with Godot\s+{v}|verified on Godot {v}' }
     @{ File = 'AGENTS.md'; Pattern = 'Godot {v} mono' }
     @{ File = 'ci/godot/templates/AGENTS.md'; Pattern = 'Godot {v} game' }
-    @{ File = 'README.md'; Pattern = 'Verified on Godot {v}|pass on Godot {v}' }
+    @{ File = 'README.md'; Pattern = 'Verified on Godot {v}|pass on Godot {v}|badge/Godot-{v}-|alt="Godot {v}"' }
     @{ File = 'evals/fix-score-bug/prompt.md'; Pattern = 'Godot {v} is installed' }
     @{ File = 'evals/explain-failure/prompt.md'; Pattern = 'Godot {v} is installed' }
     @{ File = 'evals/startup-total/prompt.md'; Pattern = 'Godot {v} is installed' }
@@ -235,6 +235,29 @@ if ($Apply) {
         switch ($u.name) {
             'godot' {
                 foreach ($pin in $godotPins) { Update-Pin $pin.File $pin.Pattern $u.current $u.latest }
+                # A new minor: a GDScript game still saved by the old one keeps the old version (Get-GodotVersionFromFeatures).
+                $oldMinor = & $minor $u.current
+                if ($oldMinor -ne (& $minor $u.latest)) {
+                    $detect = Read-Text 'ci/godot/lib/Detect.ps1'
+                    $table = [regex]::Match($detect, 'GodotPatchByMinor = @\{(?<e>[^}]*)\}')
+                    if (-not $table.Success) { throw 'Update-Versions: GodotPatchByMinor not found in ci/godot/lib/Detect.ps1' }
+                    $entry = "'$oldMinor' = '$($u.current)'"
+                    if ($table.Groups['e'].Value -notmatch [regex]::Escape("'$oldMinor' =")) {
+                        Write-Text 'ci/godot/lib/Detect.ps1' ($detect.Remove($table.Groups['e'].Index, $table.Groups['e'].Length).Insert($table.Groups['e'].Index, " $entry;$($table.Groups['e'].Value.TrimEnd()) "))
+                        [void]$changed.Add('ci/godot/lib/Detect.ps1')
+                    }
+                    # The kit's own projects (examples, self-test fixtures) move to the new minor, as the editor would when it
+                    # saves them: otherwise the kit would test them on the old version (Get-GodotVersionFromFeatures).
+                    $newMinor = & $minor $u.latest
+                    foreach ($dir in 'examples', 'tests') {
+                        foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $Root $dir) -Recurse -File -Filter 'project.godot' -ErrorAction SilentlyContinue)) {
+                            $relative = [System.IO.Path]::GetRelativePath($Root, $file.FullName) -replace '\\', '/'
+                            $text = Read-Text $relative
+                            $updated = [regex]::Replace($text, '(?m)^(config/features=PackedStringArray\(")' + [regex]::Escape($oldMinor) + '"', { param($m) $m.Groups[1].Value + "$newMinor`"" })
+                            if ($updated -ne $text) { Write-Text $relative $updated; [void]$changed.Add($relative) }
+                        }
+                    }
+                }
             }
             'gut' {
                 # The GUT update found for a new Godot minor is that minor's release: alone, it would map the current
@@ -250,6 +273,14 @@ if ($Apply) {
                 $m = ($newMinor -split '\.')[1]
                 if ($newMinor -eq $oldMinor) {
                     Update-Pin 'ci/godot/lib/Setup.ps1' "'\^4\\\.$m' \{ '{v}' \}" $u.current $u.latest
+                    # The minor's own GUT release replaces the stand-in the kit used before it: drop the notes saying so.
+                    $standIn = [regex]::Escape("No GUT release for Godot $newMinor yet")
+                    foreach ($file in 'ci/godot/lib/Setup.ps1', '.agents/skills/godot-test-loop/SKILL.md') {
+                        $text = Read-Text $file
+                        $updated = [regex]::Replace($text, "(?m)^[ \t]*# $standIn.*\(stand-in[^\n]*\n", '')
+                        $updated = [regex]::Replace($updated, " $standIn(?s:.*?)\(stand-in\)\.", '')
+                        if ($updated -ne $text) { Write-Text $file $updated; [void]$changed.Add($file) }
+                    }
                 } else {
                     # A new Godot minor: map it to its GUT release, keeping the older mappings for older projects.
                     Write-Text 'ci/godot/lib/Setup.ps1' $setup.Replace("        '^4\.", "        '^4\.$m' { '$($u.latest)' } '^4\.")

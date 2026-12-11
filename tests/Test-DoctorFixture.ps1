@@ -57,24 +57,34 @@ try {
     $inputCopy = New-FixtureCopy 'input' { param($t) $t -replace '(?m)^\[input\]\s*$', "[input]`n`nzoom_in={`n`"deadzone`": 0.5,`n`"events`": [Object(InputEventMouseButton,`"resource_local_to_scene`":false,`"button_index`":4,`"pressed`":true,`"canceled`":false)]`n}`nfire={`n`"deadzone`": 0.5,`n`"events`": [Object(InputEventKey,`"resource_local_to_scene`":false,`"physical_keycode`":32,`"echo`":false)]`n}`nclick_fire={`n`"deadzone`": 0.5,`n`"events`": [Object(InputEventMouseButton,`"resource_local_to_scene`":false,`"button_index`":1,`"pressed`":true,`"canceled`":false)]`n}" }
     $pad = @((Get-DoctorChecks $inputCopy) -match '^WARN Input actions with no gamepad binding')
     Assert-True ($pad.Count -eq 1 -and $pad[0] -match 'fire' -and $pad[0] -match 'click_fire' -and $pad[0] -notmatch 'zoom_in') "a wheel-only action is not asked for a gamepad binding: $pad"
+    # Godot 4.8 writes each event over several lines with a space after each colon ("button_index": 1): a click action is
+    # still asked for a gamepad binding, the wheel still is not.
+    $input48 = New-FixtureCopy 'input48' { param($t) $t -replace '(?m)^\[input\]\s*$', "[input]`n`nzoom_in={`n`"deadzone`": 0.5,`n`"events`": [Object(InputEventMouseButton,`n`"resource_local_to_scene`": false,`n`"button_index`": 4,`n`"pressed`": true,`n`"canceled`": false`n)]`n}`nclick_fire={`n`"deadzone`": 0.5,`n`"events`": [Object(InputEventMouseButton,`n`"resource_local_to_scene`": false,`n`"button_index`": 1,`n`"pressed`": true,`n`"canceled`": false`n)]`n}" }
+    $pad48 = @((Get-DoctorChecks $input48) -match '^WARN Input actions with no gamepad binding')
+    Assert-True ($pad48.Count -eq 1 -and $pad48[0] -match 'click_fire' -and $pad48[0] -notmatch 'zoom_in') "in Godot 4.8's multi-line format a click action is asked for a gamepad binding, the wheel is not: $pad48"
 
     # GODOT_BIN: a project that pins "4.7" (the kit reads it as 4.7.2) accepts Godot 4.7.2, and a 4.6 one is refused (a stand-in that prints its version).
     if (-not $IsWindows) {
         $fake = Join-Path $work 'fake-godot'
-        function Get-GodotBinChecks([string]$Version) {
+        function Get-GodotBinChecks([string]$Version, [string]$Project = $fixture) {
             Set-Content -LiteralPath $fake -Value "#!/bin/sh`necho '$Version'`n" -NoNewline
             chmod +x $fake
             $saved = $env:GODOT_BIN; $env:GODOT_BIN = $fake
-            try { return @(Get-DoctorChecks $fixture) } finally { $env:GODOT_BIN = $saved }
+            try { return @(Get-DoctorChecks $Project) } finally { $env:GODOT_BIN = $saved }
         }
-        Assert-True (-not ((Get-GodotBinChecks '4.7.2.stable.official.abcdef123') -match 'GODOT_BIN is Godot')) 'a project pinning 4.7 accepts GODOT_BIN 4.7.2'
+        # The fixture is GDScript and was saved by Godot 4.8 (config/features "4.8"): the kit's 4.8.
+        Assert-True (-not ((Get-GodotBinChecks '4.8.stable.official.6b1d9928d') -match 'GODOT_BIN is Godot')) 'a project saved by 4.8 accepts GODOT_BIN 4.8'
+        Assert-True ([bool]((Get-GodotBinChecks '4.7.2.stable.official.abcdef123') -match '^FAIL GODOT_BIN is Godot 4\.7\.2\.stable\S*, but the project needs 4\.8')) 'a project saved by 4.8 refuses GODOT_BIN 4.7.2'
+        # One still saved by 4.7 keeps 4.7.2, the last 4.7 the kit was verified on, until 4.8 saves it.
+        $saved47 = New-FixtureCopy 'saved47' { param($t) $t -replace 'config/features=PackedStringArray\("4\.8"', 'config/features=PackedStringArray("4.7"' }
+        Assert-True (-not ((Get-GodotBinChecks '4.7.2.stable.official.abcdef123' $saved47) -match 'GODOT_BIN is Godot')) 'a project saved by 4.7 accepts GODOT_BIN 4.7.2'
         # A pin of only major.minor (a Godot.NET.Sdk/4.7.0 pin reads as 4.7) is met by Godot 4.7.2.
         Set-Content -LiteralPath $fake -Value "#!/bin/sh`necho '4.7.2.stable.official.abcdef123'`n" -NoNewline
         chmod +x $fake
         $savedBin = $env:GODOT_BIN; $env:GODOT_BIN = $fake
         try { $minor = @((& pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') doctor -Json -GodotVersion 4.7 -Project $fixture 2>$null | Out-String | ConvertFrom-Json).checks | ForEach-Object message) } finally { $env:GODOT_BIN = $savedBin }
         Assert-True (-not ($minor -match 'GODOT_BIN is Godot')) "a pin of only 4.7 accepts GODOT_BIN 4.7.2: $($minor -match 'GODOT_BIN')"
-        Assert-True ([bool]((Get-GodotBinChecks '4.6.1.stable.official.abcdef123') -match '^FAIL GODOT_BIN is Godot 4\.6\.1')) 'a project pinning 4.7 refuses GODOT_BIN 4.6.1'
+        Assert-True ([bool]((Get-GodotBinChecks '4.6.1.stable.official.abcdef123') -match '^FAIL GODOT_BIN is Godot 4\.6\.1')) 'a project saved by 4.8 refuses GODOT_BIN 4.6.1'
     }
 } finally {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

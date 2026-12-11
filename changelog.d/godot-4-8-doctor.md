@@ -1,0 +1,1 @@
+Added: `doctor` fails a csproj whose `Godot.NET.Sdk` needs a newer .NET than it targets (4.8 on net8.0 stops restore with NU1202), and GDScript `_enter_world`/`_exit_world` overrides, which Godot 4.8 no longer calls (a warning on 4.7); its Android check wants `net10.0` for 4.8's prebuilt template; its gamepad-binding check reads 4.8's multi-line input events.

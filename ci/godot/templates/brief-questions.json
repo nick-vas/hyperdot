@@ -685,7 +685,7 @@
     },
     {
       "id": "csharp-web",
-      "check": "language C# with platform Web: Godot 4.7 cannot export C# to the Web, so change one"
+      "check": "language C# with platform Web: Godot 4 (4.8 too) cannot export C# to the Web, so change one"
     },
     {
       "id": "touch-needs-mobile",

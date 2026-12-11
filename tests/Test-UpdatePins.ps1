@@ -122,7 +122,16 @@ try {
     else {
         $csproj = Get-Content -LiteralPath (Join-Path $minor 'examples/csharp/game/Example.csproj') -Raw
         if ($csproj -notmatch 'Godot\.NET\.Sdk/4\.99\.0' -or $csproj -notmatch '"gdUnit4.api" Version="9\.9\.9"') { $failures += 'the csproj pins were not updated' }
-        if ((Get-Content -LiteralPath (Join-Path $minor 'ci/godot/lib/Setup.ps1') -Raw) -notmatch "'\^4\\\.99' \{ 'v9\.99\.0' \} '\^4\\\.7'") { $failures += 'the GUT mapping for the new minor is missing' }
+        if ((Get-Content -LiteralPath (Join-Path $minor 'ci/godot/lib/Setup.ps1') -Raw) -notmatch "'\^4\\\.99' \{ 'v9\.99\.0' \} '\^4\\\.\d+'") { $failures += 'the GUT mapping for the new minor is missing' }
+        # The kit's default moves, and a GDScript game still saved by the old minor keeps the old version.
+        $detect = Get-Content -LiteralPath (Join-Path $minor 'ci/godot/lib/Detect.ps1') -Raw
+        $was = [regex]::Match((Get-Content -LiteralPath (Join-Path $root 'ci/godot/lib/Detect.ps1') -Raw), "KitGodotVersion = '(?<v>[\d.]+)'").Groups['v'].Value
+        $wasMinor = ($was -split '\.')[0..1] -join '.'
+        if ($detect -notmatch "KitGodotVersion = '4\.99\.0'" -or $detect -notmatch "GodotPatchByMinor = @\{ '$([regex]::Escape($wasMinor))' = '$([regex]::Escape($was))';") {
+            $failures += "the kit's default Godot should move to 4.99.0 and keep $wasMinor at ${was}: $([regex]::Match($detect, 'GodotPatchByMinor = [^\r\n]*').Value)"
+        }
+        $features = Get-Content -LiteralPath (Join-Path $minor 'examples/gdscript/project.godot') -Raw
+        if ($features -notmatch '(?m)^config/features=PackedStringArray\("4\.99"') { $failures += "the examples' config/features should move to 4.99: $([regex]::Match($features, '(?m)^config/features=.*$').Value)" }
         & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/tools/Test-Skills.ps1') -Root $minor *> $null
         if ($LASTEXITCODE) { $failures += 'the skills no longer validate after the update' }
     }
@@ -134,6 +143,37 @@ try {
     $text = $out -join ' '
     if (-not $LASTEXITCODE) { $failures += "a missing pinned file should fail the update, but it exited 0: $text" }
     elseif ($text -notmatch 'evals/fix-score-bug/prompt\.md') { $failures += "the failure should name the missing file: $text" }
+
+    # The current minor's own GUT release, after the kit used the previous minor's as a stand-in (Godot 4.8 on 4.7's
+    # v9.7.1): only that minor's mapping moves, and the notes saying "no release yet" go.
+    $standIn = New-RepoCopy 'stand-in'
+    $setupPath = Join-Path $standIn 'ci/godot/lib/Setup.ps1'
+    $skillPath = Join-Path $standIn '.agents/skills/godot-test-loop/SKILL.md'
+    $kitMinor = ($current -split '\.')[0..1] -join '.'
+    $m = ($kitMinor -split '\.')[1]
+    $setupText = Get-Content -LiteralPath $setupPath -Raw
+    $gutNow = [regex]::Match($setupText, "'\^4\\\.$m' \{ '(?<t>v[\d.]+)' \}").Groups['t'].Value
+    if ($setupText -notmatch "No GUT release for Godot $([regex]::Escape($kitMinor)) yet") {
+        # The kit has its minor's GUT already: plant the stand-in notes so the removal is tested all the same.
+        $setupText = $setupText -replace "(?m)^(\s*)('\^4\\\.$m')", "`$1# No GUT release for Godot $kitMinor yet: a stand-in (stand-in, verified).`n`$1`$2"
+        Set-Content -LiteralPath $setupPath -Value $setupText -NoNewline
+        $skillText = (Get-Content -LiteralPath $skillPath -Raw) -replace 'keeps it in step when you upgrade Godot\.', "keeps it in step when you upgrade Godot. No GUT release for Godot $kitMinor yet:`nthe previous one passes (stand-in)."
+        Set-Content -LiteralPath $skillPath -Value $skillText -NoNewline
+    }
+    $latestOwn = Join-Path $temp 'latest-own.json'
+    @{ godot = $current; gut = "v9.$m.98" } | ConvertTo-Json | Set-Content -LiteralPath $latestOwn
+    $out = & pwsh -NoProfile -NonInteractive -File $tool -Root $standIn -LatestFile $latestOwn -Apply -Only gut -Json 2>&1
+    if ($LASTEXITCODE) { $failures += "the minor's own GUT release should apply: $($out -join ' ')" }
+    else {
+        $setupAfter = Get-Content -LiteralPath $setupPath -Raw
+        $skillAfter = Get-Content -LiteralPath $skillPath -Raw
+        if ($setupAfter -notmatch "'\^4\\\.$m' \{ 'v9\.$m\.98' \}") { $failures += "Setup.ps1 should map $kitMinor to v9.$m.98" }
+        $older = [regex]::Matches($setupText, "'\^4\\\.(?<n>\d+)' \{ '(?<t>v[\d.]+)' \}") | Where-Object { $_.Groups['n'].Value -ne $m }
+        foreach ($o in $older) { if (-not $setupAfter.Contains($o.Value)) { $failures += "the older mapping $($o.Value) should stay" } }
+        if ($setupAfter -match 'No GUT release for Godot' -or $skillAfter -match 'No GUT release for Godot|stand-in') { $failures += 'the stand-in notes should be gone from Setup.ps1 and the godot-test-loop skill' }
+        if ($skillAfter -notmatch "GUT: v9\.$m\.98 for Godot $([regex]::Escape($kitMinor)) \(") { $failures += "the skill should name v9.$m.98 for $kitMinor (was $gutNow): $([regex]::Match($skillAfter, 'GUT: [^\r\n]*').Value)" }
+        if ($skillAfter -notmatch 'upgrade Godot\. An `addons/gut`') { $failures += "the skill's sentence after the note should follow on: $([regex]::Match($skillAfter, 'upgrade Godot[^\r\n]*').Value)" }
+    }
 
     # A new Godot minor with its GUT release: GUT alone must not map the current minor to the new minor's release.
     $minorParts = $current -split '\.'
