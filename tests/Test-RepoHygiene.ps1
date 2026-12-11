@@ -62,7 +62,7 @@ if ($messages -match 'local\.p12') { $failures += "an uncommitted key was report
 # Keys in tracked files, from the git root: a game in a folder of its repository, a key in the server code beside it. The
 # keys are put together here so that this file holds none whole (doctor scans the kit's own repository for the examples).
 $repo = Join-Path ([System.IO.Path]::GetTempPath()) "hygiene-keys-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
-New-Item -ItemType Directory -Force (Join-Path $repo 'game/scripts'), (Join-Path $repo 'server'), (Join-Path $repo 'game/tools/kit/tests'), (Join-Path $repo 'notes') | Out-Null
+New-Item -ItemType Directory -Force (Join-Path $repo 'game/scripts'), (Join-Path $repo 'server'), (Join-Path $repo 'game/tools/kit/tests'), (Join-Path $repo 'game/tools/kit/ci/godot'), (Join-Path $repo 'game/steam'), (Join-Path $repo 'notes') | Out-Null
 Set-Content -LiteralPath (Join-Path $repo 'game/project.godot') "config_version=5`n`n[application]`n`nconfig/name=`"Keys`"`n"
 $anthropic = 'sk-ant-' + 'api03-' + ('Ab9_-' * 19)
 $github = 'gh' + 'p_' + ('x7' * 18)
@@ -71,27 +71,37 @@ Set-Content -LiteralPath (Join-Path $repo 'game/scripts/llm.gd') "extends Node`n
 Set-Content -LiteralPath (Join-Path $repo 'server/deploy.js') "const token = '$github';`nconst id = `"$aws`";`n"
 Set-Content -LiteralPath (Join-Path $repo 'server/id_rsa') ('-----BEGIN ' + "RSA PRIVATE KEY-----`nMIIE`n-----END RSA PRIVATE KEY-----")
 Set-Content -LiteralPath (Join-Path $repo 'server/.env') "STORE_KEY=1"
-Set-Content -LiteralPath (Join-Path $repo '.env.example') "STORE_KEY="
+# A template, with AWS's documented example key (not a key), and an untracked .env.
+Set-Content -LiteralPath (Join-Path $repo '.env.example') "STORE_KEY=`nAWS_ACCESS_KEY_ID=$('AK' + 'IA' + 'IOSFODNN7EXAMPLE')"
 Set-Content -LiteralPath (Join-Path $repo 'game/.env') "NOT_COMMITTED=1"
+# A private key in a JSON string (a service account file) counts; a script that compares with the header does not.
+Set-Content -LiteralPath (Join-Path $repo 'server/account.json') ('{' + "`n  `"private_key`": `"-----BEGIN " + 'PRIVATE KEY-----\nMIIEvQIBADANBg\n-----END PRIVATE KEY-----\n"' + "`n}")
+Set-Content -LiteralPath (Join-Path $repo 'game/scripts/pem.gd') ("func is_key(text: String) -> bool:`n`treturn text.begins_with(`"-----BEGIN " + 'PRIVATE KEY-----")')
 # A copy of the kit placed in the game (its .gdignore keeps Godot out) and its tests' stand-in key, the shape of a real one.
 Set-Content -LiteralPath (Join-Path $repo 'game/tools/kit/.gdignore') ''
+Set-Content -LiteralPath (Join-Path $repo 'game/tools/kit/ci/godot/hyperdot.ps1') '# the kit'
 Set-Content -LiteralPath (Join-Path $repo 'game/tools/kit/tests/auth.ps1') "`$key = '$anthropic'"
+# A folder Godot skips that is not the kit (the steam skill's): its keys and .env count.
+Set-Content -LiteralPath (Join-Path $repo 'game/steam/.gdignore') ''
+Set-Content -LiteralPath (Join-Path $repo 'game/steam/upload.ps1') "`$token = '$github'"
+Set-Content -LiteralPath (Join-Path $repo 'game/steam/.env') "STEAM_PASSWORD=1"
 # Stand-ins shorter than a real key, and an untracked file with a key.
 Set-Content -LiteralPath (Join-Path $repo 'notes/setup.md') "Set ANTHROPIC_API_KEY (it starts sk-ant-api03-) and GH_TOKEN (ghp_...)."
 Set-Content -LiteralPath (Join-Path $repo 'notes/scratch.txt') $github
 & git -C $repo init -q
-& git -C $repo add -- game/project.godot game/scripts/llm.gd server/deploy.js server/id_rsa server/.env .env.example game/tools/kit notes/setup.md
+& git -C $repo add -- game/project.godot game/scripts/llm.gd game/scripts/pem.gd server/deploy.js server/id_rsa server/account.json server/.env .env.example game/tools/kit game/steam notes/setup.md
 $messages = Get-DoctorMessages (Join-Path $repo 'game')
 $keyMessage = @($messages -match '^API keys or private keys in tracked files')
 $envMessage = @($messages -match '^\.env files are committed')
 $text = $keyMessage -join ' '
-foreach ($expected in 'game/scripts/llm\.gd:3 \(Anthropic key\)', 'server/deploy\.js:1 \(GitHub token\)', 'server/deploy\.js:2 \(AWS access key\)', 'server/id_rsa:1 \(private key\)') {
+foreach ($expected in 'game/scripts/llm\.gd:3 \(Anthropic key\)', 'server/deploy\.js:1 \(GitHub token\)', 'server/deploy\.js:2 \(AWS access key\)', 'server/id_rsa:1 \(private key\)', 'server/account\.json:2 \(private key\)', 'game/steam/upload\.ps1:1 \(GitHub token\)') {
     if ($text -notmatch $expected) { $failures += "doctor should name /$expected/: $text" }
 }
-foreach ($unexpected in 'tools/kit', 'notes/', $anthropic, $github, $aws) {
-    if ($text.Contains($unexpected)) { $failures += "the key message should not hold '$unexpected': $text" }
+foreach ($unexpected in 'tools/kit', 'notes/', 'pem\.gd', '\.env\.example', [regex]::Escape($anthropic), [regex]::Escape($github), [regex]::Escape($aws)) {
+    if ($text -match $unexpected) { $failures += "the key message should not hold /$unexpected/: $text" }
 }
-if (($envMessage -join ' ') -notmatch 'server/\.env$') { $failures += "a committed server/.env should be the only .env reported: $envMessage" }
+$envText = $envMessage -join ' '
+if ($envText -notmatch 'server/\.env\b' -or $envText -notmatch 'game/steam/\.env\b' -or $envText -match '\.env\.example|game/\.env') { $failures += "the committed server/.env and game/steam/.env should be the .env files reported: $envText" }
 if ($keyMessage.Count -ne 1 -or $envMessage.Count -ne 1) { $failures += "one key check and one .env check should fail: $($messages -join ' | ')" }
 Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue
 

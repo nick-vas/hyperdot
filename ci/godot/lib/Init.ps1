@@ -309,7 +309,7 @@ function Initialize-Project($Info) {
     }
     # Keys (an .env a game reads for its llm or store calls) never reach the repository, wherever in it the file is;
     # doctor finds any that already did.
-    $keyIgnore = @('.env', '.env.*', '!.env.example')
+    $keyIgnore = @('.env', '.env.*', '!.env.example', '!.env.sample', '!.env.template')
     $gitRoot = Get-GitRoot $project
     $atRoot = -not $gitRoot -or [System.IO.Path]::GetFullPath($gitRoot).TrimEnd('/', '\') -eq [System.IO.Path]::GetFullPath($project).TrimEnd('/', '\')
     if ($atRoot) { $ignore += $keyIgnore }

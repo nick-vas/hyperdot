@@ -19,8 +19,8 @@ keep its `.gdignore`: without it, the kit's `.gd` tool scripts (ten in `ci/godot
 `init` only adds things and never overwrites a file, so it's safe to run again. It adds:
 - a starter test: gdUnit4Net for C# projects (packages kept out of release builds), GUT for GDScript;
 - `.gitignore` entries and test-folder exclusions in your export presets. `.env` and `.env.*` files, where a game keeps the
-  keys it calls a model or a store service with, are ignored from the repository's root (`.env.example`, which names them
-  without values, is not);
+  keys it calls a model or a store service with, are ignored from the repository's root (`.env.example`, `.env.sample` and
+  `.env.template`, which name them without values, are not);
 - `solution_directory` in `project.godot` when your `.sln` lives outside the project folder;
 - `.github/workflows/hyperdot.yml`, unless a workflow in the repository already calls the kit, under any name. `init` never makes a second one, and
   leaves a workflow that still calls the kit by its old name (`Godot_TestSuite`) as it is when another one calls it too; `doctor` warns when two
@@ -93,8 +93,8 @@ stale line does not break the build, but every session follows it.
 It fails when the repository tracks a key: an API key (Anthropic, OpenAI, GitHub, AWS, Google, Slack, Stripe, Hugging
 Face) or a private key in any tracked text file, from the repository's root, or a `.env` file. It names the file and the
 line, never the key, and its fix starts with revoking the key, since a committed key stays in the git history. Keys are
-matched at their real lengths, so a short stand-in in a test is not one, and a folder with a `.gdignore` (a copy of the
-kit inside the game) is left out.
+matched at their real lengths, so a short stand-in in a test is not one, and a copy of the kit inside the game (a folder
+with `ci/godot/hyperdot.ps1`) is left out; `steam/` and `store/` are scanned like any other folder.
 
 ### 3. The same tests on a GitHub Linux runner, with a PR comment
 
