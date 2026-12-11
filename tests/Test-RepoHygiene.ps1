@@ -80,13 +80,15 @@ Set-Content -LiteralPath (Join-Path $repo '.env.example') "STORE_KEY=`nAWS_ACCES
 Set-Content -LiteralPath (Join-Path $repo 'server/ids.txt') "$awsExample,$aws"
 Set-Content -LiteralPath (Join-Path $repo 'game/.env') "NOT_COMMITTED=1"
 # Private keys in a JSON string (a service account file, escaped CRLF), in a YAML block and in a C# string in pieces count;
-# a script that compares with the header, a comment, a sentence or a sample with no key text after the header do not.
+# a script that compares with the header, a comment, a sentence, a sample with no key text after the header, and a long URL
+# or identifier near it do not. A PEM key encoded once more (a Kubernetes secret) counts.
 $header = '-----BEGIN ' + 'PRIVATE KEY-----'
 Set-Content -LiteralPath (Join-Path $repo 'server/account.json') ('{' + "`n  `"private_key`": `"$header" + "\r\n$keyLine\r\n-----END PRIVATE KEY-----\r\n`"" + "`n}")
 Set-Content -LiteralPath (Join-Path $repo 'server/deploy.yml') "ssh_key: |`n  $header`n  $keyLine`n"
 Set-Content -LiteralPath (Join-Path $repo 'game/scripts/Signer.cs') "static class Signer`n{`n    const string Key = @`"$header\n`" +`n        `"$keyLine\n`";`n}"
-Set-Content -LiteralPath (Join-Path $repo 'game/scripts/pem.gd') "# Accepts text that starts with $header`nfunc is_key(text: String) -> bool:`n`treturn text.begins_with(`"$header`")"
-Set-Content -LiteralPath (Join-Path $repo 'notes/keys.md') "Paste the key, which starts with: $header`n`n``````n$header`n...`n``````"
+Set-Content -LiteralPath (Join-Path $repo 'game/scripts/pem.gd') "# Accepts text that starts with $header`nfunc is_key(text: String) -> bool:`n`treturn text.begins_with(`"$header`") and import_pkcs8_private_key_from_pem_and_validate(text)"
+Set-Content -LiteralPath (Join-Path $repo 'notes/keys.md') "Paste the key, which starts with: $header`nSee github.com/someorganization/somerepository/blob/main/docs/keys`n``````n$header`n...`n``````"
+Set-Content -LiteralPath (Join-Path $repo 'server/secret.yml') "data:`n  tls.key: $('LS0tLS1CRUdJTiB' + 'QUklWQVRFIEtFWS0tLS0tCk1JSUV2UUlCQURBTkJn')"
 # A folder Godot skips that is not the kit (the steam skill's): its keys and .env count.
 Set-Content -LiteralPath (Join-Path $repo 'game/steam/.gdignore') ''
 Set-Content -LiteralPath (Join-Path $repo 'game/steam/upload.ps1') "`$token = '$github'"
@@ -95,12 +97,12 @@ Set-Content -LiteralPath (Join-Path $repo 'game/steam/.env') "STEAM_PASSWORD=1"
 Set-Content -LiteralPath (Join-Path $repo 'notes/setup.md') "Set ANTHROPIC_API_KEY (it starts sk-ant-api03-) and GH_TOKEN (ghp_...)."
 Set-Content -LiteralPath (Join-Path $repo 'notes/scratch.txt') $github
 & git -C $repo init -q
-& git -C $repo add -- game/project.godot game/scripts/llm.gd game/scripts/pem.gd game/scripts/Signer.cs server/deploy.js server/id_rsa server/account.json server/deploy.yml server/ids.txt server/.env .env.example game/steam notes/setup.md notes/keys.md
+& git -C $repo add -- game/project.godot game/scripts/llm.gd game/scripts/pem.gd game/scripts/Signer.cs server/deploy.js server/id_rsa server/account.json server/deploy.yml server/secret.yml server/ids.txt server/.env .env.example game/steam notes/setup.md notes/keys.md
 $messages = Get-DoctorMessages (Join-Path $repo 'game')
 $keyMessage = @($messages -match '^API keys or private keys in tracked files')
 $envMessage = @($messages -match '^\.env files are committed')
 $text = $keyMessage -join ' '
-foreach ($expected in 'game/scripts/llm\.gd:3 \(Anthropic key\)', 'server/deploy\.js:1 \(GitHub token\)', 'server/deploy\.js:2 \(AWS access key\)', 'server/id_rsa:1 \(private key\)', 'server/account\.json:2 \(private key\)', 'server/deploy\.yml:2 \(private key\)', 'game/scripts/Signer\.cs:3 \(private key\)', 'server/ids\.txt:1 \(AWS access key\)', 'game/steam/upload\.ps1:1 \(GitHub token\)') {
+foreach ($expected in 'game/scripts/llm\.gd:3 \(Anthropic key\)', 'server/deploy\.js:1 \(GitHub token\)', 'server/deploy\.js:2 \(AWS access key\)', 'server/id_rsa:1 \(private key\)', 'server/account\.json:2 \(private key\)', 'server/deploy\.yml:2 \(private key\)', 'game/scripts/Signer\.cs:3 \(private key\)', 'server/secret\.yml:2 \(encoded private key\)', 'server/ids\.txt:1 \(AWS access key\)', 'game/steam/upload\.ps1:1 \(GitHub token\)') {
     if ($text -notmatch $expected) { $failures += "doctor should name /$expected/: $text" }
 }
 foreach ($unexpected in 'notes/', 'pem\.gd', '\.env\.example', [regex]::Escape($anthropic), [regex]::Escape($github), [regex]::Escape($aws)) {
