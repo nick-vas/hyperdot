@@ -346,7 +346,7 @@ shadow-only and within its visibility range (3D), or on screen, inside every `cl
 faded to nothing (2D); occlusion culling, the engine's mesh LOD and `visibility_parent` are not seen. Headless, the
 window is 64x64, so the screen is taken to be the project's viewport size (`-Resolution` instead when the project has
 no stretch mode), and the current Camera2D's view is laid out at that size by a copy of the camera that is never drawn
-(Godot's own placement: offset, zoom, rotation, limits, drag margins and smoothing, and layers that follow it); what
+(Godot's own placement: offset, zoom, rotation, limits, drag margins and smoothing, followed from the warm-up on); what
 depends on the real window's size, such as anchored Controls, can still differ: count with a window for the exact
 answer; `monitor`: the value of a Performance monitor the game
 registered), `expected` (the count), `exact` (`true` for `=sweep`: the count must be met exactly), `samples`, `met`

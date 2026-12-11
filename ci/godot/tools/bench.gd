@@ -76,6 +76,9 @@ func _initialize() -> void:
 	var warm_start := Time.get_ticks_usec()
 	while Time.get_ticks_usec() - warm_start < warmup * 1000000.0:
 		await process_frame
+		# The copy of a Camera2D follows from the start, so its smoothing and drag have caught up when measuring begins.
+		if not _subjects.is_empty():
+			_sync_window_camera()
 
 	var monitors := {}
 	for monitor_name in Performance.get_custom_monitor_names():
@@ -423,16 +426,14 @@ func _drawn_2d(item: CanvasItem) -> bool:
 		node = node.get_parent()
 	if alpha <= 0.0:
 		return false
-	# Headless with a Camera2D, the player's window's view is placed by a copy of the camera (_window_canvas).
-	var canvas: Variant = _window_canvas(item, viewport)
-	var on_screen: Rect2 = ((canvas as Transform2D) * item.get_global_transform() if canvas != null else item.get_global_transform_with_canvas()) * (local as Rect2)
+	var canvas := _canvas_transform(item, viewport)
+	var on_screen: Rect2 = canvas * item.get_global_transform() * (local as Rect2)
 	var visible_area := _screen(viewport)
 	node = item.get_parent()
 	while node is CanvasItem:
 		if node is Control and (node as Control).clip_contents:
 			var clip := node as Control
-			var clip_transform: Transform2D = (canvas as Transform2D) * clip.get_global_transform() if canvas != null else clip.get_global_transform_with_canvas()
-			visible_area = visible_area.intersection(clip_transform * Rect2(Vector2.ZERO, clip.size))
+			visible_area = visible_area.intersection(canvas * clip.get_global_transform() * Rect2(Vector2.ZERO, clip.size))
 		node = node.get_parent()
 	if on_screen.has_area():
 		return on_screen.intersects(visible_area)
@@ -443,6 +444,9 @@ func _drawn_2d(item: CanvasItem) -> bool:
 # player's window would, a copy of the root's current Camera2D (its settings and place, synced every measured frame)
 # runs in a SubViewport of the window's size that is never drawn: its canvas transform is Godot's own for that size,
 # with the camera's offset, zoom, rotation, limits (a room smaller than the view is centred), drag margins and smoothing.
+# The copy moves itself each frame, as the camera does: a setting is copied only when it changed (setting zoom, offset or
+# a limit scrolls the camera, which would take an extra smoothing step), and the scroll is forced only when it starts
+# following a camera, after align() puts its drag and smoothing where the camera is.
 func _sync_window_camera() -> void:
 	if not _headless():
 		return
@@ -457,35 +461,43 @@ func _sync_window_camera() -> void:
 		_window_viewport.add_child(_window_camera)
 		root.add_child(_window_viewport)
 		_window_camera.make_current()
-	_window_viewport.size = Vector2i(_window_size().round())
+	var size := Vector2i(_window_size().round())
+	if _window_viewport.size != size:
+		_window_viewport.size = size
 	for property in CAMERA_2D_SETTINGS:
-		if property in camera:
+		if property in camera and _window_camera.get(property) != camera.get(property):
 			_window_camera.set(property, camera.get(property))
-	_window_camera.global_transform = camera.global_transform
+	if _window_camera.global_transform != camera.global_transform:
+		_window_camera.global_transform = camera.global_transform
 	if camera != _window_followed:
 		_window_followed = camera
+		_window_camera.align()
 		_window_camera.reset_smoothing()
-	_window_camera.force_update_scroll()
+		_window_camera.force_update_scroll()
 
 
-# The transform from a 2D node's canvas to the player's window for a headless run with a Camera2D (see
-# _sync_window_camera), or null to use Godot's own: in a window, in a SubViewport, without a camera, and on a CanvasLayer
-# that does not follow the viewport. A following layer's own transform comes after the camera's (its
-# follow_viewport_scale, for parallax, is left out).
-func _window_canvas(item: CanvasItem, viewport: Viewport) -> Variant:
-	if not _headless() or viewport != root or _window_viewport == null or root.get_camera_2d() == null:
-		return null
+# The transform from a 2D node's canvas to the screen, as the renderer places it: the viewport's canvas transform
+# (headless with a Camera2D, that of the window-sized copy, see _sync_window_camera), or a CanvasLayer's own. A layer
+# that follows the viewport comes after the viewport's transform, and its follow_viewport_scale (parallax) scales about
+# the screen's centre, not about the canvas origin as CanvasLayer.get_final_transform() has it.
+func _canvas_transform(item: CanvasItem, viewport: Viewport) -> Transform2D:
+	var canvas := viewport.canvas_transform
+	if _headless() and viewport == root and _window_viewport != null and root.get_camera_2d() != null:
+		canvas = _window_viewport.canvas_transform
 	var node := item.get_parent()
 	while node != null:
 		if node is CanvasLayer:
 			var layer := node as CanvasLayer
 			if not layer.follow_viewport_enabled:
-				return null
-			# As CanvasLayer.get_final_transform: the viewport's canvas, the follow scale, then the layer's own transform.
-			var follow := Transform2D.IDENTITY.scaled(Vector2.ONE * layer.follow_viewport_scale)
-			return _window_viewport.canvas_transform * follow * layer.transform
+				return layer.transform
+			var follow := canvas * layer.transform
+			if layer.follow_viewport_scale != 1.0:
+				var centre := _screen(viewport).get_center()
+				var scale := Transform2D.IDENTITY.scaled(Vector2.ONE * layer.follow_viewport_scale)
+				follow = Transform2D(0.0, centre) * scale * Transform2D(0.0, -centre) * follow
+			return follow
 		node = node.get_parent()
-	return _window_viewport.canvas_transform
+	return canvas
 
 
 # What a 2D node draws, in its own coordinates, or null when it draws nothing. A zero-size rectangle is a point: its

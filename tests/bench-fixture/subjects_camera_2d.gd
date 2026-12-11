@@ -12,9 +12,9 @@
 #   window shows -60 to 260): cards at -50 and 250 are drawn, at 270 is not: 2 of 3.
 # - --offset: as --at-limit with an offset of 40 to the right, added after the limits (the window shows 40 to 360): cards
 #   at 50, 340 and 350 are drawn, at 20 and 365 are not: 3 of 5.
-# - --parallax: the camera is at (1000, 1000) and every card is on a layer that follows it at half scale, so the window
-#   shows 1680 to 2320 across and 1820 to 2180 down: cards at 1700 and 2300 are drawn, at 1000 (where it would be
-#   without the scale) and 2400 are not: 2 of 4.
+# - --parallax: the camera is at (1000, 1000) and every card is on a layer that follows it at half scale, which the
+#   renderer scales about the window's centre, so the window shows 680 to 1320 across: cards at 700 and 1300 are drawn,
+#   at 650 and 1400 are not (and none would be scaled about the origin, nor unscaled): 2 of 4.
 extends Node2D
 
 
@@ -49,8 +49,8 @@ func _ready() -> void:
 		far.follow_viewport_enabled = true
 		far.follow_viewport_scale = 0.5
 		add_child(far)
-		for x in [1000, 1700, 2300, 2400]:
-			_card(far, Vector2(x, 2000))
+		for x in [650, 700, 1300, 1400]:
+			_card(far, Vector2(x, 1000))
 	elif args.has("--at-limit"):
 		camera.position = Vector2(100, 90)
 		camera.limit_left = 0
