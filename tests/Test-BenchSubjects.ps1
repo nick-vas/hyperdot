@@ -48,8 +48,9 @@ try {
         $d = Invoke-SubjectBench 'res://subjects_2d.tscn' @('-Expect', 'card=3') -Window:$window
         $card = if ($d -and $d.ok) { Get-Subject $d 'card' } else { $null }
         Assert-True ($card -and $card.count.max -eq 3 -and $card.members.max -eq 11) "${how}: only what is drawn on screen counts: $(Show-Doc $d)"
-        # Through a Camera2D: zoomed far from the origin with a following layer, anchored top-left, and held by its limits.
-        foreach ($case in @(@('', 5, 8), @('--top-left', 3, 5), @('--at-limit', 3, 4))) {
+        # Through a Camera2D: zoomed far from the origin with a following layer, anchored top-left, held by its limits, in a
+        # room smaller than the window, offset past a limit, and with a layer that follows it at half scale.
+        foreach ($case in @(@('', 5, 8), @('--top-left', 3, 5), @('--at-limit', 3, 4), @('--small-room', 2, 3), @('--offset', 3, 5), @('--parallax', 2, 4))) {
             $extra = @(if ($case[0]) { '-GameArgs', $case[0] })
             $d = Invoke-SubjectBench 'res://subjects_camera_2d.tscn' (@('-Expect', "card=$($case[1])") + $extra) -Window:$window
             $card = if ($d -and $d.ok) { Get-Subject $d 'card' } else { $null }

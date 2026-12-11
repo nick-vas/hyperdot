@@ -8,6 +8,13 @@
 #   at 1010, 1100 and 1140 are drawn, at 980 and 1170 are not: 3 of 5.
 # - --at-limit: the camera is at (100, 90) with limits at 0 on the left and top, so the window shows 0 to 320: cards at
 #   5, 250 and 300 are drawn, at 330 is not: 3 of 4.
+# - --small-room: limits 0 to 200 across and 0 to 120 down, smaller than the window, which Godot centres on the room (the
+#   window shows -60 to 260): cards at -50 and 250 are drawn, at 270 is not: 2 of 3.
+# - --offset: as --at-limit with an offset of 40 to the right, added after the limits (the window shows 40 to 360): cards
+#   at 50, 340 and 350 are drawn, at 20 and 365 are not: 3 of 5.
+# - --parallax: the camera is at (1000, 1000) and every card is on a layer that follows it at half scale, so the window
+#   shows 1680 to 2320 across and 1820 to 2180 down: cards at 1700 and 2300 are drawn, at 1000 (where it would be
+#   without the scale) and 2400 are not: 2 of 4.
 extends Node2D
 
 
@@ -21,6 +28,29 @@ func _ready() -> void:
 		camera.zoom = Vector2(2, 2)
 		for x in [980, 1010, 1100, 1140, 1170]:
 			_card(self, Vector2(x, 1000))
+	elif args.has("--small-room"):
+		camera.position = Vector2(150, 100)
+		camera.limit_left = 0
+		camera.limit_top = 0
+		camera.limit_right = 200
+		camera.limit_bottom = 120
+		for x in [-50, 250, 270]:
+			_card(self, Vector2(x, 60))
+	elif args.has("--offset"):
+		camera.position = Vector2(100, 90)
+		camera.offset = Vector2(40, 0)
+		camera.limit_left = 0
+		camera.limit_top = 0
+		for x in [20, 50, 340, 350, 365]:
+			_card(self, Vector2(x, 90))
+	elif args.has("--parallax"):
+		camera.position = Vector2(1000, 1000)
+		var far := CanvasLayer.new()
+		far.follow_viewport_enabled = true
+		far.follow_viewport_scale = 0.5
+		add_child(far)
+		for x in [1000, 1700, 2300, 2400]:
+			_card(far, Vector2(x, 2000))
 	elif args.has("--at-limit"):
 		camera.position = Vector2(100, 90)
 		camera.limit_left = 0
