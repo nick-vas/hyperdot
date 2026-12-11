@@ -477,7 +477,9 @@ func _sync_window_camera() -> void:
 	var place := camera.global_transform
 	if not camera.ignore_rotation and camera.rotation_smoothing_enabled:
 		place = Transform2D(camera.get_screen_rotation(), place.get_scale(), place.get_skew(), place.origin)
-	var moved := not _window_camera.global_transform.is_equal_approx(place)
+	# Exact: is_equal_approx's tolerance grows with the coordinates and would miss a slow walk far from the origin, while a
+	# false "moved" only scrolls the copy again, which without its own smoothing changes nothing.
+	var moved := _window_camera.global_transform != place
 	if moved:
 		_window_camera.global_transform = place
 	if camera != _window_followed:
