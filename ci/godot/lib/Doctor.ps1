@@ -142,9 +142,11 @@ $script:KeyShapes = [ordered]@{
 # A private key header (PEM, OpenSSH, PGP, SSH2, PuTTY) counts when its key text follows: later on its line or on one of the
 # 6 lines after it, before the next BEGIN or END line, in any layout (a key file, a JSON or XML string, a YAML block, code in
 # pieces, an echo, a comment). Key text is a run of 40 base64 characters (JSON's \/ included) after a boundary or an escaped
-# line break, beginning as that kind of key begins: DER (PEM) with M, OpenSSH with openssh-key-v1, a PGP secret key packet
-# with l or x, a PuTTY public blob with AAAA, SSH2 with its magic; a legacy encrypted PEM, after its DEK-Info line, with
-# anything. So a sentence, a check that names the header, a URL, an identifier or an image near it is not one. .NET only.
+# line break, beginning as that kind of key begins: DER (PEM) with a SEQUENCE and its length (MII, MIG, MIH for a long one;
+# MC4C, MEcC, MHcC for Ed25519, Ed448 and P-256), OpenSSH with openssh-key-v1, a PGP secret key packet with l or x (RFC
+# 4880 and 9580), a PuTTY public blob with AAAA, SSH2 with its magic; a legacy encrypted PEM, after its DEK-Info line, with
+# anything. So a sentence, a check that names the header, a URL, an asset path, an identifier or an image near it is not
+# one. A line with the END (or the next BEGIN) is read up to it. .NET only.
 $script:PrivateKeyHeader = '-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----|---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----|PuTTY-User-Key-File-[0-9]+:'
 $script:KeyArmour = '-{4,5} ?(BEGIN|END) '
 function Get-KeyTextPattern([string]$Header, [bool]$Encrypted) {
@@ -153,7 +155,7 @@ function Get-KeyTextPattern([string]$Header, [bool]$Encrypted) {
     elseif ($Header -cmatch '^PuTTY') { 'AAAA' }
     elseif ($Header -cmatch 'SSH2') { 'P2/56w' }
     elseif ($Header -cmatch 'OPENSSH') { 'b3BlbnNzaC1rZXktdjE' }
-    else { 'M' }
+    else { 'M(I[E-P]|[A-H][A-Za-z0-9+/]C)' }
     return "(^|[^A-Za-z0-9+/\\]|\\+[nr])$lead([A-Za-z0-9+/]|\\/){36,}"
 }
 
@@ -207,7 +209,8 @@ function Get-TrackedKeys([string]$ProjectDir) {
         $keyText = Get-KeyTextPattern $header.Value $false
         $hasKey = $rows[$i].Text.Substring($header.Index + $header.Length) -cmatch $keyText
         for ($j = $i + 1; -not $hasKey -and $j -lt $rows.Count -and $rows[$j].Path -ceq $rows[$i].Path -and $rows[$j].Line -le $rows[$i].Line + 6; $j++) {
-            if ($rows[$j].Text -cmatch $script:KeyArmour) { break }
+            $armour = [regex]::Match($rows[$j].Text, $script:KeyArmour)
+            if ($armour.Success) { $hasKey = $rows[$j].Text.Substring(0, $armour.Index) -cmatch $keyText; break }
             if ($rows[$j].Text -cmatch 'DEK-Info:') { $keyText = Get-KeyTextPattern $header.Value $true; continue }
             $hasKey = $rows[$j].Text -cmatch $keyText
         }
