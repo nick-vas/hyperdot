@@ -32,7 +32,7 @@ try {
     $csproj = '<Project Sdk="Godot.NET.Sdk/4.7.2"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>'
 
     $p = Get-Problems 'csharp-web' $godot $csproj @((New-Preset 0 'Web' 'Web' '../build/web/index.html' @('variant/thread_support=false')))
-    Assert-True (Test-Has $p 'FAIL' "'Web' targets the web, but Godot 4\.7 cannot export C#") 'a C# game with a Web preset fails'
+    Assert-True (Test-Has $p 'FAIL' "'Web' targets the web, but Godot 4 cannot export C#") 'a C# game with a Web preset fails'
     $p = Get-Problems 'gd-web' $godot '' @((New-Preset 0 'Web' 'Web' '../build/web/index.html' @('variant/thread_support=false')))
     Assert-True ($p.Count -eq 0) "a GDScript single-threaded Web preset outside the project is fine: $($p | ForEach-Object { $_[1] })"
     $p = Get-Problems 'threads' $godot '' @((New-Preset 0 'WebThreads' 'Web' '../build/t/index.html' @('variant/thread_support=true')))
@@ -50,6 +50,13 @@ try {
     Assert-True ($p.Count -eq 0) 'the net9.0 target for Android is accepted'
     $p = Get-Problems 'android-cs-gradle' $godot $csproj @((New-Preset 0 'AndroidAAB' 'Android' '../build/a/game.aab' @('gradle_build/use_gradle_build=true', 'gradle_build/export_format=1')))
     Assert-True ($p.Count -eq 0) 'a Gradle build needs no net9.0'
+    # Godot 4.8's prebuilt template takes net10.0, a 4.8 game's own target: no condition needed, and the 4.7 net9.0 one is wrong.
+    $csproj48 = '<Project Sdk="Godot.NET.Sdk/4.8.0"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>'
+    $p = Get-Problems 'android-cs-48' $godot $csproj48 @((New-Preset 0 'Android' 'Android' '../build/a/game.apk' @('gradle_build/use_gradle_build=false')))
+    Assert-True ($p.Count -eq 0) "a Godot 4.8 C# game on net10.0 exports to Android without Gradle: $($p | ForEach-Object { $_[1] })"
+    $net9On48 = $csproj48 -replace '</PropertyGroup>', '<TargetFramework Condition=" ''$(GodotTargetPlatform)'' == ''android'' ">net9.0</TargetFramework></PropertyGroup>'
+    $p = Get-Problems 'android-cs-48-net9' $godot $net9On48 @((New-Preset 0 'Android' 'Android' '../build/a/game.apk' @('gradle_build/use_gradle_build=false')))
+    Assert-True (Test-Has $p 'FAIL' 'Godot 4\.8 needs net10\.0, and Android builds target net9\.0') "4.7's net9.0 Android target on Godot 4.8 fails: $($p | ForEach-Object { $_[1] })"
 
     $p = Get-Problems 'inside' $godot '' @((New-Preset 0 'Linux' 'Linux' 'build/linux/game.x86_64' @()))
     Assert-True (Test-Has $p 'WARN' "'Linux' exports into the project \(build/linux/game\.x86_64\)") 'an export path inside the project warns'

@@ -4,7 +4,7 @@ config_version=5
 
 config/name="textsize-subtitles-fixture"
 run/main_scene="res://dialogue.tscn"
-config/features=PackedStringArray("4.7")
+config/features=PackedStringArray("4.8")
 
 [display]
 

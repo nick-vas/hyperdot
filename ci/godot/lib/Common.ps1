@@ -384,7 +384,7 @@ function Invoke-GitBounded([string]$Dir, [string[]]$GitArgs, [string]$What) {
     return $result
 }
 
-# Godot 4.7's C# asks for .NET 8 with rollForward LatestMajor (GodotSharp/Api/*/GodotPlugins.runtimeconfig.json), so a Godot
+# Godot 4.7's C# asks for .NET 8 (4.8's for .NET 10) with rollForward LatestMajor (GodotSharp/Api/*/GodotPlugins.runtimeconfig.json), so a Godot
 # the kit starts runs on the newest .NET runtime installed. On .NET 11 (GitHub's ubuntu-26.04 image 20261111) godottest under
 # coverlet hit a CLR assert at shutdown, "Attempt to reattach detached thread" (ebr.cpp:144), after every test passed (#264).
 # DOTNET_ROLL_FORWARD=Major, which takes precedence over the runtimeconfig's setting (seen in the host trace), keeps the runtime Godot was built for when it is
@@ -845,6 +845,13 @@ function Get-GitRoot([string]$Dir) {
     if ($git.Code -ne 0 -or $git.Lines.Count -eq 0) { return $null }
     $script:GitRootCache[$Dir] = $git.Lines[0]
     return $git.Lines[0]
+}
+
+# The .NET a Godot's C# needs (GodotSharp/Api/*/GodotPlugins.runtimeconfig.json): 10.0 from Godot 4.8 (its upgrade guide:
+# "The new minimum required .NET version is 10.0"), 8.0 before.
+function Get-GodotDotnetChannel([string]$GodotVersion) {
+    if ($GodotVersion -match '^(?<a>\d+)\.(?<b>\d+)' -and [version]::new([int]$Matches.a, [int]$Matches.b) -ge [version]'4.8') { return '10.0' }
+    return '8.0'
 }
 
 # Godot's release tags drop a .0 patch and write prereleases as rc1, not rc.1: Godot.NET.Sdk 4.6.0 is

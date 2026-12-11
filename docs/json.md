@@ -114,7 +114,8 @@ Branch on `error.code`; `message` can change.
 ## Per command
 
 **detect**: `project`, `name`, `csharp`, `solution`, `godotVersion`, `runners[]`, `goDotTestScene`,
-`presets[]` (`name`, `platform`).
+`presets[]` (`name`, `platform`), `dotnetVersions[]` (the .NET SDK channels a C# project needs, `"10.0"` for Godot 4.8:
+the one its Godot asks for and each `netN.0` its csprojs target; empty for GDScript).
 
 **doctor**: `checks[]` (`status` OK/INFO/WARN/FAIL, `message`, `fix`), `problems`, `warnings`. Checks are messages, not
 codes. A GDD (`docs/GDD.md`) breaking the feature grammar is a FAIL per problem, `<path> line <n>: <feature>: <problem>`

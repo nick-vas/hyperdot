@@ -18,7 +18,7 @@ on:
         type: string
         default: ""
       godot-version:
-        description: "e.g. 4.7.2 or 4.8-rc1 (default - from Godot.NET.Sdk in the csproj, else 4.7.2)"
+        description: "e.g. 4.7.2 or 4.8-rc1 (default - from Godot.NET.Sdk in the csproj, else the Godot minor in project.godot config/features, else 4.8.0)"
         type: string
         default: ""
       runners:
@@ -139,7 +139,7 @@ on:
         type: string
         default: ""
       godot-version:
-        description: "e.g. 4.7.2 or 4.8-rc1 (default - from Godot.NET.Sdk in the csproj, else 4.7.2)"
+        description: "e.g. 4.7.2 or 4.8-rc1 (default - from Godot.NET.Sdk in the csproj, else the Godot minor in project.godot config/features, else 4.8.0)"
         type: string
         default: ""
       runners:

@@ -61,7 +61,7 @@ reads. A tree id of one directory would do for a job that reads a whole folder (
 but a job's set is rarely one folder, so the listing is the general form. Git LFS files are pointers in the tree, which is
 the content id LFS itself uses.
 
-**The tools.** The kit pins Godot 4.7.2 mono, .NET 8, PowerShell 7.6+, gdUnit4, GUT and coverlet in files that are part of
+**The tools.** The kit pins Godot 4.8.0 mono, .NET 10, PowerShell 7.6+, gdUnit4, GUT and coverlet in files that are part of
 the tree (`AGENTS.md` "Targets", `Update-Versions.ps1`), so a version change is already a change of input files. What
 is *not* in the tree is the runner: the `apt` action already keys on `$env:ImageOS` and `$env:ImageVersion`
 (`.github/actions/apt/action.yml`), `RUNNER_OS` and `RUNNER_ARCH` are in the Godot cache keys, and `pwsh --version`

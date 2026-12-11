@@ -60,18 +60,19 @@ attempt; keep your own count for a failure that is not a test (`build-failed`, `
 Mix them: a class library with xUnit for pure logic, gdUnit4Net for scenes, GoDotTest if you need in-game coverage.
 Keep engine-free logic in plain classes so most tests need no Godot at all.
 
-### Versions verified on Godot 4.7.2 / .NET 8
+### Versions verified on Godot 4.8.0 / .NET 10
 
 ```xml
-<Project Sdk="Godot.NET.Sdk/4.7.2">
+<Project Sdk="Godot.NET.Sdk/4.8.0">
 <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
 <PackageReference Include="gdUnit4.api" Version="5.0.0" />
 <PackageReference Include="gdUnit4.test.adapter" Version="3.0.0" />   <!-- 3.1.x needs a pre-release api -->
 <PackageReference Include="Chickensoft.GoDotTest" Version="2.0.49" />
 <PackageReference Include="coverlet.collector" Version="10.1.0" />
 ```
-GUT: v9.7.1 for Godot 4.7 (v9.6.1 for 4.6, v9.5.0 for 4.5, v9.4.0 for 4.4). GUT releases are tied to one Godot
-minor; the kit installs the matching one and keeps it in step when you upgrade Godot. An `addons/gut` you
+GUT: v9.7.1 for Godot 4.8 (v9.7.1 for 4.7, v9.6.1 for 4.6, v9.5.0 for 4.5, v9.4.0 for 4.4). GUT releases are tied to one Godot
+minor; the kit installs the matching one and keeps it in step when you upgrade Godot. No GUT release for Godot 4.8 yet:
+the kit installs the 4.7 one, which passes its GUT suites on 4.8 (stand-in). An `addons/gut` you
 committed yourself (no `.hyperdot-version` file) is never touched.
 
 ### Setup notes

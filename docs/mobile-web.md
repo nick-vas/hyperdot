@@ -41,6 +41,7 @@ and inspected here; nothing ran on a phone (no device, and no KVM for an emulato
 | Android export without an icon | succeeds, but logs `ERROR: No project icon specified` (the kit now ignores the line; `doctor` warns) |
 | `ANDROID_HOME`/`JAVA_HOME` with an existing editor settings file | ignored ("Invalid Android SDK path"); a fresh `XDG_CONFIG_HOME` makes them apply |
 | C# Android, prebuilt template, net8.0 | refused: "the export template only supports 'net9.0'"; with net9.0 and .NET 9: a 102 MB APK with about 60 MB of static `.a` files |
+| C# Android, prebuilt template, Godot 4.8 | the template's required framework is `net10.0` (`_validate_dotnet_tfm("net10.0")` in `platform/android/export/export_plugin.cpp` at 4.8-stable, `net9.0` at 4.7.2-stable), the target every 4.8 C# game has: read in the source, not exported (2026-12-11) |
 | C# Android, Gradle AAB, net8.0 | 39 MB, no `.a` files, signed; 34 s with a warm Gradle cache (the first Gradle build hit HTTP 429 from Maven Central once) |
 | Godot headless | exit 134 (abort) after finished exports or imports, 4 times in 23 runs: `Parameter "singleton" is null` at shutdown |
 | `layout` runner, headless and with a display | identical output; 0.4 s for a menu |

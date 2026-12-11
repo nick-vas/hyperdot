@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Godot 4.7.2 game. Tests, builds and checks go through Hyperdot (`{{SUITE}}`, PowerShell 7). Add `-Json -Quiet` and read `ok` and `error.code`;
+Godot 4.8.0 game. Tests, builds and checks go through Hyperdot (`{{SUITE}}`, PowerShell 7). Add `-Json -Quiet` and read `ok` and `error.code`;
 `-Quiet` keeps Godot's output in the log file the JSON's `log` field names.
 
 {{KIT_LOCATION}}

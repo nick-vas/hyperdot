@@ -215,9 +215,13 @@ function Get-MissingExportTemplates($Preset, [string]$TemplatesDir) {
 }
 
 function Install-GodotTools {
-    param([string]$Version, [string]$Release = 'stable', [switch]$Templates, [bool]$Mono = $true, [string]$DotnetChannel = '8.0')
+    # DotnetChannels: every .NET the project needs (Get-DotnetChannels); by default the one its Godot asks for.
+    param([string]$Version, [string]$Release = 'stable', [switch]$Templates, [bool]$Mono = $true, [string[]]$DotnetChannels = @())
 
-    if ($Mono) { Install-DotnetSdk $DotnetChannel }
+    if ($Mono) {
+        if ($DotnetChannels.Count -eq 0) { $DotnetChannels = @(Get-GodotDotnetChannel $Version) }
+        foreach ($channel in $DotnetChannels) { Install-DotnetSdk $channel }
+    }
     $paths = Get-GodotPaths $Version $Release $Mono
 
     Use-InstallLock (Split-Path -Leaf $paths.ToolsDir) {
@@ -320,7 +324,8 @@ function Install-Addon([string]$ProjectDir, [string]$Spec) {
 # GUT release that matches the Godot minor version.
 function Get-GutTag([string]$GodotVersion) {
     switch -Regex ($GodotVersion) {
-        '^4\.7' { 'v9.7.1' } '^4\.6' { 'v9.6.1' } '^4\.5' { 'v9.5.0' } '^4\.4' { 'v9.4.0' }
+        # No GUT release for Godot 4.8 yet: 4.7's v9.7.1 runs the kit's GUT suites on 4.8.0 (stand-in, verified 2026-12-11).
+        '^4\.8' { 'v9.7.1' } '^4\.7' { 'v9.7.1' } '^4\.6' { 'v9.6.1' } '^4\.5' { 'v9.5.0' } '^4\.4' { 'v9.4.0' }
         default { Stop-GodotCi "No known GUT release for Godot $GodotVersion; commit addons/gut yourself" }
     }
 }

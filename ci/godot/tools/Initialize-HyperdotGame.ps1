@@ -5,7 +5,7 @@
     Sets up Hyperdot for a Godot game and makes a second working copy for a parallel Claude chat.
 
 .DESCRIPTION
-    Does, in order: checks the game's Git repository; checks git, .NET 8 (C# games) and PowerShell; finds the Hyperdot kit;
+    Does, in order: checks the game's Git repository; checks git, .NET (10 for a Godot 4.8 C# game, 8 for 4.7) and PowerShell; finds the Hyperdot kit;
     finds a Godot of the game's version; runs `doctor`; adds the kit to the game on a branch (`init -Plugin`), runs the
     tests, commits and merges the branch; makes a Git worktree on a new branch for the chat.
 
@@ -133,21 +133,26 @@ Write-Info "Game: $Game (branch $mainBranch, $(if ($isCSharp) { 'C#' } else { 'G
 Write-Step '2. Tools: PowerShell, .NET'
 Write-Info "PowerShell $($PSVersionTable.PSVersion): ok"
 if ($isCSharp) {
-    function Test-Dotnet8 { return [bool](Get-Command dotnet -ErrorAction SilentlyContinue) -and [bool](& dotnet --list-sdks 2>$null | Where-Object { $_ -match '^8\.' }) }
-    if (-not (Test-Dotnet8)) {
+    # The .NET the game needs: 10 for Godot 4.8 (Godot.NET.Sdk/4.8 or later), 8 before, or the csproj's own netN.0 if higher.
+    $gameCsproj = Get-Content -LiteralPath (@(Get-ChildItem -LiteralPath $Game -File -Filter '*.csproj')[0].FullName) -Raw
+    $dotnetMajor = 8
+    if ($gameCsproj -match 'Godot\.NET\.Sdk/(?<a>\d+)\.(?<b>\d+)' -and [version]::new([int]$Matches.a, [int]$Matches.b) -ge [version]'4.8') { $dotnetMajor = 10 }
+    if ($gameCsproj -match '<TargetFramework>net(?<n>\d+)\.0</TargetFramework>' -and [int]$Matches.n -gt $dotnetMajor) { $dotnetMajor = [int]$Matches.n }
+    function Test-DotnetMajor { return [bool](Get-Command dotnet -ErrorAction SilentlyContinue) -and [bool](& dotnet --list-sdks 2>$null | Where-Object { $_ -match "^$dotnetMajor\." }) }
+    if (-not (Test-DotnetMajor)) {
         foreach ($candidate in @("$env:DOTNET_ROOT") + $(if ($IsWindows) { @('C:\Program Files\dotnet') } else { @('/usr/lib/dotnet', '/usr/share/dotnet', "$HOME/.dotnet") })) {
             if ($candidate -and (Test-Path -LiteralPath (Join-Path $candidate $(if ($IsWindows) { 'dotnet.exe' } else { 'dotnet' })))) {
                 $env:PATH = "$candidate$([IO.Path]::PathSeparator)$env:PATH"
-                if (Test-Dotnet8) { Write-Info "Found a local .NET at $candidate (added to PATH for this run)"; break }
+                if (Test-DotnetMajor) { Write-Info "Found a local .NET at $candidate (added to PATH for this run)"; break }
             }
         }
     }
-    if (-not (Test-Dotnet8)) {
-        if (-not $IsWindows -or -not $AllowDownload) { Stop-Setup 'The .NET 8 SDK was not found. Install it with: winget install --id Microsoft.DotNet.SDK.8 -e   (or rerun with -AllowDownload), then open a new PowerShell.' }
-        Invoke-Native 'winget' @('install', '--id', 'Microsoft.DotNet.SDK.8', '-e', '--accept-package-agreements', '--accept-source-agreements') -Mutating -Show | Out-Null
-        Stop-Setup 'The .NET 8 SDK was installed. Open a new PowerShell window and run this script again.'
+    if (-not (Test-DotnetMajor)) {
+        if (-not $IsWindows -or -not $AllowDownload) { Stop-Setup "The .NET $dotnetMajor SDK was not found. Install it with: winget install --id Microsoft.DotNet.SDK.$dotnetMajor -e   (or rerun with -AllowDownload), then open a new PowerShell." }
+        Invoke-Native 'winget' @('install', '--id', "Microsoft.DotNet.SDK.$dotnetMajor", '-e', '--accept-package-agreements', '--accept-source-agreements') -Mutating -Show | Out-Null
+        Stop-Setup "The .NET $dotnetMajor SDK was installed. Open a new PowerShell window and run this script again."
     }
-    Write-Info ".NET: $((& dotnet --list-sdks 2>$null | Where-Object { $_ -match '^8\.' } | Select-Object -First 1))"
+    Write-Info ".NET: $((& dotnet --list-sdks 2>$null | Where-Object { $_ -match "^$dotnetMajor\." } | Select-Object -First 1))"
 } else {
     Write-Info '.NET: not needed for a GDScript game'
 }
@@ -186,7 +191,7 @@ if (-not $wantVersion) {
         if ($m.Success) { $wantVersion = ConvertTo-VersionKey $m.Groups[1].Value; break }
     }
 }
-# The kit decides the version itself: from Godot.NET.Sdk in a .csproj, else its own default; project.godot's feature tag is not used.
+# The kit decides the version itself (detect): Godot.NET.Sdk in a .csproj, else GODOT_VERSION, else the minor in project.godot's config/features, else its own default.
 if (-not $wantVersion) { Stop-Setup 'Could not tell which Godot version the kit will use for this game (`detect` gave none).' }
 $flavor = if ($isCSharp) { 'mono' } else { 'standard' }
 Write-Info "The game needs Godot $wantVersion ($flavor build, stable)"

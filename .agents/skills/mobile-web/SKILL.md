@@ -8,12 +8,12 @@ description: "Use when a Godot game targets phones, tablets or browsers: touch c
 Measured on Godot 4.7.2 (Android and web exports built and run here; no iOS, no Android device); sources and the
 measurements: `${CLAUDE_PLUGIN_ROOT}/docs/mobile-web.md`.
 
-## 1. What C# can target in Godot 4.7
+## 1. What C# can target in Godot 4.7 and 4.8
 
 | Platform | C# | Notes |
 |---|---|---|
 | Web | **no** | the export stops: "Exporting to Web is currently not supported in Godot 4 when using C#/.NET". A web build needs a GDScript game (or a GDScript demo). `doctor` fails a C# project with a Web preset |
-| Android | experimental | use a **Gradle** build (AAB for Google Play): 39 MB here on net8.0. The prebuilt template needs `net9.0` and made a 102 MB APK full of static `.a` files. `doctor` fails the prebuilt route on net8.0 |
+| Android | experimental | use a **Gradle** build (AAB for Google Play): 39 MB here on Godot 4.7 and net8.0. The prebuilt template takes one target framework, `net9.0` on 4.7 (a 102 MB APK full of static `.a` files) and `net10.0` on 4.8 (the game's own; size not measured). `doctor` fails the prebuilt route on any other |
 | iOS | experimental | export only on macOS with Xcode; Apple wants the iOS 26 SDK (Xcode 26) for uploads since April 2026 |
 
 ## 2. Every screen: `layout`

@@ -4,7 +4,7 @@ config_version=5
 
 config/name="textsize-integer"
 run/main_scene="res://menu.tscn"
-config/features=PackedStringArray("4.7")
+config/features=PackedStringArray("4.8")
 
 [display]
 

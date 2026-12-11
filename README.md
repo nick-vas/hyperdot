@@ -16,8 +16,8 @@
   <a href="https://github.com/nick-vas/hyperdot/actions/workflows/godot.yml"><img src="https://github.com/nick-vas/hyperdot/actions/workflows/godot.yml/badge.svg" alt="Godot"></a>
   <a href="https://github.com/nick-vas/hyperdot/actions/workflows/evals.yml"><img src="https://github.com/nick-vas/hyperdot/actions/workflows/evals.yml/badge.svg" alt="Evals"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-blue" alt="Licence: Apache-2.0"></a>
-  <img src="https://img.shields.io/badge/Godot-4.7.2-478cbf" alt="Godot 4.7.2">
-  <img src="https://img.shields.io/badge/.NET-8-512bd4" alt=".NET 8">
+  <img src="https://img.shields.io/badge/Godot-4.8.0-478cbf" alt="Godot 4.8.0">
+  <img src="https://img.shields.io/badge/.NET-10-512bd4" alt=".NET 10">
   <img src="https://img.shields.io/badge/PowerShell-7.6%2B-5391fe" alt="PowerShell 7.6+">
 </p>
 
@@ -65,7 +65,7 @@ What the agent reads back when a test fails:
 ## Quick start
 
 You need PowerShell 7.6+ and Git ([Prerequisites](#prerequisites)); Godot is downloaded by the kit on the first run, and C#
-projects need the .NET 8 SDK.
+projects need the .NET 10 SDK (.NET 8 for a game still on Godot 4.7).
 
 **Try it on the examples in this repository** (a GDScript game with GUT, and a C# game with every framework):
 
@@ -107,7 +107,7 @@ found and changes nothing; `doctor -Project <game>` checks the machine and the p
 
 - [PowerShell 7.6+](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows) (`winget install Microsoft.PowerShell`) and Git.
 - Godot: the kit downloads the version your project needs into `~/.hyperdot` on the first run. Set `GODOT_BIN` to use your own.
-- For C# projects, the [.NET 8 SDK](https://dotnet.microsoft.com/download).
+- For C# projects, the [.NET 10 SDK](https://dotnet.microsoft.com/download) (Godot 4.8; .NET 8 for a game still on 4.7).
 
 <details>
 <summary>Only for some commands</summary>
@@ -183,7 +183,7 @@ and it works with no editor bridge, no plan and no GitHub Project. Everything un
 file is in the project folder: `juice.json`, `playthrough.json`, `data.json`, `textsize.json`, `layout.json`, `placement.json`. `-Runners` picks
 them by hand. Every parameter: [docs/reference.md](docs/reference.md).
 
-Frameworks: **GUT**, **gdUnit4Net**, **GoDotTest**, xUnit/NUnit/MSTest via `dotnet test`, and UI flows. Verified on Godot 4.7.2 and .NET 8.
+Frameworks: **GUT**, **gdUnit4Net**, **GoDotTest**, xUnit/NUnit/MSTest via `dotnet test`, and UI flows. Verified on Godot 4.8.0 and .NET 10.
 
 ## Advanced
 
@@ -310,7 +310,7 @@ What has been run, and what has not.
 
 | | |
 |---|---|
-| Verified | Both examples (C# with every framework, GDScript with GUT) pass on Godot 4.7.2, locally and in GitHub Actions on Linux and Windows; `-Json` output for each command; `init` file handling; the self-tests in `tests/`; `bench` and `shot` under a virtual display (software OpenGL) |
+| Verified | Both examples (C# with every framework, GDScript with GUT) pass on Godot 4.8.0, locally and in GitHub Actions on Linux and Windows; `-Json` output for each command; `init` file handling; the self-tests in `tests/`; `bench` and `shot` under a virtual display (software OpenGL) |
 | Exports | Windows, Linux and Android builds; Web builds run in Chromium, Edge and Firefox through `export -Run` (the self-test) ([docs/mobile-web.md](docs/mobile-web.md)). Not run: macOS and iOS exports, an Android build on a phone |
 | Tested against a stand-in only | GitHub Project sync; the live test (`Test-ProjectSync.ps1 -Live`) waits for a repository token with the `project` scope |
 | Not run | The editor MCP servers themselves (they need the editor); `bench` and `shot` on a real GPU and on Windows |

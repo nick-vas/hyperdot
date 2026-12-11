@@ -14,7 +14,7 @@
       "gates": [
         {
           "id": "jam.platform",
-          "text": "'Browser build?' answered before anything else: Godot 4.7 cannot export C# to the Web, so a browser jam is made in GDScript",
+          "text": "'Browser build?' answered before anything else: Godot 4 (4.8 too) cannot export C# to the Web, so a browser jam is made in GDScript",
           "check": "manual"
         },
         {

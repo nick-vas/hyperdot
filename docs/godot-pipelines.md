@@ -44,7 +44,7 @@ their own.
 
 [`examples/csharp`](../examples/csharp) uses all of them at once, and
 [`examples/gdscript`](../examples/gdscript) is the minimal GDScript setup. Versions that work with Godot
-4.7.2 and .NET 8:
+4.8.0 and .NET 10:
 
 **gdUnit4Net**: add to the Godot project's csproj, write `[TestSuite]` classes and mark engine tests with
 `[RequireGodotRuntime]`. The kit writes the `.runsettings` (`GODOT_BIN`, `--headless`, a 3-minute limit on the adapter's in-Godot rebuild
@@ -65,7 +65,7 @@ usually passes. On CI runners it has not happened.
 ```
 gdUnit4Net writes a `gdunit4_testadapter_v5/` folder into the project; add it to `.gitignore`.
 
-**GoDotTest**: reference `Chickensoft.GoDotTest`. 2.0.49 is verified on Godot 4.7.2; older
+**GoDotTest**: reference `Chickensoft.GoDotTest`. 2.0.49 is verified on Godot 4.8.0; older
 GoDotTest versions target older Godot minors. Add a small scene whose script calls `GoTest.RunTests(...)`, like
 [`GoDotTestRunner.cs`](../examples/csharp/game/test/godottest/GoDotTestRunner.cs); the kit finds it.
 
@@ -110,7 +110,7 @@ exclude_filter="test/*, addons/gut/*, gdunit4_testadapter*/*"
   before that point (a flow or rule never judged) is run once more by `flows` and `juice`, and fails if it crashes again. Any other nonzero exit, and a crash
   after a failed case, still fail.
 - On Linux, if Microsoft's download servers are blocked (as in sandboxed cloud sessions), setup falls back
-  to the distro's `dotnet-sdk-8.0` package.
+  to the distro's `dotnet-sdk-<version>` package (`dotnet-sdk-10.0` for Godot 4.8).
 
 Every program the kit starts (Godot for each runner, `shot`, `clip`, `audio -Mix`, `soak`, `export -Run`, and `dotnet test`
 with the Godot it starts) has `HYPERDOT_RUN=1` in its environment, so a game can tell a kit run from a player's and keep away

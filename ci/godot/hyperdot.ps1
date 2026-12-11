@@ -63,7 +63,7 @@ param(
     [string]$Project,
     # .sln/.csproj for dotnet. Default: the nearest one at or above the project.
     [string]$Solution,
-    # e.g. 4.7.2 or 4.8-rc1. Default: from Godot.NET.Sdk in the csproj, else 4.7.2.
+    # e.g. 4.7.2 or 4.8-rc1. Default: from Godot.NET.Sdk in the csproj, else the Godot minor in project.godot config/features, else 4.8.0.
     [string]$GodotVersion,
     # validate, architecture, dotnet, gdunit4, godottest, gut, flows, smoke, juice, playthrough, l10n, data, textsize, layout, placement, art (or none to only build). Default: detected.
     [string[]]$Runners,
@@ -366,6 +366,8 @@ if ($Command -eq 'detect') {
         'godottest-scene' = $info.GoDotTestScene
         'presets'         = ConvertTo-Json -Depth 10 -Compress -InputObject @($presets)
         'preset-platforms' = ConvertTo-Json -Depth 10 -Compress -InputObject $platforms
+        # The .NET versions to install, lowest first (8.0,10.0); empty for a GDScript project.
+        'dotnet-versions' = $info.DotnetChannels -join ','
     }
     if ($Json) {
         $details = Get-ExportPresetDetails $info.ProjectDir
@@ -376,6 +378,7 @@ if ($Command -eq 'detect') {
         Set-JsonField godotVersion $info.GodotVersion
         Set-JsonField runners @($info.Runners)
         Set-JsonField goDotTestScene $info.GoDotTestScene
+        Set-JsonField dotnetVersions @($info.DotnetChannels)
         Set-JsonField presets @($presets | ForEach-Object { [ordered]@{ name = $_; platform = $platforms[$_] } })
         Write-JsonResult
     } else {
@@ -399,7 +402,7 @@ function Invoke-Setup([switch]$WithTemplates) {
         return
     }
     if ($env:GODOT_BIN -and $WithTemplates) { Write-CiLog "No export templates for $($info.GodotVersion) yet; installing the kit's own Godot and its templates" }
-    Install-GodotTools -Version $version -Release ($release ? $release : 'stable') -Templates:$WithTemplates -Mono $info.IsCSharp
+    Install-GodotTools -Version $version -Release ($release ? $release : 'stable') -Templates:$WithTemplates -Mono $info.IsCSharp -DotnetChannels @($info.DotnetChannels)
     $env:HYPERDOT_INSTALLED = '1'
 }
 

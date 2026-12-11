@@ -76,6 +76,9 @@ in-engine tests in `${CLAUDE_PLUGIN_ROOT}/examples/csharp/game/test/gdunit4/Cont
 - `Input.ParseInputEvent` is buffered: the action reads as pressed one frame later. Tests wait a frame, and always
   send the release too.
 - A controller sends no repeat events.
+- 4.8: Alt+Enter toggles fullscreen (action `ui_toggle_fullscreen`); a game with its own toggle or an Alt+Enter binding
+  sets `display/window/size/enable_toggle_fullscreen_shortcut` false. New: `Input.GetDeviceOrientation()`,
+  `InputEventScreenTouch.LongPress`; new projects ignore pads while unfocused (upgraded ones do not).
 
 ## 5. Local multiplayer
 

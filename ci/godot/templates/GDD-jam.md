@@ -10,7 +10,7 @@ One sentence: what the player does and why it is fun. The jam's theme, and how t
 
 ## Platform and language
 
-Browser build? Answer first. Godot 4.7 cannot export C# to the Web, so a browser jam is made in GDScript
+Browser build? Answer first. Godot 4 (4.8 too) cannot export C# to the Web, so a browser jam is made in GDScript
 (`mobile-web`). Desktop only: C# or GDScript.
 
 ## The 30-second loop

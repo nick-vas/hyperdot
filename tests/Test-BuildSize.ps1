@@ -8,7 +8,7 @@ param([switch]$NoGodot)
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-foreach ($lib in 'Common', 'BuildSize') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
+foreach ($lib in 'Common', 'BuildSize', 'Detect') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
 $work = Join-Path ([System.IO.Path]::GetTempPath()) "buildsize-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
 $failures = [System.Collections.Generic.List[string]]::new()
 function Assert-True([bool]$Condition, [string]$What) {
@@ -106,7 +106,7 @@ try {
         Assert-True ($json.ok) "the export passes: $(if (-not $json.ok) { $json.error | ConvertTo-Json -Depth 10 -Compress })"
         if ($json.ok) {
             $linux = @($json.exports | Where-Object preset -eq 'Linux')[0].size
-            Assert-True ($linux.bytes -gt 1MB -and @($linux.items | ForEach-Object name) -contains 'game.pck' -and $linux.pack.file -eq 'game.pck' -and $linux.pack.engine -eq '4.7.2') "exports[].size has the folder and its pack: $($linux | ConvertTo-Json -Compress -Depth 4)"
+            Assert-True ($linux.bytes -gt 1MB -and @($linux.items | ForEach-Object name) -contains 'game.pck' -and $linux.pack.file -eq 'game.pck' -and $linux.pack.engine -eq $script:KitGodotVersion) "exports[].size has the folder and its pack: $($linux | ConvertTo-Json -Compress -Depth 4)"
             $folders = @($linux.pack.byFolder | ForEach-Object folder); $types = @($linux.pack.byType | ForEach-Object type)
             Assert-True ($folders -contains 'art' -and $folders -contains 'sounds' -and $types -contains '.svg' -and $types -contains '.wav' -and $types -contains '.gd') "the pack by folder ($($folders -join ', ')) and by kind ($($types -join ', '))"
             Assert-True ($folders -notcontains 'test') 'excluded folders are not in the pack'
