@@ -143,8 +143,8 @@ EndProject
     if ($oldest -ne '4.4') { $failures += "the table's oldest minor should be 4.4, the oldest the kit has a GUT for: $oldest" }
     if ((Get-GodotVersionFromFeatures "config_version=5`n" '4.8.0') -ne '') { $failures += 'a project.godot without config/features should give nothing' }
 
-    # The .NET SDK a C# project needs: the newest of its Godot's and its csprojs' (the game folder's and those the solution
-    # lists, Android conditions included, comments not), one channel.
+    # The .NET SDKs a C# project needs: its Godot's, then the newest of its csprojs' when newer (the game folder's and those
+    # the solution lists, Android conditions included, comments not).
     $net = New-ExampleCopy 'dotnet'
     $gameCsproj = Join-Path $net 'game/Example.csproj'
     $sln = Join-Path $net 'Example.sln'

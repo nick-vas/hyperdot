@@ -92,7 +92,7 @@ try {
         # A Godot the kit installed for another project (CI's setup on the examples, then a benchmark game on 4.7.2) is
         # not checked as this one's: the project's commands install its own.
         $kitOther = Get-GodotBinChecks '4.6.1.stable.official.abcdef123' $fixture '1'
-        Assert-True (-not ($kitOther -match 'GODOT_BIN is Godot') -and [bool]($kitOther -match "^INFO GODOT_BIN is the kit's Godot for another project")) "a kit-installed GODOT_BIN for another project is not refused: $($kitOther -match 'GODOT_BIN')"
+        Assert-True (-not ($kitOther -match 'GODOT_BIN is Godot') -and [bool]($kitOther -match "^INFO GODOT_BIN is not checked while HYPERDOT_INSTALLED")) "a kit-installed GODOT_BIN for another project is not refused: $($kitOther -match 'GODOT_BIN')"
     }
 } finally {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

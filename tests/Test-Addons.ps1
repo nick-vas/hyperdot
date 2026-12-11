@@ -339,8 +339,8 @@ try {
         $null -eq (Get-SdkFrameworkProblem '<Project Sdk="Microsoft.NET.Sdk"><TargetFramework>net8.0</TargetFramework>' 'Core.csproj')) 'net10.0 on 4.8, net8.0 on 4.7 and a plain library are quiet'
     Assert-True ($null -eq (Get-SdkFrameworkProblem "<Project Sdk=`"Godot.NET.Sdk/4.8.0`"><TargetFramework>net10.0</TargetFramework>`n<!-- was: <TargetFramework>net8.0</TargetFramework> -->" 'Game.csproj')) 'a commented-out framework is not read'
     $majors = Get-CsprojDotnetMajors "<TargetFrameworks>net10.0; net8.0</TargetFrameworks><TargetFramework Condition=`"x`">net9.0</TargetFramework><!-- <TargetFramework>net6.0</TargetFramework> -->"
-    $plain = Get-CsprojDotnetMajors "<TargetFramework>net8.0</TargetFramework><TargetFramework Condition=`"x`">net9.0</TargetFramework><PropertyGroup Condition=`"y`"><TargetFramework>net11.0</TargetFramework></PropertyGroup>" -Unconditioned
-    Assert-True (($majors -join ',') -eq '8,9,10' -and ($plain -join ',') -eq '8' -and @(Get-CsprojDotnetMajors '<Project />').Count -eq 0) "a csproj's .NET majors, conditions included unless -Unconditioned, comments not: $($majors -join ','); $($plain -join ',')"
+    $plain = Get-CsprojDotnetMajors "<TargetFramework>net8.0</TargetFramework><TargetFramework Condition=`"x`">net9.0</TargetFramework><PropertyGroup Condition=`"y`"><TargetFramework>net11.0</TargetFramework></PropertyGroup><PropertyGroup Condition=`"z`" /><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><Choose><When Condition=`"w`"><PropertyGroup><TargetFramework>net12.0</TargetFramework></PropertyGroup></When></Choose>" -Unconditioned
+    Assert-True (($majors -join ',') -eq '8,9,10' -and ($plain -join ',') -eq '8,10' -and @(Get-CsprojDotnetMajors '<Project />').Count -eq 0) "a csproj's .NET majors, conditions included unless -Unconditioned, comments not: $($majors -join ','); $($plain -join ',')"
 
     $world = Join-Path $wave 'world'
     New-Item -ItemType Directory -Force (Join-Path $world 'actors') | Out-Null

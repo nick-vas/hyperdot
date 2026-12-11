@@ -236,7 +236,8 @@ function Get-WorldCallbackProblem([string]$ProjectDir, [string]$GodotVersion) {
         $scripts[$res] = @{ Extends = $extends; Text = $text; Own = $entry.Own }
         $name = [regex]::Match($text, '(?m)^class_name\s+(?<n>\w+)')
         if ($name.Success) { $byName[$name.Groups['n'].Value] = $res }
-    }    $found = @(foreach ($res in @($scripts.Keys | Sort-Object)) {
+    }
+    $found = @(foreach ($res in @($scripts.Keys | Sort-Object)) {
         if (-not $scripts[$res].Own -or $scripts[$res].Text -notmatch '(?m)^\s*func\s+_(enter|exit)_world\s*\(') { continue }
         # Up the chain to the engine class (at most 32 steps, so a cycle ends); a script it cannot find is not a 3D node.
         $base = $scripts[$res].Extends
@@ -375,7 +376,7 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     # A GODOT_BIN the kit installed (HYPERDOT_INSTALLED, as setup leaves it in CI) for another project or Godot is not this
     # project's: its commands install their own (Invoke-Setup), so only the user's own GODOT_BIN is checked.
     $otherKitGodot = $env:GODOT_BIN -and $env:HYPERDOT_INSTALLED -and $env:GODOT_BIN -ne $paths.Bin
-    if ($otherKitGodot) { Add-Check INFO "GODOT_BIN is the kit's Godot for another project; this one uses Godot $($Info.GodotVersion)" }
+    if ($otherKitGodot) { Add-Check INFO "GODOT_BIN is not checked while HYPERDOT_INSTALLED marks it as the kit's own install; this project's commands use Godot $($Info.GodotVersion)" }
     if ($env:GODOT_BIN -and -not $otherKitGodot) {
         # Your own Godot (GODOT_BIN) is used by test, build, bench and shot; check it is the one this project needs.
         if (-not (Test-Path -LiteralPath $env:GODOT_BIN)) {

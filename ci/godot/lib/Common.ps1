@@ -855,11 +855,15 @@ function Get-GodotDotnetChannel([string]$GodotVersion) {
 }
 
 # The .NET majors a csproj targets: every netN.0 in <TargetFramework> and <TargetFrameworks>, an Android or other condition
-# included (-Unconditioned: only those without one on the element or its PropertyGroup), commented-out ones left out.
-# Sorted, unique; empty when none.
+# included (-Unconditioned: only those without one on the element, its PropertyGroup or a <When>), commented-out ones left
+# out. Sorted, unique; empty when none.
 function Get-CsprojDotnetMajors([string]$Csproj, [switch]$Unconditioned) {
     $text = [regex]::Replace($Csproj, '(?s)<!--.*?-->', '')
-    if ($Unconditioned) { $text = [regex]::Replace($text, '(?s)<PropertyGroup\s[^>]*\bCondition\s*=[^>]*>.*?</PropertyGroup>', '') }
+    if ($Unconditioned) {
+        # (?<!/)>: a self-closing <PropertyGroup Condition="..." /> holds nothing, and must not reach the next group's end.
+        $text = [regex]::Replace($text, '(?s)<PropertyGroup\s[^>]*\bCondition\s*=[^>]*(?<!/)>.*?</PropertyGroup>', '')
+        $text = [regex]::Replace($text, '(?s)<When\s[^>]*\bCondition\s*=[^>]*(?<!/)>.*?</When>', '')
+    }
     $majors = foreach ($m in [regex]::Matches($text, '<TargetFrameworks?(?<attrs>\s[^>]*)?>(?<f>[^<]+)</TargetFrameworks?>')) {
         if ($Unconditioned -and $m.Groups['attrs'].Value -match '\bCondition\s*=') { continue }
         foreach ($framework in $m.Groups['f'].Value.Split(';')) {
