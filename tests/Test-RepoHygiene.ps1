@@ -1,6 +1,6 @@
 #!/usr/bin/env pwsh
 # Self-test of doctor's repository checks (GameCI's troubleshooting, applied to Godot): Git LFS pointers left in place
-# of assets, committed signing keys, names Windows cannot create, paths that differ only in case, and res:// paths whose
+# of assets, committed signing keys, API keys and .env files in tracked files, names Windows cannot create, paths that differ only in case, and res:// paths whose
 # case differs from the file, and a keep-aspect project whose STYLE.md lists resolutions of another shape. The broken project is made in a temporary folder: committed here, the reserved name and
 # the case twins would break this repository's own checkout on Windows. Needs git; not Godot.
 Set-StrictMode -Version 3.0
@@ -26,7 +26,7 @@ function Get-DoctorMessages([string]$Dir) {
 $clean = New-Project 'clean'
 & git -C $clean add -A
 $messages = Get-DoctorMessages $clean
-foreach ($pattern in 'LFS pointer', 'Signing keys', 'Windows cannot create', 'differ only in case', 'res:// paths whose case') {
+foreach ($pattern in 'LFS pointer', 'Signing keys', 'API keys', '\.env files', 'Windows cannot create', 'differ only in case', 'res:// paths whose case') {
     if ($messages -match $pattern) { $failures += "a clean project reported '$pattern': $($messages -match $pattern)" }
 }
 
@@ -58,6 +58,42 @@ if (-not $IsWindows) {
 }
 foreach ($pattern in $expect) { if (-not ($messages -match $pattern)) { $failures += "doctor should report /$pattern/; got: $($messages -join ' | ')" } }
 if ($messages -match 'local\.p12') { $failures += "an uncommitted key was reported: $($messages -match 'p12')" }
+
+# Keys in tracked files, from the git root: a game in a folder of its repository, a key in the server code beside it. The
+# keys are put together here so that this file holds none whole (doctor scans the kit's own repository for the examples).
+$repo = Join-Path ([System.IO.Path]::GetTempPath()) "hygiene-keys-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
+New-Item -ItemType Directory -Force (Join-Path $repo 'game/scripts'), (Join-Path $repo 'server'), (Join-Path $repo 'game/tools/kit/tests'), (Join-Path $repo 'notes') | Out-Null
+Set-Content -LiteralPath (Join-Path $repo 'game/project.godot') "config_version=5`n`n[application]`n`nconfig/name=`"Keys`"`n"
+$anthropic = 'sk-ant-' + 'api03-' + ('Ab9_-' * 19)
+$github = 'gh' + 'p_' + ('x7' * 18)
+$aws = 'AK' + 'IA' + 'QWERTYUIOPASDFGH'
+Set-Content -LiteralPath (Join-Path $repo 'game/scripts/llm.gd') "extends Node`n`nconst KEY := `"$anthropic`"`n"
+Set-Content -LiteralPath (Join-Path $repo 'server/deploy.js') "const token = '$github';`nconst id = `"$aws`";`n"
+Set-Content -LiteralPath (Join-Path $repo 'server/id_rsa') ('-----BEGIN ' + "RSA PRIVATE KEY-----`nMIIE`n-----END RSA PRIVATE KEY-----")
+Set-Content -LiteralPath (Join-Path $repo 'server/.env') "STORE_KEY=1"
+Set-Content -LiteralPath (Join-Path $repo '.env.example') "STORE_KEY="
+Set-Content -LiteralPath (Join-Path $repo 'game/.env') "NOT_COMMITTED=1"
+# A copy of the kit placed in the game (its .gdignore keeps Godot out) and its tests' stand-in key, the shape of a real one.
+Set-Content -LiteralPath (Join-Path $repo 'game/tools/kit/.gdignore') ''
+Set-Content -LiteralPath (Join-Path $repo 'game/tools/kit/tests/auth.ps1') "`$key = '$anthropic'"
+# Stand-ins shorter than a real key, and an untracked file with a key.
+Set-Content -LiteralPath (Join-Path $repo 'notes/setup.md') "Set ANTHROPIC_API_KEY (it starts sk-ant-api03-) and GH_TOKEN (ghp_...)."
+Set-Content -LiteralPath (Join-Path $repo 'notes/scratch.txt') $github
+& git -C $repo init -q
+& git -C $repo add -- game/project.godot game/scripts/llm.gd server/deploy.js server/id_rsa server/.env .env.example game/tools/kit notes/setup.md
+$messages = Get-DoctorMessages (Join-Path $repo 'game')
+$keyMessage = @($messages -match '^API keys or private keys in tracked files')
+$envMessage = @($messages -match '^\.env files are committed')
+$text = $keyMessage -join ' '
+foreach ($expected in 'game/scripts/llm\.gd:3 \(Anthropic key\)', 'server/deploy\.js:1 \(GitHub token\)', 'server/deploy\.js:2 \(AWS access key\)', 'server/id_rsa:1 \(private key\)') {
+    if ($text -notmatch $expected) { $failures += "doctor should name /$expected/: $text" }
+}
+foreach ($unexpected in 'tools/kit', 'notes/', $anthropic, $github, $aws) {
+    if ($text.Contains($unexpected)) { $failures += "the key message should not hold '$unexpected': $text" }
+}
+if (($envMessage -join ' ') -notmatch 'server/\.env$') { $failures += "a committed server/.env should be the only .env reported: $envMessage" }
+if ($keyMessage.Count -ne 1 -or $envMessage.Count -ne 1) { $failures += "one key check and one .env check should fail: $($messages -join ' | ')" }
+Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue
 
 
 # Files the kit wrote that are not committed (and doctor -ReportIssue, with a stand-in gh that logs what it is asked).

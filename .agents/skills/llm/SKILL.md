@@ -59,7 +59,8 @@ baseball "coach" demo); the provider-specific parts (Vertex, Gemini, Spanner) ar
 
 - The API key lives on a server you control, never in the client: homerun embeds one in its JavaScript, where anyone can
   read it. The game calls your server, and your server calls the provider, checks the player, and limits the rate per
-  player (`RateLimiter`, `servers`).
+  player (`RateLimiter`, `servers`). The server reads the key from its environment or an untracked `.env` (`init`
+  ignores `.env` files); `doctor` fails when a key is in any tracked file, and a committed key must be revoked.
 - Cache what repeats (descriptions of the same item, the same NPC greeting), and set a monthly spending cap with the
   provider. Neither sample has a cache or a cap.
 - Version the prompts (homerun names them like `TACTICS_SELECTION_20250317_011`) and log each call's prompt version,

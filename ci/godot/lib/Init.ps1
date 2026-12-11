@@ -307,7 +307,14 @@ function Initialize-Project($Info) {
         $ignore += 'addons/gut/'; $excludes += 'addons/gut/*'
         Add-GutStarterTest $project
     }
+    # Keys (an .env a game reads for its llm or store calls) never reach the repository, wherever in it the file is;
+    # doctor finds any that already did.
+    $keyIgnore = @('.env', '.env.*', '!.env.example')
+    $gitRoot = Get-GitRoot $project
+    $atRoot = -not $gitRoot -or [System.IO.Path]::GetFullPath($gitRoot).TrimEnd('/', '\') -eq [System.IO.Path]::GetFullPath($project).TrimEnd('/', '\')
+    if ($atRoot) { $ignore += $keyIgnore }
     Add-GitignoreEntries $project $ignore
+    if (-not $atRoot) { Add-GitignoreEntries $gitRoot $keyIgnore }
     Add-ExportExcludes $project $excludes
     New-CiWorkflow $project
 }

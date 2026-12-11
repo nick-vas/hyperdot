@@ -22,7 +22,46 @@ function Get-InstructionImports([string]$Text) {
     return @($paths)
 }
 
-# The always-loaded files: AGENTS.md and CLAUDE.md (and CLAUDE.local.md) in each folder, then their imports, depth first.
+# What a session sees of an instruction file: Claude Code strips block-level HTML comments (<!-- ... -->, outside fenced code)
+# before the file reaches the model (code.claude.com/docs/en/memory), so a stale flag in one misleads no one and its lines
+# cost nothing. Returns @{ Text = the text with those lines blank (line numbers stay right); Lines = the lines that load }.
+function Get-InstructionVisibleText([string]$Text) {
+    $lines = @($Text -split '\r?\n')
+    $fenced = $false
+    $comment = $false
+    $hidden = 0
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $line = $lines[$i]
+        if (-not $comment -and $line -match '^\s*(```|~~~)') { $fenced = -not $fenced; continue }
+        if ($fenced) { continue }
+        if (-not $comment -and $line -match '^\s*<!--') { $comment = $true }
+        if (-not $comment) { continue }
+        $end = $line.IndexOf('-->')
+        if ($end -ge 0) {
+            $comment = $false
+            # Text after the comment on its closing line still loads.
+            if ($line.Substring($end + 3).Trim()) { $lines[$i] = $line.Substring($end + 3); continue }
+        }
+        $lines[$i] = ''
+        $hidden++
+    }
+    return @{ Text = ($lines -join "`n"); Lines = $lines.Count - $hidden }
+}
+
+# Whether a .claude/rules file loads at launch: one without `paths` in its YAML frontmatter does; one with it loads only
+# when a matching file is read (code.claude.com/docs/en/memory).
+function Test-RuleLoadsAtLaunch([string]$Text) {
+    $lines = @($Text -split '\r?\n')
+    if ($lines.Count -lt 2 -or $lines[0].Trim() -ne '---') { return $true }
+    for ($i = 1; $i -lt $lines.Count; $i++) {
+        if ($lines[$i].Trim() -eq '---') { return $true }
+        if ($lines[$i] -match '^paths\s*:') { return $false }
+    }
+    return $true
+}
+
+# The always-loaded files: AGENTS.md and CLAUDE.md (and CLAUDE.local.md) in each folder, the .claude/rules files (in
+# subfolders too) without `paths` frontmatter, then their imports, depth first.
 # Returns @{ files = [ordered] full path -> text; brokenImports = @("file: @path") }.
 function Get-InstructionFiles([string[]]$Folders, [string]$Root) {
     $files = [ordered]@{}
@@ -45,6 +84,12 @@ function Get-InstructionFiles([string[]]$Folders, [string]$Root) {
         foreach ($name in 'CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md') {
             $path = Join-Path $folder $name
             if (Test-Path -LiteralPath $path -PathType Leaf) { & $visit ([System.IO.Path]::GetFullPath($path)) 0 }
+        }
+        $rules = Join-Path $folder '.claude/rules'
+        if (Test-Path -LiteralPath $rules -PathType Container) {
+            foreach ($rule in @(Get-ChildItem -LiteralPath $rules -Recurse -File -Filter '*.md' | Sort-Object FullName)) {
+                if (Test-RuleLoadsAtLaunch ([System.IO.File]::ReadAllText($rule.FullName))) { & $visit $rule.FullName 0 }
+            }
         }
     }
     return @{ files = $files; brokenImports = @($broken) }
@@ -226,12 +271,11 @@ function Get-InstructionProblems([string]$ProjectDir) {
     $paths = [System.Collections.Generic.List[string]]::new()
     $long = [System.Collections.Generic.List[string]]::new()
     foreach ($file in $found.files.Keys) {
-        $text = $found.files[$file]
+        $visible = Get-InstructionVisibleText $found.files[$file]
         $where = [System.IO.Path]::GetRelativePath($root, $file) -replace '\\', '/'
-        foreach ($p in @(Get-KitCommandProblems $text $where $skip)) { $commands.Add($p) }
-        foreach ($p in @(Get-InstructionPathProblems $text $where $ProjectDir (Split-Path $file) $root $skip)) { $paths.Add($p) }
-        $lines = @($text -split '\r?\n').Count
-        if ($lines -gt 200) { $long.Add("$where ($lines lines)") }
+        foreach ($p in @(Get-KitCommandProblems $visible.Text $where $skip)) { $commands.Add($p) }
+        foreach ($p in @(Get-InstructionPathProblems $visible.Text $where $ProjectDir (Split-Path $file) $root $skip)) { $paths.Add($p) }
+        if ($visible.Lines -gt 200) { $long.Add("$where ($($visible.Lines) lines)") }
     }
     $first = { param($items) "$((@($items) | Select-Object -First 5) -join '; ')$(if (@($items).Count -gt 5) { "; and $(@($items).Count - 5) more" })" }
     if ($commands.Count) {
@@ -252,7 +296,7 @@ function Get-InstructionProblems([string]$ProjectDir) {
     if ($long.Count) {
         $results.Add([pscustomobject]@{ Status = 'WARN'
             Message = "Agent instruction files over 200 lines, which Claude Code says cost context and adherence: $(& $first $long)"
-            Fix = 'Keep in them only what every session needs; move the rest into docs/ or .claude/rules/ files that load when needed' })
+            Fix = 'Keep in them only what every session needs; move the rest into docs/, or into .claude/rules/ files with paths: frontmatter, which load only when a matching file is read (a rule without it loads every session)' })
     }
     if ($results.Count -eq 0) {
         $names = @($found.files.Keys | ForEach-Object { [System.IO.Path]::GetRelativePath($root, $_) -replace '\\', '/' })

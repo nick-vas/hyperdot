@@ -123,6 +123,55 @@ function Get-RepositoryHygiene([string]$ProjectDir) {
     return $result
 }
 
+# The shapes of API keys and private keys, at their real lengths (a stand-in such as sk-ant-api03-stand-in is far shorter),
+# as POSIX extended expressions that git grep and .NET both read. A game that calls a model or a store service (the llm
+# skill) is one paste away from committing one.
+$script:KeyShapes = [ordered]@{
+    'Anthropic key'      = 'sk-ant-[a-z]+[0-9]{2}-[A-Za-z0-9_-]{80,}'
+    'OpenAI key'         = 'sk-(proj|svcacct|admin)-[A-Za-z0-9_-]{40,}|sk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}'
+    'GitHub token'       = 'gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{80,}'
+    'AWS access key'     = '(^|[^A-Za-z0-9])(AKIA|ASIA)[0-9A-Z]{16}([^A-Za-z0-9]|$)'
+    'Google API key'     = '(^|[^A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}'
+    'Slack token'        = 'xox[abposr]-[0-9]+-[0-9A-Za-z-]{10,}'
+    'Stripe live key'    = '(sk|rk)_live_[0-9A-Za-z]{24,}'
+    'Hugging Face token' = '(^|[^A-Za-z0-9_])hf_[A-Za-z0-9]{34}([^A-Za-z0-9]|$)'
+    'private key'        = '-----BEGIN ([A-Z]+ )?PRIVATE KEY-----'
+}
+
+# Keys in the repository's tracked text files, and tracked .env files, from the git root: anyone who can clone the
+# repository can use them. A folder with a .gdignore is left out unless it holds the project (a copy of the kit placed in a
+# game has one, and its tests carry stand-in keys); an .env.example, .env.sample or .env.template is a template. Returns
+# @{ keys = @('path:line (kind)'); envFiles = @(path) }; the key itself is never kept or shown.
+function Get-TrackedKeys([string]$ProjectDir) {
+    $result = [ordered]@{ keys = @(); envFiles = @() }
+    $gitRoot = Get-GitRoot $ProjectDir
+    if (-not $gitRoot) { return $result }
+    $project = [System.IO.Path]::GetRelativePath($gitRoot, (Resolve-Path -LiteralPath $ProjectDir).Path) -replace '\\', '/'
+    $excludes = @(foreach ($marker in @((Invoke-GitBounded $gitRoot @('ls-files', '-z', '--', ':(glob)**/.gdignore') 'key scan').Lines -split "`0")) {
+        if (-not $marker) { continue }
+        $folder = ($marker -replace '/?\.gdignore$', '')
+        if (-not $folder -or $project -eq $folder -or $project.StartsWith("$folder/")) { continue }
+        ":(exclude,literal)$folder"
+    })
+
+    $dotenv = Invoke-GitBounded $gitRoot (@('ls-files', '-z', '--', ':(glob)**/.env', ':(glob)**/.env.*') + $excludes) 'key scan'
+    $result.envFiles = @(foreach ($path in @($dotenv.Lines -split "`0")) {
+        if ($path -and $path -notmatch '(^|/)\.env\.(example|sample|template)$') { $path }
+    })
+
+    $patterns = @(foreach ($shape in $script:KeyShapes.Values) { '-e'; $shape })
+    $grep = Invoke-GitBounded $gitRoot (@('grep', '-z', '-n', '-I', '-E') + $patterns + @('--', '.') + $excludes) 'key scan'
+    $found = [System.Collections.Generic.List[string]]::new()
+    foreach ($line in @($grep.Lines)) {
+        $parts = $line -split "`0", 3
+        if ($parts.Count -lt 3) { continue }
+        $kind = @($script:KeyShapes.Keys | Where-Object { $parts[2] -cmatch $script:KeyShapes[$_] } | Select-Object -First 1)
+        $found.Add("$($parts[0]):$($parts[1]) ($(if ($kind) { $kind[0] } else { 'key' }))")
+    }
+    $result.keys = @($found)
+    return $result
+}
+
 # Scenes and scripts that add OccluderInstance3D nodes, as res:// paths. Occluders cull nothing until
 # rendering/occlusion_culling/use_occlusion_culling is on, which is off by default (Godot 4.7.2).
 function Get-OccluderFiles([string]$ProjectDir) {
@@ -715,6 +764,13 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     }
     if ($hygiene.secrets) {
         Add-Check FAIL "Signing keys or login files are committed: $(& $first $hygiene.secrets)" 'git rm --cached them, add them to .gitignore, replace the keys (they are public now), and pass them to CI as secrets'
+    }
+    $keys = Get-TrackedKeys $project
+    if ($keys.keys) {
+        Add-Check FAIL "API keys or private keys in tracked files (anyone who can clone the repository can use them): $(& $first $keys.keys)" 'Revoke each key and make a new one now: once committed it stays in the git history, so deleting the line is not enough. Then keep keys out of the repository: read them at run time from an untracked .env (init ignores .env files) or from CI secrets'
+    }
+    if ($keys.envFiles) {
+        Add-Check FAIL ".env files are committed (they hold keys and passwords): $(& $first $keys.envFiles)" 'git rm --cached them and add .env and .env.* to .gitignore (keep a .env.example with the names and no values), then replace every key they held: once committed they stay in the git history'
     }
     if ($hygiene.reserved) {
         Add-Check FAIL "Names Windows cannot create (a checkout there fails or loses them): $(& $first $hygiene.reserved)" 'Rename them: CON, PRN, AUX, NUL, COM1-9 and LPT1-9 are reserved with any extension, and names cannot end in a dot or a space'
