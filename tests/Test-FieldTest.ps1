@@ -25,8 +25,11 @@ function Assert-True([bool]$Condition, [string]$What) {
 
 if (-not $env:GODOT_BIN -or -not (Test-Path -LiteralPath $env:GODOT_BIN) -or (-not $NoCSharp -and $env:GODOT_BIN -notmatch '_mono')) {
     $setup = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') setup -Json -Quiet -Project (Join-Path $root 'examples/csharp/game') 2>$null
+    # The Godot the examples are on (their Godot.NET.Sdk pin, 4.8.0 as 4.8): the tools folder may hold older ones too.
+    $pin = [regex]::Match((Get-Content -LiteralPath (Join-Path $root 'examples/csharp/game/Example.csproj') -Raw), 'Godot\.NET\.Sdk/(?<v>[\d.]+)').Groups['v'].Value
+    $tag = [regex]::Escape(($pin -replace '^(\d+\.\d+)\.0$', '$1'))
     $env:GODOT_BIN = @(Get-ChildItem -LiteralPath $(if ($env:GODOT_TOOLS_DIR) { $env:GODOT_TOOLS_DIR } else { Join-Path $HOME '.hyperdot' }) -Recurse -File |
-        Where-Object { $_.Name -match '^Godot_v[\d.]+-stable_mono_(linux\.x86_64|linux_x86_64|win64_console\.exe)$' } | Select-Object -First 1 | ForEach-Object FullName) | Select-Object -First 1
+        Where-Object { $_.Name -match "^Godot_v$tag-stable_mono_(linux\.x86_64|linux_x86_64|win64_console\.exe)$" } | Select-Object -First 1 | ForEach-Object FullName) | Select-Object -First 1
     Write-Host "Godot: $env:GODOT_BIN ($(@($setup).Count) line(s) from setup)"
 }
 
