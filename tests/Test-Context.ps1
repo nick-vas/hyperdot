@@ -89,6 +89,25 @@ try {
     Assert-True ($text -match 'AGENTS\.md:\d+ -Quite') 'problems name the file and line'
     Assert-True (@($broken | Where-Object Status -eq 'FAIL').Count -eq 0) 'instruction problems never fail doctor'
 
+    # .claude/rules: a rule without paths frontmatter loads every session (subfolders too) and is checked; one with paths
+    # loads only beside matching files. Block-level HTML comments are stripped before a session sees a file: a stale flag in
+    # one misleads no one and its lines cost nothing, while line numbers after it stay right.
+    New-Item -ItemType Directory -Force (Join-Path $dir '.claude/rules/combat') | Out-Null
+    Set-Content -LiteralPath (Join-Path $dir '.claude/rules/combat/always.md') "# Combat`n`n- Check with ``pwsh tools/kit/ci/godot/hyperdot.ps1 test -Fastest```n"
+    Set-Content -LiteralPath (Join-Path $dir '.claude/rules/scoped.md') "---`npaths:`n  - `"scripts/**/*.gd`"`n---`n`n- Check with ``pwsh tools/kit/ci/godot/hyperdot.ps1 test -Slowest```n"
+    $commented = @('# Long', '<!--', '- Old: `pwsh tools/kit/ci/godot/hyperdot.ps1 test -Oldest`') + @(1..30 | ForEach-Object { "  note $_" }) + @('-->') + @(1..180 | ForEach-Object { "- rule $_" }) + @('- Now: `pwsh tools/kit/ci/godot/hyperdot.ps1 test -Newest`', '<!-- one line --> - After: `pwsh tools/kit/ci/godot/hyperdot.ps1 test -Trailing`')
+    Set-Content -LiteralPath (Join-Path $dir '.claude/rules/long.md') ($commented -join "`n")
+    $rules = @(Get-InstructionProblems $dir)
+    $text = @($rules | ForEach-Object { "$($_.Status) $($_.Message)" }) -join "`n"
+    Assert-True ($text -match '\.claude/rules/combat/always\.md:3 -Fastest') "a rule in a subfolder that loads every session is checked: $text"
+    Assert-True ($text -notmatch '-Slowest') 'a rule with paths frontmatter is left alone'
+    Assert-True ($text -notmatch '-Oldest') 'a flag inside an HTML comment is left alone'
+    Assert-True ($text -match '\.claude/rules/long\.md:215 -Newest' -and $text -match '\.claude/rules/long\.md:216 -Trailing') "line numbers after a comment stay right, and text after a one-line comment counts: $text"
+    Assert-True ($text -notmatch 'long\.md \(') 'commented lines do not count toward 200 lines'
+    $longFix = @($rules | Where-Object Message -match 'over 200 lines' | ForEach-Object Fix) -join ' '
+    Assert-True ($longFix -match 'paths: frontmatter') "the fix for a long file points at rules that load only when needed: $longFix"
+    Remove-Item -LiteralPath (Join-Path $dir '.claude') -Recurse -Force
+
     # End to end: doctor shows them.
     $json = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') doctor -Project $dir -Json 2>$null | Out-String | ConvertFrom-Json
     $messages = @($json.checks | ForEach-Object message) -join "`n"

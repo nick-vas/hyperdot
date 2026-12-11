@@ -18,7 +18,9 @@ Godot never imports or exports them, and the kit's own detection ignores them. I
 keep its `.gdignore`: without it, the kit's `.gd` tool scripts (ten in `ci/godot/tools`, and the templates' `placement_check.gd`) would be exported with your game.
 `init` only adds things and never overwrites a file, so it's safe to run again. It adds:
 - a starter test: gdUnit4Net for C# projects (packages kept out of release builds), GUT for GDScript;
-- `.gitignore` entries and test-folder exclusions in your export presets;
+- `.gitignore` entries and test-folder exclusions in your export presets. `.env` and `.env.*` files, where a game keeps the
+  keys it calls a model or a store service with, are ignored from the repository's root (`.env.example`, `.env.sample` and
+  `.env.template`, which name them without values, are not);
 - `solution_directory` in `project.godot` when your `.sln` lives outside the project folder;
 - `.github/workflows/hyperdot.yml`, unless a workflow in the repository already calls the kit, under any name. `init` never makes a second one, and
   leaves a workflow that still calls the kit by its old name (`Godot_TestSuite`) as it is when another one calls it too; `doctor` warns when two
@@ -80,12 +82,23 @@ copies of one asset file, `OccluderInstance3D` nodes with occlusion culling off,
 physics interpolation off ([docs/profiling-and-builds.md](profiling-and-builds.md#kit-changes)).
 
 It also reads the instructions every agent session loads: `AGENTS.md`, `CLAUDE.md` and `CLAUDE.local.md` at the
-repository root (and in the project folder), with the files they import (`@path`, up to four hops, as Claude Code
-does). It warns about a kit call with a command or flag the script does not have (read from the script's own
-parameters, so `-Quite` and an ambiguous `-Re` are caught and `-Runn` is not), a file or `res://` path that does not
-exist, an import that loads nothing, and a file over 200 lines. Lines a game kept unchanged from the kit's template are
-the kit's to keep right and are skipped. These are warnings: a stale line does not break the build, but every session
-follows it.
+repository root (and in the project folder), the `.claude/rules` files (in subfolders too) without `paths` frontmatter,
+which load at launch, and the files they import (`@path`, up to four hops, as Claude Code does). Block-level HTML comments
+are left out, since Claude Code strips them before a session sees the file. It warns about a kit call with a command or
+flag the script does not have (read from the script's own parameters, so `-Quite` and an ambiguous `-Re` are caught and
+`-Runn` is not), a file or `res://` path that does not exist, an import that loads nothing, and a file over 200 lines.
+Lines a game kept unchanged from the kit's template are the kit's to keep right and are skipped. These are warnings: a
+stale line does not break the build, but every session follows it.
+
+It fails when the repository tracks a key: an API key (Anthropic, OpenAI, GitHub, AWS, Google, Slack, Stripe, Hugging
+Face) or a private key in any tracked text file, from the repository's root, or a `.env` file. It names the file and the
+line, never the key, and its fix starts with revoking the key, since a committed key stays in the git history. Keys are
+matched at their real lengths, so a short stand-in in a test is not one, and a documented example such as AWS's
+`AKIAIOSFODNN7EXAMPLE` is skipped. A private key header (PEM, OpenSSH, PGP, PuTTY) counts when its key text follows it on its
+line or within the next six, in any layout (a key file, a JSON string, a YAML block, code in pieces, a commented-out key);
+key text is recognised by how that kind of key begins, so a sentence, a sample, a URL or an image near the header is not
+one. A PEM key encoded in base64 (a Kubernetes secret) counts too. Every folder is scanned, `steam/` and
+`store/` too; the kit holds no whole key, so a copy of it inside the game passes.
 
 ### 3. The same tests on a GitHub Linux runner, with a PR comment
 

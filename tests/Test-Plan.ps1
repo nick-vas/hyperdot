@@ -565,6 +565,21 @@ try {
     foreach ($ignored in "'docs/**'", "'plan/**'", "'**/*.md'", "'.gitignore'") {
         Assert-True ([regex]::Matches($on, "(?m)^      - $([regex]::Escape($ignored))\r?$").Count -eq 2) "push and pull_request both ignore $ignored"
     }
+    # .env files (keys a game reads at run time) are ignored wherever they are, except the .env.example that names them.
+    New-Item -ItemType Directory -Force (Join-Path $starter 'server') | Out-Null
+    foreach ($name in '.env', 'server/.env.local', '.env.example') { Set-Content -LiteralPath (Join-Path $starter $name) 'KEY=' }
+    $ignoredEnv = @(& git -C $starter check-ignore -- .env server/.env.local .env.example)
+    Assert-True (($ignoredEnv -join ',') -eq '.env,server/.env.local') "init ignores .env and .env.* but not .env.example: $($ignoredEnv -join ',')"
+    # A game in a folder of a larger repository: the entries go to the repository's .gitignore, so an .env beside the game is ignored too.
+    $outer = Join-Path ([IO.Path]::GetTempPath()) "plan-init-outer-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    try {
+        New-Item -ItemType Directory -Force (Join-Path $outer 'game') | Out-Null
+        Set-Content -LiteralPath (Join-Path $outer 'game/project.godot') -Value "config_version=5`n`n[application]`n`nconfig/name=""Outer""`n"
+        & git -C $outer init -q
+        pwsh -NoProfile -NonInteractive -File $ci init -Project (Join-Path $outer 'game') 2>$null | Out-Null
+        Set-Content -LiteralPath (Join-Path $outer '.env') 'KEY='
+        Assert-True (@(& git -C $outer check-ignore -- .env).Count -eq 1 -and (Get-Content -LiteralPath (Join-Path $outer 'game/.gitignore')) -notcontains '.env') 'init in a folder of a repository ignores .env files from the repository root'
+    } finally { Remove-Item -LiteralPath $outer -Recurse -Force -ErrorAction SilentlyContinue }
     # With the agent files comes docs/kit-notes.md, where the agent notes each time the kit got in the way; never overwritten.
     pwsh -NoProfile -NonInteractive -File $ci init -Plugin -Project $starter 2>$null | Out-Null
     $notes = Join-Path $starter 'docs/kit-notes.md'

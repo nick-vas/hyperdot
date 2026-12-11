@@ -1,6 +1,6 @@
 #!/usr/bin/env pwsh
 # Self-test of doctor's repository checks (GameCI's troubleshooting, applied to Godot): Git LFS pointers left in place
-# of assets, committed signing keys, names Windows cannot create, paths that differ only in case, and res:// paths whose
+# of assets, committed signing keys, API keys and .env files in tracked files, names Windows cannot create, paths that differ only in case, and res:// paths whose
 # case differs from the file, and a keep-aspect project whose STYLE.md lists resolutions of another shape. The broken project is made in a temporary folder: committed here, the reserved name and
 # the case twins would break this repository's own checkout on Windows. Needs git; not Godot.
 Set-StrictMode -Version 3.0
@@ -26,7 +26,7 @@ function Get-DoctorMessages([string]$Dir) {
 $clean = New-Project 'clean'
 & git -C $clean add -A
 $messages = Get-DoctorMessages $clean
-foreach ($pattern in 'LFS pointer', 'Signing keys', 'Windows cannot create', 'differ only in case', 'res:// paths whose case') {
+foreach ($pattern in 'LFS pointer', 'Signing keys', 'API keys', '\.env files', 'Windows cannot create', 'differ only in case', 'res:// paths whose case') {
     if ($messages -match $pattern) { $failures += "a clean project reported '$pattern': $($messages -match $pattern)" }
 }
 
@@ -58,6 +58,68 @@ if (-not $IsWindows) {
 }
 foreach ($pattern in $expect) { if (-not ($messages -match $pattern)) { $failures += "doctor should report /$pattern/; got: $($messages -join ' | ')" } }
 if ($messages -match 'local\.p12') { $failures += "an uncommitted key was reported: $($messages -match 'p12')" }
+
+# Keys in tracked files, from the git root: a game in a folder of its repository, a key in the server code beside it. The
+# keys are put together here so that this file holds none whole (doctor scans the kit's own repository for the examples).
+$repo = Join-Path ([System.IO.Path]::GetTempPath()) "hygiene-keys-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
+New-Item -ItemType Directory -Force (Join-Path $repo 'game/scripts'), (Join-Path $repo 'server'), (Join-Path $repo 'game/steam'), (Join-Path $repo 'notes') | Out-Null
+Set-Content -LiteralPath (Join-Path $repo 'game/project.godot') "config_version=5`n`n[application]`n`nconfig/name=`"Keys`"`n"
+$anthropic = 'sk-ant-' + 'api03-' + ('Ab9_-' * 19)
+$github = 'gh' + 'p_' + ('x7' * 18)
+$aws = 'AK' + 'IA' + 'QWERTYUIOPASDFGH'
+Set-Content -LiteralPath (Join-Path $repo 'game/scripts/llm.gd') "extends Node`n`nconst KEY := `"$anthropic`"`n"
+Set-Content -LiteralPath (Join-Path $repo 'server/deploy.js') "const token = '$github';`nconst id = `"$aws`";`n"
+# A private key line is 64 base64 characters (70 in OpenSSH); doctor wants 40 after the header.
+$keyLine = 'MIIEow' + ('IBAAKCAQEA0Z3V' * 4)
+Set-Content -LiteralPath (Join-Path $repo 'server/id_rsa') ('-----BEGIN ' + "RSA PRIVATE KEY-----`n$keyLine`n-----END RSA PRIVATE KEY-----")
+Set-Content -LiteralPath (Join-Path $repo 'server/.env') "STORE_KEY=1"
+# A template, with AWS's documented example key (not a key), and an untracked .env; the example key beside a real one does
+# not hide it.
+$awsExample = 'AK' + 'IA' + 'IOSFODNN7EXAMPLE'
+Set-Content -LiteralPath (Join-Path $repo '.env.example') "STORE_KEY=`nAWS_ACCESS_KEY_ID=$awsExample"
+Set-Content -LiteralPath (Join-Path $repo 'server/ids.txt') "$awsExample,$aws"
+Set-Content -LiteralPath (Join-Path $repo 'game/.env') "NOT_COMMITTED=1"
+# Private keys in a JSON string (a service account file, escaped CRLF), in a YAML block, in a C# string in pieces and
+# commented out count;
+# a script that compares with the header, a comment, a sentence, a sample with no key text after the header, and a long URL
+# or identifier near it do not. A PEM key encoded once more (a Kubernetes secret) counts.
+$header = '-----BEGIN ' + 'PRIVATE KEY-----'
+Set-Content -LiteralPath (Join-Path $repo 'server/account.json') ('{' + "`n  `"private_key`": `"$header" + "\r\n$keyLine\r\n-----END PRIVATE KEY-----\r\n`"" + "`n}")
+Set-Content -LiteralPath (Join-Path $repo 'server/deploy.yml') "ssh_key: |`n  $header`n  $keyLine`n"
+Set-Content -LiteralPath (Join-Path $repo 'game/scripts/Signer.cs') "static class Signer`n{`n    const string Key = @`"$header\n`" +`n        `"$keyLine\n`";`n}"
+Set-Content -LiteralPath (Join-Path $repo 'game/scripts/old_key.gd') "# The key we used before:`n# $header`n# $keyLine`nextends Node"
+Set-Content -LiteralPath (Join-Path $repo 'game/scripts/pem.gd') "# Accepts text that starts with $header`nfunc is_key(text: String) -> bool:`n`treturn text.begins_with(`"$header`") and import_pkcs8_private_key_from_pem_and_validate(text)`n`nconst MUSIC := `"Music/Soundtrack/Overworld/ThemeLoopIntroAndChorus.ogg`""
+Set-Content -LiteralPath (Join-Path $repo 'server/key.go') "package server`n`nconst key = ``$header`n$keyLine-----END PRIVATE KEY-----``"
+Set-Content -LiteralPath (Join-Path $repo 'notes/keys.md') "Paste the key, which starts with: $header`nSee github.com/someorganization/somerepository/blob/main/docs/keys`n``````n$header`n...`n``````"
+Set-Content -LiteralPath (Join-Path $repo 'server/secret.yml') "data:`n  tls.key: $('LS0tLS1CRUdJTiB' + 'QUklWQVRFIEtFWS0tLS0tCk1JSUV2UUlCQURBTkJn')"
+# A folder Godot skips that is not the kit (the steam skill's): its keys and .env count.
+Set-Content -LiteralPath (Join-Path $repo 'game/steam/.gdignore') ''
+Set-Content -LiteralPath (Join-Path $repo 'game/steam/upload.ps1') "`$token = '$github'"
+Set-Content -LiteralPath (Join-Path $repo 'game/steam/.env') "STEAM_PASSWORD=1"
+# Stand-ins shorter than a real key, and an untracked file with a key.
+Set-Content -LiteralPath (Join-Path $repo 'notes/setup.md') "Set ANTHROPIC_API_KEY (it starts sk-ant-api03-) and GH_TOKEN (ghp_...)."
+Set-Content -LiteralPath (Join-Path $repo 'notes/scratch.txt') $github
+& git -C $repo init -q
+& git -C $repo add -- game/project.godot game/scripts/llm.gd game/scripts/pem.gd game/scripts/old_key.gd game/scripts/Signer.cs server/deploy.js server/id_rsa server/account.json server/deploy.yml server/secret.yml server/key.go server/ids.txt server/.env .env.example game/steam notes/setup.md notes/keys.md
+$messages = Get-DoctorMessages (Join-Path $repo 'game')
+$keyMessage = @($messages -match '^API keys or private keys in tracked files')
+$envMessage = @($messages -match '^\.env files are committed')
+$text = $keyMessage -join ' '
+foreach ($expected in 'game/scripts/llm\.gd:3 \(Anthropic key\)', 'server/deploy\.js:1 \(GitHub token\)', 'server/deploy\.js:2 \(AWS access key\)', 'server/id_rsa:1 \(private key\)', 'server/account\.json:2 \(private key\)', 'server/deploy\.yml:2 \(private key\)', 'game/scripts/Signer\.cs:3 \(private key\)', 'game/scripts/old_key\.gd:2 \(private key\)', 'server/key\.go:3 \(private key\)', 'server/secret\.yml:2 \(encoded private key\)', 'server/ids\.txt:1 \(AWS access key\)', 'game/steam/upload\.ps1:1 \(GitHub token\)') {
+    if ($text -notmatch $expected) { $failures += "doctor should name /$expected/: $text" }
+}
+foreach ($unexpected in 'notes/', 'pem\.gd', '\.env\.example', [regex]::Escape($anthropic), [regex]::Escape($github), [regex]::Escape($aws)) {
+    if ($text -match $unexpected) { $failures += "the key message should not hold /$unexpected/: $text" }
+}
+$envText = $envMessage -join ' '
+if ($envText -notmatch 'server/\.env\b' -or $envText -notmatch 'game/steam/\.env\b' -or $envText -match '\.env\.example|game/\.env') { $failures += "the committed server/.env and game/steam/.env should be the .env files reported: $envText" }
+if ($keyMessage.Count -ne 1 -or $envMessage.Count -ne 1) { $failures += "one key check and one .env check should fail: $($messages -join ' | ')" }
+Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue
+
+# The kit holds no whole key, so a copy of it placed in a game is scanned like the rest and passes: a test that needs one
+# builds it from pieces, as above.
+$kitKeys = & pwsh -NoProfile -NonInteractive -Command "Set-StrictMode -Version 3.0; `$ErrorActionPreference = 'Stop'; . '$root/ci/godot/lib/Common.ps1'; . '$root/ci/godot/lib/Doctor.ps1'; `$r = Get-TrackedKeys '$root'; @(`$r.keys) + @(`$r.envFiles) + @(foreach (`$s in `$script:PartialSteps) { 'cut short: ' + `$s.step })"
+if ($LASTEXITCODE -ne 0 -or @($kitKeys | Where-Object { $_ }).Count) { $failures += "the kit's own files should hold no whole key or .env (a copy in a game would fail doctor): $($kitKeys -join ', ')" }
 
 
 # Files the kit wrote that are not committed (and doctor -ReportIssue, with a stand-in gh that logs what it is asked).

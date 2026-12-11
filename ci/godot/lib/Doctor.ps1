@@ -123,6 +123,106 @@ function Get-RepositoryHygiene([string]$ProjectDir) {
     return $result
 }
 
+# The shapes of API keys and private keys, at their real lengths (a stand-in such as sk-ant-api03-stand-in is far shorter),
+# as POSIX extended expressions that git grep and .NET both read. A game that calls a model or a store service (the llm
+# skill) is one paste away from committing one. Private keys are found by their header and judged by what follows it
+# (Get-TrackedKeys), since what comes before it varies with every language that holds one.
+$script:KeyShapes = [ordered]@{
+    'Anthropic key'      = 'sk-ant-[a-z]+[0-9]{2}-[A-Za-z0-9_-]{80,}'
+    'OpenAI key'         = 'sk-(proj|svcacct|admin|None)-[A-Za-z0-9_-]{40,}|sk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}'
+    'GitHub token'       = 'gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{80,}'
+    'AWS access key'     = '(^|[^A-Za-z0-9])(AKIA|ASIA)[0-9A-Z]{16}([^A-Za-z0-9]|$)'
+    'Google API key'     = '(^|[^A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}'
+    'Slack token'        = 'xox[abposr]-[0-9]{8,}-[0-9A-Za-z-]{20,}|xoxe(\.xox[bp])?-[0-9]-[0-9A-Za-z]{140,}'
+    'Stripe live key'    = '(sk|rk)_live_[0-9A-Za-z]{24,}'
+    'Hugging Face token' = '(^|[^A-Za-z0-9_])hf_[A-Za-z0-9]{34}([^A-Za-z0-9]|$)'
+    # A PEM private key encoded once more in base64, as a Kubernetes secret holds it: the encoded header is exact.
+    'encoded private key' = 'LS0tLS1CRUdJTiB(SU0EgUFJJVkFURSBLRVkt|QUklWQVRFIEtFWS0t|FQyBQUklWQVRFIEtFWS0t|PUEVOU1NIIFBSSVZBVEUgS0VZLS0t|EU0EgUFJJVkFURSBLRVkt|FTkNSWVBURUQgUFJJVkFURSBLRVkt|QR1AgUFJJVkFURSBLRVkgQkxPQ0st)'
+}
+# A private key header (PEM, OpenSSH, PGP, SSH2, PuTTY) counts when its key text follows: later on its line or on one of the
+# 6 lines after it, before the next BEGIN or END line, in any layout (a key file, a JSON or XML string, a YAML block, code in
+# pieces, an echo, a comment). Key text is a run of 40 base64 characters (JSON's \/ included) after a boundary or an escaped
+# line break, beginning as that kind of key begins: DER (PEM) with a SEQUENCE and its length (MII, MIG, MIH for a long one;
+# MC4C, MEcC, MHcC for Ed25519, Ed448 and P-256, MFgw for a small encrypted PKCS#8), OpenSSH with openssh-key-v1, a PGP
+# secret key packet with l or x (RFC
+# 4880 and 9580), a PuTTY public blob with AAAA, SSH2 with its magic; a legacy encrypted PEM, after its DEK-Info line, with
+# anything. So a sentence, a check that names the header, a URL, an asset path, an identifier or an image near it is not
+# one. A line with the END (or the next BEGIN) is read up to it. .NET only.
+$script:PrivateKeyHeader = '-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----|---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----|PuTTY-User-Key-File-[0-9]+:'
+$script:KeyArmour = '-{4,5} ?(BEGIN|END) '
+function Get-KeyTextPattern([string]$Header, [bool]$Encrypted) {
+    $lead = if ($Encrypted) { '[A-Za-z0-9+/]' }
+    elseif ($Header -cmatch 'PGP') { '[lx]' }
+    elseif ($Header -cmatch '^PuTTY') { 'AAAA' }
+    elseif ($Header -cmatch 'SSH2') { 'P2/56w' }
+    elseif ($Header -cmatch 'OPENSSH') { 'b3BlbnNzaC1rZXktdjE' }
+    else { 'M(I[E-P]|[A-H][A-Za-z0-9+/][Cw])' }
+    return "(^|[^A-Za-z0-9+/\\]|\\+[nr])$lead([A-Za-z0-9+/]|\\/){36,}"
+}
+
+# Keys in the repository's tracked text files, and tracked .env files, from the git root: anyone who can clone the
+# repository can use them. Every folder is scanned, steam/ and store/ with their .gdignore too, and a copy of the kit placed
+# in the game: the kit holds no whole key (its tests build theirs from pieces, and Test-RepoHygiene checks it stays so). An
+# .env.example, .env.sample or .env.template is a template (a key in one still counts), and a key with EXAMPLE in it is a
+# documented example (AWS's AKIAIOSFODNN7EXAMPLE); it is blanked before the line is read again, so a real key beside it is
+# still found. Returns @{ keys = @('path:line (kind)'); envFiles = @(path) }; the key itself is never kept or shown.
+function Get-TrackedKeys([string]$ProjectDir) {
+    $result = [ordered]@{ keys = @(); envFiles = @() }
+    $gitRoot = Get-GitRoot $ProjectDir
+    if (-not $gitRoot) { return $result }
+    $dotenv = Invoke-GitBounded $gitRoot @('ls-files', '-z', '--', ':(glob)**/.env', ':(glob)**/.env.*') 'key scan'
+    $result.envFiles = @(foreach ($path in @($dotenv.Lines -split "`0")) {
+        if ($path -and $path -notmatch '(^|/)\.env\.(example|sample|template)$') { $path }
+    })
+
+    $patterns = @(foreach ($shape in $script:KeyShapes.Values) { '-e'; $shape })
+    $grep = Invoke-GitBounded $gitRoot (@('grep', '--no-color', '-z', '-n', '-I', '-E') + $patterns + @('--', '.')) 'key scan'
+    $found = [System.Collections.Generic.List[object]]::new()
+    foreach ($line in @($grep.Lines)) {
+        $parts = $line -split "`0", 3
+        if ($parts.Count -lt 3) { continue }
+        $kind = ''
+        $examples = 0
+        $text = $parts[2]
+        foreach ($name in $script:KeyShapes.Keys) {
+            while ($true) {
+                $match = [regex]::Match($text, $script:KeyShapes[$name])
+                if (-not $match.Success) { break }
+                if (-not $match.Value.Contains('EXAMPLE')) { $kind = $name; break }
+                $examples++
+                $text = $text.Remove($match.Index, $match.Length).Insert($match.Index, ' ' * $match.Length)
+            }
+            if ($kind) { break }
+        }
+        if (-not $kind -and $examples) { continue }
+        $found.Add([pscustomobject]@{ Path = $parts[0]; Line = [int]::Parse($parts[1], [cultureinfo]::InvariantCulture); Kind = $(if ($kind) { $kind } else { 'key' }) })
+    }
+
+    # git grep -z prints context lines like matches (path, line, text), with -- between groups.
+    $pem = Invoke-GitBounded $gitRoot @('grep', '--no-color', '-z', '-n', '-I', '-E', '-A6', '-e', $script:PrivateKeyHeader, '--', '.') 'key scan'
+    $rows = @(foreach ($line in @($pem.Lines)) {
+        $parts = $line -split "`0", 3
+        if ($parts.Count -eq 3) { [pscustomobject]@{ Path = $parts[0]; Line = [int]::Parse($parts[1], [cultureinfo]::InvariantCulture); Text = $parts[2] } }
+    })
+    for ($i = 0; $i -lt $rows.Count; $i++) {
+        $header = [regex]::Match($rows[$i].Text, $script:PrivateKeyHeader)
+        if (-not $header.Success) { continue }
+        $keyText = Get-KeyTextPattern $header.Value $false
+        $hasKey = $rows[$i].Text.Substring($header.Index + $header.Length) -cmatch $keyText
+        for ($j = $i + 1; -not $hasKey -and $j -lt $rows.Count -and $rows[$j].Path -ceq $rows[$i].Path -and $rows[$j].Line -le $rows[$i].Line + 6; $j++) {
+            $armour = [regex]::Match($rows[$j].Text, $script:KeyArmour)
+            if ($armour.Success) { $hasKey = $rows[$j].Text.Substring(0, $armour.Index) -cmatch $keyText; break }
+            if ($rows[$j].Text -cmatch 'DEK-Info:') { $keyText = Get-KeyTextPattern $header.Value $true; continue }
+            $hasKey = $rows[$j].Text -cmatch $keyText
+        }
+        if ($hasKey) { $found.Add([pscustomobject]@{ Path = $rows[$i].Path; Line = $rows[$i].Line; Kind = 'private key' }) }
+    }
+    # In git's order: by path, ordinal, then line.
+    $found.Sort([Comparison[object]] { param($a, $b) $byPath = [string]::CompareOrdinal($a.Path, $b.Path); if ($byPath) { $byPath } else { $a.Line.CompareTo($b.Line) } })
+    $result.keys = @(foreach ($key in $found) { "$($key.Path):$($key.Line) ($($key.Kind))" })
+    return $result
+}
+
 # Scenes and scripts that add OccluderInstance3D nodes, as res:// paths. Occluders cull nothing until
 # rendering/occlusion_culling/use_occlusion_culling is on, which is off by default (Godot 4.7.2).
 function Get-OccluderFiles([string]$ProjectDir) {
@@ -715,6 +815,15 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     }
     if ($hygiene.secrets) {
         Add-Check FAIL "Signing keys or login files are committed: $(& $first $hygiene.secrets)" 'git rm --cached them, add them to .gitignore, replace the keys (they are public now), and pass them to CI as secrets'
+    }
+    # Every key has to be revoked, so up to 20 places are named, not 5.
+    $keys = Get-TrackedKeys $project
+    if ($keys.keys) {
+        $places = "$((@($keys.keys) | Select-Object -First 20) -join ', ')$(if (@($keys.keys).Count -gt 20) { " and $(@($keys.keys).Count - 20) more" })"
+        Add-Check FAIL "API keys or private keys in tracked files (anyone who can clone the repository can use them): $places" 'Revoke each key and make a new one now: once committed it stays in the git history, so deleting the line is not enough. Then keep keys out of the repository: read them at run time from an untracked .env (init ignores .env files) or from CI secrets'
+    }
+    if ($keys.envFiles) {
+        Add-Check FAIL ".env files are committed (they hold keys and passwords): $(& $first $keys.envFiles)" 'git rm --cached them and add .env and .env.* to .gitignore (keep a .env.example with the names and no values), then replace every key they held: once committed they stay in the git history'
     }
     if ($hygiene.reserved) {
         Add-Check FAIL "Names Windows cannot create (a checkout there fails or loses them): $(& $first $hygiene.reserved)" 'Rename them: CON, PRN, AUX, NUL, COM1-9 and LPT1-9 are reserved with any extension, and names cannot end in a dot or a space'
