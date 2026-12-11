@@ -36,10 +36,11 @@ var _subjects := []
 var _window_viewport: SubViewport
 var _window_camera: Camera2D
 var _window_followed: Camera2D
-# The Camera2D settings that place its view, copied to that copy when the camera has them.
+# The Camera2D settings that place its view, copied to that copy when the camera has them. Rotation smoothing is not
+# copied: the copy takes the camera's smoothed angle instead (see _sync_window_camera).
 const CAMERA_2D_SETTINGS := ["anchor_mode", "ignore_rotation", "offset", "zoom", "process_callback", "limit_enabled",
 	"limit_left", "limit_top", "limit_right", "limit_bottom", "limit_smoothed", "position_smoothing_enabled",
-	"position_smoothing_speed", "rotation_smoothing_enabled", "rotation_smoothing_speed", "drag_horizontal_enabled",
+	"position_smoothing_speed", "drag_horizontal_enabled",
 	"drag_vertical_enabled", "drag_horizontal_offset", "drag_vertical_offset", "drag_left_margin", "drag_top_margin",
 	"drag_right_margin", "drag_bottom_margin"]
 
@@ -446,9 +447,9 @@ func _drawn_2d(item: CanvasItem) -> bool:
 # with the camera's offset, zoom, rotation, limits (a room smaller than the view is centred), drag margins and smoothing.
 # A smoothed copy moves itself each frame, as the camera does: a setting is copied only when it changed (setting zoom,
 # offset or a limit scrolls the camera, which would take an extra smoothing step), and its scroll is forced only when it
-# starts following a camera, after align() puts its drag and smoothing where the camera is. Without position smoothing
-# the scroll is forced every frame: Godot scrolls such a camera as soon as it moves, and the copy would otherwise scroll
-# only after the count.
+# starts following a camera, after align() puts its drag and smoothing where the camera is. Without position smoothing,
+# Godot scrolls a camera as soon as it moves: the copy's scroll is forced on the frames the camera moved (its own
+# transform notification, which would come only after the count and scroll it a second time, is off).
 func _sync_window_camera() -> void:
 	if not _headless():
 		return
@@ -463,20 +464,28 @@ func _sync_window_camera() -> void:
 		_window_viewport.add_child(_window_camera)
 		root.add_child(_window_viewport)
 		_window_camera.make_current()
+		_window_camera.set_notify_transform(false)
 	var size := Vector2i(_window_size().round())
 	if _window_viewport.size != size:
 		_window_viewport.size = size
 	for property in CAMERA_2D_SETTINGS:
 		if property in camera and _window_camera.get(property) != camera.get(property):
 			_window_camera.set(property, camera.get(property))
-	if _window_camera.global_transform != camera.global_transform:
-		_window_camera.global_transform = camera.global_transform
+	# A smoothed angle is the camera's own, whatever the window's size: the copy turns to it rather than smoothing its own
+	# (Godot takes a smoothing step each time the camera's transform is set, even to the same value, which a copy that
+	# only sees where the camera is could not follow).
+	var place := camera.global_transform
+	if not camera.ignore_rotation and camera.rotation_smoothing_enabled:
+		place = Transform2D(camera.get_screen_rotation(), place.get_scale(), place.get_skew(), place.origin)
+	var moved := not _window_camera.global_transform.is_equal_approx(place)
+	if moved:
+		_window_camera.global_transform = place
 	if camera != _window_followed:
 		_window_followed = camera
 		_window_camera.align()
 		_window_camera.reset_smoothing()
 		_window_camera.force_update_scroll()
-	elif not camera.position_smoothing_enabled:
+	elif moved and not camera.position_smoothing_enabled:
 		_window_camera.force_update_scroll()
 
 
