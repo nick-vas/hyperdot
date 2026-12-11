@@ -410,39 +410,63 @@ func _drawn_2d(item: CanvasItem) -> bool:
 		node = node.get_parent()
 	if alpha <= 0.0:
 		return false
-	# Headless, a Camera2D centres its view on the 64x64 window: the area it shows is worked out in world coordinates
-	# instead, centred where the camera looks and as large as the player's window at the camera's zoom (its rotation and
-	# limits are left out). Nodes on a CanvasLayer that does not follow the viewport are placed on the screen as usual.
-	var camera_2d := root.get_camera_2d() if _headless() and viewport == root and _follows_camera(item) else null
-	var on_screen: Rect2
-	var visible_area: Rect2
-	if camera_2d != null:
-		var seen := _window_size() / camera_2d.zoom
-		visible_area = Rect2(camera_2d.get_screen_center_position() - seen / 2.0, seen)
-		on_screen = item.get_global_transform() * (local as Rect2)
-	else:
-		visible_area = _screen(viewport)
-		on_screen = item.get_global_transform_with_canvas() * (local as Rect2)
+	# Headless, a Camera2D places its view for the 64x64 window: what follows the camera is moved to where the player's
+	# window puts it (_headless_shift).
+	var shift := _headless_shift(item, viewport)
+	var on_screen: Rect2 = item.get_global_transform_with_canvas() * (local as Rect2)
+	on_screen.position += shift
+	var visible_area := _screen(viewport)
 	node = item.get_parent()
 	while node is CanvasItem:
 		if node is Control and (node as Control).clip_contents:
 			var clip := node as Control
-			var clip_transform := clip.get_global_transform() if camera_2d != null else clip.get_global_transform_with_canvas()
-			visible_area = visible_area.intersection(clip_transform * Rect2(Vector2.ZERO, clip.size))
+			var clip_rect: Rect2 = clip.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, clip.size)
+			clip_rect.position += shift
+			visible_area = visible_area.intersection(clip_rect)
 		node = node.get_parent()
 	if on_screen.has_area():
 		return on_screen.intersects(visible_area)
 	return visible_area.has_point(on_screen.position)
 
 
-# Whether a 2D node moves with the viewport's camera: it is on no CanvasLayer, or on one that follows the viewport.
-func _follows_camera(item: CanvasItem) -> bool:
+# Headless, how far the root's Camera2D puts things from where the player's window would, on screen: the camera works
+# out its view for the 64x64 window, so it is centred (or, anchored top-left, starts) where it is, but clamped into its
+# limits at 64x64. The player's window's view is laid out from the same place at its own size and clamped into the limits
+# the way Camera2D does it (left, then right; top, then bottom); clamping the 64x64 view first changes nothing, since
+# the larger view's range lies inside the smaller one's. Its rotation, drag margins and smoothing at the window's size
+# are left out. A node on a CanvasLayer moves only if the layer follows the viewport, by the layer's scale (parallax
+# layers' follow_viewport_scale approximately).
+func _headless_shift(item: CanvasItem, viewport: Viewport) -> Vector2:
+	if not _headless() or viewport != root:
+		return Vector2.ZERO
+	var camera := root.get_camera_2d()
+	if camera == null:
+		return Vector2.ZERO
+	var layer: CanvasLayer = null
 	var node := item.get_parent()
-	while node != null:
+	while node != null and layer == null:
 		if node is CanvasLayer:
-			return (node as CanvasLayer).follow_viewport_enabled
+			layer = node as CanvasLayer
 		node = node.get_parent()
-	return true
+	if layer != null and not layer.follow_viewport_enabled:
+		return Vector2.ZERO
+	var small := root.get_visible_rect().size / camera.zoom
+	var seen := _window_size() / camera.zoom
+	var corner := camera.get_screen_center_position() - small / 2.0
+	var view := Rect2(corner if camera.anchor_mode == Camera2D.ANCHOR_MODE_FIXED_TOP_LEFT else corner + small / 2.0 - seen / 2.0, seen)
+	if camera.get("limit_enabled") != false:
+		if view.position.x < camera.limit_left:
+			view.position.x = camera.limit_left
+		if view.end.x > camera.limit_right:
+			view.position.x = camera.limit_right - view.size.x
+		if view.position.y < camera.limit_top:
+			view.position.y = camera.limit_top
+		if view.end.y > camera.limit_bottom:
+			view.position.y = camera.limit_bottom - view.size.y
+	var shift := (corner - view.position) * camera.zoom
+	if layer != null:
+		shift = layer.transform.basis_xform(shift) * layer.follow_viewport_scale
+	return shift
 
 
 # What a 2D node draws, in its own coordinates, or null when it draws nothing. A zero-size rectangle is a point: its

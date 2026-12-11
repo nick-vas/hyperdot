@@ -48,10 +48,13 @@ try {
         $d = Invoke-SubjectBench 'res://subjects_2d.tscn' @('-Expect', 'card=3') -Window:$window
         $card = if ($d -and $d.ok) { Get-Subject $d 'card' } else { $null }
         Assert-True ($card -and $card.count.max -eq 3 -and $card.members.max -eq 11) "${how}: only what is drawn on screen counts: $(Show-Doc $d)"
-        # Through a zoomed Camera2D far from the origin: 3 of 5, headless too.
-        $d = Invoke-SubjectBench 'res://subjects_camera_2d.tscn' @('-Expect', 'card=3') -Window:$window
-        $card = if ($d -and $d.ok) { Get-Subject $d 'card' } else { $null }
-        Assert-True ($card -and $card.count.max -eq 3 -and $card.members.max -eq 5) "${how}: a Camera2D's view is counted where the player's window has it: $(Show-Doc $d)"
+        # Through a Camera2D: zoomed far from the origin with a following layer, anchored top-left, and held by its limits.
+        foreach ($case in @(@('', 5, 8), @('--top-left', 3, 5), @('--at-limit', 3, 4))) {
+            $extra = @(if ($case[0]) { '-GameArgs', $case[0] })
+            $d = Invoke-SubjectBench 'res://subjects_camera_2d.tscn' (@('-Expect', "card=$($case[1])") + $extra) -Window:$window
+            $card = if ($d -and $d.ok) { Get-Subject $d 'card' } else { $null }
+            Assert-True ($card -and $card.count.max -eq $case[1] -and $card.members.max -eq $case[2]) "${how}: a Camera2D's view $($case[0]) is counted where the player's window has it: $(Show-Doc $d)"
+        }
     }
 
     # Headless, -Resolution is the window: 100 px wide leaves out the card on the CanvasLayer at x=100.

@@ -345,7 +345,8 @@ visible in the tree, in a viewport that is shown, in the camera's view and cull 
 shadow-only and within its visibility range (3D), or on screen, inside every `clip_contents` Control above it and not
 faded to nothing (2D); occlusion culling, the engine's mesh LOD and `visibility_parent` are not seen. Headless, the
 window is 64x64, so the screen is taken to be the project's viewport size (`-Resolution` instead when the project has
-no stretch mode) and a Camera2D's view is centred where it looks at its zoom (its rotation and limits left out); what
+no stretch mode), and a Camera2D's view is laid out at that size from where it looks, at its zoom, anchor mode and
+limits (its rotation and drag margins are left out, a parallax layer's scale is approximate); what
 depends on the real window's size, such as anchored Controls, can still differ: count with a window for the exact
 answer; `monitor`: the value of a Performance monitor the game
 registered), `expected` (the count), `exact` (`true` for `=sweep`: the count must be met exactly), `samples`, `met`
