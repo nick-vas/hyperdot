@@ -2,7 +2,9 @@
 # Self-test of bench -Sweep on tests/bench-fixture/sweep.tscn, whose frames take --cost=<ms> longer: one run per value, the
 # game getting --cost=<value>, one bench.csv row each labelled "<-Label> cost=<value>", p99 rising with the value, a value
 # over -BudgetMs marked rather than failed, a run that prints an engine error failing the sweep (bench-sweep-failed) after
-# the other values ran, and -Sweep refused when malformed or given to another command. Headless (CPU timings), so it needs
+# the other values ran, and -Sweep refused when malformed or given to another command. -Rounds runs the sweep again in
+# reverse order, reports medians and each value's p99 range, and says whether a value differs from the first by more than
+# its rounds vary; -Rounds outside 1-20 or without -Sweep is refused. Headless (CPU timings), so it needs
 # Godot (GODOT_BIN, or the kit installs it) but no display.
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
@@ -34,9 +36,26 @@ try {
     Assert-True ($last.ok -and -not $last.withinLimits -and $last.code -eq 'bench-over-budget') "the value over the budget is marked: $($last | ConvertTo-Json -Depth 10 -Compress)"
     Assert-True ((@($s.withinLimits) -join ',') -eq '0,10' -and "$($s.lastWithinLimits)" -eq '10' -and $s.budgetMs -eq 40) "withinLimits and lastWithinLimits: $(@($s.withinLimits) -join ','), $($s.lastWithinLimits)"
     Assert-True (-not $d.PSObject.Properties['bench']) 'the sweep replaces the single run''s bench object'
+    Assert-True ($s.rounds -eq 1 -and @($last.rounds).Count -eq 1 -and $null -eq @($s.rows)[0].vsFirst -and $null -eq $last.vsFirst.withinNoise -and $last.vsFirst.deltaMs -gt 0) "one round: no noise verdict, the difference still given: $($last.vsFirst | ConvertTo-Json -Depth 3 -Compress)"
     $rows = @(Import-Csv -LiteralPath (Join-Path $results 'bench.csv'))
     Assert-True ($rows.Count -eq 3 -and (@($rows | ForEach-Object label) -join '|') -eq 'fixture cost=0|fixture cost=10|fixture cost=60') "bench.csv has a labelled row per value: $(@($rows | ForEach-Object label) -join '|')"
     Assert-True (@('bench.cost-0.json', 'bench.cost-10.json', 'bench.cost-60.log' | Where-Object { -not (Test-Path -LiteralPath (Join-Path $results $_)) }).Count -eq 0 -and $last.result -like '*bench.cost-60.json') 'each run keeps its own result and log'
+
+    # -Rounds 2: A B, then B A; each round its own run and CSV row, the value's numbers the median of its rounds. 30 ms a
+    # frame against none is a difference no round can blur.
+    $results = Join-Path $temp 'rounds'
+    $d = Invoke-Sweep $results @('-Sweep', 'cost=0,30', '-Rounds', '2', '-Label', 'ab')
+    Assert-True ($d -and $d.ok -and $d.sweep.rounds -eq 2 -and @($d.sweep.rows).Count -eq 2) "-Rounds 2 passes: $(if ($d -and -not $d.ok) { $d.error | ConvertTo-Json -Depth 10 -Compress })"
+    $rows = @(Import-Csv -LiteralPath (Join-Path $results 'bench.csv'))
+    Assert-True ((@($rows | ForEach-Object label) -join '|') -eq 'ab cost=0 round 1|ab cost=30 round 1|ab cost=30 round 2|ab cost=0 round 2') "the second round runs in reverse order: $(@($rows | ForEach-Object label) -join '|')"
+    Assert-True (@('bench.cost-0-r1.json', 'bench.cost-30-r2.json' | Where-Object { -not (Test-Path -LiteralPath (Join-Path $results $_)) }).Count -eq 0) 'each round keeps its own result'
+    if ($d -and $d.ok) {
+        $a, $b = @($d.sweep.rows)
+        $p50s = @($b.rounds | ForEach-Object p50Ms | Sort-Object)
+        Assert-True (@($b.rounds | ForEach-Object round) -join ',' -eq '1,2' -and [math]::Abs($b.p50Ms - ($p50s[0] + $p50s[1]) / 2) -lt 0.01) "a value's p50 is the median of its rounds: $($b.p50Ms) from $($p50s -join ', ')"
+        Assert-True ($b.p99Range.min -le $b.p99Ms -and $b.p99Ms -le $b.p99Range.max -and $a.p99Range.max -lt $b.p99Range.min) "p99Range holds the rounds: $($a.p99Range | ConvertTo-Json -Depth 3 -Compress) and $($b.p99Range | ConvertTo-Json -Depth 3 -Compress)"
+        Assert-True ($null -eq $a.vsFirst -and $b.vsFirst.deltaMs -gt 15 -and $b.vsFirst.withinNoise -eq $false) "a difference beyond the noise is called so: $($b.vsFirst | ConvertTo-Json -Depth 3 -Compress)"
+    }
 
     # A value whose run prints an engine error: the sweep runs every value, then fails naming it.
     $d = Invoke-Sweep (Join-Path $temp 'error') @('-Sweep', 'cost=0,error,5')
@@ -72,6 +91,10 @@ try {
     foreach ($bad in @('cost', 'cost=', '=1,2', 'cost=1,1', 'bench-seconds=1,2')) {
         $d = Invoke-Sweep (Join-Path $temp 'bad') @('-Sweep', $bad)
         Assert-True ($d -and $d.error.code -eq 'invalid-arguments') "-Sweep '$bad' is refused: $(if ($d) { $d.error.code })"
+    }
+    foreach ($bad in @(@('-Rounds', '2'), @('-Sweep', 'cost=0,5', '-Rounds', '0'), @('-Sweep', 'cost=0,5', '-Rounds', '21'))) {
+        $d = Invoke-Sweep (Join-Path $temp 'bad') $bad
+        Assert-True ($d -and $d.error.code -eq 'invalid-arguments') "$($bad -join ' ') is refused: $(if ($d) { $d.error.message })"
     }
     # The refusal names the values as given ($Matches is overwritten by the space check in between).
     $d = Invoke-Sweep (Join-Path $temp 'bad') @('-Sweep', 'particles=100 0,5000')

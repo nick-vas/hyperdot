@@ -32,7 +32,7 @@ function Get-WindowArgs([string]$Resolution, [switch]$Uncapped, [int]$MaxFps) {
 function Invoke-Bench {
     param($Info, [string]$Scene, [double]$Seconds, [double]$Warmup, [string]$Resolution, [switch]$Uncapped, [int]$MaxFps,
         [switch]$Headless, [double]$BudgetMs, [string]$Label, [string]$ResultsDir, [string[]]$GameArgs, [double]$HotspotCell,
-        [double]$MaxDrawCalls, [double]$MaxLoadMs, [switch]$GpuValidation, [string]$RunName = '')
+        [double]$MaxDrawCalls, [double]$MaxLoadMs, [switch]$GpuValidation, [string]$RunName = '', [object[]]$Expect = @())
     if ($HotspotCell -lt 0) { Stop-GodotCi "-HotspotCell must be a size above 0 (or 0 for the default), not $HotspotCell" 'invalid-arguments' }
     if ($MaxDrawCalls -lt 0) { Stop-GodotCi "-MaxDrawCalls must be 0 (no limit) or more, not $MaxDrawCalls" 'invalid-arguments' }
     if ($MaxLoadMs -lt 0) { Stop-GodotCi "-MaxLoadMs must be 0 (no limit) or more, not $MaxLoadMs" 'invalid-arguments' }
@@ -41,7 +41,8 @@ function Invoke-Bench {
     $engine = @('--path', $Info.ProjectDir) + (Get-WindowArgs $Resolution -Uncapped:$Uncapped -MaxFps $MaxFps) + @(Get-GpuValidationArgs -On:$GpuValidation)
     if ($Headless) { $engine = @('--headless') + $engine }
     $user = @("--bench-seconds=$Seconds", "--bench-warmup=$Warmup") + $(if ($Scene) { "--bench-scene=$Scene" }) +
-        $(if ($HotspotCell -gt 0) { "--bench-cell=$HotspotCell" }) + @(Split-GameArgs $GameArgs)
+        $(if ($HotspotCell -gt 0) { "--bench-cell=$HotspotCell" }) + @(foreach ($e in $Expect) { "--bench-subject=$($e.Count):$($e.Subject)" }) +
+        @(Split-GameArgs $GameArgs)
 
     New-Item -ItemType Directory -Force $ResultsDir | Out-Null
     # A sweep keeps each run's log and result apart: bench.<run>.log, bench.<run>.json.
@@ -62,6 +63,8 @@ function Invoke-Bench {
     $result['budgetMs'] = $BudgetMs
     $result['maxDrawCalls'] = $MaxDrawCalls
     $result['maxLoadMs'] = $MaxLoadMs
+    $subjects = @(Complete-BenchSubjects @($result['subjects']) @($Expect))
+    $result['subjects'] = $subjects
     $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $ResultsDir "$stem.json") -Encoding utf8
     Add-BenchCsvRow (Join-Path $ResultsDir 'bench.csv') $result
     Set-JsonField bench $result
@@ -82,11 +85,18 @@ function Invoke-Bench {
         }
     }
     foreach ($monitor in $result.customMonitors.GetEnumerator()) { Write-CiLog "  $($monitor.Key): +$($monitor.Value.delta)" }
+    foreach ($subject in $subjects) { Write-CiLog "Subject $(Format-BenchSubject $subject)" }
     # After the numbers are saved and reported: GPU validation errors, then errors the game printed while measured, still
     # fail the run.
     $validation = if ($GpuValidation) { Get-GpuValidation @(Get-Content -LiteralPath $log) } else { $null }
     if ($validation) { Set-JsonField gpuValidation $validation.Report; Assert-GpuValidation $validation.Report 'The benchmark' }
     Assert-GodotLogClean $log 'The benchmark' -Expected $(if ($validation) { $validation.Lines } else { @() })
+    # A run that did not measure its subject has numbers about something else: that comes before any limit.
+    $short = @($subjects | Where-Object { -not $_.ok })
+    if ($short.Count -gt 0) {
+        Stop-GodotCi ("The benchmark did not measure what -Expect says it should: $(@($short | ForEach-Object { Format-BenchSubject $_ }) -join '; '). " +
+            'The numbers are about a scene without it: check that the scene sets it up, that its nodes are in the group, and that the camera sees them') 'bench-subject-missing'
+    }
     # Every limit that was crossed is named; the code is the first of them, in this order.
     $over = @(
         if ($BudgetMs -gt 0 -and $result.frameMs.p99 -gt $BudgetMs) { @{ code = 'bench-over-budget'; text = "p99 frame time $($result.frameMs.p99) ms is over the budget of $BudgetMs ms" } }
@@ -112,63 +122,182 @@ function ConvertFrom-BenchSweep([string[]]$Sweep) {
     return [pscustomobject]@{ Name = $name; Values = $values }
 }
 
+# bench -Expect <subject>=<n>[@<percent>]: what the run must have measured, or a stop (invalid-arguments). The subject is a
+# node group, counted as the members drawn, or monitor:<name>, a Performance monitor the game registers; n is the count a
+# sample must reach, or "sweep" for the -Sweep value of each run; percent is the share of samples that must reach it
+# (95 when left out). -Expect wig=16,crowd=8 arrives as one 'wig=16,crowd=8' through pwsh -File: split on commas.
+function ConvertFrom-BenchExpect([string[]]$Expect, $Sweep) {
+    $entries = @($Expect | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $parsed = foreach ($entry in $entries) {
+        if ($entry -notmatch '^(?<subject>[^=@]+?)=(?<count>\d+|sweep)(?:@(?<percent>\d+(?:\.\d+)?))?$') {
+            Stop-GodotCi ("-Expect takes <subject>=<count>[@<percent>], e.g. -Expect hair=16 (16 nodes of group hair drawn in 95% of " +
+                "samples), monitor:enemies/active=40@80 or wig=sweep (the -Sweep value), not '$entry'") 'invalid-arguments'
+        }
+        $subject = $Matches['subject'].Trim(); $countText = $Matches['count']; $percentText = $Matches['percent']
+        if ($subject -eq 'monitor:') { Stop-GodotCi "-Expect '$entry' names no monitor: monitor:<category>/<name>, as the game registered it" 'invalid-arguments' }
+        $percent = if ($percentText) { [double]::Parse($percentText, [cultureinfo]::InvariantCulture) } else { 95.0 }
+        if ($percent -le 0 -or $percent -gt 100) { Stop-GodotCi "-Expect '$entry': the share of samples must be above 0 and at most 100, not $percent" 'invalid-arguments' }
+        if ($countText -eq 'sweep') {
+            if (-not $Sweep) { Stop-GodotCi "-Expect '$entry' takes its count from -Sweep, and there is no -Sweep" 'invalid-arguments' }
+            $bad = @($Sweep.Values | Where-Object { $_ -notmatch '^\d+$' })
+            if ($bad.Count -gt 0) { Stop-GodotCi "-Expect '$entry' takes its count from -Sweep $($Sweep.Name), whose values must be whole numbers, not $($bad -join ', ')" 'invalid-arguments' }
+            $count = 'sweep'
+        } else {
+            $count = [int]::Parse($countText, [cultureinfo]::InvariantCulture)
+            if ($count -lt 1) { Stop-GodotCi "-Expect '$entry': a count of 0 is always met, so it proves nothing; expect 1 or more" 'invalid-arguments' }
+        }
+        [pscustomobject]@{ Subject = $subject; Count = $count; Percent = $percent }
+    }
+    $twice = @($parsed | Group-Object Subject | Where-Object Count -gt 1 | ForEach-Object Name)
+    if ($twice) { Stop-GodotCi "-Expect names $($twice -join ', ') more than once" 'invalid-arguments' }
+    return @($parsed)
+}
+
+# -Expect for one run, its "sweep" counts replaced by that run's -Sweep value.
+function Resolve-BenchExpect([object[]]$Expect, [string]$Value) {
+    @(foreach ($e in $Expect) {
+            [pscustomobject]@{ Subject = $e.Subject; Count = $(if ($e.Count -eq 'sweep') { [int]::Parse($Value, [cultureinfo]::InvariantCulture) } else { $e.Count }); Percent = $e.Percent }
+        })
+}
+
+# bench.gd's subjects with the verdict added: requiredPercent, metPercent (the share of samples that reached the count) and
+# ok. They come back in the order they were passed.
+function Complete-BenchSubjects([object[]]$Subjects, [object[]]$Expect) {
+    $i = 0
+    foreach ($subject in $Subjects) {
+        $required = if ($i -lt $Expect.Count) { $Expect[$i].Percent } else { 95.0 }
+        $i++
+        $met = if ($subject['samples'] -gt 0) { 100.0 * $subject['met'] / $subject['samples'] } else { 0.0 }
+        $subject['requiredPercent'] = $required
+        $subject['metPercent'] = [math]::Round($met, 1)
+        $subject['ok'] = $subject['samples'] -gt 0 -and $met -ge $required
+        $subject
+    }
+}
+
+# One subject in words, for the log and for bench-subject-missing.
+function Format-BenchSubject($Subject) {
+    $name = $Subject['name']; $count = $Subject['count']
+    if ($Subject['kind'] -eq 'monitor' -and -not $Subject['registered']) {
+        return "$name is not registered: the game never called Performance.add_custom_monitor(`"$($name.Substring(8))`", ...)"
+    }
+    if ($Subject['kind'] -eq 'group' -and $Subject['members']['max'] -eq 0) { return "no node is in group '$name'" }
+    $what = if ($Subject['kind'] -eq 'group') { "drawn min {0}, avg {1}, max {2} of up to {3} in the group" } else { 'read min {0}, avg {1}, max {2}' }
+    $what = $what -f $count['min'], $count['avg'], $count['max'], $(if ($Subject['kind'] -eq 'group') { $Subject['members']['max'] })
+    $verdict = if ($Subject['ok']) { 'ok' } else { "needs $($Subject['requiredPercent'])%" }
+    return "${name}: at least $($Subject['expected']) in $($Subject['metPercent'])% of $($Subject['samples']) samples ($verdict); $what"
+}
+
 # One bench per value of -Sweep, the game getting --<name>=<value> after -GameArgs, labelled "<-Label> <name>=<value>":
 # one bench.csv row each, bench.<name>-<value>.json and .log, and the sweep's table in the JSON. A value whose run goes over
 # -BudgetMs, -MaxDrawCalls or -MaxLoadMs is marked, not a failure: finding where it crosses is the point. A run that
-# cannot be measured (Godot fails, engine errors, no frames) fails the sweep (bench-sweep-failed) after every value ran.
+# cannot be measured (Godot fails, engine errors, no frames, -Expect not met) fails the sweep (bench-sweep-failed) after
+# every value ran.
+# -Rounds N runs the whole sweep N times, every other round in reverse order (A B, then B A), so a machine that warms up or
+# slows down during the sweep weighs on every value alike. Each round is its own run (bench.<name>-<value>-r<round>.json,
+# labelled "... round <n>"); a value's numbers are the medians of its rounds, p99Range the lowest and highest p99 among
+# them, and vsFirst how far its p99 is from the first value's: withinNoise is true while the two values' p99 ranges
+# overlap, which means no round settles which one is faster. A value is ok when every round of it is.
 function Invoke-BenchSweep {
     param($Info, $Sweep, [string]$Scene, [double]$Seconds, [double]$Warmup, [string]$Resolution, [switch]$Uncapped, [int]$MaxFps,
         [switch]$Headless, [double]$BudgetMs, [string]$Label, [string]$ResultsDir, [string[]]$GameArgs, [double]$HotspotCell,
-        [double]$MaxDrawCalls, [double]$MaxLoadMs, [switch]$GpuValidation)
+        [double]$MaxDrawCalls, [double]$MaxLoadMs, [switch]$GpuValidation, [object[]]$Expect = @(), [int]$Rounds = 1)
     $limitCodes = 'bench-over-budget', 'bench-over-draw-calls', 'bench-over-load-time'
+    $values = @($Sweep.Values)
+    $runs = @{}
+    foreach ($value in $values) { $runs[$value] = [System.Collections.Generic.List[object]]::new() }
+    for ($round = 1; $round -le $Rounds; $round++) {
+        $order = if ($round % 2 -eq 0) { @($values[($values.Count - 1)..0]) } else { $values }
+        foreach ($value in $order) {
+            $runName = ConvertTo-SafeName "$($Sweep.Name)-$value$(if ($Rounds -gt 1) { "-r$round" })"
+            $runLabel = (@($Label, "$($Sweep.Name)=$value", $(if ($Rounds -gt 1) { "round $round" })) | Where-Object { $_ }) -join ' '
+            $run = [ordered]@{ round = $round; ok = $true; withinLimits = $true; code = $null; message = $null
+                p50Ms = $null; p99Ms = $null; maxMs = $null; fpsAvg = $null; low1 = $null; drawCallsAvg = $null; loadMs = $null
+                result = (Join-Path $ResultsDir "bench.$runName.json") }
+            Write-CiLog "Sweep $($Sweep.Name)=${value}$(if ($Rounds -gt 1) { ", round $round of $Rounds" })"
+            # An earlier sweep in this folder left a file of this name: a run that fails must not report its numbers.
+            Remove-Item -LiteralPath $run.result -Force -ErrorAction SilentlyContinue
+            $script:CatchStops = $true
+            try {
+                Invoke-Bench -Info $Info -Scene $Scene -Seconds $Seconds -Warmup $Warmup -Resolution $Resolution -Uncapped:$Uncapped -MaxFps $MaxFps `
+                    -Headless:$Headless -BudgetMs $BudgetMs -Label $runLabel -GameArgs (@($GameArgs) + @("--$($Sweep.Name)=$value")) -HotspotCell $HotspotCell `
+                    -ResultsDir $ResultsDir -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -GpuValidation:$GpuValidation -RunName $runName `
+                    -Expect @(Resolve-BenchExpect $Expect $value)
+            } catch {
+                $run.code = if ($_.Exception.Data.Contains('HyperdotCode')) { $_.Exception.Data['HyperdotCode'] } else { 'unexpected-error' }
+                $run.message = $_.Exception.Message
+                if ($run.code -in $limitCodes) { $run.withinLimits = $false } else { $run.ok = $false }
+            } finally { $script:CatchStops = $false }
+            if ($run.ok -and (Test-Path -LiteralPath $run.result)) {
+                $r = Get-Content -LiteralPath $run.result -Raw | ConvertFrom-Json
+                $run.p50Ms = $r.frameMs.p50; $run.p99Ms = $r.frameMs.p99; $run.maxMs = $r.frameMs.max; $run.fpsAvg = $r.fps.avg
+                $run.low1 = $r.fps.low1; $run.drawCallsAvg = $r.drawCalls.avg; $run.loadMs = $r.loadMs
+            } else { $run.result = $null }
+            # An over-limit run that then also printed engine errors is a failed run.
+            if (-not $run.ok) { $run.withinLimits = $false }
+            $runs[$value].Add($run)
+        }
+    }
+
     $rows = [System.Collections.Generic.List[object]]::new()
-    foreach ($value in $Sweep.Values) {
-        $runName = ConvertTo-SafeName "$($Sweep.Name)-$value"
-        $runLabel = (@($Label, "$($Sweep.Name)=$value") | Where-Object { $_ }) -join ' '
-        $row = [ordered]@{ value = $value; label = $runLabel; ok = $true; withinLimits = $true; code = $null; message = $null
-            p50Ms = $null; p99Ms = $null; maxMs = $null; fpsAvg = $null; low1 = $null; drawCallsAvg = $null; loadMs = $null
-            result = (Join-Path $ResultsDir "bench.$runName.json") }
-        Write-CiLog "Sweep $($Sweep.Name)=${value}"
-        # An earlier sweep in this folder left a file of this name: a run that fails must not report its numbers.
-        Remove-Item -LiteralPath $row.result -Force -ErrorAction SilentlyContinue
-        $script:CatchStops = $true
-        try {
-            Invoke-Bench -Info $Info -Scene $Scene -Seconds $Seconds -Warmup $Warmup -Resolution $Resolution -Uncapped:$Uncapped -MaxFps $MaxFps `
-                -Headless:$Headless -BudgetMs $BudgetMs -Label $runLabel -GameArgs (@($GameArgs) + @("--$($Sweep.Name)=$value")) -HotspotCell $HotspotCell `
-                -ResultsDir $ResultsDir -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -GpuValidation:$GpuValidation -RunName $runName
-        } catch {
-            $row.code = if ($_.Exception.Data.Contains('HyperdotCode')) { $_.Exception.Data['HyperdotCode'] } else { 'unexpected-error' }
-            $row.message = $_.Exception.Message
-            if ($row.code -in $limitCodes) { $row.withinLimits = $false } else { $row.ok = $false }
-        } finally { $script:CatchStops = $false }
-        if ($row.ok -and (Test-Path -LiteralPath $row.result)) {
-            $r = Get-Content -LiteralPath $row.result -Raw | ConvertFrom-Json
-            $row.p50Ms = $r.frameMs.p50; $row.p99Ms = $r.frameMs.p99; $row.maxMs = $r.frameMs.max; $row.fpsAvg = $r.fps.avg
-            $row.low1 = $r.fps.low1; $row.drawCallsAvg = $r.drawCalls.avg; $row.loadMs = $r.loadMs
-        } else { $row.result = $null }
-        # An over-limit run that then also printed engine errors is a failed run.
-        if (-not $row.ok) { $row.withinLimits = $false }
+    foreach ($value in $values) {
+        $done = @($runs[$value].ToArray())
+        $measured = @($done | Where-Object { $_.ok -and $null -ne $_.p99Ms })
+        $failedRun = @($done | Where-Object { -not $_.ok }) | Select-Object -First 1
+        $overRun = @($done | Where-Object { -not $_.withinLimits }) | Select-Object -First 1
+        $first = if ($failedRun) { $failedRun } else { $overRun }
+        $row = [ordered]@{ value = $value; label = (@($Label, "$($Sweep.Name)=$value") | Where-Object { $_ }) -join ' '
+            ok = @($done | Where-Object { -not $_.ok }).Count -eq 0; withinLimits = @($done | Where-Object { -not $_.withinLimits }).Count -eq 0
+            code = $(if ($first) { $first.code } else { $null }); message = $(if ($first) { $first.message } else { $null }) }
+        foreach ($key in 'p50Ms', 'p99Ms', 'maxMs', 'fpsAvg', 'low1', 'drawCallsAvg', 'loadMs') {
+            $numbers = @($measured | ForEach-Object { $_[$key] } | Where-Object { $null -ne $_ })
+            $row[$key] = if ($numbers.Count -gt 0) { [math]::Round((Get-Median $numbers), 3) } else { $null }
+        }
+        $p99s = @($measured | ForEach-Object { [double]$_.p99Ms })
+        $row['p99Range'] = if ($p99s.Count -gt 0) { [ordered]@{ min = ($p99s | Measure-Object -Minimum).Minimum; max = ($p99s | Measure-Object -Maximum).Maximum } } else { $null }
+        $row['vsFirst'] = $null
+        $row['rounds'] = $done
+        $row['result'] = $done[0].result
         $rows.Add($row)
+    }
+    # How far each value is from the first one, and whether the rounds tell them apart.
+    $base = $rows[0]
+    foreach ($row in @($rows | Select-Object -Skip 1)) {
+        if ($null -eq $row.p99Ms -or $null -eq $base.p99Ms) { continue }
+        $delta = [math]::Round($row.p99Ms - $base.p99Ms, 2)
+        $noise = if ($Rounds -gt 1 -and @($row.rounds | Where-Object { $null -ne $_.p99Ms }).Count -gt 1 -and @($base.rounds | Where-Object { $null -ne $_.p99Ms }).Count -gt 1) {
+            $row.p99Range.min -le $base.p99Range.max -and $base.p99Range.min -le $row.p99Range.max
+        } else { $null }
+        $row.vsFirst = [ordered]@{ deltaMs = $delta; deltaPercent = $(if ($base.p99Ms -gt 0) { [math]::Round(100 * $delta / $base.p99Ms, 1) } else { $null }); withinNoise = $noise }
     }
     # The sweep's own table replaces the last run's bench object.
     if ($script:JsonMode -and $script:JsonDoc.Contains('bench')) { $script:JsonDoc.Remove('bench') }
     $within = @($rows | Where-Object { $_.ok -and $_.withinLimits } | ForEach-Object value)
     $lastWithin = $null
     foreach ($row in $rows) { if ($row.ok -and $row.withinLimits) { $lastWithin = $row.value } else { break } }
-    Set-JsonField sweep ([ordered]@{ name = $Sweep.Name; values = @($Sweep.Values); budgetMs = $BudgetMs; maxDrawCalls = $MaxDrawCalls; maxLoadMs = $MaxLoadMs
+    Set-JsonField sweep ([ordered]@{ name = $Sweep.Name; values = $values; rounds = $Rounds; budgetMs = $BudgetMs; maxDrawCalls = $MaxDrawCalls; maxLoadMs = $MaxLoadMs
         rows = $rows.ToArray(); withinLimits = $within; lastWithinLimits = $lastWithin })
-    $width = [math]::Max(5, (@($Sweep.Values | ForEach-Object Length) | Measure-Object -Maximum).Maximum)
-    Write-CiLog ("{0}  {1,8}  {2,8}  {3,8}  {4,10}  {5}" -f $Sweep.Name.PadRight($width), 'p99 ms', 'p50 ms', 'avg fps', 'draw calls', 'result')
+    $width = [math]::Max(5, (@($values | ForEach-Object Length) | Measure-Object -Maximum).Maximum)
+    $noiseHeader = if ($Rounds -gt 1) { '  {0,-13}  {1}' -f 'p99 range', 'vs first' } else { '' }
+    Write-CiLog ("{0}  {1,8}  {2,8}  {3,8}  {4,10}  {5}{6}" -f $Sweep.Name.PadRight($width), 'p99 ms', 'p50 ms', 'avg fps', 'draw calls', 'result', $noiseHeader)
     foreach ($row in $rows) {
         $verdict = if (-not $row.ok) { "FAILED ($($row.code))" } elseif (-not $row.withinLimits) { "over ($($row.code))" } else { 'ok' }
-        Write-CiLog ("{0}  {1,8}  {2,8}  {3,8}  {4,10}  {5}" -f "$($row.value)".PadRight($width), $row.p99Ms, $row.p50Ms, $row.fpsAvg, $row.drawCallsAvg, $verdict)
+        $noise = ''
+        if ($Rounds -gt 1) {
+            $range = if ($row.p99Range) { "$($row.p99Range.min)-$($row.p99Range.max)" } else { '' }
+            $versus = if ($null -eq $row.vsFirst) { '' } else {
+                '{0:+0.##;-0.##;0} ms {1}' -f $row.vsFirst.deltaMs, $(if ($null -eq $row.vsFirst.withinNoise) { '' } elseif ($row.vsFirst.withinNoise) { '(within noise)' } else { '(beyond noise)' })
+            }
+            $noise = '  {0,-13}  {1}' -f $range, $versus
+        }
+        Write-CiLog ("{0}  {1,8}  {2,8}  {3,8}  {4,10}  {5}{6}" -f "$($row.value)".PadRight($width), $row.p99Ms, $row.p50Ms, $row.fpsAvg, $row.drawCallsAvg, $(if ($Rounds -gt 1) { $verdict.PadRight(6) } else { $verdict }), $noise)
     }
-    $failed = @($rows | Where-Object { -not $_.ok })
-    if ($failed.Count -gt 0) {
-        Stop-GodotCi "bench -Sweep: $(@($failed | ForEach-Object { "$($Sweep.Name)=$($_.value) failed ($($_.code)): $($_.message)" }) -join '; ') (see sweep.rows)" 'bench-sweep-failed'
-    }
+    $failed = @(foreach ($row in $rows) { foreach ($run in $row.rounds) { if (-not $run.ok) {
+                    "$($Sweep.Name)=$($row.value)$(if ($Rounds -gt 1) { " round $($run.round)" }) failed ($($run.code)): $($run.message)" } } })
+    if ($failed.Count -gt 0) { Stop-GodotCi "bench -Sweep: $($failed -join '; ') (see sweep.rows)" 'bench-sweep-failed' }
     $limits = if ($BudgetMs -gt 0 -or $MaxDrawCalls -gt 0 -or $MaxLoadMs -gt 0) { "; within the limits up to $($Sweep.Name)=$(if ($null -ne $lastWithin) { $lastWithin } else { 'none' })" } else { '' }
-    Write-CiLog "Swept $($Sweep.Name) over $($rows.Count) value(s)$limits"
+    $roundsText = if ($Rounds -gt 1) { " in $Rounds rounds, every other one in reverse order" } else { '' }
+    Write-CiLog "Swept $($Sweep.Name) over $($rows.Count) value(s)$roundsText$limits"
 }
 
 # --gpu-validation turns on the graphics API's validation layers (Vulkan's Khronos layer, D3D12's debug layer), which check

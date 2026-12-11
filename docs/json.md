@@ -51,7 +51,7 @@ Branch on `error.code`; `message` can change.
 | `export-template-missing` | An export template for the preset's platform and version is not installed. For Windows Desktop and Linux presets the kit checks the template files itself before the import and the build; other platforms are found out by Godot's export. The path is in the message | `engineErrors[]`, `exports[]` |
 | `unsafe-results-dir` | `-Results` would delete the project or cwd, or a non-empty folder inside the project that holds no `summary.json` or `hyperdot.log` of the kit's | - |
 | `doctor-problems` | `doctor` found `FAIL` checks | `checks[]` |
-| `invalid-arguments` | Any command: a parameter or environment variable the kit cannot use (an unknown command, flag or runner, a flag of another command, a value outside a parameter's set, a word that belongs to no parameter, several `-Scene`s for `bench` or `audio`, `-Seconds` of 0 or less for `bench`, `deck` or `audio -Mix`, `-Frames` below 1 for `test`, `shot`, `deck` or `export -Run`, `-HotspotCell` of 0 or less for `playtest`, `-MaxGrowthMbPerHour` with a `soak` `-Seconds` too short for 3 memory samples, two `sfx` sounds that would share a file, a malformed `-Sweep` or one on another command, a bad `HYPERDOT_TIMEOUT` or `HYPERDOT_IGNORE_ERRORS`, an out-of-range percentage, a misspelt sound); checked before the work starts where it can be | `error.message` |
+| `invalid-arguments` | Any command: a parameter or environment variable the kit cannot use (an unknown command, flag or runner, a flag of another command, a value outside a parameter's set, a word that belongs to no parameter, several `-Scene`s for `bench` or `audio`, `-Seconds` of 0 or less for `bench`, `deck` or `audio -Mix`, `-Frames` below 1 for `test`, `shot`, `deck` or `export -Run`, `-HotspotCell` of 0 or less for `playtest`, `-MaxGrowthMbPerHour` with a `soak` `-Seconds` too short for 3 memory samples, two `sfx` sounds that would share a file, a malformed `-Sweep`, `-Expect` or `-Rounds` (`-Rounds` without `-Sweep`, or outside 1-20) or one on another command, a bad `HYPERDOT_TIMEOUT` or `HYPERDOT_IGNORE_ERRORS`, an out-of-range percentage, a misspelt sound); checked before the work starts where it can be | `error.message` |
 | `no-plan`, `invalid-plan`, `unknown-gate`, `auto-gate`, `unknown-task`, `wip-limit`, `gate-tasks-open` | `plan` problems (`wip-limit`: too many tasks in `doing`; `gate-tasks-open`: `plan -Do done` on a gate whose linked tasks are not all done, without `-Override`) | - |
 | `command-timeout` | a GitHub call of `plan -Do sync` outlived `-TimeoutSec` and was stopped (the message names the call); `status` and a read-only `plan` never fail on it, they return a `partial` result | - |
 | `project-credentials`, `project-error`, `project-column-missing` | `plan -Do sync` could not use the GitHub Project (the GitHub CLI missing or refused: sign in with the project scope; a call failed; the Column field lacks an option) | - |
@@ -61,7 +61,8 @@ Branch on `error.code`; `message` can change.
 | `bench-over-draw-calls` | `bench -MaxDrawCalls <n>`: the scene averaged more than n draw calls a frame (when `-BudgetMs` is also crossed, that code wins; the message names both) | `bench.drawCalls` |
 | `bench-over-load-time` | `bench -MaxLoadMs <n>`: the scene took more than n ms from `load()` to its first frame drawn (after `bench-over-budget` and `bench-over-draw-calls`) | `bench.loadMs`, `bench.loadBreakdownMs` |
 | `bench-failed` | `bench` could not load the scene, Godot exited non-zero, no result was printed, or no frame was measured | `error.message` |
-| `bench-sweep-failed` | `bench -Sweep`: the run for one or more values could not be measured (its own code: `bench-failed`, `engine-errors`, `gpu-validation-errors`...); every value still ran, and a value over a limit is not a failure | `sweep.rows[]` (`ok`, `code`, `message`) |
+| `bench-sweep-failed` | `bench -Sweep`: the run for one or more values (or rounds of `-Rounds`) could not be measured or did not meet `-Expect` (its own code: `bench-failed`, `engine-errors`, `gpu-validation-errors`, `bench-subject-missing`...); every value still ran, and a value over a limit is not a failure | `sweep.rows[]` (`ok`, `code`, `message`, `rounds[]`) |
+| `bench-subject-missing` | `bench -Expect <subject>=<count>[@<percent>]`: the run did not measure its subject: fewer than `count` members of the group were drawn (or the monitor read less) in more than the allowed share of samples, the group had no member, or the game never registered the monitor. Checked after the engine error check and before `bench-over-budget`, whose numbers are about a scene without the subject | `bench.subjects[]` |
 | `shot-failed` | `shot` could not load a scene or save an image | `shots[]` (pictures that did work) |
 | `deck-failed` | `deck`: one or more of its parts (`textsize`, `layout`, `shot`, `bench`) failed; every part still ran | `deck.parts[]` (each part's own `code`) |
 | `gpu-validation-errors` | `bench`, `shot` or `export -Run` with `-GpuValidation`: the graphics API's validation layer reported errors (Vulkan VUIDs such as `VUID-vkCmdDispatch-format-07753`); checked before the engine error check, which then leaves those lines out | `gpuValidation` (`exports[].gpuValidation` for `export`) |
@@ -334,17 +335,36 @@ frame); the files were imported by the build step, so this is a load from `.godo
 `frameHistogram[]` puts every measured frame in one of five fixed buckets, `fromMs` (exclusive) to `toMs` (inclusive):
 0 to 8.33 (120 fps or better), to 16.67 (60), to 33.33 (30), to 50 (20), and over 50 (`toMs` `null`), each with `frames`
 and `percent`; the frames add up to `frames`. A run capped by V-Sync jitters around its refresh interval, so at 60 Hz
-some frames land just over 16.67: read the histogram of an `-Uncapped` run for headroom. The same object is written to
+some frames land just over 16.67: read the histogram of an `-Uncapped` run for headroom. `subjects[]` (empty without
+`-Expect`) says whether the run measured what it was meant to, one per `-Expect <subject>=<count>[@<percent>]` in the
+order given: `name` (the group, or `monitor:<name>`), `kind` (`group`: the members drawn are counted; a member counts when
+it or a node under it is visible in the tree, in the camera's view and cull mask, not fully transparent, not shadow-only,
+within its visibility range (3D) or on screen and not faded to nothing (2D); `monitor`: the value of a Performance monitor
+the game registered), `expected` (the count), `samples`, `met` (samples that reached the count), `count` (`min`, `avg`,
+`max`), `members` (`min`, `max`: nodes in the group, for `group`) or `registered` (`false` when the game never registered
+the monitor, for `monitor`), `requiredPercent` (95 unless given), `metPercent` and `ok`. `subjectSampling`: `samples`,
+`intervalMs` (100: subjects are counted about 10 times a second during the measured run) and `costMs` (`avg`, `max`: the
+time one count took, which is left out of the next frame's time). The same object is written to
 `bench-results/bench.json`, and a row is appended to `bench-results/bench.csv`.
 
-**sweep** (`bench -Sweep <name>=<v1,v2,...>`, in place of `bench`): `name`, `values[]`, `budgetMs`, `maxDrawCalls`,
+**sweep** (`bench -Sweep <name>=<v1,v2,...>`, in place of `bench`): `name`, `values[]`, `rounds` (`-Rounds`, 1 by default), `budgetMs`, `maxDrawCalls`,
 `maxLoadMs`, and `rows[]`, one per value in the order given, each run with `--<name>=<value>` after `-GameArgs`: `value`,
 `label` (`-Label` and `<name>=<value>`, as in `bench.csv`), `ok` (the run was measured), `withinLimits` (and under
 `-BudgetMs`, `-MaxDrawCalls` and `-MaxLoadMs`), `code` and `message` (the run's own stop, e.g. `bench-over-budget`; `null`
 when it passed), `p50Ms`, `p99Ms`, `maxMs`, `fpsAvg`, `low1`, `drawCallsAvg`, `loadMs` (`null` for a run with no result) and
 `result` (the run's `bench.<name>-<value>.json`, beside its `.log`). `withinLimits[]` lists the values that passed every
 limit, and `lastWithinLimits` is the last value, in order, before the first that did not (`null` when the first did not).
-A value over a limit does not fail the sweep; a run that could not be measured does (`bench-sweep-failed`).
+A value over a limit does not fail the sweep; a run that could not be measured does (`bench-sweep-failed`), and so does
+one that did not meet `-Expect` (its code `bench-subject-missing`). With `-Rounds N` the whole sweep runs N times, every
+other round in reverse order (A B, then B A, so a machine that warms up or slows down weighs on each value alike); each
+round is its own run (`bench.<name>-<value>-r<round>.json`, labelled `... round <n>` in `bench.csv`). Each row then has
+`rounds[]` (`round`, `ok`, `withinLimits`, `code`, `message`, the same numbers and `result`, one per round; a single one
+without `-Rounds`), its numbers are the medians of its measured rounds, `ok` and `withinLimits` hold only when they hold
+in every round (`code` and `message` are the first round's that failed or crossed a limit), `result` is round 1's,
+`p99Range` (`min`, `max` of its rounds' p99; `null` with none measured) and `vsFirst` (`null` on the first row):
+`deltaMs` and `deltaPercent` (its p99 against the first value's) and `withinNoise`, `true` when the two values' p99
+ranges overlap, so no round settles which is faster, `false` when every round of one was slower than every round of the
+other, `null` with fewer than 2 measured rounds of either.
 
 **deck**: `deck` with `resolution` (`1280x800`), `budgetMs` (`-BudgetMs`, 33.3 by default), `ok`, and `parts[]`, one per
 part in the order run: `part` (`textsize`, `layout`, `shot`, `bench`), `ok`, `code` (`null` when it passed; `tests-failed`

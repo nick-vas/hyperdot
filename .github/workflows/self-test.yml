@@ -577,6 +577,9 @@ jobs:
       - name: bench -Sweep runs once per value and marks the values over the budget
         shell: pwsh
         run: ./tests/Test-BenchSweep.ps1
+      - name: bench -Expect proves the run measured its subject
+        shell: pwsh
+        run: ./tests/Test-BenchSubjects.ps1
       - name: shot
         shell: pwsh
         run: |

@@ -83,10 +83,13 @@ Measure a scene's frame pacing: 1% and 0.1% lows, p99 and max frame time, hitche
 
     hyperdot.ps1 bench -Json -Quiet [-Scene res://levels/Boss.tscn] [-Seconds 30] [-BudgetMs 16.7] [-Headless]
     hyperdot.ps1 bench -Json -Quiet -Sweep particles=100,1000,10000 [-BudgetMs 16.7]
+    hyperdot.ps1 bench -Json -Quiet -Sweep hair=0,16 -Rounds 3 -Expect hair=sweep
 
 Needs a display unless -Headless (CPU only). Fails with bench-over-budget when p99 is above -BudgetMs. Rows go to
 bench-results/bench.csv under -Label. -Sweep runs once per value with --<name>=<value> and returns p99 against the
-value (sweep.rows); a value over a budget is marked, not failed.
+value (sweep.rows); a value over a budget is marked, not failed. -Rounds N repeats the sweep in alternating order and
+says whether each value differs from the first by more than its rounds vary (vsFirst.withinNoise). -Expect <group>=<n>
+(or monitor:<name>=<n>, or =sweep) fails with bench-subject-missing when fewer than n were drawn in 95% of samples.
 
 ### shot
 Save real screenshots of scenes at a resolution, and compare them with earlier ones.

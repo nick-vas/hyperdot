@@ -9,6 +9,10 @@
 # "loadMs" is how long the scene took from load() until its first frame was done: reading the resource, instantiating
 # it, adding it to the tree (its _ready) and drawing that frame. "frameHistogram" puts every frame in a fixed bucket by the
 # frame rate it would sustain: 120, 60, 30 and 20 fps (8.33, 16.67, 33.33 and 50 ms), and slower.
+# "subjects" (--bench-subject=<n>:<name>, one per -Expect) proves the run measured what it was meant to: a benchmark that
+# says a hair system costs nothing has measured nothing if only 2 of 16 characters wore it. A subject is a node group,
+# counted as the members drawn, or "monitor:<name>", a Performance monitor the game registers (its own count, which knows
+# its own LOD). Counting samples about 10 times a second, and the time it takes is left out of the next frame's time.
 extends SceneTree
 
 const MAX_HITCHES := 50
@@ -18,13 +22,20 @@ const CELL_3D := 10.0
 const CELL_2D := 512.0
 # Upper bounds of the frame-time histogram's buckets, in ms: a frame at most this long sustains 120, 60, 30 and 20 fps.
 const HISTOGRAM_MS := [1000.0 / 120.0, 1000.0 / 60.0, 1000.0 / 30.0, 1000.0 / 20.0]
+# How often subjects are counted: often enough to see a crowd come and go, rarely enough to cost nothing measurable.
+const SUBJECT_INTERVAL_USEC := 100000
 
 var _options := {}
+# One entry per --bench-subject: name, expected (the count a sample must reach), monitor (true for "monitor:<name>"), and
+# the running tallies.
+var _subjects := []
 
 
 func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--bench-") and arg.contains("="):
+		if arg.begins_with("--bench-subject="):
+			_add_subject(arg.trim_prefix("--bench-subject="))
+		elif arg.begins_with("--bench-") and arg.contains("="):
 			_options[arg.get_slice("=", 0).trim_prefix("--bench-")] = arg.get_slice("=", 1)
 	var scene_path := str(_options.get("scene", ""))
 	if scene_path == "":
@@ -71,6 +82,8 @@ func _initialize() -> void:
 	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
 	var start := Time.get_ticks_usec()
 	var last := start
+	var last_count := start - SUBJECT_INTERVAL_USEC
+	var count_ms := PackedFloat64Array()
 	while last - start < seconds * 1000000.0:
 		await process_frame
 		var now := Time.get_ticks_usec()
@@ -81,6 +94,13 @@ func _initialize() -> void:
 		gpu_ms.append(RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid()))
 		_sample_camera(places, kinds)
 		last = now
+		if not _subjects.is_empty() and now - last_count >= SUBJECT_INTERVAL_USEC:
+			_count_subjects()
+			var spent := Time.get_ticks_usec() - now
+			count_ms.append(spent / 1000.0)
+			last_count = now
+			# The next frame's time starts after the counting: it is the benchmark's work, not the game's.
+			last = now + spent
 
 	for monitor_name in monitors:
 		var end_value: Variant = Performance.get_custom_monitor(StringName(monitor_name))
@@ -157,6 +177,8 @@ func _initialize() -> void:
 			"end": snappedf(Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, 0.01),
 		},
 		"customMonitors": monitors,
+		"subjects": _subject_results(),
+		"subjectSampling": {"samples": count_ms.size(), "intervalMs": SUBJECT_INTERVAL_USEC / 1000.0, "costMs": _avg_max(count_ms, 0.001)},
 		"display": DisplayServer.get_name(),
 		"renderer": RenderingServer.get_current_rendering_method(),
 		"driver": RenderingServer.get_current_rendering_driver_name(),
@@ -164,6 +186,182 @@ func _initialize() -> void:
 		"maxFps": Engine.max_fps,
 		"resolution": "%dx%d" % [root.size.x, root.size.y],
 	})
+
+
+# --bench-subject=<n>:<name>: n is the count a sample must reach; the name may hold ":" (monitor:game/hair).
+func _add_subject(value: String) -> void:
+	var colon := value.find(":")
+	var name := value.substr(colon + 1)
+	_subjects.append({
+		"name": name, "expected": int(value.left(colon)), "monitor": name.begins_with("monitor:"),
+		"samples": 0, "met": 0, "total": 0.0, "lo": INF, "hi": -INF, "members_lo": INF, "members_hi": -INF, "missing": false,
+	})
+
+
+# One sample of every subject: a monitor's value, or how many of a group's members are drawn and how many there are.
+func _count_subjects() -> void:
+	for subject in _subjects:
+		var count := 0.0
+		if subject.monitor:
+			var monitor := StringName(subject.name.trim_prefix("monitor:"))
+			if Performance.has_custom_monitor(monitor):
+				count = float(Performance.get_custom_monitor(monitor))
+			else:
+				subject.missing = true
+		else:
+			var members := get_nodes_in_group(subject.name)
+			for member in members:
+				if _member_drawn(member):
+					count += 1.0
+			subject.members_lo = minf(subject.members_lo, members.size())
+			subject.members_hi = maxf(subject.members_hi, members.size())
+		subject.samples += 1
+		subject.total += count
+		subject.lo = minf(subject.lo, count)
+		subject.hi = maxf(subject.hi, count)
+		if count >= subject.expected:
+			subject.met += 1
+
+
+func _subject_results() -> Array:
+	var results := []
+	for subject in _subjects:
+		var samples: int = subject.samples
+		var entry := {
+			"name": subject.name,
+			"kind": "monitor" if subject.monitor else "group",
+			"expected": subject.expected,
+			"samples": samples,
+			"met": subject.met,
+			"count": {
+				"min": subject.lo if samples > 0 else 0.0,
+				"avg": snappedf(subject.total / maxi(samples, 1), 0.01),
+				"max": subject.hi if samples > 0 else 0.0,
+			},
+		}
+		if subject.monitor:
+			entry["registered"] = not subject.missing
+		else:
+			entry["members"] = {"min": subject.members_lo if samples > 0 else 0.0, "max": subject.members_hi if samples > 0 else 0.0}
+		results.append(entry)
+	return results
+
+
+# A group member is drawn when it, or a node under it, puts something on screen: the group can sit on the mesh itself or
+# on a character's root. Put it on the part being measured (the hair, not the character) to count that part.
+func _member_drawn(member: Node) -> bool:
+	if _part_drawn(member):
+		return true
+	for part in member.find_children("*", "", true, false):
+		if _part_drawn(part):
+			return true
+	return false
+
+
+func _part_drawn(node: Node) -> bool:
+	if node is VisualInstance3D:
+		return _drawn_3d(node)
+	if node is CanvasItem:
+		return _drawn_2d(node)
+	return false
+
+
+# Drawn in 3D: visible in the tree, on a layer its viewport's camera draws, not see-through or shadow-only, inside its
+# visibility range (the distance from the camera to its box's centre) and with its box inside the camera's frustum.
+# Not seen: occlusion culling, a mesh LOD the engine picks, a material's alpha; a game that swaps detail itself reports
+# what it draws as a monitor instead.
+func _drawn_3d(part: VisualInstance3D) -> bool:
+	if not part.is_visible_in_tree():
+		return false
+	var camera := part.get_viewport().get_camera_3d()
+	if camera == null or (part.layers & camera.cull_mask) == 0:
+		return false
+	var box := part.global_transform * part.get_aabb()
+	if part is GeometryInstance3D:
+		var geometry := part as GeometryInstance3D
+		if geometry.transparency >= 1.0 or geometry.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			return false
+		if part is MeshInstance3D and (part as MeshInstance3D).mesh == null:
+			return false
+		var distance := camera.global_position.distance_to(box.get_center())
+		if geometry.visibility_range_end > 0.0 and distance > geometry.visibility_range_end + geometry.visibility_range_end_margin:
+			return false
+		if geometry.visibility_range_begin > 0.0 and distance < geometry.visibility_range_begin - geometry.visibility_range_begin_margin:
+			return false
+	return _box_in_frustum(box, _frustum(camera))
+
+
+# The camera's frustum. A headless run has a 64x64 window whatever the project says (and ignores a new size), so a
+# perspective camera's frustum is built at the project's own viewport proportions there, as the player's window has them.
+func _frustum(camera: Camera3D) -> Array[Plane]:
+	if not _headless() or camera.get_viewport() != root or camera.projection != Camera3D.PROJECTION_PERSPECTIVE:
+		return camera.get_frustum()
+	var size := _project_size()
+	var view := Projection.create_perspective(camera.fov, size.x / size.y, camera.near, camera.far, camera.keep_aspect == Camera3D.KEEP_WIDTH)
+	var planes: Array[Plane] = []
+	for i in 6:
+		planes.append(camera.get_camera_transform() * view.get_projection_plane(i))
+	return planes
+
+
+# The 2D area a viewport shows: in a headless run, the root viewport's is the project's size (see _frustum).
+func _screen(viewport: Viewport) -> Rect2:
+	if _headless() and viewport == root:
+		return Rect2(Vector2.ZERO, _project_size())
+	return viewport.get_visible_rect()
+
+
+func _headless() -> bool:
+	return DisplayServer.get_name() == "headless"
+
+
+func _project_size() -> Vector2:
+	return Vector2(
+		float(ProjectSettings.get_setting("display/window/size/viewport_width", 1152)),
+		float(ProjectSettings.get_setting("display/window/size/viewport_height", 648)))
+
+
+# A box is outside the frustum when all its corners lie beyond one of the planes (their normals point out of it).
+func _box_in_frustum(box: AABB, planes: Array[Plane]) -> bool:
+	for plane in planes:
+		var outside := true
+		for i in 8:
+			if not plane.is_point_over(box.get_endpoint(i)):
+				outside = false
+				break
+		if outside:
+			return false
+	return true
+
+
+# Drawn in 2D: visible in the tree, on a canvas layer its viewport draws, not faded out (its own and its parents' alpha) and
+# inside the viewport: a Control's or a Sprite2D's rectangle, another node's position. A plain Node2D draws nothing of its
+# own (it groups others) unless its script has _draw.
+func _drawn_2d(item: CanvasItem) -> bool:
+	if not item.is_visible_in_tree():
+		return false
+	if item.get_class() == "Node2D" and not item.has_method("_draw"):
+		return false
+	var viewport := item.get_viewport()
+	if (item.visibility_layer & viewport.canvas_cull_mask) == 0:
+		return false
+	var alpha := item.self_modulate.a
+	var node: Node = item
+	while node is CanvasItem:
+		alpha *= (node as CanvasItem).modulate.a
+		node = node.get_parent()
+	if alpha <= 0.0:
+		return false
+	var rect := Rect2()
+	if item is Control:
+		rect = Rect2(Vector2.ZERO, (item as Control).size)
+	elif item.has_method("get_rect"):
+		rect = item.call("get_rect")
+	var on_screen := item.get_global_transform_with_canvas() * rect
+	var screen := _screen(viewport)
+	if rect.has_area():
+		return on_screen.intersects(screen)
+	return screen.has_point(on_screen.position)
 
 
 # The camera the player sees through: the root viewport's Camera3D, else its Camera2D. A 2D camera's place is the centre of

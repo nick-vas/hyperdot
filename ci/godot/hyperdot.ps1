@@ -17,6 +17,8 @@
 .EXAMPLE
     ./ci/godot/hyperdot.ps1 bench -Sweep particles=1000,5000,20000 -BudgetMs 16.7   # one run per value: p99 against the value
 .EXAMPLE
+    ./ci/godot/hyperdot.ps1 bench -Sweep hair=0,16 -Rounds 3 -Expect wig=sweep   # A/B, each value 3 times: is the difference noise?
+.EXAMPLE
     ./ci/godot/hyperdot.ps1 shot -Scene res://ui/Menu.tscn,res://ui/Map.tscn -Resolution 1920x1080
 .EXAMPLE
     ./ci/godot/hyperdot.ps1 audio -Mix -Seconds 60 -GameArgs '--autoplay' -TargetLufs -18   # loudness of the files and of the game's mix
@@ -134,6 +136,13 @@ param(
     # bench: one run per value, the game getting --<name>=<value> after -GameArgs, e.g. -Sweep particles=100,1000,10000; one
     # bench.csv row each (labelled "<-Label> particles=100") and a table of p99 against the value (sweep in -Json).
     [string[]]$Sweep,
+    # bench -Sweep: run the whole sweep this many times, every other round in reverse order, and report each value's median
+    # and whether it differs from the first value by more than the rounds vary (sweep.rows[].vsFirst.withinNoise). 1 to 20.
+    [int]$Rounds = 1,
+    # bench: what the run must have measured, <subject>=<count>[@<percent>]: a node group (its members drawn) or
+    # monitor:<name> (a Performance monitor of the game) reaching the count in that share of samples (95% when left out);
+    # the count may be "sweep", the -Sweep value of each run. Not met: bench-subject-missing.
+    [string[]]$Expect,
     # bench, shot: window size, e.g. 1920x1080.
     [string]$Resolution,
     # shot: a folder of earlier screenshots; each new one is compared with its namesake there (percent changed, side-by-side image).
@@ -780,6 +789,11 @@ if ($Command -in 'bench', 'audio', 'clip' -and $scenes.Count -gt 1) {
 }
 # bench -Sweep, checked before Godot is set up.
 $benchSweep = if ($Sweep) { ConvertFrom-BenchSweep $Sweep } else { $null }
+$benchExpect = @(if ($Expect) { ConvertFrom-BenchExpect $Expect $benchSweep })
+if ($PSBoundParameters.ContainsKey('Rounds')) {
+    if (-not $benchSweep) { Stop-GodotCi '-Rounds repeats a -Sweep; a single bench is one run (run it again to compare)' 'invalid-arguments' }
+    if ($Rounds -lt 1 -or $Rounds -gt 20) { Stop-GodotCi "-Rounds must be 1 to 20, not $Rounds" 'invalid-arguments' }
+}
 # deck runs everything at the Deck's own 1280x800.
 if ($Command -eq 'deck' -and $Resolution -and $Resolution -ne '1280x800') {
     Stop-GodotCi "deck runs at the Steam Deck's 1280x800; leave out -Resolution $Resolution (bench and shot take other sizes)" 'invalid-arguments'
@@ -871,12 +885,12 @@ switch ($Command) {
         if ($benchSweep) {
             Invoke-BenchSweep -Info $info -Sweep $benchSweep -Scene ($scenes -join ',') -Seconds $Seconds -Warmup $Warmup -Resolution $Resolution -Uncapped:$Uncapped `
                 -MaxFps $MaxFps -Headless:$Headless -BudgetMs $BudgetMs -Label $Label -GameArgs $GameArgs -HotspotCell $HotspotCell -ResultsDir $commandResultsDir `
-                -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -GpuValidation:$GpuValidation
+                -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -GpuValidation:$GpuValidation -Expect $benchExpect -Rounds $Rounds
             break
         }
         Invoke-Bench -Info $info -Scene ($scenes -join ',') -Seconds $Seconds -Warmup $Warmup -Resolution $Resolution -Uncapped:$Uncapped `
             -MaxFps $MaxFps -Headless:$Headless -BudgetMs $BudgetMs -Label $Label -GameArgs $GameArgs -HotspotCell $HotspotCell -ResultsDir $commandResultsDir `
-            -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -GpuValidation:$GpuValidation
+            -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -GpuValidation:$GpuValidation -Expect $benchExpect
     }
     'shot' {
         Invoke-Setup; Invoke-Build
