@@ -35,7 +35,9 @@ write `plan/STATUS.md` while one is open. Keep `Status: draft` in it. A game jam
 
 Then confirm it with the user, section by section, with multiple-choice questions: pitch and pillars, audience, core
 loop, the first session, then features in groups of at most four (Keep, Change, Drop, Later), then out of scope; the
-other sections only when the user wants them. Write each answer in before the next question. Remove `Status: draft` only when every section is confirmed. Never measure progress against a draft.
+other sections only when the user wants them. Write each answer in before the next question. A dropped feature becomes
+`Priority: won't` with the user's reason below it; an idea of yours the user turns down goes under Changes as
+`- yyyy-mm-dd, rejected: <the idea>: <the user's words>` (`game-design`). Remove `Status: draft` only when every section is confirmed. Never measure progress against a draft.
 
 Ask once whether to tag existing tests: a `GDD:F<n>` comment on each test that checks a feature's "Done when", so
 `status` can find the proof next time.

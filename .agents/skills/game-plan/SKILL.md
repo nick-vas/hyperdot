@@ -111,8 +111,8 @@ not a date, until the slice gate passes. Story, lore and voice planning (voice r
 
 Grow the commitment in steps, each earned by reactions to the last: Google's 8-bit Maps went from a demo made in hours to
 a fifth of its maker's time, then full time. A decision made in a call or a chat exists for agents only once it is in
-`docs/decisions/` or plan.json, and a dropped idea is parked in the GDD's "Out of scope", not on one person's machine:
-ideas come back years later (*Untold History*, `${CLAUDE_PLUGIN_ROOT}/docs/studio-lessons.md`).
+`docs/decisions/` or plan.json, and a dropped idea is parked in the GDD's "Out of scope" (one the owner turned down for
+good, as a dated `rejected:` line under Changes), not on one person's machine: ideas come back years later (*Untold History*, `${CLAUDE_PLUGIN_ROOT}/docs/studio-lessons.md`).
 
 ## Concept: risks, money and the business model
 
@@ -153,7 +153,8 @@ Ask "browser build?" before anything else: Godot 4 (4.8 too) stops a C# Web expo
 in Godot 4 when using C#/.NET", `mobile-web`), so a browser jam is made in GDScript. Day 1 proves the riskiest feel
 with plain shapes; day 2 has the loop with win and lose; the day before the end exports to the jam's platform and
 launches it (`export -Preset Web -Run` for the browser); the last day is fixes only, and the game goes in with an hour or
-more to spare. A feature you are unsure of is cut. Small finished games (jams, contests) before the big one build the
+more to spare. A feature you are unsure of is cut; one dropped for good goes under the Cut list as
+`- yyyy-mm-dd, rejected: <the idea>: <the owner's words>`. Small finished games (jams, contests) before the big one build the
 network the big one needs: Enix found Yuji Horii through its game contests.
 
 Rules of thumb that drive the gates: scope is cut, never quality or the date; a prototype that nobody asks to replay is

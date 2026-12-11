@@ -648,7 +648,11 @@ in `.gitignore`).
 - `gdd`: `path`, `draft`, `pitch`, `featureCount`, `firstSession[]`, `problems[]` (the GDD grammar problems `doctor` fails
   on: `feature`, `line`, `problem`, `fix`), `supportFeatures[]` (`id`, `title`, `priority` of each must or should feature
   whose `Fun:` line is `none`: work the game needs that serves no kind of fun, listed for a design review, not a problem),
-  or `null` when the project has no `docs/GDD.md`.
+  `rejected[]` (every idea the owner turned down, for an agent to read before proposing a feature: `idea`, `date`,
+  `words` (the owner's words), `line`, `feature` (`null`); first each `- yyyy-mm-dd, rejected: <the idea>: <the owner's
+  words>` line under "Changes" or a jam's "Cut list", then each `won't` feature with its title as `idea`, its id as
+  `feature` and `date` and `words` `null`; a malformed rejected line is a warning here and a WARN in `doctor`, never a
+  failure), or `null` when the project has no `docs/GDD.md`.
   `firstSession[]` holds the numbered steps of its "First session, step by step" section: `id` (`S1`... from the step's
   number), `text`, `tests[]` (`file`, `line` of each `GDD:S<n>` tag in tests, flows, code and `playthrough.json`) and
   `stubs[]` (the same in `*.stub.json` files, flows or a `playthrough.json` not written yet, which no runner plays). A

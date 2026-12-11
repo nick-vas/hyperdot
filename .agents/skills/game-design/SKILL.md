@@ -37,6 +37,9 @@ at any priority; never claim a kind to pass. `doctor` fails on any other form an
 written. Other than `status`'s `gdd.supportFeatures` (must and should with `none`), a feature serving none of the main
 kinds is the first candidate to cut.
 
+Before proposing a feature, read `status`'s `gdd.rejected` (ideas the owner turned down, and `won't` features) and the
+GDD's "Out of scope". Never propose one again; if the user brings it back, ask whether to reopen it.
+
 Bartle's player types (achievers, explorers, socialisers, killers) are a different model, of why people play shared
 online worlds (Richard Bartle, 1996), not MDA; the `Fun:` line uses the eight kinds above.
 

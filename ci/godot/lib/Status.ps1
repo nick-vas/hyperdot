@@ -36,16 +36,34 @@ function Get-LookSetup($Info) {
 $script:FunKinds = @('sensation', 'fantasy', 'narrative', 'challenge', 'fellowship', 'discovery', 'expression', 'submission')
 $script:GddPriorities = @('must', 'should', 'could', "won't")
 
+# A rejected idea, one line under "## Changes" (or a jam's "## Cut list"): the date, the idea and the owner's words, so an
+# agent can find it before proposing the idea again (game-design). Ideas that were features stay as "Priority: won't".
+$script:GddRejectedLine = '^\s*[-*]\s+(?<date>\d{4}-\d{2}-\d{2}),\s*rejected:\s*(?<idea>[^:]*?\S)\s*:\s*(?<words>\S.*?)\s*$'
+$script:GddRejectedForm = '- yyyy-mm-dd, rejected: <the idea>: <the owner''s words>'
+
 # Features are "### F<n> <name>" headings with one "Priority:" line, one "Fun:" line and "Done when:" bullets
 # (templates/GDD.md). The lines are kept as written, with their line numbers, so Get-GddProblems can name each mistake
-# and its one fix; nothing here guesses what a malformed line meant.
+# and its one fix; nothing here guesses what a malformed line meant. Rejected ideas are read the same way: a list line
+# under Changes or Cut list that says "rejected" is one, or a malformed one for Get-GddRejectionProblems.
 function Read-Gdd([string]$Path) {
     $text = Get-Content -LiteralPath $Path -Raw
     $features = [System.Collections.Generic.List[object]]::new()
-    $current = $null; $inDoneWhen = $false; $afterFun = $false
+    $rejected = [System.Collections.Generic.List[object]]::new()
+    $rejectedMalformed = [System.Collections.Generic.List[object]]::new()
+    $current = $null; $inDoneWhen = $false; $afterFun = $false; $section = ''; $inComment = $false
     $lines = @($text -split "`\r?`\n")
     for ($i = 0; $i -lt $lines.Count; $i++) {
         $line = $lines[$i]; $number = $i + 1
+        if ($line -match '^##\s+(?<s>.+?)\s*$') { $section = $Matches.s } elseif ($line -match '^#\s') { $section = '' }
+        if ($inComment) { if ($line -match '-->') { $inComment = $false } }
+        elseif ($line -match '<!--' -and $line -notmatch '<!--.*-->') { $inComment = $true }
+        elseif ($section -match '^(Changes|Cut list)\b' -and $line -match '(?i)\brejected\b' -and $line -match '^\s*(([-*]|\d+\.)\s|\d{4}-)') {
+            $m = [regex]::Match($line, $script:GddRejectedLine)
+            $day = [datetime]::MinValue
+            $dated = $m.Success -and [datetime]::TryParseExact($m.Groups['date'].Value, 'yyyy-MM-dd', [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$day)
+            if ($dated) { $rejected.Add([ordered]@{ idea = $m.Groups['idea'].Value; date = $m.Groups['date'].Value; words = $m.Groups['words'].Value; line = $number; feature = $null }) }
+            else { $rejectedMalformed.Add([ordered]@{ line = $number; text = $line.Trim(); date = $(if ($m.Success) { $m.Groups['date'].Value } else { '' }) }) }
+        }
         # The line right after "Fun:" must not carry on its text (explanations go after a blank line or on a line of their own key).
         if ($afterFun -and $current) {
             $afterFun = $false
@@ -87,7 +105,27 @@ function Read-Gdd([string]$Path) {
     return [ordered]@{
         path = $Path; draft = ($text -match '(?i)Status:\s*draft'); pitch = $pitch; firstSession = $steps
         features = @($features | ForEach-Object { $_.doneWhen = @($_.doneWhen); $_.priorityLines = @($_.priorityLines); $_.funLines = @($_.funLines); $_ })
+        rejectedLines = @($rejected); rejectedMalformed = @($rejectedMalformed)
     }
+}
+
+# Every idea the owner turned down: the dated rejected lines, then the "Priority: won't" features (no date or words of
+# their own; the reason is under the heading). game-design reads this before proposing a feature.
+function Get-GddRejected($Gdd) {
+    $wont = @(foreach ($f in $Gdd.features) {
+        if ($f.priority -eq "won't") { [ordered]@{ idea = $f.title; date = $null; words = $null; line = $f.line; feature = $f.id } }
+    })
+    return @(@($Gdd.rejectedLines) + $wont)
+}
+
+# Rejected lines status cannot read, each with the one form to write. A warning, never a failure: a rejection log that
+# is slightly off still tells a person what was turned down, and no GDD written before the form existed breaks.
+function Get-GddRejectionProblems($Gdd) {
+    return @(foreach ($bad in $Gdd.rejectedMalformed) {
+        $shown = if ($bad.text.Length -gt 80) { $bad.text.Substring(0, 77) + '...' } else { $bad.text }
+        $problem = if ($bad.date) { "'$($bad.date)' is not a date (rejected idea)" } else { "'$shown' is not a rejected idea in the form status reads" }
+        [ordered]@{ line = $bad.line; problem = $problem; fix = "Write it as ""$script:GddRejectedForm"" (a real date, the idea without a colon, then the owner's words), one per line" }
+    })
 }
 
 # Every way a GDD's features break the grammar status and doctor read, each with its line and the one fix to make. These
@@ -374,12 +412,14 @@ function Invoke-Status($Info) {
         }
     }
 
-    $features = @(); $firstSession = @(); $gddProblems = @()
+    $features = @(); $firstSession = @(); $gddProblems = @(); $rejected = @()
     if ($gdd) {
         if ($gdd.draft) { $warnings.Add("$gddPath is still a draft; confirm it with the user before measuring progress against it") }
         # The grammar problems doctor fails on (Get-GddProblems), each with its one fix.
         $gddProblems = @(Get-GddProblems $gdd)
         foreach ($gddProblem in $gddProblems) { $warnings.Add("GDD line $($gddProblem.line): $($gddProblem.problem). Fix: $($gddProblem.fix)") }
+        $rejected = @(Get-GddRejected $gdd)
+        foreach ($bad in @(Get-GddRejectionProblems $gdd)) { $warnings.Add("GDD line $($bad.line): $($bad.problem). Fix: $($bad.fix)") }
         $ids = @($gdd.features | ForEach-Object id)
         $features = @(foreach ($f in $gdd.features) {
             $tagged = $tags.Contains($f.id) ? @($tags[$f.id] | Where-Object { -not $_.stub } | ForEach-Object { [ordered]@{ file = $_.file; line = $_.line } }) : @()
@@ -465,7 +505,7 @@ function Invoke-Status($Info) {
     $handoffs = @($allHandoffs | Select-Object -First 20)
 
     Set-JsonField gdd ($gdd ? [ordered]@{ path = $gdd.path; draft = $gdd.draft; pitch = $gdd.pitch; featureCount = $features.Count
-        firstSession = $firstSession; problems = @($gddProblems); supportFeatures = @(Get-SupportFeatures $gdd) } : $null)
+        firstSession = $firstSession; problems = @($gddProblems); supportFeatures = @(Get-SupportFeatures $gdd); rejected = $rejected } : $null)
     Set-JsonField features $features
     # The GDD's Content table, built against planned where the kit can count (#370); plan -Do size projects the rest.
     $contentRead = if ($gdd) { Read-GddContent $Info } else { $null }
@@ -504,6 +544,8 @@ function Invoke-Status($Info) {
                 $mark = if ($f.testedAndPassing) { 'tested' } elseif ($f.taggedTests.Count -gt 0) { 'tagged' } else { '      ' }
                 Write-Console ("  {0} {1,-4} {2,-8} {3}" -f $mark, $f.id, ($f.priority ? $f.priority : ''), $f.title)
             }
+            $dated = @($rejected | Where-Object { $_.date } | Sort-Object { $_.date } -Descending)
+            if ($rejected.Count) { Write-Console "  Rejected: $($rejected.Count) idea(s)$(if ($dated.Count) { ", newest $($dated[0].date): $($dated[0].idea)" }) (read them before proposing a feature)" }
         } else { Write-Console 'GDD: none (run /game to draft one from the code)' }
         if ($plan) { Write-Console "Plan: $($plan.currentPhase ? $plan.currentPhase.name : 'complete'); board $(($plan.columns.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ' | ')" }
         else { Write-Console "Plan: none ($(Format-KitCommand 'plan -Do init'))" }
