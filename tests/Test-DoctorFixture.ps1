@@ -66,11 +66,13 @@ try {
     # GODOT_BIN: a project that pins "4.7" (the kit reads it as 4.7.2) accepts Godot 4.7.2, and a 4.6 one is refused (a stand-in that prints its version).
     if (-not $IsWindows) {
         $fake = Join-Path $work 'fake-godot'
-        function Get-GodotBinChecks([string]$Version, [string]$Project = $fixture) {
+        # The user's own GODOT_BIN: CI's setup step leaves HYPERDOT_INSTALLED=1, which marks GODOT_BIN as the kit's.
+        $savedInstalled = $env:HYPERDOT_INSTALLED
+        function Get-GodotBinChecks([string]$Version, [string]$Project = $fixture, [string]$Installed = '') {
             Set-Content -LiteralPath $fake -Value "#!/bin/sh`necho '$Version'`n" -NoNewline
             chmod +x $fake
-            $saved = $env:GODOT_BIN; $env:GODOT_BIN = $fake
-            try { return @(Get-DoctorChecks $Project) } finally { $env:GODOT_BIN = $saved }
+            $saved = $env:GODOT_BIN; $env:GODOT_BIN = $fake; $env:HYPERDOT_INSTALLED = $Installed
+            try { return @(Get-DoctorChecks $Project) } finally { $env:GODOT_BIN = $saved; $env:HYPERDOT_INSTALLED = $savedInstalled }
         }
         # The fixture is GDScript and saved by the kit's Godot (config/features moves with it, Update-Versions.ps1).
         $savedBy = [regex]::Match((Get-Content -LiteralPath (Join-Path $fixture 'project.godot') -Raw), '(?m)^config/features=PackedStringArray\("(?<v>\d+\.\d+)"').Groups['v'].Value
@@ -83,10 +85,14 @@ try {
         # A pin of only major.minor (a Godot.NET.Sdk/4.7.0 pin reads as 4.7) is met by Godot 4.7.2.
         Set-Content -LiteralPath $fake -Value "#!/bin/sh`necho '4.7.2.stable.official.abcdef123'`n" -NoNewline
         chmod +x $fake
-        $savedBin = $env:GODOT_BIN; $env:GODOT_BIN = $fake
-        try { $minor = @((& pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') doctor -Json -GodotVersion 4.7 -Project $fixture 2>$null | Out-String | ConvertFrom-Json).checks | ForEach-Object message) } finally { $env:GODOT_BIN = $savedBin }
+        $savedBin = $env:GODOT_BIN; $env:GODOT_BIN = $fake; $env:HYPERDOT_INSTALLED = ''
+        try { $minor = @((& pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') doctor -Json -GodotVersion 4.7 -Project $fixture 2>$null | Out-String | ConvertFrom-Json).checks | ForEach-Object message) } finally { $env:GODOT_BIN = $savedBin; $env:HYPERDOT_INSTALLED = $savedInstalled }
         Assert-True (-not ($minor -match 'GODOT_BIN is Godot')) "a pin of only 4.7 accepts GODOT_BIN 4.7.2: $($minor -match 'GODOT_BIN')"
         Assert-True ([bool]((Get-GodotBinChecks '4.6.1.stable.official.abcdef123') -match '^FAIL GODOT_BIN is Godot 4\.6\.1')) "a project saved by $savedBy refuses GODOT_BIN 4.6.1"
+        # A Godot the kit installed for another project (CI's setup on the examples, then a benchmark game on 4.7.2) is
+        # not checked as this one's: the project's commands install its own.
+        $kitOther = Get-GodotBinChecks '4.6.1.stable.official.abcdef123' $fixture '1'
+        Assert-True (-not ($kitOther -match 'GODOT_BIN is Godot') -and [bool]($kitOther -match "^INFO GODOT_BIN is not checked while HYPERDOT_INSTALLED")) "a kit-installed GODOT_BIN for another project is not refused: $($kitOther -match 'GODOT_BIN')"
     }
 } finally {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

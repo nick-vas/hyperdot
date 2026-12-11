@@ -135,13 +135,32 @@ EndProject
     $kitMinor = ($script:KitGodotVersion -split '\.')[0..1] -join '.'
     $features = { param($v) "config_version=5`n[application]`nconfig/features=PackedStringArray(`"$v`", `"Forward Plus`")`n" }
     $oldest = @($script:GodotPatchByMinor.Keys | Sort-Object { [version]$_ })[0]
-    $cases = [ordered]@{ $kitMinor = $script:KitGodotVersion; '4.7' = '4.7.2'; '4.6' = '4.6.3'; '4.4' = '4.4.1'; '4.10' = '4.10'; '4.3' = '' }
+    $cases = [ordered]@{ $kitMinor = $script:KitGodotVersion; '4.7' = '4.7.2'; '4.6' = '4.6.3'; '4.4' = '4.4.1'; '4.10' = ''; '4.3' = '' }
     foreach ($case in $cases.GetEnumerator()) {
         $got = Get-GodotVersionFromFeatures (& $features $case.Key) $script:KitGodotVersion
         if ($got -ne $case.Value) { $failures += "config/features `"$($case.Key)`" should give '$($case.Value)', got '$got'" }
     }
     if ($oldest -ne '4.4') { $failures += "the table's oldest minor should be 4.4, the oldest the kit has a GUT for: $oldest" }
     if ((Get-GodotVersionFromFeatures "config_version=5`n" '4.8.0') -ne '') { $failures += 'a project.godot without config/features should give nothing' }
+
+    # The .NET SDKs a C# project needs: its Godot's, then the newest of its csprojs' when newer (the game folder's and those
+    # the solution lists, Android conditions included, comments not).
+    $net = New-ExampleCopy 'dotnet'
+    $gameCsproj = Join-Path $net 'game/Example.csproj'
+    $sln = Join-Path $net 'Example.sln'
+    $channels = @(Get-DotnetChannels (Join-Path $net 'game') $sln '4.8')
+    if (($channels -join ',') -ne '10.0') { $failures += "a 4.8 game on net10.0 needs .NET 10 only: $($channels -join ',')" }
+    New-Item -ItemType Directory -Force -Path (Join-Path $net 'src/Example.Core') | Out-Null
+    Set-Content -LiteralPath (Join-Path $net 'src/Example.Core/Example.Core.csproj') '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>'
+    $listed = (Get-Content -LiteralPath $sln -Raw) -match 'src[\\/]Example\.Core[\\/]Example\.Core\.csproj'
+    $channels = @(Get-DotnetChannels (Join-Path $net 'game') $sln '4.8')
+    if ($listed -and ($channels -join ',') -ne '10.0,11.0') { $failures += "a project the solution lists on net11.0 adds .NET 11 to Godot's .NET 10: $($channels -join ',')" }
+    if (-not $listed) { $failures += 'the example solution no longer lists src/Example.Core/Example.Core.csproj; update this test' }
+    Set-Content -LiteralPath (Join-Path $net 'unlisted.csproj') '<Project><PropertyGroup><TargetFramework>net12.0</TargetFramework></PropertyGroup></Project>'
+    Set-Content -LiteralPath $gameCsproj "<Project Sdk=`"Godot.NET.Sdk/4.7.2`"><PropertyGroup><TargetFramework>net8.0</TargetFramework><TargetFramework Condition=`" '`$(GodotTargetPlatform)' == 'android' `">net9.0</TargetFramework><!-- <TargetFramework>net13.0</TargetFramework> --></PropertyGroup></Project>"
+    Remove-Item -LiteralPath (Join-Path $net 'src') -Recurse
+    $channels = @(Get-DotnetChannels (Join-Path $net 'game') $sln '4.7.2')
+    if (($channels -join ',') -ne '8.0,9.0') { $failures += "a 4.7 game with a net9.0 Android condition needs .NET 8 for Godot and 9 to build, and neither a csproj the solution does not list nor a comment counts: $($channels -join ',')" }
 } finally {
     Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
 }

@@ -51,7 +51,7 @@ try {
     $empty = New-Item -ItemType Directory -Force (Join-Path $temp 'empty') | ForEach-Object FullName
     Assert-Code 'failed' @('detect', '-Project', $empty)
     Assert-Code 'no-plan' @('plan', '-Project', $gd)
-    Assert-Code 'doctor-problems' @('doctor', '-Project', $gd) @{ GODOT_BIN = (Join-Path $temp 'no-godot') }
+    Assert-Code 'doctor-problems' @('doctor', '-Project', $gd) @{ GODOT_BIN = (Join-Path $temp 'no-godot'); HYPERDOT_INSTALLED = $null }
 
     # Arguments PowerShell used to refuse before the script started (no JSON at all): each gives invalid-arguments, with
     # a message naming the parameter, the bad value and what it takes, before any project is looked for.

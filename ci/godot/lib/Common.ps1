@@ -854,6 +854,26 @@ function Get-GodotDotnetChannel([string]$GodotVersion) {
     return '8.0'
 }
 
+# The .NET majors a csproj targets: every netN.0 in <TargetFramework> and <TargetFrameworks>, an Android or other condition
+# included (-Unconditioned: only those without one on the element, its PropertyGroup or a <When>), commented-out ones left
+# out. Sorted, unique; empty when none.
+function Get-CsprojDotnetMajors([string]$Csproj, [switch]$Unconditioned) {
+    $text = [regex]::Replace($Csproj, '(?s)<!--.*?-->', '')
+    if ($Unconditioned) {
+        # (?<!/)>: a self-closing <PropertyGroup Condition="..." /> holds nothing, and must not reach the next group's end.
+        $text = [regex]::Replace($text, '(?s)<PropertyGroup\s[^>]*\bCondition\s*=[^>]*(?<!/)>.*?</PropertyGroup>', '')
+        $text = [regex]::Replace($text, '(?s)<When\s[^>]*\bCondition\s*=[^>]*(?<!/)>.*?</When>', '')
+    }
+    $majors = foreach ($m in [regex]::Matches($text, '<TargetFrameworks?(?<attrs>\s[^>]*)?>(?<f>[^<]+)</TargetFrameworks?>')) {
+        if ($Unconditioned -and $m.Groups['attrs'].Value -match '\bCondition\s*=') { continue }
+        foreach ($framework in $m.Groups['f'].Value.Split(';')) {
+            $tfm = [regex]::Match($framework.Trim(), '^net(?<n>\d+)\.0$')
+            if ($tfm.Success) { [int]$tfm.Groups['n'].Value }
+        }
+    }
+    return @($majors | Sort-Object -Unique)
+}
+
 # Godot's release tags drop a .0 patch and write prereleases as rc1, not rc.1: Godot.NET.Sdk 4.6.0 is
 # tag 4.6-stable and 4.7.0-rc.1 is 4.7-rc1.
 function ConvertTo-GodotVersion([string]$Version) {

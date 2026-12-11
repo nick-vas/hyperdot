@@ -152,13 +152,13 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `BuildSize.ps1` | 4/4 | `Test-BuildSize.ps1`, `Test-SelectJobs.ps1`, `Test-ErrorCodes.ps1` |
 | `Calendar.ps1` | 22/22 | `Test-Calendar.ps1`, `Test-Promo.ps1` |
 | `Clip.ps1` | 3/3 | `Test-Promo.ps1`, `Test-Clip.ps1` |
-| `Common.ps1` | 55/71 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Deck.ps1`, `Test-BenchSweep.ps1`, `Test-GpuValidation.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Flows.ps1` and 62 more |
+| `Common.ps1` | 55/72 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Deck.ps1`, `Test-BenchSweep.ps1`, `Test-GpuValidation.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Flows.ps1` and 62 more |
 | `Content.ps1` | 0/8 | `Test-Plan.ps1` |
 | `Context.ps1` | 10/10 | `Test-Context.ps1`, `Test-Help.ps1`, `Test-DoctorFixture.ps1`, `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-Workflow.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1` and 7 more |
 | `Credits.ps1` | 6/7 | `Test-Credits.ps1`, `Test-ErrorCodes.ps1` |
 | `Data.ps1` | 0/20 | `Test-Data.ps1` |
 | `Deck.ps1` | 3/5 | `Test-Deck.ps1` |
-| `Detect.ps1` | 11/14 | `Test-Addons.ps1`, `Test-Plan.ps1`, `Test-Steam.ps1`, `Test-Detect.ps1`, `Test-Platforms.ps1`, `Test-UpdatePins.ps1`, `Test-ErrorCodes.ps1`, `Test-AssetManifest.ps1` and 44 more |
+| `Detect.ps1` | 11/14 | `Test-Addons.ps1`, `Test-BuildSize.ps1`, `Test-Plan.ps1`, `Test-Steam.ps1`, `Test-Detect.ps1`, `Test-Platforms.ps1`, `Test-ReportPins.ps1`, `Test-UpdatePins.ps1` and 45 more |
 | `Doctor.ps1` | 13/17 | `Test-Addons.ps1`, `Test-Steam.ps1`, `Test-SelectJobs.ps1`, `Test-DoctorFixture.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1`, `Test-ErrorCodes.ps1` and 8 more |
 | `Help.ps1` | 9/11 | `Test-Help.ps1`, `Test-ErrorCodes.ps1` |
 | `Init.ps1` | 13/16 | `Test-Promo.ps1`, `Test-KitPaths.ps1`, `Test-UpdatePins.ps1`, `Test-Plan.ps1`, `Test-ErrorCodes.ps1`, `Test-OldState.ps1` |
@@ -217,7 +217,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `textsize.gd` | `Test-Deck.ps1`, `Test-TextSize.ps1` |
 | `Update-AddonStatus.ps1` | `Test-Addons.ps1` |
 | `Update-Changelog.ps1` | `Test-Changelog.ps1`, `Test-ReleasePr.ps1` |
-| `Update-Versions.ps1` | `Test-UpdatePins.ps1`, `Test-WorkflowLint.ps1` |
+| `Update-Versions.ps1` | `Test-DoctorFixture.ps1`, `Test-UpdatePins.ps1`, `Test-WorkflowLint.ps1` |
 | `validate_logger.gd` | Test-Deck.ps1 (through validate.gd), Test-ErrorCodes.ps1 (through validate.gd), Test-ErrorKeys.ps1 (through validate.gd), Test-Flaky.ps1 (through validate.gd), Test-Flows.ps1 (through validate.gd), Test-Layout.ps1 (through validate.gd), Test-Localization.ps1 (through validate.gd), Test-MonoAudio.ps1 (through validate.gd) and 7 more |
 | `validate.gd` | `Test-Deck.ps1`, `Test-ErrorCodes.ps1`, `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-Layout.ps1`, `Test-Localization.ps1`, `Test-MonoAudio.ps1` and 7 more |
 | `web-smoke.mjs` | `Test-ErrorCodes.ps1` |
@@ -253,7 +253,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `godot-export-release` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `godot-pitfalls` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `godot-shaders-vfx` | `Test-SkillShaders.ps1`, `Test-Help.ps1`, `Test-Skills.ps1` |
-| `godot-test-loop` | `Test-Help.ps1`, `Test-Skills.ps1` |
+| `godot-test-loop` | `Test-Help.ps1`, `Test-Skills.ps1`, `Test-UpdatePins.ps1` |
 | `input` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `kit` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `kit-review` | `Test-Help.ps1`, `Test-Skills.ps1` |

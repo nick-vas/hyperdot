@@ -86,8 +86,8 @@ runs:
           elseif ($IsMacOS) { Join-Path $HOME 'Library/Application Support/Godot/export_templates' }
           else { Join-Path $HOME '.local/share/godot/export_templates' }
         "templates=$templates" >> $env:GITHUB_OUTPUT
-        # setup-dotnet takes one version a line: 8.0,10.0 from detect becomes 8.0.x and 10.0.x (Godot 4.8 needs .NET 10,
-        # 4.7 .NET 8, and a test project on another netN.0 that runtime too). This step's output file holds only its own lines.
+        # setup-dotnet takes one version a line: 10.0,11.0 from detect becomes 10.0.x and 11.0.x (the .NET Godot 4.8 runs on,
+        # 4.7's is 8.0, then a newer netN.0 a csproj targets). This step's output file holds only its own lines.
         $line = @(Get-Content -LiteralPath $env:GITHUB_OUTPUT | Where-Object { $_ -like 'dotnet-versions=*' }) | Select-Object -Last 1
         $channels = @(if ($line) { ($line -replace '^dotnet-versions=', '') -split ',' | Where-Object { $_ } | ForEach-Object { "$_.x" } })
         $eof = "EOF_$([guid]::NewGuid().ToString('n'))"

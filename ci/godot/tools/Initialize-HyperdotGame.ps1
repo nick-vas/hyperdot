@@ -133,12 +133,24 @@ Write-Info "Game: $Game (branch $mainBranch, $(if ($isCSharp) { 'C#' } else { 'G
 Write-Step '2. Tools: PowerShell, .NET'
 Write-Info "PowerShell $($PSVersionTable.PSVersion): ok"
 if ($isCSharp) {
-    # The .NET the game needs: 10 for Godot 4.8 (Godot.NET.Sdk/4.8 or later), 8 before, or the csproj's own netN.0 if higher.
+    # The .NET the game needs: the SDK of its Godot's runtime, 10 for Godot 4.8 (Godot.NET.Sdk/4.8 or later) and 8 before,
+    # and, when the game's csproj targets a newer netN.0 (an Android condition too; a commented-out one not), that SDK or a
+    # newer one to build it. As Get-DotnetChannels for the game's own csproj (this script cannot load the kit's libs).
     $gameCsproj = Get-Content -LiteralPath (@(Get-ChildItem -LiteralPath $Game -File -Filter '*.csproj')[0].FullName) -Raw
     $dotnetMajor = 8
     if ($gameCsproj -match 'Godot\.NET\.Sdk/(?<a>\d+)\.(?<b>\d+)' -and [version]::new([int]$Matches.a, [int]$Matches.b) -ge [version]'4.8') { $dotnetMajor = 10 }
-    if ($gameCsproj -match '<TargetFramework>net(?<n>\d+)\.0</TargetFramework>' -and [int]$Matches.n -gt $dotnetMajor) { $dotnetMajor = [int]$Matches.n }
-    function Test-DotnetMajor { return [bool](Get-Command dotnet -ErrorAction SilentlyContinue) -and [bool](& dotnet --list-sdks 2>$null | Where-Object { $_ -match "^$dotnetMajor\." }) }
+    $buildMajor = $dotnetMajor
+    foreach ($m in [regex]::Matches([regex]::Replace($gameCsproj, '(?s)<!--.*?-->', ''), '<TargetFrameworks?(?:\s[^>]*)?>(?<f>[^<]+)</TargetFrameworks?>')) {
+        foreach ($framework in $m.Groups['f'].Value.Split(';')) {
+            if ($framework.Trim() -match '^net(?<n>\d+)\.0$' -and [int]$Matches.n -gt $buildMajor) { $buildMajor = [int]$Matches.n }
+        }
+    }
+    function Test-DotnetMajor {
+        if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) { return $false }
+        $majors = @(foreach ($line in @(& dotnet --list-sdks 2>$null)) { if ("$line" -match '^(?<m>\d+)\.') { [int]$Matches.m } })
+        if ($majors -notcontains $dotnetMajor) { return $false }
+        return [bool]@($majors | Where-Object { $_ -ge $buildMajor }).Count
+    }
     if (-not (Test-DotnetMajor)) {
         foreach ($candidate in @("$env:DOTNET_ROOT") + $(if ($IsWindows) { @('C:\Program Files\dotnet') } else { @('/usr/lib/dotnet', '/usr/share/dotnet', "$HOME/.dotnet") })) {
             if ($candidate -and (Test-Path -LiteralPath (Join-Path $candidate $(if ($IsWindows) { 'dotnet.exe' } else { 'dotnet' })))) {
@@ -148,9 +160,12 @@ if ($isCSharp) {
         }
     }
     if (-not (Test-DotnetMajor)) {
-        if (-not $IsWindows -or -not $AllowDownload) { Stop-Setup "The .NET $dotnetMajor SDK was not found. Install it with: winget install --id Microsoft.DotNet.SDK.$dotnetMajor -e   (or rerun with -AllowDownload), then open a new PowerShell." }
-        Invoke-Native 'winget' @('install', '--id', "Microsoft.DotNet.SDK.$dotnetMajor", '-e', '--accept-package-agreements', '--accept-source-agreements') -Mutating -Show | Out-Null
-        Stop-Setup "The .NET $dotnetMajor SDK was installed. Open a new PowerShell window and run this script again."
+        # The missing one: the runtime's SDK first, then the build's.
+        $hasRuntimeSdk = [bool](Get-Command dotnet -ErrorAction SilentlyContinue) -and [bool]@(@(& dotnet --list-sdks 2>$null) -match "^$dotnetMajor\.").Count
+        $missingMajor = if ($hasRuntimeSdk) { $buildMajor } else { $dotnetMajor }
+        if (-not $IsWindows -or -not $AllowDownload) { Stop-Setup "The .NET $missingMajor SDK was not found. Install it with: winget install --id Microsoft.DotNet.SDK.$missingMajor -e   (or rerun with -AllowDownload), then open a new PowerShell." }
+        Invoke-Native 'winget' @('install', '--id', "Microsoft.DotNet.SDK.$missingMajor", '-e', '--accept-package-agreements', '--accept-source-agreements') -Mutating -Show | Out-Null
+        Stop-Setup "The .NET $missingMajor SDK was installed. Open a new PowerShell window and run this script again."
     }
     Write-Info ".NET: $((& dotnet --list-sdks 2>$null | Where-Object { $_ -match "^$dotnetMajor\." } | Select-Object -First 1))"
 } else {

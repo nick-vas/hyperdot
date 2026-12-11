@@ -202,12 +202,51 @@ function Test-MaxFpsAtTickRate([string]$ProjectDir, [string]$ProjectGodot) {
 }
 
 # GDScript overrides of Node3D's _enter_world/_exit_world: Godot 4.7.2 calls them, 4.8.0 removed the virtuals and calls
-# neither, with no warning (measured on both). NOTIFICATION_ENTER_WORLD/EXIT_WORLD in _notification works on both.
+# neither, with no warning (measured on both). NOTIFICATION_ENTER_WORLD/EXIT_WORLD in _notification works on both. Only a
+# script that is a 3D node counts: its extends chain, through class_name and res:// or relative-path scripts (the game's
+# and its add-ons'), ends at an engine Node3D: one named ...3D, or one of the few without the suffix
+# ($script:Node3DWithout3D, ClassDB's Node3D inheritors on 4.7.2 and 4.8.0). A 2D or plain node's method of that name is
+# just a method. Only the game's own scripts are reported: an add-on's are its author's to fix.
+$script:Node3DWithout3D = [System.Collections.Generic.HashSet[string]]::new([string[]]@(
+    'Decal', 'FogVolume', 'GridMap', 'LightmapGI', 'LightmapProbe', 'OpenXRCompositionLayer', 'OpenXRCompositionLayerCylinder',
+    'OpenXRCompositionLayerEquirect', 'OpenXRCompositionLayerQuad', 'OpenXRHand', 'OpenXRRenderModel', 'OpenXRRenderModelManager',
+    'OpenXRVisibilityMask', 'ReflectionProbe', 'RootMotionView', 'VoxelGI'), [System.StringComparer]::Ordinal)
 function Get-WorldCallbackProblem([string]$ProjectDir, [string]$GodotVersion) {
-    $found = @(foreach ($file in @(Find-ProjectFiles $ProjectDir '*.gd')) {
-        if ([System.IO.File]::ReadAllText($file.FullName) -match '(?m)^\s*func\s+_(enter|exit)_world\s*\(') {
-            [System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName).Replace('\', '/')
+    $scripts = @{}   # res:// path -> @{ Extends (a class name or res:// path); Text; Own (not an add-on's) }
+    $byName = @{}    # class_name -> res:// path
+    $addons = Join-Path $ProjectDir 'addons'
+    $files = @(foreach ($file in @(Find-ProjectFiles $ProjectDir '*.gd')) { @{ File = $file; Own = $true } }) +
+        @(if (Test-Path -LiteralPath $addons -PathType Container) {
+            foreach ($file in @(Get-ChildItem -LiteralPath $addons -Recurse -File -Filter '*.gd')) { @{ File = $file; Own = $false } }
+        })
+    foreach ($entry in $files) {
+        $text = [System.IO.File]::ReadAllText($entry.File.FullName)
+        $res = 'res://' + [System.IO.Path]::GetRelativePath($ProjectDir, $entry.File.FullName).Replace('\', '/')
+        $match = [regex]::Match($text, '(?m)^(?:class_name\s+\w+\s+)?extends\s+(?<e>"[^"]+"|''[^'']+''|[\w.]+)')
+        $extends = if ($match.Success) { $match.Groups['e'].Value } else { 'RefCounted' }
+        if ($extends -match '^["'']') {
+            # A quoted path: res://, or relative to the script's own folder.
+            $extends = $extends.Trim('"', "'")
+            if ($extends -notlike 'res://*') {
+                $folder = $res.Substring('res://'.Length, $res.LastIndexOf('/') - 'res://'.Length + 1)
+                $full = [System.IO.Path]::GetFullPath([System.IO.Path]::Join($ProjectDir, $folder, $extends))
+                $extends = 'res://' + [System.IO.Path]::GetRelativePath($ProjectDir, $full).Replace('\', '/')
+            }
         }
+        $scripts[$res] = @{ Extends = $extends; Text = $text; Own = $entry.Own }
+        $name = [regex]::Match($text, '(?m)^class_name\s+(?<n>\w+)')
+        if ($name.Success) { $byName[$name.Groups['n'].Value] = $res }
+    }
+    $found = @(foreach ($res in @($scripts.Keys | Sort-Object)) {
+        if (-not $scripts[$res].Own -or $scripts[$res].Text -notmatch '(?m)^\s*func\s+_(enter|exit)_world\s*\(') { continue }
+        # Up the chain to the engine class (at most 32 steps, so a cycle ends); a script it cannot find is not a 3D node.
+        $base = $scripts[$res].Extends
+        for ($step = 0; $step -lt 32; $step++) {
+            $next = if ($base -like 'res://*') { $base } elseif ($byName.ContainsKey($base)) { $byName[$base] } else { $null }
+            if (-not $next) { break }
+            $base = if ($scripts.ContainsKey($next)) { $scripts[$next].Extends } else { '' }
+        }
+        if ($base -cmatch '^\w+3D$' -or $script:Node3DWithout3D.Contains($base)) { $res.Substring('res://'.Length) }
     })
     if ($found.Count -eq 0) { return $null }
     $list = "$(@($found | Select-Object -First 3) -join ', ')$(if ($found.Count -gt 3) { " and $($found.Count - 3) more" })"
@@ -324,16 +363,21 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     if (Get-Command git -ErrorAction SilentlyContinue) { Add-Check OK "Git $((& git --version) -replace '^git version ', '')" }
     else { Add-Check FAIL 'Git not found' 'winget install Git.Git' }
     if ($isCSharp) {
-        # Godot 4.8 needs .NET 10, 4.7 .NET 8, and each netN.0 a csproj targets its own (Get-DotnetChannels).
-        foreach ($channel in @($Info.DotnetChannels)) {
-            $major = $channel.Split('.')[0]
-            if (Test-DotnetSdk $channel) { Add-Check OK ".NET $major SDK found" }
+        # Godot 4.8 needs .NET 10, 4.7 .NET 8; a newer netN.0 a csproj targets needs that SDK or a newer one (Get-DotnetChannels).
+        $channels = @($Info.DotnetChannels)
+        for ($i = 0; $i -lt $channels.Count; $i++) {
+            $major = $channels[$i].Split('.')[0]
+            if (Test-DotnetSdk $channels[$i] -OrNewer:($i -gt 0)) { Add-Check OK ".NET $major SDK$(if ($i -gt 0) { ' or newer' }) found" }
             else { Add-Check FAIL ".NET $major SDK not found (needed for this C# project)" "winget install Microsoft.DotNet.SDK.$major" }
         }
     }
     $version, $release = $Info.GodotVersion -split '-', 2
     $paths = Get-GodotPaths $version ($release ? $release : 'stable') $isCSharp
-    if ($env:GODOT_BIN) {
+    # A GODOT_BIN the kit installed (HYPERDOT_INSTALLED, as setup leaves it in CI) for another project or Godot is not this
+    # project's: its commands install their own (Invoke-Setup), so only the user's own GODOT_BIN is checked.
+    $otherKitGodot = $env:GODOT_BIN -and $env:HYPERDOT_INSTALLED -and $env:GODOT_BIN -ne $paths.Bin
+    if ($otherKitGodot) { Add-Check INFO "GODOT_BIN is not checked while HYPERDOT_INSTALLED marks it as the kit's own install; this project's commands use Godot $($Info.GodotVersion)" }
+    if ($env:GODOT_BIN -and -not $otherKitGodot) {
         # Your own Godot (GODOT_BIN) is used by test, build, bench and shot; check it is the one this project needs.
         if (-not (Test-Path -LiteralPath $env:GODOT_BIN)) {
             Add-Check FAIL "GODOT_BIN points to a file that does not exist: $env:GODOT_BIN" 'Set GODOT_BIN to the full path of the Godot executable, or remove it to let the kit download Godot'
