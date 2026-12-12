@@ -13,7 +13,7 @@ gives the percentages and the floors CI holds them to.
 | [Error codes](#error-codes) | 83 | 80 |
 | [Library files](#library-files) | 46 | 44 |
 | [Tools](#tools) | 25 | 25 |
-| [Skills](#skills) | 56 | 56 |
+| [Skills](#skills) | 57 | 57 |
 | [Subagents](#subagents) | 2 | 2 |
 | [Workflow jobs, actions and hooks](#workflow-jobs-actions-and-hooks) | 36 | 32 |
 
@@ -234,6 +234,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `anti-cheat` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `asset-pipeline` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `automation-hooks` | `Test-Help.ps1`, `Test-Skills.ps1` |
+| `batch` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `calendar` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `camera` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `console-cert` | `Test-Help.ps1`, `Test-Skills.ps1` |
