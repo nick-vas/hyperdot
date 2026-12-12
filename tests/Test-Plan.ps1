@@ -991,6 +991,20 @@ try {
     & $kit @('-Do', 'remove', '-Id', $m3[0].id) | Out-Null
     $now = & $kit @()
     Assert-True ($m3.Count -eq 1 -and @($now.warnings -match 'without a task').Count -eq 0) "a milestone line whose task was removed by hand is not asked for again: $(@($now.warnings) -join ' | ')"
+    # A milestone id used twice (#390): reported in plan, in the milestones gate and by plan -Do milestones, which refuses
+    # instead of letting the two write over each other's tasks. The same kind twice in one milestone adds up.
+    Set-Content -LiteralPath $milestonesPath -Value (@('<!-- hyperdot milestones -->', '# Milestones', '') + $sections + @('',
+            "## M2 Chapter two again - $($start.AddDays(42).ToString('yyyy-MM-dd'))", '- levels: 5', 'Test: z'))
+    $now = & $kit @()
+    $refused = & $kit @('-Do', 'milestones')
+    $gateDetail = @($now.nextActions | Where-Object id -eq 'production.milestones' | ForEach-Object detail) -join ' '
+    Assert-True (@($now.warnings -match 'M2 is already the milestone at line 4').Count -eq 1 -and $gateDetail -match 'M2 is already the milestone' -and $refused.error.code -eq 'invalid-arguments' -and $refused.error.message -match 'uses M2 for more than one milestone') "a reused milestone id is reported and plan -Do milestones refuses: $(@($now.warnings) -join ' | ') / $($refused.error.message)"
+    $m2Before = @($now.tasks | Where-Object { $_.milestone -eq 'M2' } | ForEach-Object title) -join ','
+    Set-Content -LiteralPath $milestonesPath -Value @('<!-- hyperdot milestones -->', '# Milestones', '',
+        "## M2 Chapter two - $($start.AddDays(21).ToString('yyyy-MM-dd'))", '- levels: 1 (forest)', '- levels: 2 (caves)', 'Test: y', '',
+        "## M1 Chapter one - $($start.ToString('yyyy-MM-dd'))", '- levels: 2', 'Test: x')
+    $summed = & $kit @('-Do', 'milestones')
+    Assert-True ($m2Before -eq 'M2: levels x2' -and $summed.ok -and @($summed.addedTasks).Count -eq 0 -and (@($summed.updatedTasks | ForEach-Object title) -join ',') -eq 'M2: levels x3') "the same kind twice in a milestone is one task with the counts added: $(@($summed.updatedTasks | ForEach-Object title) -join ',')"
     # A game's own milestones format: asked for the Content table only, never told to run plan -Do milestones.
     Set-Content -LiteralPath $milestonesPath -Value @('# Our milestones', 'Alpha in March.')
     & $writeGdd '| | | | | |'

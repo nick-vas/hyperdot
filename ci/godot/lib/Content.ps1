@@ -78,13 +78,14 @@ function Read-GddContent($Info) {
 # docs/MILESTONES.md: @{ Path; Templated; Milestones; Problems }. Templated is false for a file without the marker.
 function Read-Milestones($Info) {
     $path = Get-MilestonesPath $Info
-    $result = @{ Path = $path; Templated = $false; Milestones = @(); Problems = @() }
+    $result = @{ Path = $path; Templated = $false; Milestones = @(); Problems = @(); Duplicates = @() }
     if (-not $path) { return $result }
     $lines = @(Get-Content -LiteralPath $path)
     $result.Templated = @($lines | Where-Object { $_.Trim() -eq $script:MilestonesMarker }).Count -gt 0
     if (-not $result.Templated) { return $result }
     $milestones = [System.Collections.Generic.List[object]]::new()
     $problems = [System.Collections.Generic.List[string]]::new()
+    $duplicates = [System.Collections.Generic.List[string]]::new()
     $current = $null
     $dash = '[-–—]'
     for ($i = 0; $i -lt $lines.Count; $i++) {
@@ -99,6 +100,13 @@ function Read-Milestones($Info) {
             if (-not $dateText -or -not [datetime]::TryParseExact($dateText, [string[]]@('yyyy-MM-dd', 'yyyy-M-d'), [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$date)) {
                 $problems.Add("MILESTONES.md line $($i + 1): '$($line.Trim())' has no date: write it as ## $id <name> - yyyy-mm-dd"); $current = $null; continue
             }
+            # An id used again (#390): tasks are keyed on milestone and kind, so two M1 sections would write over each
+            # other's tasks. The first one counts; the later one is reported and its lines are skipped.
+            $first = @($milestones | Where-Object { $_.id -eq $id })
+            if ($first.Count) {
+                $problems.Add("MILESTONES.md line $($i + 1): $id is already the milestone at line $($first[0].line): give each milestone its own number")
+                $duplicates.Add($id); $current = $null; continue
+            }
             $current = [ordered]@{ id = $id; name = $name.Trim(); date = $date.ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture); items = [System.Collections.Generic.List[object]]::new(); test = $null; line = $i + 1 }
             $milestones.Add($current)
         } elseif ($line -match '^#{1,2}(?!#)') { $current = $null }    # another section ends the milestone; ### headings inside it do not
@@ -107,10 +115,16 @@ function Read-Milestones($Info) {
             # "- levels: 4", or with a note after the count: "- levels: 4 (forest)".
             $count = ConvertTo-ContentCount $Matches.count
             if ($null -eq $count) { $problems.Add("MILESTONES.md line $($i + 1): '$($Matches.count)' is not a number of $($Matches.kind.Trim())") }
-            else { $current.items.Add([ordered]@{ kind = $Matches.kind.Trim(); count = $count }) }
+            else {
+                # The same kind twice in one milestone ("- levels: 1 (forest)", "- levels: 2 (caves)") is one task: the counts add up.
+                $kind = $Matches.kind.Trim()
+                $same = @($current.items | Where-Object { $_.kind -eq $kind })
+                if ($same.Count) { $same[0].count += $count } else { $current.items.Add([ordered]@{ kind = $kind; count = $count }) }
+            }
         }
     }    $result.Milestones = @($milestones | ForEach-Object { $_.items = @($_.items); $_ })
     $result.Problems = @($problems)
+    $result.Duplicates = @($duplicates | Select-Object -Unique)
     return $result
 }
 

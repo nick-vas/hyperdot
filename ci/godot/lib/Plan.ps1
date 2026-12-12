@@ -625,6 +625,9 @@ function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date)
             $warnings.Add("Production has begun but there is no docs/MILESTONES.md: copy ci/godot/templates/MILESTONES.md from the kit, split the Content table into playable builds 2 to 6 weeks apart, then run plan -Do milestones.")
         } elseif ($milestoneRead.Templated -and -not @($milestoneRead.Milestones).Count) {
             $warnings.Add("Production has begun but docs/MILESTONES.md has no dated milestone: split the Content table into playable builds 2 to 6 weeks apart, then run plan -Do milestones.")
+        } elseif (@($milestoneRead.Problems).Count) {
+            # Lines the kit cannot read (a heading without a date, a reused id, a count that is not a number) come first.
+            foreach ($problem in $milestoneRead.Problems) { $warnings.Add($problem) }
         } elseif ($untasked.Count) {
             $warnings.Add("Milestone line(s) without a task: $($untasked -join '; '). Run plan -Do milestones.")
         }
@@ -1171,6 +1174,7 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
             $plan = Read-Plan $path
             $read = Read-Milestones $Info
             if (-not $read.Path -or -not $read.Templated) { Stop-GodotCi "plan -Do milestones reads docs/MILESTONES.md in the template's format (its first line $($script:MilestonesMarker)); $(if ($read.Path) { "$($read.Path) is not" } else { 'there is none' })" 'invalid-arguments' }
+            if (@($read.Duplicates).Count) { Stop-GodotCi "docs/MILESTONES.md uses $(@($read.Duplicates) -join ', ') for more than one milestone, and their tasks would overwrite each other: $(@($read.Problems -match 'is already the milestone') -join '; ')" 'invalid-arguments' }
             $gateFound = Find-PlanGate $plan 'production.content'
             # A task is one milestone's kind (milestone + contentKind): a changed count updates it, and one removed with
             # plan -Do remove stays removed (removedMilestoneItems).
