@@ -166,6 +166,10 @@ pwsh ci/godot/hyperdot.ps1 plan -Do done -Id slice.feel -Override               
 
 - `-Gate <gate id>` ties a task to a gate. The task's phase becomes the gate's phase, so `-Phase` must agree with it.
   `plan -Do link -Id t1 -Gate none` unlinks it (it keeps its phase).
+- `-Phase <phase id>` files a task in another phase: later work kept on purpose, or an old task brought into the
+  current phase (which clears the "phase is complete but tasks are still open" warning). The phase is stored as the
+  plan spells its id. `link -Phase` refuses a task that is a gate's evidence in another phase (unlink it in the same
+  call with `-Gate none`) and a milestone's task (it follows docs/MILESTONES.md).
 - **A gate waits for its tasks.** It is met only when every task linked to it is in `done`, whatever its check is: an
   automatic gate that its file or test meets stays open while a linked task is open. `plan -Do done` refuses a manual
   gate with open tasks (`gate-tasks-open`). `-Override` marks it done anyway, and the gate keeps `overriddenTasks` (the

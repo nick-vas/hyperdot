@@ -530,7 +530,7 @@ function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date)
             $overridden = $excused.Count -gt 0
             # Once a later phase has begun, open tasks no longer send the plan back to this one: they are a warning.
             if ($holding.Count -and $laterStarted) {
-                $warnings.Add("Gate '$($gate.id)' of the finished phase '$($phase.name)' has open task(s): $($holding -join ', '). They no longer hold the phase; finish them, or move them to the current phase.")
+                $warnings.Add("Gate '$($gate.id)' of the finished phase '$($phase.name)' has open task(s): $($holding -join ', '). They no longer hold the phase; finish them, or move them to the current phase (plan -Do link -Id <task> -Gate none -Phase <current phase>, or -Gate with one of its gates).")
                 $holding = @()
             }
             # Content counts (#370) can hold a gate marked "contentCounts", never pass it: must content short of the GDD's count.
@@ -638,7 +638,7 @@ function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date)
     foreach ($phase in @($phases | Where-Object { $_.complete })) {
         $left = @($tasks | Where-Object { "$($_.phase)" -eq "$($phase.id)" -and $_.column -ne 'done' } | ForEach-Object { "$($_.id)" })
         if ($left.Count) {
-            $warnings.Add("Phase '$($phase.name)' is complete but $($left.Count) of its task(s) are still open: $($left -join ', '). Finish them, link them to a gate of the current phase (plan -Do link -Gate), or remove them.")
+            $warnings.Add("Phase '$($phase.name)' is complete but $($left.Count) of its task(s) are still open: $($left -join ', '). Finish them, bring them into the current phase (plan -Do link -Id <task> -Phase $(if ($current) { $current.id } else { '<phase>' }), with -Feature when one fits), or remove them.")
         }
     }
     $board = [ordered]@{}
@@ -1085,8 +1085,9 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
                 if ($PhaseId -and $PhaseId -ne $found.Phase.id) { Stop-GodotCi "Gate '$GateId' is in phase '$($found.Phase.id)', not '$PhaseId'" 'invalid-arguments' }
                 $taskPhase = $found.Phase.id
             } elseif ($PhaseId) {
-                if (-not @($plan.phases | Where-Object { $_.id -eq $PhaseId }).Count) { Stop-GodotCi "No phase '$PhaseId' in $path (phases: $(@($plan.phases | ForEach-Object id) -join ', '))" 'invalid-arguments' }
-                $taskPhase = $PhaseId
+                $phaseFound = @($plan.phases | Where-Object { $_.id -eq $PhaseId })
+                if (-not $phaseFound.Count) { Stop-GodotCi "No phase '$PhaseId' in $path (phases: $(@($plan.phases | ForEach-Object id) -join ', '))" 'invalid-arguments' }
+                $taskPhase = "$($phaseFound[0].id)"
             }
             $task = [pscustomobject]@{ id = $taskId; title = $Title; phase = $taskPhase; column = $column; addedAt = [datetime]::UtcNow.ToString('o') }
             if ($column -eq 'done') { $task | Add-Member -NotePropertyName doneAt -NotePropertyValue $task.addedAt }
@@ -1231,10 +1232,18 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
                 $task | Add-Member -NotePropertyName gate -NotePropertyValue $GateId -Force
                 $task.phase = $found.Phase.id
             }
-            # -Phase files the task in another phase (later work kept on purpose); with -Gate it must agree with the gate's.
+            # -Phase files the task in another phase (later work kept on purpose, or an old task brought into the current
+            # one); with -Gate it must agree with the gate's. A task that is a gate's evidence keeps the gate's phase until
+            # it is unlinked (-Gate none), and a milestone task follows docs/MILESTONES.md.
             if ($PhaseId -and -not ($GateId -and $GateId -ne 'none')) {
-                if (-not @($plan.phases | Where-Object { $_.id -eq $PhaseId }).Count) { Stop-GodotCi "No phase '$PhaseId' in $path (phases: $(@($plan.phases | ForEach-Object id) -join ', '))" 'invalid-arguments' }
-                $task.phase = $PhaseId
+                $phaseFound = @($plan.phases | Where-Object { $_.id -eq $PhaseId })
+                if (-not $phaseFound.Count) { Stop-GodotCi "No phase '$PhaseId' in $path (phases: $(@($plan.phases | ForEach-Object id) -join ', '))" 'invalid-arguments' }
+                if ($task.PSObject.Properties['milestone'] -and $task.milestone) { Stop-GodotCi "$Id is milestone $($task.milestone)'s task, which follows docs/MILESTONES.md: change that file, or remove the task" 'invalid-arguments' }
+                if ($task.PSObject.Properties['gate'] -and $task.gate -and $GateId -ne 'none') {
+                    $own = Find-PlanGate $plan "$($task.gate)"
+                    if ($own -and "$($own.Phase.id)" -ne "$($phaseFound[0].id)") { Stop-GodotCi "$Id is evidence for gate $($task.gate) (phase $($own.Phase.id)): unlink it with -Gate none in the same call, or link it to a gate of '$($phaseFound[0].id)'" 'invalid-arguments' }
+                }
+                $task.phase = "$($phaseFound[0].id)"
             }
             if ($itemId) { $task | Add-Member -NotePropertyName itemId -NotePropertyValue $itemId -Force }
             if ($column) { $task | Add-Member -NotePropertyName boardColumn -NotePropertyValue $column -Force }

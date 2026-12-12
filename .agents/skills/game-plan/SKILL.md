@@ -64,9 +64,11 @@ Timeboxes are defaults for ~10 hours a week; set `weeklyHours` and resize at the
    number, a priority). At `slice.verdict` run `plan -Do size`: what one unit cost since the slice began, as a range
    against production's timebox. Show the user the must and the whole projection, and trim counts and priorities with
    them; repeat after each milestone. Then fill `docs/MILESTONES.md` (2 to 6 weeks apart, a `Test:` line each) and run
-   `plan -Do milestones` for their tasks. In production `plan` warns, one step at a time, while this list is missing;
-   write it before other work. Tasks in `unplanned` (tied to no feature, gate or milestone) are not the plan: link them,
-   file them in a later phase, or remove them on the user's word; never work on one as it stands.
+   `plan -Do milestones` for their tasks. In production `plan` warns, one step at a time, while this list is missing:
+   offer to write it before other work (a request the user makes in this session comes first). In production, too, the
+   ideas in `unplanned` (tied to no feature, gate or milestone) are not the plan: link them, file them in a later phase,
+   or remove them on the user's word, and do not work on one as it stands. The owner's own requests in it are planned
+   work (`game`'s Production section).
 8. `status -Json` is the whole picture in one call: GDD features with their tagged tests, the plan, latest runs, git
    activity. The user asks for `/game` to see it judged and written to `plan/STATUS.md`.
 

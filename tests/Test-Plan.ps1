@@ -9,7 +9,8 @@
 # -Plugin it writes docs/kit-notes.md once. concept.risks wants a non-empty docs/RISKS.md, the optional concept.budget
 # does not hold its phase back, beta.placeholders reads assets.json and the Placeholders table of docs/TECH-DEBT.md, and
 # `plan -Do reopen` opens a manual gate again. `plan -Do init -Profile jam` writes the jam plan, sized in days. `status`
-# lists the GDD's first-session steps with the flows and stubs tagged GDD:S<n>. No Godot needed.
+# lists the GDD's first-session steps with the flows and stubs tagged GDD:S<n>. In production, a warning per missing
+# step of the list of what must be made, `currentMilestone`, `unplanned` and `plan -Do link -Phase`. No Godot needed.
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -795,6 +796,8 @@ try {
     $now = & $kit @()
     Assert-True ($now.currentPhase.id -eq 'prototype' -and $waiting.Count -eq 2 -and @($now.warnings -match "2 tasks are in 'verify' but the limit is 1").Count -eq 1) "more tasks in verify than verifyLimit is a warning: $(@($now.warnings) -join ' | ')"
     Assert-True (@($now.warnings -match "is complete but 1 of its task\(s\) are still open: $([regex]::Escape($leftover.task.id))").Count -eq 1) 'an open task of a completed phase is a warning'
+    $brought = & $kit @('-Do', 'link', '-Id', $leftover.task.id, '-Phase', 'prototype')
+    Assert-True ($brought.ok -and @($brought.warnings -match 'is complete but').Count -eq 0 -and @($now.warnings -match 'plan -Do link -Id <task> -Phase prototype').Count -eq 1) "the warning names plan -Do link -Phase, and bringing the task into the current phase clears it: $(@($brought.warnings) -join ' | ')"
     # The prototype has begun: a task linked now to a gate of the finished concept, or one moved back out of done, does not
     # send the plan back a phase; it is a warning.
     $late = & $kit @('-Do', 'add', '-Title', 'Late pitch fix', '-Gate', 'concept.pitch')
@@ -947,6 +950,13 @@ try {
     $clash = & $kit @('-Do', 'link', '-Id', $idea.task.id, '-Gate', 'production.balance', '-Phase', 'concept')
     Assert-True ($kept.ok -and $kept.task.phase -eq 'post-launch' -and @($now.unplanned).Count -eq 0 -and $back.ok -and @($back.unplanned).Count -eq 1) "plan -Do link -Phase files a task in a later phase, which is then not unplanned: $(@($now.unplanned) -join ',') / $(@($back.unplanned) -join ',')"
     Assert-True ($noPhase.error.code -eq 'invalid-arguments' -and $clash.error.code -eq 'invalid-arguments') "link -Phase refuses an unknown phase and one the gate is not in: $($noPhase.error.code) $($clash.error.code)"
+    # The phase is stored as the plan spells it; a gate's task keeps the gate's phase unless unlinked in the same call.
+    $cased = & $kit @('-Do', 'add', '-Title', 'Cased', '-Phase', 'Post-Launch')
+    $balance = @((& $kit @()).tasks | Where-Object { $_.gate -eq 'production.balance' })[0].id
+    $gated = & $kit @('-Do', 'link', '-Id', $balance, '-Phase', 'post-launch')
+    $freed = & $kit @('-Do', 'link', '-Id', $balance, '-Gate', 'none', '-Phase', 'post-launch')
+    Assert-True ($cased.task.phase -eq 'post-launch' -and $cased.task.id -notin @($cased.unplanned) -and $gated.error.code -eq 'invalid-arguments' -and $gated.error.message -match 'evidence for gate production.balance' -and $freed.ok -and $freed.task.phase -eq 'post-launch' -and -not $freed.task.gate) "-Phase stores the plan's id, and a gate's task moves only once unlinked: $($cased.task.phase) / $($gated.error.message) / $($freed.task.phase)"
+    foreach ($gone in $cased.task.id, $balance) { & $kit @('-Do', 'remove', '-Id', $gone) | Out-Null }
     & $writeGdd '| levels | 4-6 | levels/*.tscn | | |'
     $now = & $kit @()
     $stat = pwsh -NoProfile -NonInteractive -File $ci status -Json -Project $prod 2>$null | ConvertFrom-Json
@@ -966,6 +976,8 @@ try {
     $made = & $kit @('-Do', 'milestones')
     $now = & $kit @()
     $m1 = @($made.addedTasks | Where-Object milestone -eq 'M1' | ForEach-Object id)
+    $moveMilestone = & $kit @('-Do', 'link', '-Id', $m1[0], '-Phase', 'post-launch')
+    Assert-True ($moveMilestone.error.code -eq 'invalid-arguments' -and $moveMilestone.error.message -match 'follows docs/MILESTONES.md') "a milestone's task is not moved with -Phase: $($moveMilestone.error.message)"
     Assert-True (@($now.warnings -match 'Production has begun|without a task').Count -eq 0 -and $now.currentMilestone.id -eq 'M1' -and (@($now.currentMilestone.openTasks) -join ',') -eq ($m1 -join ',') -and @($now.unplanned).Count -eq 1) "with milestone tasks there is no production warning and the earliest milestone with open tasks is current: $($now.currentMilestone | ConvertTo-Json -Depth 3 -Compress)"
     & $kit @('-Do', 'move', '-Id', ($m1 -join ','), '-Column', 'done') | Out-Null
     $stat = pwsh -NoProfile -NonInteractive -File $ci status -Json -Project $prod 2>$null | ConvertFrom-Json

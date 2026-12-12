@@ -115,13 +115,17 @@ when the user picks it, do it as below, then run `plan -Json` and offer the step
 A game that keeps its own milestones format (no `<!-- hyperdot milestones -->` first line) is asked for the Content
 table only; its milestones stay the user's to keep in step.
 
-Open tasks tied to no feature, gate or milestone (`plan.unplanned`) are not the plan yet. List them in `STATUS.md` under
-"Unplanned". Work the owner asked for (`B3 (date): ...` from `requests`) or another skill filed (first-session flows
-`S2 ...`, performance budgets, marketing beats) gets linked, not dropped: to the feature or gate it serves
-(`plan -Do link -Id t7 -Feature F2`, or `-Gate production.regression` for a bug). The rest are ideas: ask about them
-four at a time: link to a feature, keep for later (`plan -Do link -Id t7 -Phase post-launch`, or the phase it belongs
-to: a task filed in a later phase is not unplanned), or drop (`plan -Do remove`, and a rejected line under Changes so
-no one proposes it again).
+List the open tasks tied to no feature, gate or milestone (`plan.unplanned`) in `STATUS.md` under "Unplanned". Two kinds:
+
+- **Work the owner asked for** (`B3 (date): ...` from `requests`) **or another skill filed** (first-session flows
+  `S2 ...`, performance budgets, marketing beats) is planned work: link it when a feature or gate fits
+  (`plan -Do link -Id t7 -Feature F2`, or `-Gate production.regression` for a bug), and offer it as it stands otherwise.
+- **The rest are ideas** noted along the way, not the plan: ask about them four at a time: link to a feature, keep for
+  later (`plan -Do link -Id t7 -Phase post-launch`: a task filed in a later phase is not unplanned), or drop
+  (`plan -Do remove`, and a rejected line under Changes so no one proposes it again).
+
+A task kept from a finished phase also gets `-Phase production` when it is linked, or `plan` keeps warning that the
+finished phase has open tasks.
 
 ## 5. The GitHub Project
 
@@ -150,9 +154,10 @@ Run the `suggestedCommands` whose reason is a failed or missing run before judgi
 then what unblocks the current phase's gates, then risks from `warnings` and the review), and "Something else". In
 production the first option is the list's missing step (above), or once the list exists the next open task of
 `plan.currentMilestone`; at most two options come from the milestone, so one is always a gate other than
-`production.content` or a risk. A `could`
-feature waits until the current milestone is done, and an unplanned task is offered only once it is linked. When the user picks
-one, move it to `doing` in the plan (the sync moves the item), and start it with `godot-test-loop`.
+`production.content` or a risk. In production a `could` feature waits until the current milestone is done, and an idea
+from `plan.unplanned` is offered only once it is linked. A request the user makes in this session comes before all of
+it. When the user picks a task, move it to `doing` in the plan (the sync moves the item), and start it with
+`godot-test-loop`; the list's step is done as the Production section says, not moved.
 
 ## Scope rules
 

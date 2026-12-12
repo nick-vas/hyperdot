@@ -31,13 +31,14 @@ A short, written look back at the week and forward at the next one. Read the fac
   the smallest place it fits (a `doctor` check, a line in a skill, a script fix), as `retro` step 3 sorts them. A note
   that came back three times or more goes first.
 - **Next week:** three to five proposed tasks, must-have features and phase gates first (in production, the open tasks
-  of `plan.currentMilestone` first, and never a task in `plan.unplanned`), within the user's weekly hours
-  (`weeklyHours` in `plan/plan.json`) and the work-in-progress limit.
+  of `plan.currentMilestone` first, and never an idea from `plan.unplanned`; the owner's own requests in it count as
+  planned work), within the user's weekly hours (`weeklyHours` in `plan/plan.json`) and the work-in-progress limit.
+  List how many ideas wait in `plan.unplanned` and how old the oldest is.
 
 ## 3. Agree next week
 
-One multiple-choice question (multi-select) with the proposed tasks. Add the chosen ones with
-`plan -Do add -Title ... -Feature F<n> -Column todo` and sync them to the GitHub Project (`plan -Do sync`) the way `game` step 5 describes.
+One multiple-choice question (multi-select) with the proposed tasks. Move the chosen ones that exist already
+(`plan -Do move -Id t3,t4 -Column todo`) and add only the new ones with `plan -Do add -Title ... -Feature F<n> -Column todo` and sync them to the GitHub Project (`plan -Do sync`) the way `game` step 5 describes.
 Then one multiple-choice question per proposed kit change: "Open a kit PR", "Later", "Drop it". The owner approves
 every kit change: when this review runs as the scheduled Friday task, nobody is there to answer, so write the proposals
 under **Kit changes** in the review file and stop; the owner answers when reading it, and `/retro` opens the approved
