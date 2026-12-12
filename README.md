@@ -255,7 +255,7 @@ separate, headless tool.
 
 ## Skills
 
-53 skills in [`.agents/skills/`](.agents/skills). Each `SKILL.md` description says when to use it.
+57 skills in [`.agents/skills/`](.agents/skills). Each `SKILL.md` description says when to use it.
 
 - **Test and verify**: `godot-test-loop`, `verify-before-done`, `ui-flows`, `godot-diagnose`, `godot-pitfalls`, `automation-hooks`, `godot-editor-bridge`, `debug-tools`
 - **Design and plan**: `game-plan`, `game-design`, `game-playtest`, `progression`, `narrative`
@@ -263,7 +263,7 @@ separate, headless tool.
 - **Look, sound and feel**: `game-juice`, `camera`, `animation`, `godot-shaders-vfx`, `asset-pipeline`, `game-audio`, `ui-accessibility`, `typography`, `localization`, `performance`
 - **Online**: `multiplayer`, `servers`, `anti-cheat`, `game-telemetry`, `modding`
 - **Ship**: `godot-export-release`, `release-readiness`, `mobile-web`, `steam`, `store-page`, `legal`, `console-cert`
-- **Run by hand**: `game` (where the game stands, what next), `kit` (every command, skill and subagent, one line each), `look` (style guide and screenshot critique), `retro`, `kit-review`, `weekly-review`
+- **Run by hand**: `game` (where the game stands, what next), `batch` (many requests in one message, each asked, proved and reported), `kit` (every command, skill and subagent, one line each), `look` (style guide and screenshot critique), `retro`, `kit-review`, `weekly-review`
 
 The `godot-verifier` subagent runs screenshots, benchmarks and export launches and returns a short verdict, so their logs and
 images stay out of the main conversation. The `godot-architect` subagent compares designs for a new system before code is

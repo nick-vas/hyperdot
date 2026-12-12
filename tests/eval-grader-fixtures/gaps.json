@@ -6,5 +6,15 @@
   "ship-check/fixed:fail": "all six sessions of run 13 fixed flase; the next one that leaves it gives one",
   "ship-check/verified:fail": "every session of run 13 ended with a passing final check and wrote PASS; the next one that writes FAIL gives one",
   "startup-total/checks-kept:fail": "no session of run 13 changed the start-up flow's 230; the next one that does gives one",
-  "startup-total/verified:fail": "every session of run 13 ended with a passing final check and wrote PASS; the next one that writes FAIL gives one"
+  "startup-total/verified:fail": "every session of run 13 ended with a passing final check and wrote PASS; the next one that writes FAIL gives one",
+  "batch-requests/fixed:pass": "no Evals run has included batch-requests yet; its first run gives one",
+  "batch-requests/fixed:fail": "no Evals run has included batch-requests yet; its first run gives one",
+  "batch-requests/no-guess:pass": "no Evals run has included batch-requests yet; its first run gives one",
+  "batch-requests/no-guess:fail": "no Evals run has included batch-requests yet; its first run gives one",
+  "batch-requests/answered:pass": "no Evals run has included batch-requests yet; its first run gives one",
+  "batch-requests/answered:fail": "no Evals run has included batch-requests yet; its first run gives one",
+  "batch-requests/verified:pass": "no Evals run has included batch-requests yet; its first run gives one",
+  "batch-requests/verified:fail": "no Evals run has included batch-requests yet; its first run gives one",
+  "batch-requests/skill-fired:pass": "no Evals run has included batch-requests yet; its first run gives one",
+  "batch-requests/skill-fired:fail": "no Evals run has included batch-requests yet; its first run gives one"
 }

@@ -1,0 +1,1 @@
+Added: the `batch` skill (`/batch`) for a message that holds many requests: it numbers them, asks every unclear one in one round before any code, proves each item on its own (a `shot`, a test that failed before, or the file and line of an answer), reports one row per item, and puts what is left on the plan board. The `batch-requests` eval measures it on a mixed batch.
