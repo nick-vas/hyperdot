@@ -912,9 +912,9 @@ try {
 }
 
 # Production without a list of what must be made: a warning per missing step (the Content table, the milestones file,
-# dated milestones, milestone lines without a task, naming them), none before production, unreadable rows left to the
-# GDD's problems, a game's own milestones format asked for the Content table only; the milestone being built, and open
-# tasks tied to no feature, gate or milestone (unplanned), in plan and status.
+# dated milestones, milestone lines without a task, naming them), none before production, no GDD, unreadable rows named
+# once, a game's own milestones format asked for the Content table only; the milestone being built, and open tasks tied
+# to no feature, gate or milestone (unplanned) unless filed in a later phase (plan -Do link -Phase), in plan and status.
 $prod = Join-Path ([IO.Path]::GetTempPath()) "plan-prod-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
 try {
     New-Item -ItemType Directory -Force (Join-Path $prod 'levels') | Out-Null
@@ -940,9 +940,17 @@ try {
     $now = & $kit @()
     Assert-True ($now.currentPhase.id -eq 'production' -and @($now.warnings -match "Content table is empty").Count -eq 1 -and @($now.warnings -match 'Content table is empty.*run plan -Do milestones').Count -eq 1) "production with an empty Content table is a warning: $(@($now.warnings) -join ' | ')"
     Assert-True (@($now.unplanned).Count -eq 1 -and $now.unplanned[0] -eq $idea.task.id -and $null -eq $now.currentMilestone) "only an open task tied to no feature, gate or milestone is unplanned (not a feature's, a gate's or a done one): $(@($now.unplanned) -join ', ')"
+    $kept = & $kit @('-Do', 'link', '-Id', $idea.task.id, '-Phase', 'post-launch')
+    $now = & $kit @()
+    $back = & $kit @('-Do', 'link', '-Id', $idea.task.id, '-Phase', 'production')
+    $noPhase = & $kit @('-Do', 'link', '-Id', $idea.task.id, '-Phase', 'nowhere')
+    $clash = & $kit @('-Do', 'link', '-Id', $idea.task.id, '-Gate', 'production.balance', '-Phase', 'concept')
+    Assert-True ($kept.ok -and $kept.task.phase -eq 'post-launch' -and @($now.unplanned).Count -eq 0 -and $back.ok -and @($back.unplanned).Count -eq 1) "plan -Do link -Phase files a task in a later phase, which is then not unplanned: $(@($now.unplanned) -join ',') / $(@($back.unplanned) -join ',')"
+    Assert-True ($noPhase.error.code -eq 'invalid-arguments' -and $clash.error.code -eq 'invalid-arguments') "link -Phase refuses an unknown phase and one the gate is not in: $($noPhase.error.code) $($clash.error.code)"
     & $writeGdd '| levels | 4-6 | levels/*.tscn | | |'
     $now = & $kit @()
-    Assert-True (@($now.warnings -match 'Content table is empty').Count -eq 0) "a Content table whose rows cannot be read is a GDD problem, not an empty table: $(@($now.warnings) -join ' | ')"
+    $stat = pwsh -NoProfile -NonInteractive -File $ci status -Json -Project $prod 2>$null | ConvertFrom-Json
+    Assert-True (@($now.warnings -match 'Content table is empty|MILESTONES').Count -eq 0 -and @($now.warnings -match "'4-6' is not a number of levels").Count -eq 1 -and @($stat.warnings -match "'4-6' is not a number of levels").Count -eq 1) "Content rows that cannot be read are named in plan and once in status, not called empty: $(@($now.warnings) -join ' | ')"
     & $writeGdd '| levels | 4 | levels/*.tscn | | |'
     $now = & $kit @()
     Assert-True (@($now.warnings -match 'Content table is empty').Count -eq 0 -and @($now.warnings -match 'MILESTONES.md has no dated milestone').Count -eq 1) "with content but only the template's milestones, the warning moves on to them: $(@($now.warnings) -join ' | ')"
@@ -977,6 +985,9 @@ try {
     $now = & $kit @()
     $empty = @($now.warnings -match 'Content table is empty')
     Assert-True ($empty.Count -eq 1 -and $empty[0] -notmatch 'plan -Do milestones' -and @($now.warnings -cmatch 'MILESTONES\.md|without a task').Count -eq 0) "a game's own milestones format is asked for the Content table only: $(@($now.warnings) -join ' | ')"
+    Remove-Item -LiteralPath (Join-Path $prod 'docs/GDD.md')
+    $now = & $kit @()
+    Assert-True (@($now.warnings -match 'there is no docs/GDD.md').Count -eq 1 -and @($now.warnings -match 'Content table is empty').Count -eq 0) "production without a GDD asks for the GDD first: $(@($now.warnings) -join ' | ')"
 } finally {
     Remove-Item -LiteralPath $prod -Recurse -Force -ErrorAction SilentlyContinue
 }

@@ -141,14 +141,14 @@ pwsh ci/godot/hyperdot.ps1 plan -Do milestones    # a task per line of docs/MILE
   holds it open, with the counts in its detail. Counts never pass it; the milestone tasks are the evidence.
 - Tasks record `addedAt`, and `doneAt` while in `done`, so later reports can measure from tasks too.
 - **While the phase is production**, `plan` and `status` warn while the list of what the release needs is missing, one
-  step at a time: a Content table with no row (rows the kit cannot read are GDD problems instead), then no
-  docs/MILESTONES.md, then one in the template's format with no dated milestone, then milestone lines with no task
+  step at a time: no GDD, then Content rows the kit cannot read (their problems), then a Content table with no row,
+  then no docs/MILESTONES.md, then one in the template's format with no dated milestone, then milestone lines with no task
   (naming them; a line whose task was removed with `plan -Do remove` does not count). A game that keeps its own
   milestones format is asked for the Content table only, which `production.content` reads either way. Without that
   list the next work is whatever ideas were noted before. `currentMilestone` is the earliest milestone with open tasks,
-  where production's next work comes from, and `unplanned` lists the open tasks tied to no feature, gate or milestone:
-  work to link (the owner's requests, tasks other skills filed) or ideas to link, keep or drop, which `/game` lists and
-  offers only once linked.
+  where production's next work comes from, and `unplanned` lists the open tasks tied to no feature, gate or milestone,
+  leaving out those filed in a later phase: work to link (the owner's requests, tasks other skills filed) or ideas to
+  link, keep for a later phase (`plan -Do link -Phase`) or drop, which `/game` lists and offers only once linked.
 - Jam plans have no Content table and none of this.
 
 ### Tasks, gates and phases (#367)
@@ -160,6 +160,7 @@ an item added on the board, synced). Two options say more:
 pwsh ci/godot/hyperdot.ps1 plan -Do add -Title "Whole run on a gamepad" -Gate slice.feel   # evidence for a gate
 pwsh ci/godot/hyperdot.ps1 plan -Do link -Id t38 -Gate slice.style                         # an existing task
 pwsh ci/godot/hyperdot.ps1 plan -Do add -Title "Steam page copy" -Phase launch              # later work, filed on purpose
+pwsh ci/godot/hyperdot.ps1 plan -Do link -Id t12 -Phase post-launch                         # an existing task, kept for later
 pwsh ci/godot/hyperdot.ps1 plan -Do done -Id slice.feel -Override                           # done although its tasks are open
 ```
 
@@ -277,7 +278,9 @@ judging anything ([json.md](json.md)). The `game` skill (`/game`) does the judgi
 3. it adds a plan task (`plan -Do add -Feature F3`) for each feature that is not proven;
 4. through `plan -Do sync` (experimental), it creates and moves project items. An item you moved since the last run keeps your column: each task
    records the column its item was in (`boardColumn`), so an item that is somewhere else was moved by you;
-5. it ends with the three best next tasks to pick from.
+5. it ends with the three best next tasks to pick from. In production, the first is the missing step of the list of what
+   must be made (the Content table, the milestones, their tasks), or once it exists the current milestone's next task;
+   tasks in `unplanned` are linked, kept for a later phase or dropped, and offered only once linked.
 
 Scope rule: before building anything the GDD does not contain, the agent asks whether to add it as a feature or drop it.
 

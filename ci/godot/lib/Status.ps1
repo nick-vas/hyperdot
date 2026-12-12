@@ -523,7 +523,8 @@ function Invoke-Status($Info) {
     # The GDD's Content table, built against planned where the kit can count (#370); plan -Do size projects the rest.
     $contentRead = if ($gdd) { Read-GddContent $Info } else { $null }
     Set-JsonField content $(if ($contentRead) { @($contentRead.Rows) } else { @() })
-    if ($contentRead) { foreach ($problem in $contentRead.Problems) { $warnings.Add($problem) } }
+    # In production the plan's warnings may already hold them.
+    if ($contentRead) { foreach ($problem in $contentRead.Problems) { if (-not $warnings.Contains($problem)) { $warnings.Add($problem) } } }
     Set-JsonField plan $plan
     Set-JsonField decisions $decisions
     $look = Get-LookSetup $Info

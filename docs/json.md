@@ -628,7 +628,7 @@ verdict found or what is missing (no file, no verdict line, or the line of a pla
 (tasks per column), `tasks[]` (`id`, `title`, `column`, `phase`, `gate` (the gate the task is evidence for, or `null`; #367), `milestone` (`M<n>` for a task `plan -Do milestones` made), `contentKind` (the kind of content of that milestone line), `addedAt`, `doneAt` (when it reached `done`; `null` elsewhere), `feature`, `itemId`, `boardColumn`), `projectBoard` (`<owner>/<number>` or `null`),
 `currentMilestone` (the milestone being built: the earliest by date in docs/MILESTONES.md with open tasks, as `id`,
 `name`, `date`, `openTasks[]`; `null` when none has), `unplanned[]` (the ids of open tasks tied to no feature, gate or
-milestone),
+milestone, and not filed in a phase after the current one),
 `release` (`null` until plan.json's `release.date` is set: `date`, `daysLeft`, `businessDaysLeft`, `dateLocked`,
 `deadlines` with `steamFee`, `comingSoon`, `buildReview`, `dateLock`, `firstDiscount` (30 days after release: the first day a discount other than the launch discount can start), and `storePageReview` and `demoReview` when
 `release.comingSoon` and `release.nextFest` are set; all yyyy-MM-dd), `warnings[]` (release timeline warnings included;

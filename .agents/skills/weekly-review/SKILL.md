@@ -30,7 +30,8 @@ A short, written look back at the week and forward at the next one. Read the fac
 - **Kit changes:** from `docs/kit-notes.md`, at most three proposed changes to Hyperdot, each with the notes behind it and
   the smallest place it fits (a `doctor` check, a line in a skill, a script fix), as `retro` step 3 sorts them. A note
   that came back three times or more goes first.
-- **Next week:** three to five proposed tasks, must-have features and phase gates first, within the user's weekly hours
+- **Next week:** three to five proposed tasks, must-have features and phase gates first (in production, the open tasks
+  of `plan.currentMilestone` first, and never a task in `plan.unplanned`), within the user's weekly hours
   (`weeklyHours` in `plan/plan.json`) and the work-in-progress limit.
 
 ## 3. Agree next week
