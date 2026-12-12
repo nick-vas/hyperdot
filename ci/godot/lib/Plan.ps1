@@ -591,21 +591,35 @@ function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date)
         $open = @($tasks | Where-Object { $_.PSObject.Properties['milestone'] -and $_.milestone -eq $m.id -and $_.column -ne 'done' } | ForEach-Object { "$($_.id)" })
         if ($open.Count) { $currentMilestone = [ordered]@{ id = $m.id; name = $m.name; date = $m.date; openTasks = $open }; break }
     }
-    # Open tasks tied to no feature, gate or milestone: ideas noted along the way, not the plan.
+    # Open tasks tied to no feature, gate or milestone: not the plan yet (ideas noted along the way, or work to link).
     $unplanned = @($tasks | Where-Object {
             $_.column -ne 'done' -and -not ($_.PSObject.Properties['feature'] -and $_.feature) -and -not ($_.PSObject.Properties['gate'] -and $_.gate) -and
             -not ($_.PSObject.Properties['milestone'] -and $_.milestone) } | ForEach-Object { "$($_.id)" })
     # Production without a written list of what the release needs: the next work would be whatever ideas were noted
-    # before. The Content table, then dated milestones, then their tasks.
+    # before. The Content table, then dated milestones, then a task for each milestone line. A game that keeps its own
+    # milestones format is asked for the Content table only (plan -Do milestones cannot read its file).
     if ($current -and "$($current.id)" -eq 'production') {
         $contentRead = Read-GddContent $Info
-        $milestoneTasks = @($tasks | Where-Object { $_.PSObject.Properties['milestone'] -and $_.milestone })
-        if ($contentRead.Path -and -not @($contentRead.Rows).Count) {
-            $warnings.Add("Production has begun but the GDD's Content table is empty, so nothing says what the first release needs: write each kind of content with how many, a Where glob and a priority, size it with plan -Do size, then fill docs/MILESTONES.md and run plan -Do milestones.")
+        $ownFormat = $milestoneRead.Path -and -not $milestoneRead.Templated
+        # A line plan -Do milestones would add: no task for that milestone and kind, and not removed by hand.
+        $removedItems = @($Plan.PSObject.Properties['removedMilestoneItems'] ? @($Plan.removedMilestoneItems) : @())
+        $untasked = @(foreach ($m in @($milestoneRead.Milestones)) {
+                $missing = @(foreach ($entry in @($m.items)) {
+                        $covered = @($tasks | Where-Object { $_.PSObject.Properties['milestone'] -and $_.milestone -eq $m.id -and $_.PSObject.Properties['contentKind'] -and $_.contentKind -eq $entry.kind }).Count -gt 0
+                        if (-not $covered -and "$($m.id)|$($entry.kind)" -notin $removedItems) { $entry.kind }
+                    })
+                if ($missing.Count) { "$($m.id) ($($missing -join ', '))" }
+            })
+        # Rows the kit cannot read are reported as GDD problems; an empty table is one with no row at all.
+        if ($contentRead.Path -and -not @($contentRead.Rows).Count -and -not @($contentRead.Problems).Count) {
+            $next = $ownFormat ? 'then keep your milestones in step with it' : 'then fill docs/MILESTONES.md and run plan -Do milestones'
+            $warnings.Add("Production has begun but the GDD's Content table is empty, so nothing says what the first release needs: write each kind of content with how many, a Where glob and a priority, size it with plan -Do size, $next.")
+        } elseif (-not $milestoneRead.Path) {
+            $warnings.Add("Production has begun but there is no docs/MILESTONES.md: copy ci/godot/templates/MILESTONES.md from the kit, split the Content table into playable builds 2 to 6 weeks apart, then run plan -Do milestones.")
         } elseif ($milestoneRead.Templated -and -not @($milestoneRead.Milestones).Count) {
             $warnings.Add("Production has begun but docs/MILESTONES.md has no dated milestone: split the Content table into playable builds 2 to 6 weeks apart, then run plan -Do milestones.")
-        } elseif (@($milestoneRead.Milestones).Count -and -not $milestoneTasks.Count) {
-            $warnings.Add("docs/MILESTONES.md has $(@($milestoneRead.Milestones).Count) milestone(s) but the plan has no task for them: run plan -Do milestones.")
+        } elseif ($untasked.Count) {
+            $warnings.Add("Milestone line(s) without a task: $($untasked -join '; '). Run plan -Do milestones.")
         }
     }
     # A task linked to a gate the plan no longer has holds nothing.

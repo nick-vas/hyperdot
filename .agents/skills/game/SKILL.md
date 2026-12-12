@@ -99,19 +99,27 @@ several at once as `-Id t3,t4,t5`, one call instead of three). `plan -Do move` r
 
 ### Production: what must be made
 
-From `plan.currentPhase.id` `production` on, the next work comes from a written list, not from ideas noted along the
-way. `status` warns, one step at a time, while the list is missing:
+In production (`plan.currentPhase.id` `production`), the next work comes from a written list, not from ideas noted along
+the way. `status` warns, one step at a time, while the list is missing:
 
 1. **The GDD's Content table is empty:** draft it from the features, `inventory` and the files (each kind of content,
    how many the first release needs, a `Where` glob such as `levels/*.tscn` or a `Built` number, a priority), then
    confirm it row by row, at most four questions at a time (Keep, Change the count, Later as `could`, Drop).
-2. **No dated milestone:** `plan -Do size`, show the user the must and the whole projection, and trim counts and
-   priorities with them until the must fits; then fill `docs/MILESTONES.md` (its format is at its top) with them.
-3. **Milestones without tasks:** `plan -Do milestones` (run again, it adds only what is new).
+2. **No dated milestone** (or no `docs/MILESTONES.md`: copy `${CLAUDE_PLUGIN_ROOT}/ci/godot/templates/MILESTONES.md`):
+   `plan -Do size`, show the user the must and the whole projection, and trim counts and priorities with them until
+   the must fits; then fill `docs/MILESTONES.md` (its format is at its top) with them.
+3. **Milestone lines without a task:** `plan -Do milestones` (run again, it adds only what is new).
 
-Open tasks tied to no feature, gate or milestone (`plan.unplanned`) are ideas, not the plan: list them in `STATUS.md`
-under "Unplanned" and ask about them four at a time: link to a feature (`plan -Do link -Id t7 -Feature F2`), keep for
-later (they stay listed), or drop (`plan -Do remove`, and a rejected line under Changes so no one proposes it again).
+A game that keeps its own milestones format (no `<!-- hyperdot milestones -->` first line) is asked for the Content
+table only; its milestones stay the user's to keep in step.
+
+Open tasks tied to no feature, gate or milestone (`plan.unplanned`) are not the plan yet. List them in `STATUS.md` under
+"Unplanned". Work the owner asked for (`B3 (date): ...` from `requests`) or another skill filed (first-session flows
+`S2 ...`, performance budgets, marketing beats) gets linked, not dropped: to the feature or gate it serves
+(`plan -Do link -Id t7 -Feature F2`, or `-Gate production.regression` for a bug). The rest are ideas: ask about the
+ones not already under "Unplanned" in the previous `STATUS.md`, four at a time: link to a feature, keep (it stays
+listed and is not asked about again), or drop (`plan -Do remove`, and a rejected line under Changes so no one proposes
+it again).
 
 ## 5. The GitHub Project
 
@@ -138,8 +146,9 @@ after a turn that changed the plan (`HYPERDOT_PROJECT_SYNC=off` stops it), so th
 
 Run the `suggestedCommands` whose reason is a failed or missing run before judging (a stale `test` makes every mark below unreliable), and list the rest under "Checks due" in `STATUS.md`. End with one multiple-choice question: the three best next tasks, each with its reason in one line (must-haves first,
 then what unblocks the current phase's gates, then risks from `warnings` and the review), and "Something else". In
-production the order is: the list's missing step first (above), then the open tasks of `plan.currentMilestone`, then
-must features; a `could` feature waits until the current milestone is done, and an unplanned task is never offered. When the user picks
+production the first option is the list's missing step (above), or once the list exists the next open task of
+`plan.currentMilestone`; at most two options come from the milestone, so one is always an open gate or a risk. A `could`
+feature waits until the current milestone is done, and an unplanned task is offered only once it is linked. When the user picks
 one, move it to `doing` in the plan (the sync moves the item), and start it with `godot-test-loop`.
 
 ## Scope rules
