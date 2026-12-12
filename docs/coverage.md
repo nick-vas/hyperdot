@@ -160,7 +160,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Data.ps1` | 0/20 | `Test-Data.ps1` |
 | `Deck.ps1` | 3/5 | `Test-Deck.ps1` |
 | `Detect.ps1` | 11/14 | `Test-Addons.ps1`, `Test-BuildSize.ps1`, `Test-Plan.ps1`, `Test-Steam.ps1`, `Test-Detect.ps1`, `Test-Platforms.ps1`, `Test-ReportPins.ps1`, `Test-UpdatePins.ps1` and 45 more |
-| `Doctor.ps1` | 13/18 | `Test-Addons.ps1`, `Test-RepoHygiene.ps1`, `Test-Steam.ps1`, `Test-SelectJobs.ps1`, `Test-DoctorFixture.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1` and 8 more |
+| `Doctor.ps1` | 13/19 | `Test-Addons.ps1`, `Test-RepoHygiene.ps1`, `Test-Steam.ps1`, `Test-SelectJobs.ps1`, `Test-DoctorFixture.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1` and 8 more |
 | `Help.ps1` | 9/11 | `Test-Help.ps1`, `Test-ErrorCodes.ps1` |
 | `Init.ps1` | 13/16 | `Test-Promo.ps1`, `Test-KitPaths.ps1`, `Test-UpdatePins.ps1`, `Test-Plan.ps1`, `Test-ErrorCodes.ps1`, `Test-OldState.ps1` |
 | `Juice.ps1` | 2/7 | `Test-JuiceLog.ps1`, `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-AssetManifest.ps1`, `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Handoffs.ps1`, `Test-Workflow.ps1` |
@@ -181,7 +181,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Soak.ps1` | 6/14 | `Test-Soak.ps1` |
 | `SoundStyle.ps1` | 0/8 | **none** |
 | `SoundUsage.ps1` | 0/6 | **none** |
-| `Status.ps1` | 18/19 | `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-Brief.ps1`, `Test-ArchitectureFixtures.ps1`, `Test-Art.ps1`, `Test-Data.ps1`, `Test-Localization.ps1`, `Test-Telemetry.ps1` and 14 more |
+| `Status.ps1` | 18/21 | `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-Brief.ps1`, `Test-ArchitectureFixtures.ps1`, `Test-Art.ps1`, `Test-Data.ps1`, `Test-Localization.ps1`, `Test-Telemetry.ps1` and 14 more |
 | `Steam.ps1` | 9/10 | `Test-Steam.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-ErrorCodes.ps1`, `Test-Flaky.ps1` and 6 more |
 | `Store.ps1` | 8/12 | `Test-Store.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-ErrorCodes.ps1`, `Test-Flaky.ps1` and 6 more |
 | `Telemetry.ps1` | 11/11 | `Test-Telemetry.ps1` |

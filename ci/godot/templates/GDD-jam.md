@@ -33,6 +33,9 @@ Nice to have, added only once every must-have works, in this order:
 
 1.
 
+An idea dropped for good goes below the list as `- yyyy-mm-dd, rejected: <the idea>: <the owner's words>` (no colon in
+the idea), so it is not proposed again.
+
 ## Days
 
 | Day | Goal |

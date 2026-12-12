@@ -103,4 +103,6 @@ What this game deliberately does not do.
 
 ## Changes
 
-Newest first, one line each: `yyyy-mm-dd: what changed and why`.
+Newest first, one line each: `yyyy-mm-dd: what changed and why`. An idea the owner turned down that was never a feature
+gets `- yyyy-mm-dd, rejected: <the idea>: <the owner's words>`, with no colon in the idea (a dropped feature stays, as
+`Priority: won't`): `status` lists both as `gdd.rejected`, so no one proposes them again.

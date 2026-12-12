@@ -895,6 +895,8 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
         $gddProblems = @(Get-GddProblems $gdd)
         if ($gddProblems.Count -eq 0) { Add-Check OK "GDD: $(@($gdd.features).Count) feature(s), each with one Priority and one Fun line" }
         foreach ($gddProblem in $gddProblems) { Add-Check FAIL "$gddPath line $($gddProblem.line): $($gddProblem.problem)" $gddProblem.fix }
+        # A rejected idea status cannot read only warns: the log still tells a person what was turned down.
+        foreach ($bad in @(Get-GddRejectionProblems $gdd)) { Add-Check WARN "$gddPath line $($bad.line): $($bad.problem)" $bad.fix }
     }
 
     # --- Tests ------------------------------------------------------------------------------------
