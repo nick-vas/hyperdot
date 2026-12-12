@@ -991,20 +991,39 @@ try {
     & $kit @('-Do', 'remove', '-Id', $m3[0].id) | Out-Null
     $now = & $kit @()
     Assert-True ($m3.Count -eq 1 -and @($now.warnings -match 'without a task').Count -eq 0) "a milestone line whose task was removed by hand is not asked for again: $(@($now.warnings) -join ' | ')"
-    # A milestone id used twice (#390): reported in plan, in the milestones gate and by plan -Do milestones, which refuses
-    # instead of letting the two write over each other's tasks. The same kind twice in one milestone adds up.
+    # A milestone number used twice (#390), also in other capitals: reported in plan, in the milestones gate and by
+    # plan -Do milestones, which refuses and leaves the plan as it was; the skipped section makes no task and no "without
+    # a task" line. The same kind twice in one milestone adds up. Other unreadable lines are warnings that do not hold
+    # back the next step. An open milestone task whose line is gone (renumbered) is a warning naming it.
+    $m2Before = @((& $kit @()).tasks | Where-Object { $_.milestone -eq 'M2' } | ForEach-Object { "$($_.id)=$($_.title)" }) -join ','
     Set-Content -LiteralPath $milestonesPath -Value (@('<!-- hyperdot milestones -->', '# Milestones', '') + $sections + @('',
-            "## M2 Chapter two again - $($start.AddDays(42).ToString('yyyy-MM-dd'))", '- levels: 5', 'Test: z'))
+            "## m2 Chapter two again - $($start.AddDays(42).ToString('yyyy-MM-dd'))", '- levels: 5', '- bosses: 1', 'Test: z'))
     $now = & $kit @()
     $refused = & $kit @('-Do', 'milestones')
+    $after = & $kit @()
+    $m2After = @($after.tasks | Where-Object { $_.milestone -eq 'M2' } | ForEach-Object { "$($_.id)=$($_.title)" }) -join ','
     $gateDetail = @($now.nextActions | Where-Object id -eq 'production.milestones' | ForEach-Object detail) -join ' '
-    Assert-True (@($now.warnings -match 'M2 is already the milestone at line 4').Count -eq 1 -and $gateDetail -match 'M2 is already the milestone' -and $refused.error.code -eq 'invalid-arguments' -and $refused.error.message -match 'uses M2 for more than one milestone') "a reused milestone id is reported and plan -Do milestones refuses: $(@($now.warnings) -join ' | ') / $($refused.error.message)"
-    $m2Before = @($now.tasks | Where-Object { $_.milestone -eq 'M2' } | ForEach-Object title) -join ','
+    Assert-True (@($now.warnings -match 'm2 is already the milestone at line 4').Count -eq 1 -and $gateDetail -match 'is already the milestone' -and $refused.error.code -eq 'invalid-arguments' -and $refused.error.message -match 'uses M2 for more than one milestone' -and @($now.warnings -match 'without a task|bosses').Count -eq 0) "a reused milestone number (in other capitals too) is reported, its lines make no task, and plan -Do milestones refuses: $(@($now.warnings) -join ' | ') / $($refused.error.message)"
+    Assert-True ($m2Before -eq $m2After -and $m2Before -match 'M2: levels x2$') "the refusal leaves the plan's tasks as they were: $m2Before -> $m2After"
     Set-Content -LiteralPath $milestonesPath -Value @('<!-- hyperdot milestones -->', '# Milestones', '',
-        "## M2 Chapter two - $($start.AddDays(21).ToString('yyyy-MM-dd'))", '- levels: 1 (forest)', '- levels: 2 (caves)', 'Test: y', '',
-        "## M1 Chapter one - $($start.ToString('yyyy-MM-dd'))", '- levels: 2', 'Test: x')
+        "## M2 Chapter two - $($start.AddDays(21).ToString('yyyy-MM-dd'))", '- levels: 1 (forest)', '- levels: 2 (caves)', '- enemies: 2', 'Test: y', '',
+        "## M1 Chapter one - $($start.ToString('yyyy-MM-dd'))", '- levels: 2', 'Test: x', '', '## M5 Stretch - TBD', '- levels: 1')
+    $now = & $kit @()
+    Assert-True (@($now.warnings -match "M5 Stretch - TBD' has no date").Count -eq 1 -and @($now.warnings -match 'without a task: M2 \(enemies\)').Count -eq 1) "an undated heading is a warning that does not hide the lines without a task: $(@($now.warnings) -join ' | ')"
     $summed = & $kit @('-Do', 'milestones')
-    Assert-True ($m2Before -eq 'M2: levels x2' -and $summed.ok -and @($summed.addedTasks).Count -eq 0 -and (@($summed.updatedTasks | ForEach-Object title) -join ',') -eq 'M2: levels x3') "the same kind twice in a milestone is one task with the counts added: $(@($summed.updatedTasks | ForEach-Object title) -join ',')"
+    $enemies = @($summed.addedTasks | Where-Object contentKind -eq 'enemies')
+    Assert-True ($summed.ok -and $enemies.Count -eq 1 -and (@($summed.updatedTasks | ForEach-Object title) -join ',') -eq 'M2: levels x3') "the same kind twice in a milestone is one task with the counts added: $(@($summed.updatedTasks | ForEach-Object title) -join ',')"
+    # Renumbered after the old merge: M2's enemies line moves to a new M4, so the M2 enemies task is left behind.
+    Set-Content -LiteralPath $milestonesPath -Value @('<!-- hyperdot milestones -->', '# Milestones', '',
+        "## M2 Chapter two - $($start.AddDays(21).ToString('yyyy-MM-dd'))", '- levels: 3', 'Test: y', '',
+        "## M1 Chapter one - $($start.ToString('yyyy-MM-dd'))", '- levels: 2', 'Test: x', '',
+        "## M4 Chapter four - $($start.AddDays(42).ToString('yyyy-MM-dd'))", '- enemies: 2', 'Test: z')
+    $now = & $kit @()
+    Assert-True (@($now.warnings -match "whose line docs/MILESTONES.md no longer has: $($enemies[0].id) \(M2: enemies\)").Count -eq 1) "an open milestone task whose line is gone is a warning naming it: $(@($now.warnings) -join ' | ')"
+    & $kit @('-Do', 'remove', '-Id', $enemies[0].id) | Out-Null
+    & $kit @('-Do', 'milestones') | Out-Null
+    $now = & $kit @()
+    Assert-True (@($now.warnings -match 'no longer has|without a task').Count -eq 0) "once it is removed and plan -Do milestones has run, nothing is left to report: $(@($now.warnings) -join ' | ')"
     # A game's own milestones format: asked for the Content table only, never told to run plan -Do milestones.
     Set-Content -LiteralPath $milestonesPath -Value @('# Our milestones', 'Alpha in March.')
     & $writeGdd '| | | | | |'

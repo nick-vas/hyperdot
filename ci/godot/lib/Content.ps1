@@ -104,8 +104,8 @@ function Read-Milestones($Info) {
             # other's tasks. The first one counts; the later one is reported and its lines are skipped.
             $first = @($milestones | Where-Object { $_.id -eq $id })
             if ($first.Count) {
-                $problems.Add("MILESTONES.md line $($i + 1): $id is already the milestone at line $($first[0].line): give each milestone its own number")
-                $duplicates.Add($id); $current = $null; continue
+                $problems.Add("MILESTONES.md line $($i + 1): $id is already the milestone at line $($first[0].line): give each milestone its own number (the lines under it are not counted until then)")
+                $duplicates.Add("$($first[0].id)"); $current = $null; continue
             }
             $current = [ordered]@{ id = $id; name = $name.Trim(); date = $date.ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture); items = [System.Collections.Generic.List[object]]::new(); test = $null; line = $i + 1 }
             $milestones.Add($current)
