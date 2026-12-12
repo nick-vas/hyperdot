@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.7.1 - 2026-12-12
+### Changed
+- the add-on status list records py4godot at 455eb18 (2026-12-11): it has moved to Godot 4.8 (its .gdextension now needs 4.8.0) but has no 4.8 release yet, and its README still calls it a demo, so `doctor` keeps calling it a prototype (#386)
+
 ## 0.7.0 - 2026-12-12
 ### Added
 - `bench -Expect <subject>=<count>[@<percent>]` proves a benchmark measured what it was meant to: a node group's members that draw something (in view, visible, not see-through or shadow-only, within their visibility range; on screen and unclipped in 2D) or a game monitor must reach the count in 95% of samples, else `bench-subject-missing` (new code, before `bench-over-budget`; no `bench.csv` row), with `bench.subjects[]` and `subjectSampling`; `-Expect <group>=sweep` expects exactly each `-Sweep` run's value, so a game that ignores the swept flag fails.
