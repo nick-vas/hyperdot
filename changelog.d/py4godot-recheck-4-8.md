@@ -1,1 +1,0 @@
-Changed: the add-on status list records py4godot at 455eb18 (2026-12-11): it has moved to Godot 4.8 (its .gdextension now needs 4.8.0) but has no 4.8 release yet, and its README still calls it a demo, so `doctor` keeps calling it a prototype (#386)
