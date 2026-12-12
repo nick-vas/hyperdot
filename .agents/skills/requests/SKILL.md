@@ -63,8 +63,9 @@ as a new item.
   about 15 times the tokens of one and suit coding poorly (`${CLAUDE_PLUGIN_ROOT}/docs/research.md`). Commit what is
   done first (a worktree starts from the last commit), merge the branches one at a time and run the tests after each.
 - A batch of more than about eight items, or one that may outlive this session: put each item on the plan board first,
-  `pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 plan -Do add -Title "B3: centre the start prompt" -Column todo`,
-  and move each as it finishes (`plan -Do move -Id t12 -Column done`), so a later session picks the batch up where it
+  `pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 plan -Do add -Title "B3 (2026-12-12): centre the start prompt" -Column todo`,
+  and move each to `verify` when its proof is in (`plan -Do move -Id t12 -Column verify`; to `done` only on the
+  verifier's PASS or the owner's word, as `verify-before-done` says), so a later session picks the batch up where it
   stopped. A game without a plan (`no-plan`) keeps the list in the report instead.
 
 ## 4. Prove each item
@@ -72,7 +73,7 @@ as a new item.
 | Item | Proof |
 |---|---|
 | Visual change | `shot` before and after: `shot -Json -Quiet -Scene res://ui/Hud.tscn -Output screenshots/b3-before` before the edit, then `-Output screenshots/b3-after -Baseline screenshots/b3-before` (needs a display); look at both pictures, or let the `godot-verifier` subagent judge them so they stay out of the conversation |
-| Bug or rule | A test that fails before the fix and passes after (`test -Json -Quiet -Filter <name>`), then the full suite |
+| Bug or rule | A test that fails before the fix and passes after (`test -Json -Quiet -Runners gut -Filter <name>`, or the runner that holds the test: `-Filter` alone also reaches `flows`, finds no flow of that name and fails), then the full suite |
 | Feel or sound | The `game-juice` or `game-audio` checks for that event, and a `shot` or recording when the owner judges by eye or ear |
 | Question | The file and line the answer comes from |
 
@@ -87,7 +88,7 @@ each other. An item with no proof is not done, whatever the diff looks like.
 | B1 | remove the label above the player | change   | done             | shot screenshots/b1-after/main.png; test ok     |
 | B2 | the floor texture stretches       | bug      | done             | test_floor_uv failed before, passes; suite ok   |
 | B3 | fewer enemies but never stop      | rule     | waiting          | asked: every 3 s forever, or a cap of 5 alive?  |
-| B4 | which abilities trigger, and how? | question | answered         | dash and shield, on a perfect parry: abilities.gd:40-62 |
+| B4 | which abilities trigger, and how? | question | answered         | dash, shield on a parry: abilities.gd:40-62     |
 | B5 | redesign the HUD                  | design   | handed to /look  |                                                 |
 ```
 
@@ -96,8 +97,9 @@ Results are `done`, `waiting` (on the owner's answer), `blocked` (and why), `ans
 
 ## 6. Keep what is left
 
-Items still waiting or blocked when the session ends go on the plan board, `plan -Do add -Title "B3: <the owner's
-words>" -Column backlog`, with the question asked, so nothing from the batch is lost. The commit or pull request lists
+Items still waiting or blocked when the session ends go on the plan board, `plan -Do add -Title "B3 (<date>): <the owner's
+words>" -Column backlog`, with the question asked, so nothing from the batch is lost; a game without a plan (`no-plan`) keeps them in the report
+(never `plan -Do init` unasked). The commit or pull request lists
 the items it did, one line each with its number.
 
 ## Rationalizations
