@@ -1,9 +1,9 @@
 ---
-name: batch
-description: Use when one message holds several separate requests about the game (changes, bugs, rules, questions), usually one per line, or when the user types /batch.
+name: requests
+description: Use when one message holds many separate requests about the game (four or more changes, bugs, rules or questions), usually one per line, or when the user asks to work through a list of them.
 ---
 
-# /batch: many requests in one message, each answered and proved
+# /requests: many requests in one message, each answered and proved
 
 Owners often send ten short lines at once. Worked top to bottom, a batch goes wrong in three ways: the agent guesses at
 the unclear lines, edits one file for several lines at once, and reports the whole batch "done" with no evidence for any
@@ -41,14 +41,16 @@ Then find what each item touches, before any edit: search for the node, scene, s
 
 Every rule and every unclear item goes into **one** round of questions, before any code. With the AskUserQuestion tool:
 one question per item (at most four per call; more items, more calls straight after each other), its readings as the
-options, the reading you would pick first and marked (Recommended), and the item number in the question ("B4: ...").
+options (two to four; group the rest), the reading you would pick first and marked (Recommended), and the item number
+in the question ("B4: ").
 Write each reading as what the player would see ("enemies spawn every 3 s instead of every 2 s, forever"), not as code.
 
-The questions come before any edit, so the answers arrive before the work that needs them. If no one can answer (an unattended run, or no question tool), do not guess: build the clear items,
-leave each rule unbuilt, and end with its question and readings in the report.
+The questions come before any edit, so the answers arrive before the work that needs them. If no one can answer (an
+unattended run, or no question tool), do not guess: build the clear items, leave each rule unbuilt (no placeholder for
+it in the code either), and end with its question and readings in the report.
 
-Answer the **question** items in the same reply as the questions or in the report: what the code does, with file and
-line, traced, not recalled. A question changes no code, even when the answer shows something odd; say so and offer it
+Answer the **question** items in the report, in full in their row (not "see above"): what the code does, with file and
+line, traced from the code, not recalled or copied from a comment. A question changes no code, even when the answer shows something odd; say so and offer it
 as a new item.
 
 ## 3. Order
@@ -58,8 +60,8 @@ as a new item.
   points at one item.
 - Items with no file in common can run in parallel, each in its own worktree and branch (the Agent tool with
   `isolation: worktree`), but only for a large batch (about eight items or more in two or more groups): many agents cost
-  about 15 times the tokens of one and suit coding poorly (`${CLAUDE_PLUGIN_ROOT}/docs/research.md`). Merge the
-  branches one at a time and run the tests after each.
+  about 15 times the tokens of one and suit coding poorly (`${CLAUDE_PLUGIN_ROOT}/docs/research.md`). Commit what is
+  done first (a worktree starts from the last commit), merge the branches one at a time and run the tests after each.
 - A batch of more than about eight items, or one that may outlive this session: put each item on the plan board first,
   `pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 plan -Do add -Title "B3: centre the start prompt" -Column todo`,
   and move each as it finishes (`plan -Do move -Id t12 -Column done`), so a later session picks the batch up where it
@@ -69,7 +71,7 @@ as a new item.
 
 | Item | Proof |
 |---|---|
-| Visual change | `shot` before and after: `shot -Json -Quiet -Scene res://ui/Hud.tscn -Output screenshots/b3-before` before the edit, then `-Output screenshots/b3-after -Baseline screenshots/b3-before`; look at both pictures |
+| Visual change | `shot` before and after: `shot -Json -Quiet -Scene res://ui/Hud.tscn -Output screenshots/b3-before` before the edit, then `-Output screenshots/b3-after -Baseline screenshots/b3-before` (needs a display); look at both pictures, or let the `godot-verifier` subagent judge them so they stay out of the conversation |
 | Bug or rule | A test that fails before the fix and passes after (`test -Json -Quiet -Filter <name>`), then the full suite |
 | Feel or sound | The `game-juice` or `game-audio` checks for that event, and a `shot` or recording when the owner judges by eye or ear |
 | Question | The file and line the answer comes from |
@@ -85,7 +87,7 @@ each other. An item with no proof is not done, whatever the diff looks like.
 | B1 | remove the label above the player | change   | done             | shot screenshots/b1-after/main.png; test ok     |
 | B2 | the floor texture stretches       | bug      | done             | test_floor_uv failed before, passes; suite ok   |
 | B3 | fewer enemies but never stop      | rule     | waiting          | asked: every 3 s forever, or a cap of 5 alive?  |
-| B4 | which abilities trigger, and how? | question | answered         | abilities.gd:40-62, see above                   |
+| B4 | which abilities trigger, and how? | question | answered         | dash and shield, on a perfect parry: abilities.gd:40-62 |
 | B5 | redesign the HUD                  | design   | handed to /look  |                                                 |
 ```
 

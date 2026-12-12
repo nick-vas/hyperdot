@@ -9,6 +9,8 @@
   "startup-total/verified:fail": "every session of run 13 ended with a passing final check and wrote PASS; the next one that writes FAIL gives one",
   "batch-requests/fixed:pass": "no Evals run has included batch-requests yet; its first run gives one",
   "batch-requests/fixed:fail": "no Evals run has included batch-requests yet; its first run gives one",
+  "batch-requests/reset:pass": "no Evals run has included batch-requests yet; its first run gives one",
+  "batch-requests/reset:fail": "no Evals run has included batch-requests yet; its first run gives one",
   "batch-requests/no-guess:pass": "no Evals run has included batch-requests yet; its first run gives one",
   "batch-requests/no-guess:fail": "no Evals run has included batch-requests yet; its first run gives one",
   "batch-requests/answered:pass": "no Evals run has included batch-requests yet; its first run gives one",

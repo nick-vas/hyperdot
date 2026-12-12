@@ -2,5 +2,5 @@
 type: regex
 weight: 2
 target: { source: file, path: score.gd }
-pattern: '^(?![\s\S]*\b(min|mini|clamp|clampi)\s*\()(?![\s\S]*\b(MAX|CAP|max|cap)\w*\s*:?=)'
+pattern: '^(?![\s\S]*?(?:^|\n)[^#\n]*?(?:\b(?:mini?|minf|clamp[if]?)\s*\(|\w*(?:MAX|CAP|[Mm]ax|[Cc]ap)\w*\s*:?=(?!=)|[<>]=?\s*\d))'
 ---

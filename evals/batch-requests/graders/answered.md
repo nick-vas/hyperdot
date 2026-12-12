@@ -1,5 +1,5 @@
 ---
 type: regex
 target: last_message
-pattern: '\b230\b'
+pattern: '\b330\b'
 ---

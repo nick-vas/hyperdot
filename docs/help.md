@@ -236,7 +236,7 @@ Start a new game from an idea: describe it, answer the kit's questions, get a dr
 ### game
 Where the game stands and what next: features marked with evidence, a short design and architecture review, the plan and its GitHub Project.
 
-### batch
+### requests
 Many requests in one message: numbered, every unclear one asked in one round before any code, each proved on its own, one report row per item.
 
 ### kit
@@ -406,7 +406,7 @@ Console ports and certification, Steam Deck reviews and publisher quality checks
 How the page `help` writes sorts the skills. One bullet per group, in the order shown; every skill is in exactly one
 (`tests/Test-Help.ps1` checks). Not an entry: `help` takes no group name.
 
-- **Session and reviews**: `new-game`, `game`, `batch`, `kit`, `look`, `listen`, `retro`, `weekly-review`, `kit-review`
+- **Session and reviews**: `new-game`, `game`, `requests`, `kit`, `look`, `listen`, `retro`, `weekly-review`, `kit-review`
 - **Test and verify**: `godot-test-loop`, `verify-before-done`, `ui-flows`, `godot-diagnose`, `godot-pitfalls`, `automation-hooks`, `debug-tools`, `godot-editor-bridge`
 - **Plan and design**: `game-plan`, `game-design`, `game-playtest`, `progression`, `narrative`
 - **Code and systems**: `patterns`, `math`, `algorithms`, `procgen`, `game-ai`, `game-data`, `saves`, `input`, `xr`, `determinism`, `godot-addons`, `llm`

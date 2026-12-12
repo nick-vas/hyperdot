@@ -234,7 +234,6 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `anti-cheat` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `asset-pipeline` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `automation-hooks` | `Test-Help.ps1`, `Test-Skills.ps1` |
-| `batch` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `calendar` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `camera` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `console-cert` | `Test-Help.ps1`, `Test-Skills.ps1` |
@@ -275,6 +274,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `procgen` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `progression` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `release-readiness` | `Test-Help.ps1`, `Test-Skills.ps1` |
+| `requests` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `retro` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `saves` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `servers` | `Test-Help.ps1`, `Test-Skills.ps1` |
