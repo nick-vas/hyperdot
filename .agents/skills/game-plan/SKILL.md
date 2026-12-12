@@ -29,7 +29,8 @@ Timeboxes are defaults for ~10 hours a week; set `weeklyHours` and resize at the
 
 ## How an agent uses it
 
-1. Start every session with `plan -Json`. Work only on `nextActions` of `currentPhase`.
+1. Start every session with `plan -Json`. Work only on `nextActions` of `currentPhase`; in production, on the open
+   tasks of `currentMilestone` first (step 7).
 2. `check` is `manual` or automatic (`tests`: a test framework runner, `ci`, `preset`, `export-run`: every preset this
    machine can launch passed its newest `export -Run`, `file:<path>`: a file that is not empty, `runner:<name>`: that
    runner is set up, `placeholders`: none left, `verdict:<path>`: a line `Verdict: PROCEED`, `PIVOT` or `KILL`).
@@ -51,7 +52,8 @@ Timeboxes are defaults for ~10 hours a week; set `weeklyHours` and resize at the
    a task the user drags to Testing counts the same. `plan` warns past `verifyLimit`.
    A task that is a gate's evidence (the style critique for `slice.style`, a gamepad run for `slice.feel`) gets
    `-Gate <gate id>`: it joins that gate's phase, and the gate waits for it (`plan -Do done` gives `gate-tasks-open`
-   until it is done; `-Override` only on the user's word). Later work goes in its own phase with `-Phase <phase id>`.
+   until it is done; `-Override` only on the user's word). Later work goes in its own phase with `-Phase <phase id>`
+   (`plan -Do link -Id t7 -Phase post-launch` for a task that exists).
 6. The GitHub Project is optional and experimental (tested against a stand-in `gh`); plan.json stays the source of truth.
    `plan -Do sync -Board @me` makes a private project for the user (titled "<game> plan", linked to the game's repository, with
    a Column field: Backlog, Design, To Do, Doing, Testing, Done); `plan -Do sync` after that creates an item per new task, pulls back
@@ -62,7 +64,9 @@ Timeboxes are defaults for ~10 hours a week; set `weeklyHours` and resize at the
    number, a priority). At `slice.verdict` run `plan -Do size`: what one unit cost since the slice began, as a range
    against production's timebox. Show the user the must and the whole projection, and trim counts and priorities with
    them; repeat after each milestone. Then fill `docs/MILESTONES.md` (2 to 6 weeks apart, a `Test:` line each) and run
-   `plan -Do milestones` for their tasks.
+   `plan -Do milestones` for their tasks. In production `plan` warns, one step at a time, while this list is missing;
+   write it before other work. Tasks in `unplanned` (tied to no feature, gate or milestone) are not the plan: link them,
+   file them in a later phase, or remove them on the user's word; never work on one as it stands.
 8. `status -Json` is the whole picture in one call: GDD features with their tagged tests, the plan, latest runs, git
    activity. The user asks for `/game` to see it judged and written to `plan/STATUS.md`.
 
