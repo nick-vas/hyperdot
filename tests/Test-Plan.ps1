@@ -911,6 +911,45 @@ try {
     Remove-Item -LiteralPath $content -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# Production without a list of what must be made: a warning per missing step (the Content table, dated milestones,
+# their tasks), the milestone being built, and open tasks tied to no feature, gate or milestone (unplanned), in plan
+# and status.
+$prod = Join-Path ([IO.Path]::GetTempPath()) "plan-prod-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+try {
+    New-Item -ItemType Directory -Force (Join-Path $prod 'levels') | Out-Null
+    Set-Content -LiteralPath (Join-Path $prod 'project.godot') -Value "config_version=5`n`n[application]`n`nconfig/name=`"Prod`"`n"
+    pwsh -NoProfile -NonInteractive -File $ci plan -Do init -Project $prod *> $null
+    $kit = { param([string[]]$Arguments) pwsh -NoProfile -NonInteractive -File $ci plan @Arguments -Json -Project $prod 2>$null | ConvertFrom-Json }
+    $planPath = Join-Path $prod 'plan/plan.json'
+    $plan = Get-Content -LiteralPath $planPath -Raw | ConvertFrom-Json -Depth 20
+    foreach ($phase in $plan.phases[0..2]) { foreach ($g in $phase.gates) { $g | Add-Member -NotePropertyName check -NotePropertyValue 'manual' -Force; $g | Add-Member -NotePropertyName done -NotePropertyValue $true -Force } }
+    $plan | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $planPath
+    $gddHead = @('# Prod game', '', '## Features', '', '### F1 Jump', '', 'Priority: must', 'Fun: challenge', '', 'Done when:', '- the player jumps', '')
+    Set-Content -LiteralPath (Join-Path $prod 'docs/GDD.md') -Value ($gddHead + @('## Content', '', '| Kind (levels, enemies, items...) | How many the first release needs | Where | Priority | Built |', '|---|---|---|---|---|', '| | | | | |'))
+    $idea = & $kit @('-Do', 'add', '-Title', 'Grappling hook idea')
+    & $kit @('-Do', 'add', '-Title', 'F1 - coyote time', '-Feature', 'F1') | Out-Null
+    $now = & $kit @()
+    Assert-True ($now.currentPhase.id -eq 'production' -and @($now.warnings -match "Content table is empty").Count -eq 1) "production with an empty Content table is a warning: $(@($now.warnings) -join ' | ')"
+    Assert-True (@($now.unplanned).Count -eq 1 -and $now.unplanned[0] -eq $idea.task.id -and $null -eq $now.currentMilestone) "a task tied to no feature, gate or milestone is unplanned, a feature's task is not: $(@($now.unplanned) -join ', ')"
+    Set-Content -LiteralPath (Join-Path $prod 'docs/GDD.md') -Value ($gddHead + @('## Content', '', '| Kind (levels, enemies, items...) | How many the first release needs | Where | Priority | Built |', '|---|---|---|---|---|', '| levels | 4 | levels/*.tscn | | |'))
+    $now = & $kit @()
+    Assert-True (@($now.warnings -match 'Content table is empty').Count -eq 0 -and @($now.warnings -match 'MILESTONES.md has no dated milestone').Count -eq 1) "with content but only the template's milestones, the warning moves on to them: $(@($now.warnings) -join ' | ')"
+    $start = (Get-Date).Date.AddDays(14)
+    Set-Content -LiteralPath (Join-Path $prod 'docs/MILESTONES.md') -Value @('<!-- hyperdot milestones -->', '# Milestones', '',
+        "## M2 Chapter two - $($start.AddDays(21).ToString('yyyy-MM-dd'))", '- levels: 2', 'Test: y', '',
+        "## M1 Chapter one - $($start.ToString('yyyy-MM-dd'))", '- levels: 2', 'Test: x')
+    $now = & $kit @()
+    Assert-True (@($now.warnings -match 'no task for them: run plan -Do milestones').Count -eq 1) "dated milestones without tasks are a warning: $(@($now.warnings) -join ' | ')"
+    $made = & $kit @('-Do', 'milestones')
+    $now = & $kit @()
+    $m1 = @($made.addedTasks | Where-Object milestone -eq 'M1' | ForEach-Object id)
+    Assert-True (@($now.warnings -match 'Production has begun|no task for them').Count -eq 0 -and $now.currentMilestone.id -eq 'M1' -and (@($now.currentMilestone.openTasks) -join ',') -eq ($m1 -join ',') -and @($now.unplanned).Count -eq 1) "with milestone tasks there is no production warning and the earliest milestone with open tasks is current: $($now.currentMilestone | ConvertTo-Json -Depth 3 -Compress)"
+    & $kit @('-Do', 'move', '-Id', ($m1 -join ','), '-Column', 'done') | Out-Null
+    $stat = pwsh -NoProfile -NonInteractive -File $ci status -Json -Project $prod 2>$null | ConvertFrom-Json
+    Assert-True ($stat.plan.currentMilestone.id -eq 'M2' -and @($stat.plan.unplanned).Count -eq 1 -and @($stat.plan.tasks | Where-Object { $_.milestone -eq 'M2' -and $_.contentKind -eq 'levels' }).Count -eq 1) "status reports the milestone being built (M2 once M1 is done), the unplanned tasks and each task's milestone: $($stat.plan.currentMilestone.id), $(@($stat.plan.unplanned) -join ',')"
+} finally {
+    Remove-Item -LiteralPath $prod -Recurse -Force -ErrorAction SilentlyContinue
+}
 # -TimeoutSec: a git or gh that hangs costs the limit, not the run. A fake git and gh that sleep stand in for an editor holding git and a hung GitHub call
 # (a shell script, so not on Windows). status and a plain plan print what they gathered, with "partial" naming each step that was skipped and what it waited
 # for; plan -Do sync stops with command-timeout and names the call; -TimeoutSec on another command is refused.

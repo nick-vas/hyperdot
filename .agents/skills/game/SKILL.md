@@ -97,6 +97,22 @@ verifier's PASS, or the user's word), and a proven feature's tasks go to `done` 
 several at once as `-Id t3,t4,t5`, one call instead of three). `plan -Do move` refuses
 `doing` past the work-in-progress limit; finish or move something back instead. A task for a feature the user dropped goes with `plan -Do remove -Id t3`.
 
+### Production: what must be made
+
+From `plan.currentPhase.id` `production` on, the next work comes from a written list, not from ideas noted along the
+way. `status` warns, one step at a time, while the list is missing:
+
+1. **The GDD's Content table is empty:** draft it from the features, `inventory` and the files (each kind of content,
+   how many the first release needs, a `Where` glob such as `levels/*.tscn` or a `Built` number, a priority), then
+   confirm it row by row, at most four questions at a time (Keep, Change the count, Later as `could`, Drop).
+2. **No dated milestone:** `plan -Do size`, show the user the must and the whole projection, and trim counts and
+   priorities with them until the must fits; then fill `docs/MILESTONES.md` (its format is at its top) with them.
+3. **Milestones without tasks:** `plan -Do milestones` (run again, it adds only what is new).
+
+Open tasks tied to no feature, gate or milestone (`plan.unplanned`) are ideas, not the plan: list them in `STATUS.md`
+under "Unplanned" and ask about them four at a time: link to a feature (`plan -Do link -Id t7 -Feature F2`), keep for
+later (they stay listed), or drop (`plan -Do remove`, and a rejected line under Changes so no one proposes it again).
+
 ## 5. The GitHub Project
 
 The project is `projectBoard` in `plan -Json` (`<owner>/<number>`), shown as `plan.board` in `status`. `plan -Do sync` does
@@ -121,7 +137,9 @@ after a turn that changed the plan (`HYPERDOT_PROJECT_SYNC=off` stops it), so th
 ## 6. What next
 
 Run the `suggestedCommands` whose reason is a failed or missing run before judging (a stale `test` makes every mark below unreliable), and list the rest under "Checks due" in `STATUS.md`. End with one multiple-choice question: the three best next tasks, each with its reason in one line (must-haves first,
-then what unblocks the current phase's gates, then risks from `warnings` and the review), and "Something else". When the user picks
+then what unblocks the current phase's gates, then risks from `warnings` and the review), and "Something else". In
+production the order is: the list's missing step first (above), then the open tasks of `plan.currentMilestone`, then
+must features; a `could` feature waits until the current milestone is done, and an unplanned task is never offered. When the user picks
 one, move it to `doing` in the plan (the sync moves the item), and start it with `godot-test-loop`.
 
 ## Scope rules

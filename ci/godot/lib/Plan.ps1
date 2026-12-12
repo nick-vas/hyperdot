@@ -585,6 +585,29 @@ function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date)
             $warnings.Add("Milestone $($m.id) ($($m.name)) was due $($m.date) and $($open.Count) of its task(s) are open: $($open -join ', '). Cut 'could', then 'should' scope from it (the GDD's priorities), never testing, and re-size with plan -Do size.")
         }
     }
+    # The milestone being built: the earliest by date with open tasks. Production's next work comes from it first.
+    $currentMilestone = $null
+    foreach ($m in @($milestoneRead.Milestones | Sort-Object { $_.date })) {
+        $open = @($tasks | Where-Object { $_.PSObject.Properties['milestone'] -and $_.milestone -eq $m.id -and $_.column -ne 'done' } | ForEach-Object { "$($_.id)" })
+        if ($open.Count) { $currentMilestone = [ordered]@{ id = $m.id; name = $m.name; date = $m.date; openTasks = $open }; break }
+    }
+    # Open tasks tied to no feature, gate or milestone: ideas noted along the way, not the plan.
+    $unplanned = @($tasks | Where-Object {
+            $_.column -ne 'done' -and -not ($_.PSObject.Properties['feature'] -and $_.feature) -and -not ($_.PSObject.Properties['gate'] -and $_.gate) -and
+            -not ($_.PSObject.Properties['milestone'] -and $_.milestone) } | ForEach-Object { "$($_.id)" })
+    # Production without a written list of what the release needs: the next work would be whatever ideas were noted
+    # before. The Content table, then dated milestones, then their tasks.
+    if ($current -and "$($current.id)" -eq 'production') {
+        $contentRead = Read-GddContent $Info
+        $milestoneTasks = @($tasks | Where-Object { $_.PSObject.Properties['milestone'] -and $_.milestone })
+        if ($contentRead.Path -and -not @($contentRead.Rows).Count) {
+            $warnings.Add("Production has begun but the GDD's Content table is empty, so nothing says what the first release needs: write each kind of content with how many, a Where glob and a priority, size it with plan -Do size, then fill docs/MILESTONES.md and run plan -Do milestones.")
+        } elseif ($milestoneRead.Templated -and -not @($milestoneRead.Milestones).Count) {
+            $warnings.Add("Production has begun but docs/MILESTONES.md has no dated milestone: split the Content table into playable builds 2 to 6 weeks apart, then run plan -Do milestones.")
+        } elseif (@($milestoneRead.Milestones).Count -and -not $milestoneTasks.Count) {
+            $warnings.Add("docs/MILESTONES.md has $(@($milestoneRead.Milestones).Count) milestone(s) but the plan has no task for them: run plan -Do milestones.")
+        }
+    }
     # A task linked to a gate the plan no longer has holds nothing.
     $gateIds = @($allPhases | ForEach-Object { @($_.gates) } | ForEach-Object { "$($_.id)" })
     foreach ($key in $linked.Keys) {
@@ -605,7 +628,7 @@ function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date)
     if ($Plan.PSObject.Properties['release'] -and $null -ne $Plan.release) { $release = Get-ReleaseTimeline $Plan.release $Today }
     foreach ($warning in $release.warnings) { $warnings.Add($warning) }
     return [ordered]@{ phases = $phases; current = $current; warnings = @($warnings); board = $board; wipLimit = $Plan.wipLimit; verifyLimit = $verifyLimit
-        release = $release.timeline; releaseNotes = $release.notes }
+        release = $release.timeline; releaseNotes = $release.notes; currentMilestone = $currentMilestone; unplanned = $unplanned }
 }
 
 # plan/PLAN.md: the human-readable view, regenerated from plan.json (never edit it by hand).
@@ -1209,6 +1232,8 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
     Set-JsonField board $state.board
     Set-JsonField tasks @(@($plan.tasks) | Where-Object { $_ } | ForEach-Object { Get-PlanTaskJson $_ })
     Set-JsonField projectBoard (Get-PlanProjectBoard $plan)
+    Set-JsonField currentMilestone $state.currentMilestone
+    Set-JsonField unplanned @($state.unplanned)
     Set-JsonField release $state.release
     Set-JsonField warnings $state.warnings
     Set-JsonField partial (Get-PartialResult)

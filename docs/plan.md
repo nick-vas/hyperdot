@@ -140,6 +140,12 @@ pwsh ci/godot/hyperdot.ps1 plan -Do milestones    # a task per line of docs/MILE
 - **`production.content`** (`"contentCounts": true` in the template) stays manual, but must content short of its count
   holds it open, with the counts in its detail. Counts never pass it; the milestone tasks are the evidence.
 - Tasks record `addedAt`, and `doneAt` while in `done`, so later reports can measure from tasks too.
+- **Once production begins**, `plan` and `status` warn while the list of what the release needs is missing, one step at
+  a time: an empty Content table, then a docs/MILESTONES.md in the template's format with no dated milestone, then
+  milestones without tasks (`plan -Do milestones`). Without that list the next work is whatever ideas were noted
+  before. `currentMilestone` is the earliest milestone with open tasks, where production's next work comes from, and
+  `unplanned` lists the open tasks tied to no feature, gate or milestone: ideas to link, keep for later or drop, which
+  `/game` lists but never offers as the next task.
 - Jam plans have no Content table and none of this.
 
 ### Tasks, gates and phases (#367)
