@@ -407,17 +407,14 @@ function Invoke-Status($Info) {
         if ($problems.Count -eq 0) {
             try {
                 $state = Get-PlanState $planDoc $Info
-                $tasks = @($planDoc.tasks | ForEach-Object {
-                    [ordered]@{ id = $_.id; title = $_.title; column = $_.column; phase = $_.phase
-                        gate = ($_.PSObject.Properties['gate'] ? $_.gate : $null)
-                        feature = ($_.PSObject.Properties['feature'] ? $_.feature : $null); itemId = ($_.PSObject.Properties['itemId'] ? $_.itemId : $null)
-                        boardColumn = ($_.PSObject.Properties['boardColumn'] ? $_.boardColumn : $null) } })
+                $tasks = @($planDoc.tasks | Where-Object { $_ } | ForEach-Object { Get-PlanTaskJson $_ })
                 $plan = [ordered]@{
                     path = $planPath
                     board = (Get-PlanProjectBoard $planDoc)
                     currentPhase = ($state.current ? [ordered]@{ id = $state.current.id; name = $state.current.name; goal = $state.current.goal } : $null)
                     openGates = @($state.current ? @($state.current.gates | Where-Object { -not $_.done } | ForEach-Object { [ordered]@{ id = $_.id; text = $_.text; auto = $_.auto; openTasks = @($_.openTasks) } }) : @())
                     wipLimit = $state.wipLimit; columns = $state.board; tasks = $tasks
+                    currentMilestone = $state.currentMilestone; unplanned = @($state.unplanned)
                 }
                 foreach ($w in $state.warnings) { $warnings.Add($w) }
             } catch { $problems = @($_.Exception.Message) }
@@ -526,7 +523,8 @@ function Invoke-Status($Info) {
     # The GDD's Content table, built against planned where the kit can count (#370); plan -Do size projects the rest.
     $contentRead = if ($gdd) { Read-GddContent $Info } else { $null }
     Set-JsonField content $(if ($contentRead) { @($contentRead.Rows) } else { @() })
-    if ($contentRead) { foreach ($problem in $contentRead.Problems) { $warnings.Add($problem) } }
+    # In production the plan's warnings may already hold them.
+    if ($contentRead) { foreach ($problem in $contentRead.Problems) { if (-not $warnings.Contains($problem)) { $warnings.Add($problem) } } }
     Set-JsonField plan $plan
     Set-JsonField decisions $decisions
     $look = Get-LookSetup $Info
@@ -565,6 +563,8 @@ function Invoke-Status($Info) {
         } else { Write-Console 'GDD: none (run /game to draft one from the code)' }
         if ($plan) { Write-Console "Plan: $($plan.currentPhase ? $plan.currentPhase.name : 'complete'); board $(($plan.columns.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ' | ')" }
         else { Write-Console "Plan: none ($(Format-KitCommand 'plan -Do init'))" }
+        if ($plan -and $plan.currentMilestone) { Write-Console "  Milestone: $($plan.currentMilestone.id) $($plan.currentMilestone.name) ($($plan.currentMilestone.date)), open: $($plan.currentMilestone.openTasks -join ', ')" }
+        if ($plan -and $plan.unplanned.Count) { Write-Console "  Unplanned: $($plan.unplanned.Count) open task(s) tied to no feature, gate or milestone ($($plan.unplanned -join ', '))" }
         if ($lastTest) { Write-Console "Last test run: $(Format-RunTime $lastTest.time) $(if ($lastTest.ok) { 'passed' } else { "failed ($($lastTest.code))" })" }
         if ($flaky.tests) { Write-Console "Flaky in the last $($flaky.days) days: $(($flaky.tests | Select-Object -First 3 | ForEach-Object { "$($_.name) x$($_.count)" }) -join ', ')" }
         foreach ($e in $recurring | Where-Object { $_.count -ge 2 } | Select-Object -First 3) {

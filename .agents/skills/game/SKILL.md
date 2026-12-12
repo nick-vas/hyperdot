@@ -97,6 +97,36 @@ verifier's PASS, or the user's word), and a proven feature's tasks go to `done` 
 several at once as `-Id t3,t4,t5`, one call instead of three). `plan -Do move` refuses
 `doing` past the work-in-progress limit; finish or move something back instead. A task for a feature the user dropped goes with `plan -Do remove -Id t3`.
 
+### Production: what must be made
+
+In production (`plan.currentPhase.id` `production`), the next work comes from a written list, not from ideas noted along
+the way. `status` warns, one step at a time, while the list is missing. The missing step is the first option in step 6;
+when the user picks it, do it as below, then run `plan -Json` and offer the step its warnings name next, if any:
+
+1. **The GDD's Content table is empty** (rows it cannot read are named instead; fix those): draft it from the features, `inventory` and the files (each kind of content,
+   how many the first release needs, a `Where` glob such as `levels/*.tscn` or a `Built` number, a priority), then
+   confirm it row by row, at most four questions at a time (Keep, Change the count, Later as `could`, Drop).
+2. **No dated milestone** (or no `docs/MILESTONES.md`: copy `${CLAUDE_PLUGIN_ROOT}/ci/godot/templates/MILESTONES.md`):
+   `plan -Do size`, show the user the must and the whole projection, and trim counts and priorities with them until
+   the must fits (when `sizing` has no projection, its `notes` say why: agree the counts with the user and date the
+   milestones within production's timebox); then fill `docs/MILESTONES.md` (its format is at its top) with them.
+3. **Milestone lines without a task:** `plan -Do milestones` (run again, it adds only what is new).
+
+A game that keeps its own milestones format (no `<!-- hyperdot milestones -->` first line) is asked for the Content
+table only; its milestones stay the user's to keep in step.
+
+List the open tasks tied to no feature, gate or milestone (`plan.unplanned`) in `STATUS.md` under "Unplanned". Two kinds:
+
+- **Work the owner asked for** (`B3 (date): ...` from `requests`) **or another skill filed** (first-session flows
+  `S2 ...`, performance budgets, marketing beats) is planned work: link it when a feature or gate fits
+  (`plan -Do link -Id t7 -Feature F2`, or `-Gate production.regression` for a bug), and offer it as it stands otherwise.
+- **The rest are ideas** noted along the way, not the plan: ask about them four at a time: link to a feature, keep for
+  later (`plan -Do link -Id t7 -Phase post-launch`: a task filed in a later phase is not unplanned), or drop
+  (`plan -Do remove`, and a rejected line under Changes so no one proposes it again).
+
+A task kept from a finished phase also gets `-Phase production` when it is linked, or `plan` keeps warning that the
+finished phase has open tasks.
+
 ## 5. The GitHub Project
 
 The project is `projectBoard` in `plan -Json` (`<owner>/<number>`), shown as `plan.board` in `status`. `plan -Do sync` does
@@ -121,8 +151,13 @@ after a turn that changed the plan (`HYPERDOT_PROJECT_SYNC=off` stops it), so th
 ## 6. What next
 
 Run the `suggestedCommands` whose reason is a failed or missing run before judging (a stale `test` makes every mark below unreliable), and list the rest under "Checks due" in `STATUS.md`. End with one multiple-choice question: the three best next tasks, each with its reason in one line (must-haves first,
-then what unblocks the current phase's gates, then risks from `warnings` and the review), and "Something else". When the user picks
-one, move it to `doing` in the plan (the sync moves the item), and start it with `godot-test-loop`.
+then what unblocks the current phase's gates, then risks from `warnings` and the review), and "Something else". In
+production the first option is the list's missing step (above), or once the list exists the next open task of
+`plan.currentMilestone`; at most two options come from the milestone, so one is always a gate other than
+`production.content` or a risk. In production a `could` feature waits until the current milestone is done, and an idea
+from `plan.unplanned` is offered only once it is linked. A request the user makes in this session comes before all of
+it. When the user picks a task, move it to `doing` in the plan (the sync moves the item), and start it with
+`godot-test-loop`; the list's step is done as the Production section says, not moved.
 
 ## Scope rules
 

@@ -234,7 +234,7 @@ Needs no project and no Godot. In Claude Code, /kit and /kit <name> print the sa
 Start a new game from an idea: describe it, answer the kit's questions, get a draft GDD and style guide.
 
 ### game
-Where the game stands and what next: features marked with evidence, a short design and architecture review, the plan and its GitHub Project.
+Where the game stands and what next: features marked with evidence, a short design and architecture review, the plan and its GitHub Project; in production, the current milestone first.
 
 ### requests
 Many requests in one message: numbered, every unclear one asked in one round before any code, each proved on its own, one report row per item.

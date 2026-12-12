@@ -626,6 +626,9 @@ help does not know, or a name given to another command, fails with `invalid-argu
 verdict found or what is missing (no file, no verdict line, or the line of a placeholder); else `null`; `tasks` and
 `openTasks`: the ids of the tasks linked to the gate and of those not in `done`, which hold the gate open), `phases[]` (`id`, `name`, `complete`, `gatesDone`, `gatesTotal`), `board`
 (tasks per column), `tasks[]` (`id`, `title`, `column`, `phase`, `gate` (the gate the task is evidence for, or `null`; #367), `milestone` (`M<n>` for a task `plan -Do milestones` made), `contentKind` (the kind of content of that milestone line), `addedAt`, `doneAt` (when it reached `done`; `null` elsewhere), `feature`, `itemId`, `boardColumn`), `projectBoard` (`<owner>/<number>` or `null`),
+`currentMilestone` (the milestone being built: the earliest by date in docs/MILESTONES.md with open tasks, as `id`,
+`name`, `date`, `openTasks[]`; `null` when none has), `unplanned[]` (the ids of open tasks tied to no feature, gate or
+milestone, and not filed in a phase after the current one),
 `release` (`null` until plan.json's `release.date` is set: `date`, `daysLeft`, `businessDaysLeft`, `dateLocked`,
 `deadlines` with `steamFee`, `comingSoon`, `buildReview`, `dateLock`, `firstDiscount` (30 days after release: the first day a discount other than the launch discount can start), and `storePageReview` and `demoReview` when
 `release.comingSoon` and `release.nextFest` are set; all yyyy-MM-dd), `warnings[]` (release timeline warnings included;
@@ -661,7 +664,7 @@ in `.gitignore`).
 - `features[]`: `id` (F1...), `title`, `priority`, `fun[]` (the valid kinds of fun on its `Fun:` line; empty for `Fun: none`), `doneWhen[]`, `taggedTests[]` (`file`, `line` of each `GDD:F<n>` tag in
   tests, flows, code and `playthrough.json`; stubs do not count), `tasks[]` (`id`, `column`), `testedAndPassing` (tagged tests exist and the latest full test run passed: every runner of the project, no `-Filter`).
 - `content[]`: the GDD's Content table as `plan -Do size` gives `kinds[]` (#370).
-- `plan`: `path`, `board`, `currentPhase`, `openGates[]` (`id`, `text`, `auto`, `openTasks`: the linked tasks that hold it, #367), `wipLimit`, `columns`, `tasks[]` as for `plan` (with `gate`); `null` without a plan, or with one `plan` would refuse as `invalid-plan` (a warning says why).
+- `plan`: `path`, `board`, `currentPhase`, `openGates[]` (`id`, `text`, `auto`, `openTasks`: the linked tasks that hold it, #367), `wipLimit`, `columns`, `tasks[]` as for `plan`, `currentMilestone` and `unplanned[]` as for `plan`; `null` without a plan, or with one `plan` would refuse as `invalid-plan` (a warning says why).
 - `partial`: `null`, or, when `-TimeoutSec` (default 120) ran out before everything was read, `{ reason: "timeout", timeoutSec, skipped[], note }`: `skipped[]` holds `step` (`git activity`, `git repository`, `feature tags`, `project inventory`, `project files`, ...) and `waitingOn` (the git subcommand, the folder it was reading, or the time limit) of each step that was cut short or skipped; its fields in the result are `null` or empty. The same field is on `plan`'s result.
 - `decisions[]`: `number`, `title`, `status` (Proposed, Accepted, ...), `feature`, `path` of each file in `docs/decisions/`.
 - `runs`: the latest history entry per command (`test`, `build`, ...), as in `.godot/hyperdot-history.jsonl`.

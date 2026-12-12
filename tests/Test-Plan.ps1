@@ -9,7 +9,8 @@
 # -Plugin it writes docs/kit-notes.md once. concept.risks wants a non-empty docs/RISKS.md, the optional concept.budget
 # does not hold its phase back, beta.placeholders reads assets.json and the Placeholders table of docs/TECH-DEBT.md, and
 # `plan -Do reopen` opens a manual gate again. `plan -Do init -Profile jam` writes the jam plan, sized in days. `status`
-# lists the GDD's first-session steps with the flows and stubs tagged GDD:S<n>. No Godot needed.
+# lists the GDD's first-session steps with the flows and stubs tagged GDD:S<n>. In production, a warning per missing
+# step of the list of what must be made, `currentMilestone`, `unplanned` and `plan -Do link -Phase`. No Godot needed.
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -795,6 +796,8 @@ try {
     $now = & $kit @()
     Assert-True ($now.currentPhase.id -eq 'prototype' -and $waiting.Count -eq 2 -and @($now.warnings -match "2 tasks are in 'verify' but the limit is 1").Count -eq 1) "more tasks in verify than verifyLimit is a warning: $(@($now.warnings) -join ' | ')"
     Assert-True (@($now.warnings -match "is complete but 1 of its task\(s\) are still open: $([regex]::Escape($leftover.task.id))").Count -eq 1) 'an open task of a completed phase is a warning'
+    $brought = & $kit @('-Do', 'link', '-Id', $leftover.task.id, '-Phase', 'prototype')
+    Assert-True ($brought.ok -and @($brought.warnings -match 'is complete but').Count -eq 0 -and @($now.warnings -match 'plan -Do link -Id <task> -Phase prototype').Count -eq 1) "the warning names plan -Do link -Phase, and bringing the task into the current phase clears it: $(@($brought.warnings) -join ' | ')"
     # The prototype has begun: a task linked now to a gate of the finished concept, or one moved back out of done, does not
     # send the plan back a phase; it is a warning.
     $late = & $kit @('-Do', 'add', '-Title', 'Late pitch fix', '-Gate', 'concept.pitch')
@@ -909,6 +912,96 @@ try {
     Assert-True ($held.Count -eq 1 -and $held[0].detail -match 'Must content not all built yet: 2 of 4 levels') "production.content waits for the must content: $(if ($held.Count) { $held[0].detail })"
 } finally {
     Remove-Item -LiteralPath $content -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# Production without a list of what must be made: a warning per missing step (the Content table, the milestones file,
+# dated milestones, milestone lines without a task, naming them), none before production, no GDD, unreadable rows named
+# once, a game's own milestones format asked for the Content table only; the milestone being built, and open tasks tied
+# to no feature, gate or milestone (unplanned) unless filed in a later phase (plan -Do link -Phase), in plan and status.
+$prod = Join-Path ([IO.Path]::GetTempPath()) "plan-prod-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+try {
+    New-Item -ItemType Directory -Force (Join-Path $prod 'levels') | Out-Null
+    Set-Content -LiteralPath (Join-Path $prod 'project.godot') -Value "config_version=5`n`n[application]`n`nconfig/name=`"Prod`"`n"
+    pwsh -NoProfile -NonInteractive -File $ci plan -Do init -Project $prod *> $null
+    $kit = { param([string[]]$Arguments) pwsh -NoProfile -NonInteractive -File $ci plan @Arguments -Json -Project $prod 2>$null | ConvertFrom-Json }
+    $planPath = Join-Path $prod 'plan/plan.json'
+    $milestonesPath = Join-Path $prod 'docs/MILESTONES.md'
+    $gddHead = @('# Prod game', '', '## Features', '', '### F1 Jump', '', 'Priority: must', 'Fun: challenge', '', 'Done when:', '- the player jumps', '',
+        '## Content', '', '| Kind (levels, enemies, items...) | How many the first release needs | Where | Priority | Built |', '|---|---|---|---|---|')
+    $writeGdd = { param([string]$Row) Set-Content -LiteralPath (Join-Path $prod 'docs/GDD.md') -Value ($gddHead + @($Row)) }
+    & $writeGdd '| | | | | |'
+    $now = & $kit @()
+    Assert-True ($now.currentPhase.id -eq 'concept' -and @($now.warnings -match 'Production has begun|without a task').Count -eq 0) "before production an empty Content table is no warning: $(@($now.warnings) -join ' | ')"
+    $plan = Get-Content -LiteralPath $planPath -Raw | ConvertFrom-Json -Depth 20
+    foreach ($phase in $plan.phases[0..2]) { foreach ($g in $phase.gates) { $g | Add-Member -NotePropertyName check -NotePropertyValue 'manual' -Force; $g | Add-Member -NotePropertyName done -NotePropertyValue $true -Force } }
+    $plan | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $planPath
+    $idea = & $kit @('-Do', 'add', '-Title', 'Grappling hook idea')
+    & $kit @('-Do', 'add', '-Title', 'F1 - coyote time', '-Feature', 'F1') | Out-Null
+    & $kit @('-Do', 'add', '-Title', 'Balance run', '-Gate', 'production.balance') | Out-Null
+    $old = & $kit @('-Do', 'add', '-Title', 'Old idea, done')
+    & $kit @('-Do', 'move', '-Id', $old.task.id, '-Column', 'done') | Out-Null
+    $now = & $kit @()
+    Assert-True ($now.currentPhase.id -eq 'production' -and @($now.warnings -match "Content table is empty").Count -eq 1 -and @($now.warnings -match 'Content table is empty.*run plan -Do milestones').Count -eq 1) "production with an empty Content table is a warning: $(@($now.warnings) -join ' | ')"
+    Assert-True (@($now.unplanned).Count -eq 1 -and $now.unplanned[0] -eq $idea.task.id -and $null -eq $now.currentMilestone) "only an open task tied to no feature, gate or milestone is unplanned (not a feature's, a gate's or a done one): $(@($now.unplanned) -join ', ')"
+    $kept = & $kit @('-Do', 'link', '-Id', $idea.task.id, '-Phase', 'post-launch')
+    $now = & $kit @()
+    $back = & $kit @('-Do', 'link', '-Id', $idea.task.id, '-Phase', 'production')
+    $noPhase = & $kit @('-Do', 'link', '-Id', $idea.task.id, '-Phase', 'nowhere')
+    $clash = & $kit @('-Do', 'link', '-Id', $idea.task.id, '-Gate', 'production.balance', '-Phase', 'concept')
+    Assert-True ($kept.ok -and $kept.task.phase -eq 'post-launch' -and @($now.unplanned).Count -eq 0 -and $back.ok -and @($back.unplanned).Count -eq 1) "plan -Do link -Phase files a task in a later phase, which is then not unplanned: $(@($now.unplanned) -join ',') / $(@($back.unplanned) -join ',')"
+    Assert-True ($noPhase.error.code -eq 'invalid-arguments' -and $clash.error.code -eq 'invalid-arguments') "link -Phase refuses an unknown phase and one the gate is not in: $($noPhase.error.code) $($clash.error.code)"
+    # The phase is stored as the plan spells it; a gate's task keeps the gate's phase unless unlinked in the same call.
+    $cased = & $kit @('-Do', 'add', '-Title', 'Cased', '-Phase', 'Post-Launch')
+    $balance = @((& $kit @()).tasks | Where-Object { $_.gate -eq 'production.balance' })[0].id
+    $gated = & $kit @('-Do', 'link', '-Id', $balance, '-Phase', 'post-launch')
+    $freed = & $kit @('-Do', 'link', '-Id', $balance, '-Gate', 'none', '-Phase', 'post-launch')
+    Assert-True ($cased.task.phase -eq 'post-launch' -and $cased.task.id -notin @($cased.unplanned) -and $gated.error.code -eq 'invalid-arguments' -and $gated.error.message -match 'evidence for gate production.balance' -and $freed.ok -and $freed.task.phase -eq 'post-launch' -and -not $freed.task.gate) "-Phase stores the plan's id, and a gate's task moves only once unlinked: $($cased.task.phase) / $($gated.error.message) / $($freed.task.phase)"
+    foreach ($gone in $cased.task.id, $balance) { & $kit @('-Do', 'remove', '-Id', $gone) | Out-Null }
+    & $writeGdd '| levels | 4-6 | levels/*.tscn | | |'
+    $now = & $kit @()
+    $stat = pwsh -NoProfile -NonInteractive -File $ci status -Json -Project $prod 2>$null | ConvertFrom-Json
+    Assert-True (@($now.warnings -match 'Content table is empty|MILESTONES').Count -eq 0 -and @($now.warnings -match "'4-6' is not a number of levels").Count -eq 1 -and @($stat.warnings -match "'4-6' is not a number of levels").Count -eq 1) "Content rows that cannot be read are named in plan and once in status, not called empty: $(@($now.warnings) -join ' | ')"
+    & $writeGdd '| levels | 4 | levels/*.tscn | | |'
+    $now = & $kit @()
+    Assert-True (@($now.warnings -match 'Content table is empty').Count -eq 0 -and @($now.warnings -match 'MILESTONES.md has no dated milestone').Count -eq 1) "with content but only the template's milestones, the warning moves on to them: $(@($now.warnings) -join ' | ')"
+    Remove-Item -LiteralPath $milestonesPath
+    $now = & $kit @()
+    Assert-True (@($now.warnings -match 'there is no docs/MILESTONES.md').Count -eq 1) "no milestones file is a warning: $(@($now.warnings) -join ' | ')"
+    $start = (Get-Date).Date.AddDays(14)
+    $sections = @("## M2 Chapter two - $($start.AddDays(21).ToString('yyyy-MM-dd'))", '- levels: 2', 'Test: y', '',
+        "## M1 Chapter one - $($start.ToString('yyyy-MM-dd'))", '- levels: 2', 'Test: x')
+    Set-Content -LiteralPath $milestonesPath -Value (@('<!-- hyperdot milestones -->', '# Milestones', '') + $sections)
+    $now = & $kit @()
+    Assert-True (@($now.warnings -match 'Milestone line\(s\) without a task: M2 \(levels\); M1 \(levels\)').Count -eq 1) "dated milestones without tasks are a warning naming them: $(@($now.warnings) -join ' | ')"
+    $made = & $kit @('-Do', 'milestones')
+    $now = & $kit @()
+    $m1 = @($made.addedTasks | Where-Object milestone -eq 'M1' | ForEach-Object id)
+    $moveMilestone = & $kit @('-Do', 'link', '-Id', $m1[0], '-Phase', 'post-launch')
+    Assert-True ($moveMilestone.error.code -eq 'invalid-arguments' -and $moveMilestone.error.message -match 'follows docs/MILESTONES.md') "a milestone's task is not moved with -Phase: $($moveMilestone.error.message)"
+    Assert-True (@($now.warnings -match 'Production has begun|without a task').Count -eq 0 -and $now.currentMilestone.id -eq 'M1' -and (@($now.currentMilestone.openTasks) -join ',') -eq ($m1 -join ',') -and @($now.unplanned).Count -eq 1) "with milestone tasks there is no production warning and the earliest milestone with open tasks is current: $($now.currentMilestone | ConvertTo-Json -Depth 3 -Compress)"
+    & $kit @('-Do', 'move', '-Id', ($m1 -join ','), '-Column', 'done') | Out-Null
+    $stat = pwsh -NoProfile -NonInteractive -File $ci status -Json -Project $prod 2>$null | ConvertFrom-Json
+    Assert-True ($stat.plan.currentMilestone.id -eq 'M2' -and @($stat.plan.unplanned).Count -eq 1 -and @($stat.plan.tasks | Where-Object { $_.milestone -eq 'M2' -and $_.contentKind -eq 'levels' }).Count -eq 1) "status reports the milestone being built (M2 once M1 is done), the unplanned tasks and each task's milestone: $($stat.plan.currentMilestone.id), $(@($stat.plan.unplanned) -join ',')"
+    # A milestone added after the first plan -Do milestones is named; once its task is removed by hand, it is not.
+    Set-Content -LiteralPath $milestonesPath -Value (@('<!-- hyperdot milestones -->', '# Milestones', '') + $sections + @('',
+            "## M3 Chapter three - $($start.AddDays(42).ToString('yyyy-MM-dd'))", '- bosses: 1', 'Test: z'))
+    $now = & $kit @()
+    Assert-True (@($now.warnings -match 'without a task: M3 \(bosses\)\.').Count -eq 1) "a milestone added later is named: $(@($now.warnings) -join ' | ')"
+    $m3 = @((& $kit @('-Do', 'milestones')).addedTasks)
+    & $kit @('-Do', 'remove', '-Id', $m3[0].id) | Out-Null
+    $now = & $kit @()
+    Assert-True ($m3.Count -eq 1 -and @($now.warnings -match 'without a task').Count -eq 0) "a milestone line whose task was removed by hand is not asked for again: $(@($now.warnings) -join ' | ')"
+    # A game's own milestones format: asked for the Content table only, never told to run plan -Do milestones.
+    Set-Content -LiteralPath $milestonesPath -Value @('# Our milestones', 'Alpha in March.')
+    & $writeGdd '| | | | | |'
+    $now = & $kit @()
+    $empty = @($now.warnings -match 'Content table is empty')
+    Assert-True ($empty.Count -eq 1 -and $empty[0] -notmatch 'plan -Do milestones' -and @($now.warnings -cmatch 'MILESTONES\.md|without a task').Count -eq 0) "a game's own milestones format is asked for the Content table only: $(@($now.warnings) -join ' | ')"
+    Remove-Item -LiteralPath (Join-Path $prod 'docs/GDD.md')
+    $now = & $kit @()
+    Assert-True (@($now.warnings -match 'there is no docs/GDD.md').Count -eq 1 -and @($now.warnings -match 'Content table is empty').Count -eq 0) "production without a GDD asks for the GDD first: $(@($now.warnings) -join ' | ')"
+} finally {
+    Remove-Item -LiteralPath $prod -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 # -TimeoutSec: a git or gh that hangs costs the limit, not the run. A fake git and gh that sleep stand in for an editor holding git and a hung GitHub call
