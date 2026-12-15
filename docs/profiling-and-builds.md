@@ -79,6 +79,39 @@ Why the counters are empty (source): Godot hosts .NET as a component (`hostfxr_i
 type, so the skill keeps it under `#if DEBUG`. Without any tool, `GC.GetTotalAllocatedBytes(true)`,
 `GC.CollectionCount(n)` and `GC.GetTotalPauseDuration()` as custom monitors work in release too.
 
+### Allocations per frame (tested)
+
+`bench` reads two monitors a C# game registers after every measured frame (issue 392): `hyperdot/allocated_bytes`
+(`GC.GetTotalAllocatedBytes(true)`, every thread) and `hyperdot/allocated_bytes_main`
+(`GC.GetAllocatedBytesForCurrentThread()`). The collection count is no substitute: on .NET 10 the first gen-0 collection
+came after 129.6 MB at 10 KB a frame (221 s at 60 fps), so a game that allocates every frame can pass a whole run with a
+`game/gc_gen0` delta of 0 (as `tests/Test-BenchAllocations.ps1` shows).
+
+What a read costs, plain .NET 10 Release, per call (.NET 8 in brackets):
+
+| Other threads | `GetTotalAllocatedBytes(true)` | `GetTotalAllocatedBytes(false)` | `GetAllocatedBytesForCurrentThread()` |
+|---|---|---|---|
+| 0 | 0.62 µs (0.85) | 0.004 µs | 0.004 µs |
+| 8 | 3.1 µs (4.5) | 0.003 µs | 0.003 µs |
+| 64 | 201 µs (111) | 0.003 µs | 0.024 µs |
+
+The precise read pauses the runtime, so `bench` leaves the read out of the next frame's time when frames are not paced
+(no cap, V-Sync off, or headless). The imprecise total is no substitute: it saw 5 of 1000 frames that each allocated a
+small string, against 1000 of 1000 for the precise one. Reading the monitors allocates nothing: an idle scene reports 0 B.
+
+On Godot 4.8 mono, headless, `tests/bench-alloc-fixture-cs` gave (about 290 to 580 frames a run):
+
+| Run | Result |
+|---|---|
+| Idle scene, also the C# example's `Main.tscn` | 0 frames allocating, in every run |
+| A 16-character string a frame (`--alloc`) | every frame, 56 B each, the main thread the same |
+| A thread allocating 256 B a millisecond (`--alloc-worker`) | every frame, about 1.7 KB each; the main thread 0 |
+| `--alloc`, in 1 run of 17 | one frame of 6,248 B, 56 B of it on the main thread |
+
+The last row is the runtime's own threads (its background compiler, most likely): a limit of 0 counts them too.
+`worstFrames[].mainBytes` says whether a frame's bytes were the game's main thread. The idle scene never showed it: the
+gate at 0 held in each idle run, with a warm-up of 1 s or more.
+
 ### GC and JIT settings (tested)
 
 Where settings are read:

@@ -60,6 +60,7 @@ Branch on `error.code`; `message` can change.
 | `bench-over-budget` | `bench`: the 99th-percentile frame time is above `-BudgetMs` | `bench` |
 | `bench-over-draw-calls` | `bench -MaxDrawCalls <n>`: the scene averaged more than n draw calls a frame (when `-BudgetMs` is also crossed, that code wins; the message names both) | `bench.drawCalls` |
 | `bench-over-load-time` | `bench -MaxLoadMs <n>`: the scene took more than n ms from `load()` to its first frame drawn (after `bench-over-budget` and `bench-over-draw-calls`) | `bench.loadMs`, `bench.loadBreakdownMs` |
+| `bench-over-allocations` | `bench -MaxAllocBytesPerFrame <n>`: a measured frame allocated more than n managed bytes, counted on every thread (0: any byte at all). The message gives how many frames allocated and the worst three, with the main thread's share, and points to the architecture runner's `per-frame-alloc` rule (after `bench-over-load-time`) | `bench.allocations` |
 | `bench-failed` | `bench` could not load the scene, Godot exited non-zero, no result was printed, or no frame was measured | `error.message` |
 | `bench-sweep-failed` | `bench -Sweep`: the run for one or more values (or rounds of `-Rounds`) could not be measured or did not meet `-Expect` (its own code: `bench-failed`, `engine-errors`, `gpu-validation-errors`, `bench-subject-missing`...); every value still ran, and a value over a limit is not a failure | `sweep.rows[]` (`ok`, `code`, `message`, `rounds[]`) |
 | `bench-subject-missing` | `bench -Expect <subject>=<count>[@<percent>]`: the run did not measure its subject: fewer than `count` members of the group were drawn (or the monitor read less; with `=sweep`, other than exactly the value) in more than the allowed share of samples, the group had no member, or the game never registered the monitor. Such a run adds no `bench.csv` row. Checked after the engine error check and before `bench-over-budget`, whose numbers are about a scene without the subject | `bench.subjects[]` |
@@ -328,7 +329,16 @@ cell, aligned to the origin, in metres or pixels, `-HotspotCell`, default 10 in 
 when `camera` is `none`), `drawCalls` (`avg`, `max`), `primitives` (`avg`, `max`: triangles, lines and points drawn per
 frame), `gpuMs` (`avg`, `max`: GPU time per frame; 0 when nothing is drawn), `textureMemoryMB` and `videoMemoryMB` (at the end), `objects` and `staticMemoryMB` (`start`, `end`), `customMonitors`
 (each custom monitor the game registered: `start`, `end`, `delta`), `display` (`headless` means CPU timings only), `renderer`,
-`driver`, `vsync`, `maxFps`, `resolution`, `label`, `budgetMs`, `maxDrawCalls` and `maxLoadMs` (0 when not set). `loadMs` is
+`driver`, `vsync`, `maxFps`, `resolution`, `label`, `budgetMs`, `maxDrawCalls` and `maxLoadMs` (0 when not set), and
+`maxAllocBytesPerFrame` (-1 when not set). `allocations` is `null` unless the game registers the Performance monitor
+`hyperdot/allocated_bytes` (C#: `GC.GetTotalAllocatedBytes(true)`, every thread; the performance skill's autoload also
+registers `hyperdot/allocated_bytes_main`, `GC.GetAllocatedBytesForCurrentThread()` on the main thread). Both are read after
+every measured frame, and the read is left out of the next frame's time as the subject counts are. It holds `bytesPerFrame`
+(`avg`, `p99`, `max`), `framesAllocating` (frames that allocated any byte), `totalBytes`, `firstAllocatingSeconds` (when
+into the measured run the first one did; `null` when none did), `mainBytesPerFrame`, `mainFramesAllocating` and
+`mainTotalBytes` (the same on the main thread; `null` without the second monitor), and `worstFrames[]` (up to 10, most
+bytes first: `t` in seconds into the run, `bytes`, `mainBytes`). A gen-0 collection count says little here: a game that
+allocates a little every frame can finish a run without one collection, then pay for them later as a hitch. `loadMs` is
 the time from `load()` of the scene to its first frame drawn, and `loadBreakdownMs` splits it into `resource` (reading the
 scene and what it loads), `instantiate` and `firstFrame` (adding it to the tree, which runs `_ready`, and drawing that
 frame); the files were imported by the build step, so this is a load from `.godot/imported`, not from an exported `.pck`.
@@ -357,13 +367,16 @@ counted about 10 times a second during the measured run), `costMs` (`avg`, `max`
 `costExcluded` (`true` when that time is left out of the next frame's time: when no frame cap is set and V-Sync is off,
 mailbox or cannot be set, as on Xvfb, or the run is headless; under V-Sync or a cap the wait for the next frame absorbs
 it, unless a count pushes a frame past it, which `costMs` shows). The same object is written to
-`bench-results/bench.json`, and a row is appended to `bench-results/bench.csv` (not when a subject was not met).
+`bench-results/bench.json`, and a row is appended to `bench-results/bench.csv` (not when a subject was not met); its
+`allocMaxBytes`, `allocFrames` and `allocMainMaxBytes` columns are empty without the monitors, and an older file is
+rewritten once with them added.
 
 **sweep** (`bench -Sweep <name>=<v1,v2,...>`, in place of `bench`): `name`, `values[]`, `rounds` (`-Rounds`, 1 by default), `budgetMs`, `maxDrawCalls`,
-`maxLoadMs`, and `rows[]`, one per value in the order given, each run with `--<name>=<value>` after `-GameArgs`: `value`,
+`maxLoadMs`, `maxAllocBytesPerFrame`, and `rows[]`, one per value in the order given, each run with `--<name>=<value>` after `-GameArgs`: `value`,
 `label` (`-Label` and `<name>=<value>`, as in `bench.csv`), `ok` (the run was measured), `withinLimits` (and under
-`-BudgetMs`, `-MaxDrawCalls` and `-MaxLoadMs`), `code` and `message` (the run's own stop, e.g. `bench-over-budget`; `null`
-when it passed), `p50Ms`, `p99Ms`, `maxMs`, `fpsAvg`, `low1`, `drawCallsAvg`, `loadMs` (`null` for a run with no result) and
+`-BudgetMs`, `-MaxDrawCalls`, `-MaxLoadMs` and `-MaxAllocBytesPerFrame`), `code` and `message` (the run's own stop, e.g. `bench-over-budget`; `null`
+when it passed), `p50Ms`, `p99Ms`, `maxMs`, `fpsAvg`, `low1`, `drawCallsAvg`, `loadMs`, `allocMaxBytes` (`allocations.bytesPerFrame.max`; `null` for a run with no result or no
+monitor) and
 `result` (the run's `bench.<name>-<value>.json`, beside its `.log`). `withinLimits[]` lists the values that passed every
 limit, and `lastWithinLimits` is the last value, in order, before the first that did not (`null` when the first did not).
 A value over a limit does not fail the sweep; a run that could not be measured does (`bench-sweep-failed`), and so does
@@ -387,7 +400,7 @@ part in the order run: `part` (`textsize`, `layout`, `shot`, `bench`), `ok`, `co
 for a runner with failing cases, else the code the part stopped with, such as `bench-over-budget`, `shot-text` or
 `no-display`) and `message`. The runner parts add `total`, `failed`, `failures[]` (`name`, `message`: the runner's
 JUnit cases, such as `textsize.1280x800` and `layout.steam_deck res://ui/menu.tscn Quit`) and `warnings[]` (`rule`,
-`file`, `message`); `shot` adds `folder`, `bench` `p99Ms` and `fpsAvg`. `framePacing` holds `maxFps` (the project's `application/run/max_fps`, 0 for none), `displays` (the Deck's displays and their default rates: OLED 90, LCD 60) and `warnings[]`: one message per display the cap is below and does not divide, where frames alternate between two rates (never a failure). The parts' own fields sit beside it as their
+`file`, `message`); `shot` adds `folder`, `bench` `p99Ms`, `fpsAvg` and `allocMaxBytes` (`null` without the monitor). `framePacing` holds `maxFps` (the project's `application/run/max_fps`, 0 for none), `displays` (the Deck's displays and their default rates: OLED 90, LCD 60) and `warnings[]`: one message per display the cap is below and does not divide, where frames alternate between two rates (never a failure). The parts' own fields sit beside it as their
 commands write them: `shots[]` and `palette` from `shot`, `bench` from `bench`, `engineErrors[]` and, with
 `-GpuValidation`, `gpuValidation` from the last part that set them.
 

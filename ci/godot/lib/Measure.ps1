@@ -32,10 +32,12 @@ function Get-WindowArgs([string]$Resolution, [switch]$Uncapped, [int]$MaxFps) {
 function Invoke-Bench {
     param($Info, [string]$Scene, [double]$Seconds, [double]$Warmup, [string]$Resolution, [switch]$Uncapped, [int]$MaxFps,
         [switch]$Headless, [double]$BudgetMs, [string]$Label, [string]$ResultsDir, [string[]]$GameArgs, [double]$HotspotCell,
-        [double]$MaxDrawCalls, [double]$MaxLoadMs, [switch]$GpuValidation, [string]$RunName = '', [object[]]$Expect = @())
+        [double]$MaxDrawCalls, [double]$MaxLoadMs, [switch]$GpuValidation, [string]$RunName = '', [object[]]$Expect = @(),
+        [double]$MaxAllocBytesPerFrame = -1)
     if ($HotspotCell -lt 0) { Stop-GodotCi "-HotspotCell must be a size above 0 (or 0 for the default), not $HotspotCell" 'invalid-arguments' }
     if ($MaxDrawCalls -lt 0) { Stop-GodotCi "-MaxDrawCalls must be 0 (no limit) or more, not $MaxDrawCalls" 'invalid-arguments' }
     if ($MaxLoadMs -lt 0) { Stop-GodotCi "-MaxLoadMs must be 0 (no limit) or more, not $MaxLoadMs" 'invalid-arguments' }
+    Assert-MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
     if (-not $Headless) { Assert-Display 'bench' }
     $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/bench.gd')).Path -replace '\\', '/'
     $engine = @('--path', $Info.ProjectDir) + (Get-WindowArgs $Resolution -Uncapped:$Uncapped -MaxFps $MaxFps) + @(Get-GpuValidationArgs -On:$GpuValidation)
@@ -64,6 +66,7 @@ function Invoke-Bench {
     $result['budgetMs'] = $BudgetMs
     $result['maxDrawCalls'] = $MaxDrawCalls
     $result['maxLoadMs'] = $MaxLoadMs
+    $result['maxAllocBytesPerFrame'] = $MaxAllocBytesPerFrame
     $subjects = @(Complete-BenchSubjects @($result['subjects']) @($Expect))
     $result['subjects'] = $subjects
     $short = @($subjects | Where-Object { -not $_.ok })
@@ -88,6 +91,12 @@ function Invoke-Bench {
         }
     }
     foreach ($monitor in $result.customMonitors.GetEnumerator()) { Write-CiLog "  $($monitor.Key): +$($monitor.Value.delta)" }
+    $allocations = $result['allocations']
+    if ($allocations) {
+        $main = if ($null -ne $allocations.mainBytesPerFrame) { "; main thread: $($allocations.mainFramesAllocating) frame(s), at most $($allocations.mainBytesPerFrame.max) B" } else { '' }
+        Write-CiLog ("Allocated: {0} of {1} frame(s), at most {2} B a frame (p99 {3}, avg {4}), {5} B in all{6}" -f
+            $allocations.framesAllocating, $result.frames, $allocations.bytesPerFrame.max, $allocations.bytesPerFrame.p99, $allocations.bytesPerFrame.avg, $allocations.totalBytes, $main)
+    }
     foreach ($subject in $subjects) { Write-CiLog "Subject $(Format-BenchSubject $subject)" }
     # After the numbers are saved and reported: GPU validation errors, then errors the game printed while measured, still
     # fail the run.
@@ -99,13 +108,37 @@ function Invoke-Bench {
         Stop-GodotCi ("The benchmark did not measure what -Expect says it should: $(@($short | ForEach-Object { Format-BenchSubject $_ }) -join '; '). " +
             'The numbers are about a scene without it: check that the scene sets it up, that its nodes are in the group, and that the camera sees them') 'bench-subject-missing'
     }
+    # A limit on allocations with nothing counting them would pass by measuring nothing.
+    if ($MaxAllocBytesPerFrame -ge 0 -and -not $allocations) {
+        Stop-GodotCi ('-MaxAllocBytesPerFrame needs the game to register the monitor hyperdot/allocated_bytes (C#: ' +
+            'Performance.AddCustomMonitor("hyperdot/allocated_bytes", Callable.From(() => GC.GetTotalAllocatedBytes(true))) in an ' +
+            "autoload's _Ready; the performance skill, C#: zero garbage in the frame loop), and it is not registered") 'bench-subject-missing'
+    }
     # Every limit that was crossed is named; the code is the first of them, in this order.
     $over = @(
         if ($BudgetMs -gt 0 -and $result.frameMs.p99 -gt $BudgetMs) { @{ code = 'bench-over-budget'; text = "p99 frame time $($result.frameMs.p99) ms is over the budget of $BudgetMs ms" } }
         if ($MaxDrawCalls -gt 0 -and $result.drawCalls.avg -gt $MaxDrawCalls) { @{ code = 'bench-over-draw-calls'; text = "$($result.drawCalls.avg) draw calls a frame on average is over -MaxDrawCalls $MaxDrawCalls" } }
         if ($MaxLoadMs -gt 0 -and $result.loadMs -gt $MaxLoadMs) { @{ code = 'bench-over-load-time'; text = "the scene took $($result.loadMs) ms to load, over -MaxLoadMs $MaxLoadMs" } }
+        if ($MaxAllocBytesPerFrame -ge 0 -and $allocations.bytesPerFrame.max -gt $MaxAllocBytesPerFrame) { @{ code = 'bench-over-allocations'; text = Format-BenchAllocations $allocations $result.frames $MaxAllocBytesPerFrame } }
     )
     if ($over.Count -gt 0) { Stop-GodotCi (@($over | ForEach-Object { $_.text }) -join '; ') $over[0].code }
+}
+
+# -MaxAllocBytesPerFrame: -1 is off (the default), 0 allows no allocation at all (unlike -MaxDrawCalls and -MaxLoadMs, where
+# 0 is no limit), more allows that many bytes in any one frame.
+function Assert-MaxAllocBytesPerFrame([double]$Limit) {
+    if ($Limit -lt 0 -and $Limit -ne -1) { Stop-GodotCi "-MaxAllocBytesPerFrame must be -1 (off), 0 (no allocation at all) or more, not $Limit" 'invalid-arguments' }
+}
+
+# bench-over-allocations in words: how many frames went over, the worst of them (with the main thread's share) and where
+# to look.
+function Format-BenchAllocations($Allocations, [int]$Frames, [double]$Limit) {
+    $worst = @($Allocations.worstFrames | Select-Object -First 3 | ForEach-Object {
+            "$($_.bytes) B at $($_.t) s$(if ($null -ne $_.mainBytes) { " ($($_.mainBytes) B on the main thread)" })" })
+    $allowed = if ($Limit -eq 0) { 'none is allowed' } else { "-MaxAllocBytesPerFrame is $Limit" }
+    return ("$($Allocations.framesAllocating) of $Frames frame(s) allocated, at most $($Allocations.bytesPerFrame.max) B in one ($allowed): " +
+        "$($worst -join ', '). The architecture runner's per-frame-alloc rule names allocations in _Process; a 0 limit may need a longer -Warmup " +
+        'for first-use allocations')
 }
 
 # bench -Sweep <name>=<v1,v2,...>: the parameter and its values, or a stop (invalid-arguments). -Sweep a=1,2 arrives as
@@ -206,8 +239,9 @@ function Format-BenchSubject($Subject) {
 function Invoke-BenchSweep {
     param($Info, $Sweep, [string]$Scene, [double]$Seconds, [double]$Warmup, [string]$Resolution, [switch]$Uncapped, [int]$MaxFps,
         [switch]$Headless, [double]$BudgetMs, [string]$Label, [string]$ResultsDir, [string[]]$GameArgs, [double]$HotspotCell,
-        [double]$MaxDrawCalls, [double]$MaxLoadMs, [switch]$GpuValidation, [object[]]$Expect = @(), [int]$Rounds = 1)
-    $limitCodes = 'bench-over-budget', 'bench-over-draw-calls', 'bench-over-load-time'
+        [double]$MaxDrawCalls, [double]$MaxLoadMs, [switch]$GpuValidation, [object[]]$Expect = @(), [int]$Rounds = 1,
+        [double]$MaxAllocBytesPerFrame = -1)
+    $limitCodes = 'bench-over-budget', 'bench-over-draw-calls', 'bench-over-load-time', 'bench-over-allocations'
     $values = @($Sweep.Values)
     $runs = @{}
     foreach ($value in $values) { $runs[$value] = [System.Collections.Generic.List[object]]::new() }
@@ -217,7 +251,7 @@ function Invoke-BenchSweep {
             $runName = ConvertTo-SafeName "$($Sweep.Name)-$value$(if ($Rounds -gt 1) { "-r$round" })"
             $runLabel = (@($Label, "$($Sweep.Name)=$value", $(if ($Rounds -gt 1) { "round $round" })) | Where-Object { $_ }) -join ' '
             $run = [ordered]@{ round = $round; ok = $true; withinLimits = $true; code = $null; message = $null
-                p50Ms = $null; p99Ms = $null; maxMs = $null; fpsAvg = $null; low1 = $null; drawCallsAvg = $null; loadMs = $null
+                p50Ms = $null; p99Ms = $null; maxMs = $null; fpsAvg = $null; low1 = $null; drawCallsAvg = $null; loadMs = $null; allocMaxBytes = $null
                 result = (Join-Path $ResultsDir "bench.$runName.json") }
             Write-CiLog "Sweep $($Sweep.Name)=${value}$(if ($Rounds -gt 1) { ", round $round of $Rounds" })"
             # An earlier sweep in this folder left a file of this name: a run that fails must not report its numbers.
@@ -227,7 +261,7 @@ function Invoke-BenchSweep {
                 Invoke-Bench -Info $Info -Scene $Scene -Seconds $Seconds -Warmup $Warmup -Resolution $Resolution -Uncapped:$Uncapped -MaxFps $MaxFps `
                     -Headless:$Headless -BudgetMs $BudgetMs -Label $runLabel -GameArgs (@($GameArgs) + @("--$($Sweep.Name)=$value")) -HotspotCell $HotspotCell `
                     -ResultsDir $ResultsDir -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -GpuValidation:$GpuValidation -RunName $runName `
-                    -Expect @(Resolve-BenchExpect $Expect $value)
+                    -Expect @(Resolve-BenchExpect $Expect $value) -MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
             } catch {
                 $run.code = if ($_.Exception.Data.Contains('HyperdotCode')) { $_.Exception.Data['HyperdotCode'] } else { 'unexpected-error' }
                 $run.message = $_.Exception.Message
@@ -237,6 +271,7 @@ function Invoke-BenchSweep {
                 $r = Get-Content -LiteralPath $run.result -Raw | ConvertFrom-Json
                 $run.p50Ms = $r.frameMs.p50; $run.p99Ms = $r.frameMs.p99; $run.maxMs = $r.frameMs.max; $run.fpsAvg = $r.fps.avg
                 $run.low1 = $r.fps.low1; $run.drawCallsAvg = $r.drawCalls.avg; $run.loadMs = $r.loadMs
+                $run.allocMaxBytes = if ($r.allocations) { $r.allocations.bytesPerFrame.max } else { $null }
             } else { $run.result = $null }
             # An over-limit run that then also printed engine errors is a failed run.
             if (-not $run.ok) { $run.withinLimits = $false }
@@ -254,7 +289,7 @@ function Invoke-BenchSweep {
         $row = [ordered]@{ value = $value; label = (@($Label, "$($Sweep.Name)=$value") | Where-Object { $_ }) -join ' '
             ok = @($done | Where-Object { -not $_.ok }).Count -eq 0; withinLimits = @($done | Where-Object { -not $_.withinLimits }).Count -eq 0
             code = $(if ($first) { $first.code } else { $null }); message = $(if ($first) { $first.message } else { $null }) }
-        foreach ($key in 'p50Ms', 'p99Ms', 'maxMs', 'fpsAvg', 'low1', 'drawCallsAvg', 'loadMs') {
+        foreach ($key in 'p50Ms', 'p99Ms', 'maxMs', 'fpsAvg', 'low1', 'drawCallsAvg', 'loadMs', 'allocMaxBytes') {
             $numbers = @($measured | ForEach-Object { $_[$key] } | Where-Object { $null -ne $_ })
             $row[$key] = if ($numbers.Count -gt 0) { [math]::Round((Get-Median $numbers), 3) } else { $null }
         }
@@ -292,7 +327,7 @@ function Invoke-BenchSweep {
     $lastWithin = $null
     foreach ($row in $rows) { if ($row.ok -and $row.withinLimits) { $lastWithin = $row.value } else { break } }
     Set-JsonField sweep ([ordered]@{ name = $Sweep.Name; values = $values; rounds = $Rounds; budgetMs = $BudgetMs; maxDrawCalls = $MaxDrawCalls; maxLoadMs = $MaxLoadMs
-        rows = $rows.ToArray(); withinLimits = $within; lastWithinLimits = $lastWithin })
+        maxAllocBytesPerFrame = $MaxAllocBytesPerFrame; rows = $rows.ToArray(); withinLimits = $within; lastWithinLimits = $lastWithin })
     $width = [math]::Max(5, (@($values | ForEach-Object Length) | Measure-Object -Maximum).Maximum)
     $noiseHeader = if ($Rounds -gt 1) { '  {0,-13}  {1}' -f 'p99 range', 'vs first' } else { '' }
     Write-CiLog ("{0}  {1,8}  {2,8}  {3,8}  {4,10}  {5}{6}" -f $Sweep.Name.PadRight($width), 'p99 ms', 'p50 ms', 'avg fps', 'draw calls', 'result', $noiseHeader)
@@ -312,7 +347,7 @@ function Invoke-BenchSweep {
     $failed = @(foreach ($row in $rows) { foreach ($run in $row.rounds) { if (-not $run.ok) {
                     "$($Sweep.Name)=$($row.value)$(if ($Rounds -gt 1) { " round $($run.round)" }) failed ($($run.code)): $($run.message)" } } })
     if ($failed.Count -gt 0) { Stop-GodotCi "bench -Sweep: $($failed -join '; ') (see sweep.rows)" 'bench-sweep-failed' }
-    $limits = if ($BudgetMs -gt 0 -or $MaxDrawCalls -gt 0 -or $MaxLoadMs -gt 0) { "; within the limits up to $($Sweep.Name)=$(if ($null -ne $lastWithin) { $lastWithin } else { 'none' })" } else { '' }
+    $limits = if ($BudgetMs -gt 0 -or $MaxDrawCalls -gt 0 -or $MaxLoadMs -gt 0 -or $MaxAllocBytesPerFrame -ge 0) { "; within the limits up to $($Sweep.Name)=$(if ($null -ne $lastWithin) { $lastWithin } else { 'none' })" } else { '' }
     $roundsText = if ($Rounds -gt 1) { " in $Rounds rounds, every other one in reverse order" } else { '' }
     Write-CiLog "Swept $($Sweep.Name) over $($rows.Count) value(s)$roundsText$limits"
 }
@@ -413,7 +448,28 @@ function Add-BenchCsvRow([string]$Path, $Result) {
         over20ms = $Result.over20ms; over33ms = $Result.over33ms; hitches = $Result.hitchCount
         drawCallsAvg = $Result.drawCalls.avg; customMonitorDeltas = $monitors
     }
+    $allocations = $Result['allocations']
+    $row['allocMaxBytes'] = if ($allocations) { $allocations.bytesPerFrame.max } else { $null }
+    $row['allocFrames'] = if ($allocations) { $allocations.framesAllocating } else { $null }
+    $row['allocMainMaxBytes'] = if ($allocations -and $null -ne $allocations.mainBytesPerFrame) { $allocations.mainBytesPerFrame.max } else { $null }
     $exists = Test-Path -LiteralPath $Path
+    if ($exists) {
+        # Export-Csv -Append drops the columns an older file's header lacks without a word: write the file again with
+        # every column first, the old rows empty in the new ones.
+        # The header from the first line, so a file whose rows were cleared is upgraded too.
+        $first = @(Get-Content -LiteralPath $Path -TotalCount 1)
+        $header = if ($first.Count -gt 0 -and $first[0]) { @((@($first[0], $first[0]) | ConvertFrom-Csv)[0].PSObject.Properties.Name) } else { @() }
+        $missing = @($row.Keys | Where-Object { $_ -notin $header })
+        if ($header.Count -gt 0 -and $missing.Count -gt 0) {
+            $old = @(Import-Csv -LiteralPath $Path)
+            $columns = @($header) + $missing
+            if ($old.Count -gt 0) {
+                Export-InvariantCsv @(foreach ($line in $old) { $line | Select-Object -Property $columns }) $Path
+            } else {
+                Set-Content -LiteralPath $Path -Value (($columns | ForEach-Object { '"' + ($_ -replace '"', '""') + '"' }) -join ',') -Encoding utf8
+            }
+        }
+    }
     Export-InvariantCsv @([pscustomobject]$row) $Path -Append:$exists
 }
 
