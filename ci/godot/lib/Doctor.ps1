@@ -595,7 +595,7 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
             if ($item.Excluded) { Add-Check OK "$name leaves the kit in $($item.Relative)/ out of the build" }
             else {
                 Add-Check FAIL "$name compiles the kit's C# in $($item.Relative)/ (its tools, tests and examples): Godot skips the folder for its .gdignore, MSBuild does not, so the build fails or the kit's code ships in the game" `
-                    "Add <ItemGroup><Compile Remove=`"$($item.Relative)/**`" /></ItemGroup> to $name (or run: $(Format-KitCommand 'init'))"
+                    "Add <ItemGroup><Compile Remove=`"$([System.Security.SecurityElement]::Escape((ConvertTo-MSBuildItemPath $item.Relative)))/**`" /></ItemGroup> to $name (or run: $(Format-KitCommand 'init'))"
             }
         }
         foreach ($csproj in $csprojs) {

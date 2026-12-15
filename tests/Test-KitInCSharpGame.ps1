@@ -135,6 +135,28 @@ try {
     & pwsh -NoProfile -NonInteractive -File $kitScript init -Project $q *> $null
     Assert-True ((Get-Content -LiteralPath (Join-Path $q 'Game.csproj') -Raw) -eq $quoted) 'a second init adds no second line for an escaped folder'
     if (-not $NoDotnet) { Assert-True (@(Get-CompileItems $q | Where-Object { $_ -like 'tools/*' }).Count -eq 0) 'MSBuild applies the escaped Compile Remove' }
+    # A name with a run of dashes: the comment init writes may hold no '--', or the csproj no longer loads.
+    $d = New-Game 'dashes' 'tools/hyper---dot'
+    & pwsh -NoProfile -NonInteractive -File $kitScript init -Project $d *> $null
+    $dashed = Get-Content -LiteralPath (Join-Path $d 'Game.csproj') -Raw
+    $loads = $true; try { [void][xml]$dashed } catch { $loads = $false }
+    Assert-True ($loads -and $dashed.Contains('<Compile Remove="tools/hyper---dot/**" />')) 'init keeps a csproj valid XML for a kit folder with a run of dashes'
+    if (-not $NoDotnet) { Assert-True (@(Get-CompileItems $d | Where-Object { $_ -like 'tools/*' }).Count -eq 0) 'MSBuild loads that csproj and leaves the kit out' }
+    # doctor's fix line is escaped the way init writes it (a ; would split the item in two).
+    $semi = New-Game 'semicolon' 'tools/a;b'
+    $fix = @((Get-DoctorChecks $semi) | Where-Object { $_.status -eq 'FAIL' -and $_.message -match "compiles the kit's C#" } | ForEach-Object fix)
+    Assert-True ($fix.Count -eq 1 -and $fix[0].Contains('<Compile Remove="tools/a%3Bb/**" />')) "doctor's fix line escapes the kit folder for MSBuild: $fix"
+    # **/name/** removes a folder of that name at any depth.
+    $anyDepth = New-Game 'anydepth' 'tools/hyperdot' ($csproj.Replace('</Project>', "  <ItemGroup>`n    <Compile Remove=`"**/hyperdot/**`" />`n  </ItemGroup>`n</Project>"))
+    Assert-True ([bool]((Get-DoctorChecks $anyDepth) | Where-Object { $_.status -eq 'OK' -and $_.message -match 'leaves the kit in tools/hyperdot/' })) 'a Compile Remove of **/hyperdot/** counts'
+    if (-not $NoDotnet) { Assert-True (@(Get-CompileItems $anyDepth | Where-Object { $_ -like 'tools/*' }).Count -eq 0) 'MSBuild applies **/hyperdot/**, as doctor assumes' }
+    # EnableDefaultCompileItems=false: nothing is globbed, but only where it is not under a Condition.
+    $noGlob = $csproj.Replace('</PropertyGroup>', "  <EnableDefaultCompileItems>false</EnableDefaultCompileItems>`n  </PropertyGroup>").Replace('</Project>', "  <ItemGroup>`n    <Compile Include=`"Main.cs`" />`n  </ItemGroup>`n</Project>")
+    $off = New-Game 'noglob' 'tools/hyperdot' $noGlob
+    Assert-True (-not ((Get-DoctorChecks $off) | Where-Object { $_.status -eq 'FAIL' -and $_.message -match "the kit's C#" })) 'EnableDefaultCompileItems=false needs no Compile Remove'
+    $onlyRelease = $csproj.Replace('</Project>', "  <PropertyGroup Condition=`"'`$(Configuration)' == 'ExportRelease'`">`n    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>`n  </PropertyGroup>`n</Project>")
+    $some = New-Game 'noglob-release' 'tools/hyperdot' $onlyRelease
+    Assert-True ([bool]((Get-DoctorChecks $some) | Where-Object { $_.status -eq 'FAIL' -and $_.message -match "the kit's C#" })) 'EnableDefaultCompileItems=false under a Condition does not count'
     # A copy of ci/godot alone (docs/usage.md): its tools' .cs files would compile too.
     $c = Join-Path $work 'cionly'
     New-Item -ItemType Directory -Force $c | Out-Null

@@ -241,11 +241,12 @@ function Add-KitCompileExclusion($Info) {
         $name = Split-Path $item.Csproj -Leaf
         if ($item.Excluded) { Write-InitStep skipped "$name already leaves the kit in $($item.Relative)/ out of the build"; continue }
         $content = Get-Content -LiteralPath $item.Csproj -Raw
-        if ($content -notmatch '</Project>\s*$') { Write-InitStep skipped "$name does not end with </Project>: add <Compile Remove=`"$($item.Relative)/**`" /> to it by hand"; continue }
+        if ($content -notmatch '</Project>\s*$') { Write-InitStep skipped "$name does not end with </Project>: add <Compile Remove=`"$([System.Security.SecurityElement]::Escape((ConvertTo-MSBuildItemPath $item.Relative)))/**`" /> to it by hand"; continue }
         # MSBuild's special characters in an item path are escaped as %XX, and the attribute is escaped for XML.
-        $pattern = ($item.Relative -replace '%', '%25' -replace ';', '%3B' -replace '\$', '%24' -replace '@', '%40' -replace "'", '%27') + '/**'
+        $pattern = (ConvertTo-MSBuildItemPath $item.Relative) + '/**'
+        # An XML comment may hold no '--': every run of dashes in the folder's name becomes one.
         $block = @"
-  <!-- Hyperdot: the kit in $($item.Relative -replace '--', '- -') is tools, not game code. Godot skips it (.gdignore); MSBuild needs telling. -->
+  <!-- Hyperdot: the kit in $($item.Relative -replace '-{2,}', '-') is tools, not game code. Godot skips it (.gdignore); MSBuild needs telling. -->
   <ItemGroup>
     <Compile Remove="$([System.Security.SecurityElement]::Escape($pattern))" />
   </ItemGroup>

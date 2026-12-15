@@ -214,7 +214,13 @@ function Find-KitFolders([string]$Root) {
     }
 }
 
-# The folders a csproj removes from Compile as a whole (folder/**, folder/**/*, folder/**/*.cs), as full paths, from the csproj and
+# A folder path as an MSBuild item spec: its special characters escaped as %XX (MSBuild would split at ; and expand $ and @).
+function ConvertTo-MSBuildItemPath([string]$Path) {
+    return ($Path -replace '%', '%25' -replace ';', '%3B' -replace '\$', '%24' -replace '@', '%40' -replace "'", '%27')
+}
+
+# The folders a csproj removes from Compile as a whole (folder/**, folder/**/*, folder/**/*.cs, and **/name/** for a folder of that
+# name at any depth), as { Folder (a full path, or the name for any depth), AnyDepth }, from the csproj and
 # the Directory.Build.targets MSBuild imports for it (the nearest at or above its folder). Not Directory.Build.props: MSBuild imports
 # it before the SDK adds **/*.cs, so a Remove there removes nothing (checked with Godot.NET.Sdk 4.8.0). Only unconditional removes
 # count: one under a Condition (init's test exclusion, which applies to release exports only) leaves the files in other builds.
@@ -242,11 +248,15 @@ function Get-CompileRemovedFolders([string]$Csproj) {
                 foreach ($pattern in ($item.GetAttribute('Remove') -split ';')) {
                     $pattern = [regex]::Replace($pattern, '%([0-9A-Fa-f]{2})', { param($m) [string][char][System.Convert]::ToInt32($m.Groups[1].Value, 16) })
                     $pattern = $pattern.Trim().Replace('\', '/').Replace('$(MSBuildProjectDirectory)', $projectDir).Replace('$(MSBuildThisFileDirectory)', "$fileDir/")
-                    $whole = [regex]::Match($pattern, '^(?<f>.*?)/?\*\*(/\*(\.cs)?)?$')
+                    $whole = [regex]::Match($pattern, '^(?<any>\*\*/)?(?<f>.*?)/?\*\*(/\*(\.cs)?)?$')
                     if (-not $pattern -or $pattern.Contains('$(') -or -not $whole.Success -or $whole.Groups['f'].Value -match '[*?]') { continue }
                     $folder = $whole.Groups['f'].Value
+                    if ($whole.Groups['any'].Success) {
+                        if ($folder -and -not [System.IO.Path]::IsPathRooted($folder)) { [pscustomobject]@{ Folder = $folder.Trim('/'); AnyDepth = $true } }
+                        continue
+                    }
                     if (-not [System.IO.Path]::IsPathRooted($folder)) { $folder = Join-Path $projectDir $folder }
-                    [System.IO.Path]::GetFullPath($folder).TrimEnd('/', '\')
+                    [pscustomobject]@{ Folder = [System.IO.Path]::GetFullPath($folder).TrimEnd('/', '\'); AnyDepth = $false }
                 }
             }
         }
@@ -274,15 +284,29 @@ function Get-KitCompileItems([string[]]$Csprojs) {
         $dir = Split-Path -Parent $csproj
         $kits = @(Find-KitFolders $dir)
         if ($kits.Count -eq 0) { continue }
-        # Without the default **/*.cs glob, only what the csproj names compiles.
-        $noGlob = (Get-Content -LiteralPath $csproj -Raw) -match '<EnableDefaultCompileItems>\s*false\s*</EnableDefaultCompileItems>'
+        # Without the default **/*.cs glob, only what the csproj names compiles: an unconditional EnableDefaultCompileItems=false.
+        $noGlob = $false
+        try { $xml = [xml](Get-Content -LiteralPath $csproj -Raw) } catch { $xml = $null }
+        if ($xml -and $xml.DocumentElement) {
+            foreach ($group in $xml.DocumentElement.ChildNodes) {
+                if ($group -isnot [System.Xml.XmlElement] -or $group.LocalName -ne 'PropertyGroup' -or $group.GetAttribute('Condition')) { continue }
+                foreach ($property in $group.ChildNodes) {
+                    if ($property -is [System.Xml.XmlElement] -and $property.LocalName -eq 'EnableDefaultCompileItems' -and -not $property.GetAttribute('Condition') -and
+                        $property.InnerText.Trim() -eq 'false') { $noGlob = $true }
+                }
+            }
+        }
         $removed = @(Get-CompileRemovedFolders $csproj)
         foreach ($kit in $kits) {
+            $relative = [System.IO.Path]::GetRelativePath($dir, $kit) -replace '\\', '/'
             $excluded = $noGlob
-            foreach ($folder in $removed) {
-                if ($kit.Equals($folder, $comparison) -or $kit.StartsWith($folder + [System.IO.Path]::DirectorySeparatorChar, $comparison)) { $excluded = $true }
+            foreach ($entry in $removed) {
+                if ($entry.AnyDepth) {
+                    # **/name/** removes every folder of that name below the project, and all under it.
+                    if ("/$relative/".IndexOf("/$($entry.Folder)/", $comparison) -ge 0) { $excluded = $true }
+                } elseif ($kit.Equals($entry.Folder, $comparison) -or $kit.StartsWith($entry.Folder + [System.IO.Path]::DirectorySeparatorChar, $comparison)) { $excluded = $true }
             }
-            [pscustomobject]@{ Csproj = $csproj; Kit = $kit; Relative = ([System.IO.Path]::GetRelativePath($dir, $kit) -replace '\\', '/'); Excluded = $excluded }
+            [pscustomobject]@{ Csproj = $csproj; Kit = $kit; Relative = $relative; Excluded = $excluded }
         }
     }
 }
