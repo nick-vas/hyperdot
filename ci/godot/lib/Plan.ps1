@@ -585,6 +585,14 @@ function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date)
             $warnings.Add("Milestone $($m.id) ($($m.name)) was due $($m.date) and $($open.Count) of its task(s) are open: $($open -join ', '). Cut 'could', then 'should' scope from it (the GDD's priorities), never testing, and re-size with plan -Do size.")
         }
     }
+    # Open milestone tasks whose line the file no longer has (renumbered, removed, or merged by a reused number before
+    # #390): they would hold the milestone and the overdue warning for nothing.
+    if ($milestoneRead.Templated -and -not @($milestoneRead.Duplicates).Count) {
+        $lineKeys = @(foreach ($m in @($milestoneRead.Milestones)) { foreach ($entry in @($m.items)) { "$($m.id)|$($entry.kind)" } })
+        $stale = @($tasks | Where-Object { $_.column -ne 'done' -and $_.PSObject.Properties['milestone'] -and $_.milestone -and $_.PSObject.Properties['contentKind'] -and "$($_.milestone)|$($_.contentKind)" -notin $lineKeys } |
+                ForEach-Object { "$($_.id) ($($_.milestone): $($_.contentKind))" })
+        if ($stale.Count) { $warnings.Add("Milestone task(s) whose line docs/MILESTONES.md no longer has: $($stale -join ', '). Remove them (plan -Do remove -Id <task>) or put the line back.") }
+    }
     # The milestone being built: the earliest by date with open tasks. Production's next work comes from it first.
     $currentMilestone = $null
     foreach ($m in @($milestoneRead.Milestones | Sort-Object { $_.date })) {
@@ -625,8 +633,13 @@ function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date)
             $warnings.Add("Production has begun but there is no docs/MILESTONES.md: copy ci/godot/templates/MILESTONES.md from the kit, split the Content table into playable builds 2 to 6 weeks apart, then run plan -Do milestones.")
         } elseif ($milestoneRead.Templated -and -not @($milestoneRead.Milestones).Count) {
             $warnings.Add("Production has begun but docs/MILESTONES.md has no dated milestone: split the Content table into playable builds 2 to 6 weeks apart, then run plan -Do milestones.")
-        } elseif ($untasked.Count) {
-            $warnings.Add("Milestone line(s) without a task: $($untasked -join '; '). Run plan -Do milestones.")
+        } else {
+            # Lines the kit cannot read (a heading without a date, a reused number, a count that is not a number). Only a
+            # reused number stops plan -Do milestones, so only it holds back the next step.
+            foreach ($problem in $milestoneRead.Problems) { $warnings.Add($problem) }
+            if ($untasked.Count -and -not @($milestoneRead.Duplicates).Count) {
+                $warnings.Add("Milestone line(s) without a task: $($untasked -join '; '). Run plan -Do milestones.")
+            }
         }
     }
     # A task linked to a gate the plan no longer has holds nothing.
@@ -1171,6 +1184,7 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
             $plan = Read-Plan $path
             $read = Read-Milestones $Info
             if (-not $read.Path -or -not $read.Templated) { Stop-GodotCi "plan -Do milestones reads docs/MILESTONES.md in the template's format (its first line $($script:MilestonesMarker)); $(if ($read.Path) { "$($read.Path) is not" } else { 'there is none' })" 'invalid-arguments' }
+            if (@($read.Duplicates).Count) { Stop-GodotCi "docs/MILESTONES.md uses $(@($read.Duplicates) -join ', ') for more than one milestone, and their tasks would overwrite each other: $(@($read.Problems -match 'is already the milestone') -join '; ')" 'invalid-arguments' }
             $gateFound = Find-PlanGate $plan 'production.content'
             # A task is one milestone's kind (milestone + contentKind): a changed count updates it, and one removed with
             # plan -Do remove stays removed (removedMilestoneItems).

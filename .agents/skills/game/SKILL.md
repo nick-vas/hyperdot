@@ -110,7 +110,10 @@ when the user picks it, do it as below, then run `plan -Json` and offer the step
    `plan -Do size`, show the user the must and the whole projection, and trim counts and priorities with them until
    the must fits (when `sizing` has no projection, its `notes` say why: agree the counts with the user and date the
    milestones within production's timebox); then fill `docs/MILESTONES.md` (its format is at its top) with them.
-3. **Milestone lines without a task:** `plan -Do milestones` (run again, it adds only what is new).
+3. **Lines of `docs/MILESTONES.md` it cannot read** (a reused number, a heading without a date, a count that is not a
+   number): fix them with the user; a reused number blocks the next step until it is renumbered.
+4. **Milestone lines without a task:** `plan -Do milestones` (run again, it adds only what is new). Tasks whose line
+   is gone (a renumbered or removed milestone) are named in `warnings`: remove them on the user's word.
 
 A game that keeps its own milestones format (no `<!-- hyperdot milestones -->` first line) is asked for the Content
 table only; its milestones stay the user's to keep in step.

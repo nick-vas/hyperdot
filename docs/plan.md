@@ -129,7 +129,11 @@ pwsh ci/godot/hyperdot.ps1 plan -Do milestones    # a task per line of docs/MILE
 - **`docs/MILESTONES.md`**, written by `plan -Do init` from the template: `## M<n> <name> - yyyy-mm-dd` sections with
   `- <kind>: <count>` lines (a note may follow the count: `- levels: 4 (forest)`; `###` headings inside a milestone
   are fine) and a `Test:` line (what a person or a bot plays end to end, such as a playthrough
-  checkpoint). `production.milestones` (check `milestones`) holds until the milestones are 2 to 6 weeks apart, each has
+  checkpoint). The same kind twice in one milestone adds up (`- levels: 1 (forest)` and `- levels: 2 (caves)` are three
+  levels, one task). Each milestone has its own number: a second `## M2` is reported (in the gate's detail and, in
+  production, as a warning) and its lines are skipped, and `plan -Do milestones` refuses until it is renumbered, since
+  tasks are keyed on milestone and kind and the two would overwrite each other's (#390). An open milestone task whose
+  line the file no longer has (a renumbered or removed milestone) is a warning that names it. `production.milestones` (check `milestones`) holds until the milestones are 2 to 6 weeks apart, each has
   a Test line, and together they build every must count of the Content table. A file without the template's first line
   (`<!-- hyperdot milestones -->`), a game's own format, is checked for existence only, as before.
 - **`plan -Do milestones`** adds a task per milestone line (`M2: levels x3`), with its `milestone`, linked to
@@ -142,7 +146,9 @@ pwsh ci/godot/hyperdot.ps1 plan -Do milestones    # a task per line of docs/MILE
 - Tasks record `addedAt`, and `doneAt` while in `done`, so later reports can measure from tasks too.
 - **While the phase is production**, `plan` and `status` warn while the list of what the release needs is missing, one
   step at a time: no GDD, then Content rows the kit cannot read (their problems), then a Content table with no row,
-  then no docs/MILESTONES.md, then one in the template's format with no dated milestone, then milestone lines with no task
+  then no docs/MILESTONES.md, then one in the template's format with no dated milestone, then its lines the kit cannot
+  read (a heading without a date, a reused number, a count that is not a number; only a reused number holds back the
+  next step, since only it stops `plan -Do milestones`), then milestone lines with no task
   (naming them; a line whose task was removed with `plan -Do remove` does not count). A game that keeps its own
   milestones format is asked for the Content table only, which `production.content` reads either way. Without that
   list the next work is whatever ideas were noted before. `currentMilestone` is the earliest milestone with open tasks,

@@ -637,7 +637,9 @@ see [plan.md](plan.md#release-dates); the launch discount and the planned discou
 Built column; `null` when neither), `priority`, `where`, `source`, `line`), `measuredFrom` (the vertical slice's start),
 `calendarDays`, `unitsBuilt`, `daysPerUnit`, `productionDaysLeft`, `must` and `all` (`units` left, `daysLow`, `daysHigh`,
 `fits`: `yes`, `maybe`, `no` or `null`), `lowConfidence` (fewer than 3 units built) and `notes`. `plan -Do milestones`
-adds `addedTasks[]` and `updatedTasks[]` (tasks whose milestone line changed its count; as `tasks[]`). The gate check `milestones` reads docs/MILESTONES.md (its `detail` names what is
+adds `addedTasks[]` and `updatedTasks[]` (tasks whose milestone line changed its count; as `tasks[]`); it fails with
+`invalid-arguments` when docs/MILESTONES.md is missing or not in the template's format, and while one milestone number
+is used for two sections (#390). The gate check `milestones` reads docs/MILESTONES.md (its `detail` names what is
 missing); a gate with `"contentCounts": true` is held while must content is short of the Content table's count.
 
 **status -Handoff** `<subagent>` **-Checked** `<what>` **-Verdict** `<answer>` records one subagent handoff instead of
