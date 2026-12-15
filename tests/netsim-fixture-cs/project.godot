@@ -1,0 +1,12 @@
+; The netsim harness's C# twin on a small game: tests/Test-NetSim.ps1 copies ci/godot/templates/netsim/*.cs into
+; test/ and runs test/NetSimTest.cs with gdUnit4.
+config_version=5
+
+[application]
+
+config/name="netsim-fixture-cs"
+config/features=PackedStringArray("4.8", "C#")
+
+[dotnet]
+
+project/assembly_name="NetSimCs"

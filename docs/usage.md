@@ -15,7 +15,7 @@ With the kit outside, `init -Agents` writes its commands into `AGENTS.md` as `pw
 To share one pinned version with everyone on the game's repository instead, add it as a submodule:
 `git submodule add https://github.com/nick-vas/hyperdot tools/hyperdot`. Its folders carry a `.gdignore` file, so
 Godot never imports or exports them, and the kit's own detection ignores them. If you copy only the `ci/godot` folder,
-keep its `.gdignore`: without it, the kit's `.gd` tool scripts (ten in `ci/godot/tools`, and the templates' `placement_check.gd`) would be exported with your game.
+keep its `.gdignore`: without it, the kit's `.gd` tool scripts (ten in `ci/godot/tools`, and the templates' `placement_check.gd` and `netsim/*.gd`) would be exported with your game.
 `init` only adds things and never overwrites a file, so it's safe to run again. It adds:
 - a starter test: gdUnit4Net for C# projects (packages kept out of release builds), GUT for GDScript;
 - `.gitignore` entries and test-folder exclusions in your export presets. `.env` and `.env.*` files, where a game keeps the
