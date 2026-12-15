@@ -420,6 +420,14 @@ jobs:
           if (($d.runners -join ',') -ne 'validate,architecture,smoke') { throw "the kit's own examples leaked into detection: $($d.runners -join ',')" }
           $d = pwsh -NoProfile -File $kit test -Json -Project $game -Runners validate -Results (Join-Path $game 'r') 2>$null | ConvertFrom-Json
           if (-not $d.ok -or $d.runnerResults[0].total -ne 3) { throw "validate should load only the game's 3 files: $($d | ConvertTo-Json -Depth 6)" }
+      # The same layout in a C# game: MSBuild ignores .gdignore, so init leaves the kit out of the csproj's Compile and doctor
+      # fails a csproj that still compiles it; dotnet build checks both sides.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: 10.0.x
+      - name: The kit inside a C# game stays out of its build (init adds Compile Remove, doctor fails without it)
+        shell: pwsh
+        run: ./tests/Test-KitInCSharpGame.ps1
       - name: validate compiles every shader, used or not
         shell: pwsh
         run: |

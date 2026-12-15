@@ -16,12 +16,24 @@ To share one pinned version with everyone on the game's repository instead, add 
 `git submodule add https://github.com/nick-vas/hyperdot tools/hyperdot`. Its folders carry a `.gdignore` file, so
 Godot never imports or exports them, and the kit's own detection ignores them. If you copy only the `ci/godot` folder,
 keep its `.gdignore`: without it, the kit's `.gd` tool scripts (ten in `ci/godot/tools`, and the templates' `placement_check.gd`) would be exported with your game.
+In a C# game, `.gdignore` is not enough: MSBuild never reads it, and Godot.NET.Sdk compiles every `.cs` file under the
+csproj's folder, so the kit's own C# (its examples, test fixtures and tools, about 1,100 files) would be built into your
+game, and the build fails. Leave the kit's folder (`ci/godot` for a copy of that folder alone) out of Compile in the csproj,
+outside any `Condition` (or in `Directory.Build.targets`; in `Directory.Build.props` it comes too early to remove anything):
+```xml
+<ItemGroup>
+  <Compile Remove="tools/hyperdot/**" />
+</ItemGroup>
+```
+`init` adds it for each copy of the kit it finds inside a csproj's folder, and `doctor` fails a csproj that still compiles
+one. A kit in a folder whose name starts with a dot (`.hyperdot/`) needs nothing: MSBuild skips those folders.
 `init` only adds things and never overwrites a file, so it's safe to run again. It adds:
 - a starter test: gdUnit4Net for C# projects (packages kept out of release builds), GUT for GDScript;
 - `.gitignore` entries and test-folder exclusions in your export presets. `.env` and `.env.*` files, where a game keeps the
   keys it calls a model or a store service with, are ignored from the repository's root (`.env.example`, `.env.sample` and
   `.env.template`, which name them without values, are not);
 - `solution_directory` in `project.godot` when your `.sln` lives outside the project folder;
+- `<Compile Remove="…/**" />` in a C# game's csproj for a copy of the kit inside its folder (above);
 - `.github/workflows/hyperdot.yml`, unless a workflow in the repository already calls the kit, under any name. `init` never makes a second one, and
   leaves a workflow that still calls the kit by its old name (`Godot_TestSuite`) as it is when another one calls it too; `doctor` warns when two
   workflows call the kit, since two runs on every push in one concurrency group cancel each other.

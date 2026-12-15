@@ -144,7 +144,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 
 | File | Reached | Covered by |
 |---|---|---|
-| `Addons.ps1` | 11/14 | `Test-Addons.ps1`, `Test-Steam.ps1`, `Test-SelectJobs.ps1`, `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-Workflow.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1` and 7 more |
+| `Addons.ps1` | 11/19 | `Test-Addons.ps1`, `Test-Steam.ps1`, `Test-SelectJobs.ps1`, `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-Workflow.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1` and 7 more |
 | `Architecture.ps1` | 4/9 | `Test-ArchitectureFixtures.ps1`, `Test-Detect.ps1`, `Test-ResultsDir.ps1` |
 | `Art.ps1` | 0/27 | `Test-Art.ps1` |
 | `Assets.ps1` | 12/16 | `Test-Plan.ps1`, `Test-Art.ps1`, `Test-Look.ps1`, `Test-Palette.ps1`, `Test-Sfx.ps1`, `Test-AssetManifest.ps1`, `Test-Addons.ps1`, `Test-Audio.ps1` and 12 more |
@@ -162,7 +162,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Detect.ps1` | 11/14 | `Test-Addons.ps1`, `Test-BuildSize.ps1`, `Test-Plan.ps1`, `Test-Steam.ps1`, `Test-Detect.ps1`, `Test-Platforms.ps1`, `Test-ReportPins.ps1`, `Test-UpdatePins.ps1` and 45 more |
 | `Doctor.ps1` | 13/19 | `Test-Addons.ps1`, `Test-RepoHygiene.ps1`, `Test-Steam.ps1`, `Test-SelectJobs.ps1`, `Test-DoctorFixture.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1` and 8 more |
 | `Help.ps1` | 9/11 | `Test-Help.ps1`, `Test-ErrorCodes.ps1` |
-| `Init.ps1` | 13/16 | `Test-Promo.ps1`, `Test-KitPaths.ps1`, `Test-UpdatePins.ps1`, `Test-Plan.ps1`, `Test-ErrorCodes.ps1`, `Test-OldState.ps1` |
+| `Init.ps1` | 13/17 | `Test-Promo.ps1`, `Test-KitPaths.ps1`, `Test-UpdatePins.ps1`, `Test-Plan.ps1`, `Test-ErrorCodes.ps1`, `Test-OldState.ps1` |
 | `Juice.ps1` | 2/7 | `Test-JuiceLog.ps1`, `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-AssetManifest.ps1`, `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Handoffs.ps1`, `Test-Workflow.ps1` |
 | `Layout.ps1` | 3/3 | `Test-Deck.ps1`, `Test-Layout.ps1` |
 | `Localization.ps1` | 19/22 | `Test-Localization.ps1`, `Test-Data.ps1`, `Test-Detect.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-BenchHotspots.ps1`, `Test-BenchSweep.ps1` and 34 more |
@@ -319,7 +319,7 @@ A job of `self-test.yml` is a test itself (it lists what it runs); another workf
 | self-test.yml/zero-config | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run) |
 | self-test.yml/csharp | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run) |
 | self-test.yml/explicit-runners | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run) |
-| self-test.yml/init | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Localization.ps1`, `Test-Placement.ps1`, `Test-ReportPins.ps1`, `Test-ResultsDir.ps1`, `Test-SkillShaders.ps1`, `Test-Typography.ps1`, `Test-Xr.ps1`, 5 step(s) of its own |
+| self-test.yml/init | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-KitInCSharpGame.ps1`, `Test-Localization.ps1`, `Test-Placement.ps1`, `Test-ReportPins.ps1`, `Test-ResultsDir.ps1`, `Test-SkillShaders.ps1`, `Test-Typography.ps1`, `Test-Xr.ps1`, 5 step(s) of its own |
 | self-test.yml/measure | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-Art.ps1`, `Test-Audio.ps1`, `Test-BenchHotspots.ps1`, `Test-BenchSubjects.ps1`, `Test-BenchSweep.ps1`, `Test-Capture.ps1`, `Test-Clip.ps1`, `Test-ColorVision.ps1`, `Test-Credits.ps1`, `Test-Deck.ps1`, `Test-EditCheck.ps1`, `Test-ErrorCodes.ps1`, `Test-Flows.ps1`, `Test-KitPaths.ps1`, `Test-Layout.ps1`, `Test-Look.ps1`, `Test-MonoAudio.ps1`, `Test-Palette.ps1`, `Test-PaletteFiles.ps1`, `Test-Playthrough.ps1`, `Test-ShotChanged.ps1`, `Test-Soak.ps1`, `Test-StaleTres.ps1`, `Test-TextSize.ps1`, 4 step(s) of its own |
 | self-test.yml/game-benchmark | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-BenchmarkIsolation.ps1`, `Test-GameBenchmark.ps1`, `Test-GameProgramme.ps1`, 1 step(s) of its own |
 | self-test.yml/changes | itself (on every pull request, push to main and nightly run) |
