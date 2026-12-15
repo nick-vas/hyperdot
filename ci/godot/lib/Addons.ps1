@@ -283,17 +283,20 @@ function Get-GameCsprojFiles($Info) {
 }
 
 # Whether a csproj builds without the default **/*.cs glob, so only the files it names compile: EnableDefaultCompileItems or
-# EnableDefaultItems false outside any Condition, in the nearest Directory.Build.props (which properties, unlike items, can set before
-# the SDK reads them) or in the csproj, the later one winning, as in MSBuild.
+# EnableDefaultItems false outside any Condition (the SDK globs only when both are true), in the nearest Directory.Build.props, the
+# csproj or the nearest Directory.Build.targets, the later one winning: MSBuild evaluates every property, from every import, before
+# any item, so unlike a Compile Remove a property counts in either file.
 function Test-CompileGlobOff([string]$Csproj) {
     $files = [System.Collections.Generic.List[string]]::new()
-    $dir = Split-Path -Parent ([System.IO.Path]::GetFullPath($Csproj))
-    while ($dir) {
-        $props = Join-Path $dir 'Directory.Build.props'
-        if (Test-Path -LiteralPath $props -PathType Leaf) { $files.Add($props); break }
-        $dir = Split-Path -Parent $dir
+    foreach ($name in 'Directory.Build.props', '', 'Directory.Build.targets') {
+        if (-not $name) { $files.Add([System.IO.Path]::GetFullPath($Csproj)); continue }
+        $dir = Split-Path -Parent ([System.IO.Path]::GetFullPath($Csproj))
+        while ($dir) {
+            $candidate = Join-Path $dir $name
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) { $files.Add($candidate); break }
+            $dir = Split-Path -Parent $dir
+        }
     }
-    $files.Add([System.IO.Path]::GetFullPath($Csproj))
     $values = @{ EnableDefaultCompileItems = ''; EnableDefaultItems = '' }
     foreach ($file in $files) {
         try { $xml = [xml](Get-Content -LiteralPath $file -Raw) } catch { continue }
@@ -306,9 +309,7 @@ function Test-CompileGlobOff([string]$Csproj) {
             }
         }
     }
-    # The SDK sets EnableDefaultCompileItems from EnableDefaultItems only when it is not set itself.
-    $compile = if ($values['EnableDefaultCompileItems']) { $values['EnableDefaultCompileItems'] } else { $values['EnableDefaultItems'] }
-    return $compile -eq 'false'
+    return $values['EnableDefaultCompileItems'] -eq 'false' -or $values['EnableDefaultItems'] -eq 'false'
 }
 
 # Each copy of the kit inside the folder of one of a game's csproj files: the csproj, the kit's folder relative to it (with /), and

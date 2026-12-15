@@ -163,8 +163,14 @@ try {
     $propsOff = New-Game 'noglob-props' 'tools/hyperdot' ($csproj.Replace('</Project>', "  <ItemGroup>`n    <Compile Include=`"Main.cs`" />`n  </ItemGroup>`n</Project>"))
     Set-Content -LiteralPath (Join-Path $propsOff 'Directory.Build.props') -Value "<Project>`n  <PropertyGroup>`n    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>`n  </PropertyGroup>`n</Project>`n"
     Assert-True (-not ((Get-DoctorChecks $propsOff) | Where-Object { $_.status -eq 'FAIL' -and $_.message -match "the kit's C#" })) 'EnableDefaultCompileItems=false in Directory.Build.props needs no Compile Remove'
+    # EnableDefaultItems=false switches the glob off even beside EnableDefaultCompileItems=true; a property in Directory.Build.targets counts.
+    $both = New-Game 'noitems-both' 'tools/hyperdot' ($noGlob.Replace('<EnableDefaultCompileItems>false</EnableDefaultCompileItems>', '<EnableDefaultCompileItems>true</EnableDefaultCompileItems><EnableDefaultItems>false</EnableDefaultItems>'))
+    Assert-True (-not ((Get-DoctorChecks $both) | Where-Object { $_.status -eq 'FAIL' -and $_.message -match "the kit's C#" })) 'EnableDefaultItems=false beside EnableDefaultCompileItems=true needs no Compile Remove'
+    $targetsOff = New-Game 'noglob-targets' 'tools/hyperdot' ($csproj.Replace('</Project>', "  <ItemGroup>`n    <Compile Include=`"Main.cs`" />`n  </ItemGroup>`n</Project>"))
+    Set-Content -LiteralPath (Join-Path $targetsOff 'Directory.Build.targets') -Value "<Project>`n  <PropertyGroup>`n    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>`n  </PropertyGroup>`n</Project>`n"
+    Assert-True (-not ((Get-DoctorChecks $targetsOff) | Where-Object { $_.status -eq 'FAIL' -and $_.message -match "the kit's C#" })) 'EnableDefaultCompileItems=false in Directory.Build.targets needs no Compile Remove'
     if (-not $NoDotnet) {
-        foreach ($off in $items, $propsOff) { Assert-True (@(Get-CompileItems $off | Where-Object { $_ -like 'tools/*' }).Count -eq 0) "MSBuild compiles nothing of the kit in $(Split-Path $off -Leaf), as doctor assumes" }
+        foreach ($off in $items, $propsOff, $both, $targetsOff) { Assert-True (@(Get-CompileItems $off | Where-Object { $_ -like 'tools/*' }).Count -eq 0) "MSBuild compiles nothing of the kit in $(Split-Path $off -Leaf), as doctor assumes" }
     }
     # [base/]**/name/** with a $(...) prefix, in Directory.Build.targets.
     $rootedAny = New-Game 'rooted-anydepth' 'tools/hyperdot'
