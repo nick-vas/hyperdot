@@ -30,7 +30,7 @@ On a pull request `.github/scripts/Select-Jobs.ps1` (the `changes` job) lists th
 
 Alongside, every run measures an *input hash* per job and records which jobs went green on which hash (the `record` job and the `cache-observations` artifact; [ci-cache.md](ci-cache.md), stage 0). It skips nothing yet.
 
-The `measure` job runs as four parts side by side, a matrix under one job id (`bench`, `audio`, `screens`, `soak`; each step's `if:` names its part). In one job its steps took about 40 minutes and set the length of every full run; split, the longest part takes about 12. Being one job id, it is selected, hashed and recorded as one job. `lint` runs the same way, as three parts (`1` to `3`) balanced by its steps' times on `main`: about 27 minutes in one job, about 9 a part.
+The `measure` job runs as four parts side by side, a matrix under one job id (`bench`, `audio`, `screens`, `soak`; each step's `if:` names its part). In one job its steps took about 40 minutes and set the length of every full run; split, the longest part takes about 10. Being one job id, it is selected, hashed and recorded as one job. `lint` runs the same way, as three parts (`1` to `3`) balanced by its steps' times on `main`: about 27 minutes in one job, about 9 a part.
 
 Skipped jobs report as skipped, which satisfies a required check. The `coverage` job enforces its floors only on the full
 runs; on a pull request it reports what was reached, since a skipped job's records are missing by design.

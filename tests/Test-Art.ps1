@@ -28,7 +28,12 @@ if (-not (Test-Path -LiteralPath $font)) {
     . (Join-Path $root 'ci/godot/lib/Setup.ps1')
     $exampleGodot = [regex]::Match((Get-Content -LiteralPath (Join-Path $root 'examples/csharp/game/project.godot') -Raw), 'config/features=PackedStringArray\("(\d+\.\d+)"').Groups[1].Value
     $gutHome = Join-Path $temp 'gut'
-    Install-Addon $gutHome "gut@$(Get-GutTag $exampleGodot)"
+    # Before the try below: a failed download removes the copy of the fixture here, then stops the test. CatchStops makes
+    # Stop-GodotCi throw instead of exiting, so the catch runs.
+    $script:CatchStops = $true
+    try { Install-Addon $gutHome "gut@$(Get-GutTag $exampleGodot)" }
+    catch { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue; throw }
+    finally { $script:CatchStops = $false }
     $font = Join-Path $gutHome 'addons/gut/fonts/CourierPrime-Regular.ttf'
 }
 foreach ($name in 'Title', 'Body', 'Rogue') {
