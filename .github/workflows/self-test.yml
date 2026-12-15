@@ -39,9 +39,17 @@ env:
   GIT_CONFIG_VALUE_2: 'false'
 
 jobs:
+  # Three parts side by side, each step in one (its `if:`), balanced by the steps' times on main: in one job they took
+  # about 27 minutes. The steps share nothing but the checkout; the ffmpeg install stays with the Steam store check, which
+  # needs ffprobe.
   lint:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    name: lint (${{ matrix.part }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # Every kit run in this job records the functions it entered and the error code it stopped with; the coverage job
@@ -50,6 +58,7 @@ jobs:
         shell: pwsh
         run: '"HYPERDOT_COVERAGE=$env:RUNNER_TEMP/hyperdot-coverage" >> $env:GITHUB_ENV'
       - name: PSScriptAnalyzer
+        if: matrix.part == 1
         shell: pwsh
         run: |
           # Pinned, like actionlint: the runner image carries whatever release was newest when it was built, and a new
@@ -70,77 +79,101 @@ jobs:
           Write-Host "PSScriptAnalyzer $version`: $($issues.Count) finding(s) in $($files.Count) scripts"
           if ($issues.Count) { exit 1 }
       - name: No tracked script uses a PowerShell anti-pattern the repository has dropped, and each check catches its fixture
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-PowerShellPatterns.ps1
       - name: Skills pass their own validator, and the validator catches broken fixtures
+        if: matrix.part == 2
         shell: pwsh
         run: |
           ./ci/godot/tools/Test-Skills.ps1
           ./tests/Test-SkillFixtures.ps1
       - name: Every link and quoted path in the docs and skills leads somewhere
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-DocLinks.ps1
       - name: The GitHub Pages site builds from the Markdown, and every page, link, anchor and label in it checks out
+        if: matrix.part == 1
         shell: pwsh
         run: ./tests/Test-Site.ps1
       - name: Every command, error code, lib file, tool, skill, subagent and workflow job has a row in docs/coverage.md
+        if: matrix.part == 1
         shell: pwsh
         run: ./tests/Test-CoverageMap.ps1
       - name: doctor reports LFS pointers, committed keys, Windows-reserved names, case twins and res:// paths in the wrong case
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-RepoHygiene.ps1
       - name: doctor reports agent instructions that name kit flags or files that do not exist; the kit's own calls bind
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-Context.ps1
       - name: Changelog fragments are grouped, sorted and assembled into CHANGELOG.md; bad ones are refused by name
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-Changelog.ps1
       - name: telemetry reads the run history - pass rate, mean, median, p95, trend, hot spots, flaky tests - and says so when it is thin or missing
+        if: matrix.part == 1
         shell: pwsh
         run: ./tests/Test-Telemetry.ps1
       - name: calendar reads Valve's, itch.io's, Epic's and LootRadar's snapshots, relates them to the release, checks the planned discounts against Steam's rules and writes calendar.ics, offline
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-Calendar.ps1
       - name: promo gates the weekly marketing brief on the kit check (red then green, a pull request's head), carries over open tasks, opens the issue then tags then closes, falls back from AI drafts, and a dry run writes nothing, against a mocked API
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-Promo.ps1
       - name: test -FixedFps reaches the Godot gdUnit4 starts only when asked, reads the game's tick rate and warns on another, and is refused elsewhere
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-FixedFps.ps1
       - name: The GDD's feature grammar (one Priority and one Fun line, Fun none only for could and won't) - every mistake in the broken fixture is named with its fix, doctor fails on it, the shipped GDDs pass
+        if: matrix.part == 1
         shell: pwsh
         run: ./tests/Test-Gdd.ps1
       - name: brief starts a new game from a description - answers only from a quoted sentence or a question asked as written, the refusals and rules, and a draft GDD that passes doctor
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-Brief.ps1
       - name: status says which command is due and why - never run, failed, a file newer than the run, too old - and docs/workflow.md holds the table
+        if: matrix.part == 1
         shell: pwsh
         run: ./tests/Test-Workflow.ps1
       - name: The release notes are the changelog section of exactly that version
+        if: matrix.part == 1
         shell: pwsh
         run: ./tests/Test-ReleaseNotes.ps1
       - name: The release pull request holds the next version from the fragments, is opened, updated after a force push and closed when nothing is left, and names the setting it needs (a stand-in gh)
+        if: matrix.part == 1
         shell: pwsh
         run: ./tests/Test-ReleasePr.ps1
       - name: The workflows hold what cannot be run here - a pull request's own concurrency group, a release that cannot end green without exports, the canary's upstream code with no write token, whole-string version matches
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-WorkflowLint.ps1
       - name: The selection of what a change runs (the sample of pairs, the pairs of a changed game, everything on main) holds
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-SelectJobs.ps1
       - name: The Evals and Token benchmark workflows sign in with the chosen secret only, a subscription token or an API key, and name what is missing
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-ClaudeAuth.ps1
       - name: Each job's input hash moves with the files it reads and the runner, and the observations name what to record (stage 0 of the CI cache)
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-InputHash.ps1
       - name: help and /kit have an entry for every command, skill and subagent
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-Help.ps1
       - name: Architecture rules catch their fixtures and stay quiet on clean code
+        if: matrix.part == 1
         shell: pwsh
         run: ./tests/Test-ArchitectureFixtures.ps1
       - name: doctor flags actions missing a keyboard or gamepad binding
+        if: matrix.part == 2
         shell: pwsh
         run: |
           # The fixture's project.godot was written by Godot: jump has both, dash only a key, aim only a stick, and only
@@ -167,121 +200,158 @@ jobs:
           if ($messages -match 'text_to_speech is off' -or -not ($messages -match '^Text-to-speech: started at launch')) { throw "tts on: $($messages -join ' | ')" }
           if ($messages -match '^Screen readers') { throw "screen reader on Auto: $($messages -join ' | ')" }
       - name: A failed Godot download stops with download-failed
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-DownloadFailed.ps1
       - name: Two installs of one Godot take turns
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-InstallLock.ps1
       - name: Initialize-HyperdotGame looks for local copies of the kit and Godot first, lists several to choose from, and changes nothing when it refuses
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-InitializeGame.ps1
       - name: A hung program is stopped after the time limit
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-ProcessTimeout.ps1
       - name: A crashed import or export is repeated, a failure or a hang is not
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-CrashRetry.ps1
       - name: Test failures are compared with the last run of the same scope (new, still failing, fixed)
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-FailureDelta.ps1
       - name: gdUnit4 tests that were found but never ran fail the dotnet runner
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-TestsNotRun.ps1
       - name: Two dotnet test runs at once under one TMPDIR each reach their own Godot
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-DotnetTempDir.ps1
       - name: The eval graders that need no model agree with real sessions from past Evals runs
+        if: matrix.part == 1
         shell: pwsh
         run: ./tests/Test-EvalGraders.ps1
       - name: doctor checks every asset has a source and a licence
+        if: matrix.part == 1
         shell: pwsh
         run: ./tests/Test-AssetManifest.ps1
       - name: The data runner checks tables against data.json
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-Data.ps1
       - name: State from before the Hyperdot rename moves once (history, GUT stamp, tools folder, workflow, plugin entry)
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-OldState.ps1
       # Nightly and on main only: it has not failed in the sampled runs (docs/ci.md), takes about 3 minutes, and only
       # plan -Do sync reaches this code.
       - name: plan -Do sync and the project-sync hook against a stand-in gh (items, moves, archived items, column names, credentials kept out of output)
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && matrix.part == 1
         shell: pwsh
         run: ./tests/Test-ProjectSync.ps1
       - name: doctor's GDExtension, Steam package and Steamworks file checks (rich presence, achievements, build scripts), and Steam detection
+        if: matrix.part == 1
         shell: pwsh
         run: ./tests/Test-Steam.ps1
       - name: doctor picks each GDExtension library as Godot does, and reports add-on mistakes
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-Addons.ps1
       - name: doctor reports copies of one file, occluders with occlusion culling off and bodies moved without physics interpolation, and keeps quiet once fixed
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-DoctorFixture.ps1
       # The store step's trailer checks read videos with ffprobe.
       - uses: ./.github/actions/apt
+        if: matrix.part == 2
         with:
           packages: ffmpeg
       - name: doctor checks Steam store art, the short description, trailers (with ffprobe), tags and the privacy policy
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-Store.ps1
       - name: doctor checks Web and Android presets and export paths inside the project
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-Platforms.ps1
       - name: The token benchmark counts, checks and retries (against a stand-in CLI)
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-TokenBenchmark.ps1
       - name: sfx makes bfxr's sounds from a seed, as WAV and .bfxr
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-Sfx.ps1
       - name: playtest counts sessions per level and draws heat maps, alone and over a screenshot
+        if: matrix.part == 1
         shell: pwsh
         run: ./tests/Test-Playtest.ps1
       - name: export -GameVersion auto reads git's tags, refuses shallow clones, and setup names the macOS build
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-GameVersion.ps1
       - name: The juice check matches events with their feedback
+        if: matrix.part == 1
         shell: pwsh
         run: ./tests/Test-JuiceLog.ps1
       - name: status measures how long passing test runs take
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-TestDuration.ps1
       - name: status -Handoff keeps the newest 200 subagent handoffs, and status reads them back
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-Handoffs.ps1
       - name: The version line and solution_directory keep a $ in their value
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-KitPaths.ps1 -NoGodot
       - name: No function in ci/godot is defined twice or named like a built-in alias
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-LibNames.ps1
       - name: Each command refuses a flag it does not read, and the table of which reads which matches the script
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-CommandFlags.ps1
       - name: bench and audio refuse several scenes before any setup
+        if: matrix.part == 1
         shell: pwsh
         run: ./tests/Test-SceneCount.ps1
       - name: Version updates rewrite every pin, fail on a missing one and keep the skills valid
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-UpdatePins.ps1
       - name: The PR comment finds its summary past the first 100 comments
+        if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-PrComment.ps1
       - name: detect finds the solution that lists the project, in and out of git
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-Detect.ps1
       - name: Replacing an add-on works in paths with brackets
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-InstallAddon.ps1
       - name: The Stop hook blocks on changes no full passing test run has seen
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-StopGate.ps1
       - name: The label's index, classes, minimum, verification and rescaling
+        if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-HyperdotLabel.ps1
       - name: The blind review's pairs name no plugin side, and the judge's agreement with a person and with itself is scored
+        if: matrix.part == 1
         shell: pwsh
         run: ./tests/Test-ReviewPairs.ps1
       - name: status reads the GDD, tagged tests and plan links
+        if: matrix.part == 1
         shell: pwsh
         run: |
           $d = pwsh -NoProfile -File ./ci/godot/hyperdot.ps1 status -Json -Project examples/csharp/game 2>$null | ConvertFrom-Json
@@ -315,6 +385,7 @@ jobs:
           # The deliberately invalid -Feature above set a non-zero exit code; GitHub's pwsh wrapper exits with $LASTEXITCODE.
           exit 0
       - name: Parse action manifests
+        if: matrix.part == 2
         # actionlint covers workflows only; make sure every composite action is valid YAML.
         run: |
           for f in .github/actions/*/action.yml; do
@@ -322,6 +393,7 @@ jobs:
             echo "ok $f"
           done
       - name: actionlint
+        if: matrix.part == 1
         run: |
           # Pinned: an unpinned linter can turn a green branch red overnight.
           bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
@@ -330,7 +402,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: coverage-lint
+          name: coverage-lint-${{ matrix.part }}
           path: ${{ runner.temp }}/hyperdot-coverage
           if-no-files-found: ignore
           retention-days: 14

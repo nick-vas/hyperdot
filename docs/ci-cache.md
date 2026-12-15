@@ -159,7 +159,7 @@ green result for the same hash is a green result for this one.
 | Job | Verdict | Why (from the job) |
 |---|---|---|
 | `changes` | never | It computes the selection and the keys; it must run to decide anything. About one minute. |
-| `lint` | **yes** | About 60 steps: pinned PSScriptAnalyzer 1.25.0 and actionlint 1.7.12, text and fixture self-tests, no Godot. Its inputs are most of the tree (it reads docs, tests, every `.ps1`), so its hit needs an exact tree match. The stand-in project sync is `main`-only already. Its network steps (`Test-DownloadFailed`, 15 s) assert a failure, not a download. |
+| `lint` | **yes** | About 60 steps: pinned PSScriptAnalyzer 1.25.0 and actionlint 1.7.12, text and fixture self-tests, no Godot. Its inputs are most of the tree (it reads docs, tests, every `.ps1`), so its hit needs an exact tree match. The stand-in project sync is `main`-only already. Its network steps (`Test-DownloadFailed`, 15 s) assert a failure, not a download. It runs as three matrix parts under one job id, so it keeps one hash and one marker. |
 | `plan` | **yes** | One step, `Test-Plan.ps1` (13 to 18 minutes), moved out of `lint` for its length: no Godot, fake `git` and `gh`, fixed expectations. Hashed over the whole tree like `lint`. |
 | `zero-config` | **yes** | Calls `godot.yml` on the shallowest example; Godot download is pinned by version; gdscript + GUT. Skipping loses nothing but the PR comment from this run (the previous one stays). |
 | `csharp` | **yes, with a note** | Same, plus exports, a Windows launch on a Windows runner, coverage minimum 40, a release dry run. Deterministic; it posts the pull request comment, which stays from the earlier green run. Its coverage figure is a measurement but gated by a minimum, not a timing. |
