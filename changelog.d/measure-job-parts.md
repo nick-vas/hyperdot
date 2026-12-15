@@ -1,0 +1,1 @@
+Changed: the Self-test `measure` and `lint` jobs run as parts side by side, a matrix under each job id: `measure` as four (`bench`, `audio`, `screens`, `soak`; about 40 minutes in one job, at most 10 a part), `lint` as three balanced by its steps' times (about 27 minutes in one job, about 9 a part). `Test-Art.ps1` no longer needs GUT set up in the C# example by an earlier step.
