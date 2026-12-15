@@ -9,7 +9,7 @@ it counts what changed, and `shot-tolerances.json`, which sets how much change e
 Each shot with a baseline gets `compare` in `-Json` ([json.md](json.md)):
 
 - **`bands`**: pixels counted at full resolution by how far they moved, as the largest change of the three colour
-  channels (0 to 255). Bands are 1 to 15 one by one, then `16-31`, `32-63`, `64-127` and `128+`, and only the non-empty
+  channels (0 to 255; alpha is ignored). Bands are 1 to 15 one by one, then `16-31`, `32-63`, `64-127` and `128+`, and only the non-empty
   ones are listed. An empty `bands` means no pixel moved. The pixels are read by `ci/godot/tools/Palette.cs`
   (`PictureDiff`), in the picture pass that already decodes each screenshot, so a 1920x1080 pair costs one more PNG read.
 - **`changedPercent`**: the older count, unchanged. `shot.gd` shrinks both pictures to a quarter of their size and counts
@@ -17,7 +17,7 @@ Each shot with a baseline gets `compare` in `-Json` ([json.md](json.md)):
   under that line, so this count misses small bugs. `compare.image` (before, after and the changes in red) is drawn at
   that size too.
 
-`renderer` says what drew the pictures: `driver`, `method` (`Forward+`, `Mobile` or `Compatibility`) and `device`, all
+`renderer` says what drew the pictures: `driver`, `method` (`Forward+`, `Mobile` or `Compatibility`; Godot prints Mobile as `Forward Mobile`) and `device`, all
 from Godot's renderer line. The method is the one that drew, not the one asked for: on a machine without Vulkan,
 Godot 4.8 prints `Compatibility` for every rendering method.
 
@@ -42,7 +42,8 @@ device. Comments are allowed.
 A rule has these keys:
 
 - **`shot`**: the picture's name without `.png` and without the `.WxH` that `-NameBySize` adds, so `main.1920x1080.png`
-  is `main` and a locale pass is `main.fr`. `*` and `?` are wildcards. `"default"` covers every picture.
+  is `main` and a locale pass is `main.fr`. `*` and `?` are wildcards, case-insensitive: write `main*` for one rule over `main` and its locale passes. `"default"`
+  (lower case, exactly) is reserved and covers every picture.
 - **`method`** and **`device`** (optional, wildcards): the rule holds only when this run's `renderer.method` or
   `renderer.device` matches. Device names carry driver versions (`Mesa - llvmpipe (LLVM 20.1.2, 256 bits)`), so match
   them with `*`.

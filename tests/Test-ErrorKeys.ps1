@@ -83,6 +83,9 @@ $r = Get-RenderingInfo $fallbackLog
 Assert-True ($r.driver -eq 'opengl3' -and $r.fallbackFromVulkan) "the renderer is reported as OpenGL 3, reached by falling back: $($r | ConvertTo-Json -Compress -Depth 2)"
 $r = Get-RenderingInfo @('Vulkan 1.3.280 - Forward+ - Using Device #0: NVIDIA - GeForce RTX 3060')
 Assert-True ($r.driver -eq 'vulkan' -and -not $r.fallbackFromVulkan) 'a Vulkan run is reported as Vulkan, no fallback'
+Assert-True ($r.method -eq 'Forward+' -and $r.device -eq 'NVIDIA - GeForce RTX 3060') "the method and device come from the renderer line: $($r | ConvertTo-Json -Compress -Depth 2)"
+$r = Get-RenderingInfo @('Vulkan 1.3.280 - Forward Mobile - Using Device #0: NVIDIA - GeForce RTX 3060')
+Assert-True ($r.method -eq 'Mobile' -and $r.device -eq 'NVIDIA - GeForce RTX 3060') "Godot's 'Forward Mobile' is reported as Mobile: $($r | ConvertTo-Json -Compress -Depth 2)"
 Assert-True ($null -eq (Get-RenderingInfo @('Godot Engine v4.7.2', 'Score after 12 hits: 230')).driver) 'a headless run has no renderer'
 
 # --- A run's keys -----------------------------------------------------------------------------------------------------

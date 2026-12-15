@@ -129,7 +129,7 @@ function Test-ShotAllowance([long[]]$Histogram, $Allow) {
 # Rules that apply to this run's renderer and name a picture the baseline folder does not have: left behind by a renamed
 # or removed scene. A rule for another renderer, or for a scene this run left out with -Scene, is not stale.
 function Get-ShotStaleRules([object[]]$Rules, [string]$BaselineDir, $Rendering) {
-    $names = @(Get-ChildItem -LiteralPath $BaselineDir -File -Filter '*.png' | Where-Object { $_.Name -notlike '*.compare.png' } | ForEach-Object { Get-ShotName $_.Name })
+    $names = @(Get-ChildItem -LiteralPath $BaselineDir -File -Filter '*.png' | Where-Object { $_.Name -notmatch '\.(compare|standout|background|protan|deutan|tritan|achroma|palette)\.png$' } | ForEach-Object { Get-ShotName $_.Name })
     return @(foreach ($rule in $Rules) {
         if ($rule.shot -ceq 'default' -or -not (Test-ShotRuleRenderer $rule $Rendering)) { continue }
         if (@($names | Where-Object { Test-ShotGlob $_ $rule.shot }).Count -eq 0) { $rule }
