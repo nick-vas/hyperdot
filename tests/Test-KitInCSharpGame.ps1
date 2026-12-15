@@ -157,6 +157,20 @@ try {
     $onlyRelease = $csproj.Replace('</Project>', "  <PropertyGroup Condition=`"'`$(Configuration)' == 'ExportRelease'`">`n    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>`n  </PropertyGroup>`n</Project>")
     $some = New-Game 'noglob-release' 'tools/hyperdot' $onlyRelease
     Assert-True ([bool]((Get-DoctorChecks $some) | Where-Object { $_.status -eq 'FAIL' -and $_.message -match "the kit's C#" })) 'EnableDefaultCompileItems=false under a Condition does not count'
+    # The glob off through EnableDefaultItems, or EnableDefaultCompileItems in Directory.Build.props: nothing to remove.
+    $items = New-Game 'noitems' 'tools/hyperdot' ($noGlob.Replace('EnableDefaultCompileItems', 'EnableDefaultItems'))
+    Assert-True (-not ((Get-DoctorChecks $items) | Where-Object { $_.status -eq 'FAIL' -and $_.message -match "the kit's C#" })) 'EnableDefaultItems=false needs no Compile Remove'
+    $propsOff = New-Game 'noglob-props' 'tools/hyperdot' ($csproj.Replace('</Project>', "  <ItemGroup>`n    <Compile Include=`"Main.cs`" />`n  </ItemGroup>`n</Project>"))
+    Set-Content -LiteralPath (Join-Path $propsOff 'Directory.Build.props') -Value "<Project>`n  <PropertyGroup>`n    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>`n  </PropertyGroup>`n</Project>`n"
+    Assert-True (-not ((Get-DoctorChecks $propsOff) | Where-Object { $_.status -eq 'FAIL' -and $_.message -match "the kit's C#" })) 'EnableDefaultCompileItems=false in Directory.Build.props needs no Compile Remove'
+    if (-not $NoDotnet) {
+        foreach ($off in $items, $propsOff) { Assert-True (@(Get-CompileItems $off | Where-Object { $_ -like 'tools/*' }).Count -eq 0) "MSBuild compiles nothing of the kit in $(Split-Path $off -Leaf), as doctor assumes" }
+    }
+    # [base/]**/name/** with a $(...) prefix, in Directory.Build.targets.
+    $rootedAny = New-Game 'rooted-anydepth' 'tools/hyperdot'
+    Set-Content -LiteralPath (Join-Path $rootedAny 'Directory.Build.targets') -Value "<Project>`n  <ItemGroup>`n    <Compile Remove=`"`$(MSBuildThisFileDirectory)**/hyperdot/**`" />`n  </ItemGroup>`n</Project>`n"
+    Assert-True ([bool]((Get-DoctorChecks $rootedAny) | Where-Object { $_.status -eq 'OK' -and $_.message -match 'leaves the kit in tools/hyperdot/' })) 'a Compile Remove of $(MSBuildThisFileDirectory)**/hyperdot/** counts'
+    if (-not $NoDotnet) { Assert-True (@(Get-CompileItems $rootedAny | Where-Object { $_ -like 'tools/*' }).Count -eq 0) 'MSBuild applies $(MSBuildThisFileDirectory)**/hyperdot/**, as doctor assumes' }
     # A copy of ci/godot alone (docs/usage.md): its tools' .cs files would compile too.
     $c = Join-Path $work 'cionly'
     New-Item -ItemType Directory -Force $c | Out-Null

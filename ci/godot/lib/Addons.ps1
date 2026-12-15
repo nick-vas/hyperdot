@@ -219,8 +219,9 @@ function ConvertTo-MSBuildItemPath([string]$Path) {
     return ($Path -replace '%', '%25' -replace ';', '%3B' -replace '\$', '%24' -replace '@', '%40' -replace "'", '%27')
 }
 
-# The folders a csproj removes from Compile as a whole (folder/**, folder/**/*, folder/**/*.cs, and **/name/** for a folder of that
-# name at any depth), as { Folder (a full path, or the name for any depth), AnyDepth }, from the csproj and
+# The folders a csproj removes from Compile as a whole (folder/**, folder/**/*, folder/**/*.cs, and [base/]**/name/** for a folder of
+# that name at any depth below base, the project's folder without one), as { Folder (a full path, or the name for any depth), Base
+# (the full path any depth starts from), AnyDepth }, from the csproj and
 # the Directory.Build.targets MSBuild imports for it (the nearest at or above its folder). Not Directory.Build.props: MSBuild imports
 # it before the SDK adds **/*.cs, so a Remove there removes nothing (checked with Godot.NET.Sdk 4.8.0). Only unconditional removes
 # count: one under a Condition (init's test exclusion, which applies to release exports only) leaves the files in other builds.
@@ -248,15 +249,20 @@ function Get-CompileRemovedFolders([string]$Csproj) {
                 foreach ($pattern in ($item.GetAttribute('Remove') -split ';')) {
                     $pattern = [regex]::Replace($pattern, '%([0-9A-Fa-f]{2})', { param($m) [string][char][System.Convert]::ToInt32($m.Groups[1].Value, 16) })
                     $pattern = $pattern.Trim().Replace('\', '/').Replace('$(MSBuildProjectDirectory)', $projectDir).Replace('$(MSBuildThisFileDirectory)', "$fileDir/")
-                    $whole = [regex]::Match($pattern, '^(?<any>\*\*/)?(?<f>.*?)/?\*\*(/\*(\.cs)?)?$')
-                    if (-not $pattern -or $pattern.Contains('$(') -or -not $whole.Success -or $whole.Groups['f'].Value -match '[*?]') { continue }
-                    $folder = $whole.Groups['f'].Value
-                    if ($whole.Groups['any'].Success) {
-                        if ($folder -and -not [System.IO.Path]::IsPathRooted($folder)) { [pscustomobject]@{ Folder = $folder.Trim('/'); AnyDepth = $true } }
+                    if (-not $pattern -or $pattern.Contains('$(')) { continue }
+                    # [base/]**/name/**: a folder of that name anywhere below base (a $(...) prefix makes base a full path).
+                    $anyDepth = [regex]::Match($pattern, '^(?:(?<base>[^*?]*?)/)?\*\*/(?<f>[^*?]+?)/\*\*(/\*(\.cs)?)?$')
+                    if ($anyDepth.Success) {
+                        $base = $anyDepth.Groups['base'].Value
+                        $base = if (-not $base) { $projectDir } elseif ([System.IO.Path]::IsPathRooted($base)) { $base } else { Join-Path $projectDir $base }
+                        [pscustomobject]@{ Folder = $anyDepth.Groups['f'].Value.Trim('/'); Base = [System.IO.Path]::GetFullPath($base).TrimEnd('/', '\'); AnyDepth = $true }
                         continue
                     }
+                    $whole = [regex]::Match($pattern, '^(?<f>.*?)/?\*\*(/\*(\.cs)?)?$')
+                    if (-not $whole.Success -or $whole.Groups['f'].Value -match '[*?]') { continue }
+                    $folder = $whole.Groups['f'].Value
                     if (-not [System.IO.Path]::IsPathRooted($folder)) { $folder = Join-Path $projectDir $folder }
-                    [pscustomobject]@{ Folder = [System.IO.Path]::GetFullPath($folder).TrimEnd('/', '\'); AnyDepth = $false }
+                    [pscustomobject]@{ Folder = [System.IO.Path]::GetFullPath($folder).TrimEnd('/', '\'); Base = ''; AnyDepth = $false }
                 }
             }
         }
@@ -276,6 +282,35 @@ function Get-GameCsprojFiles($Info) {
     return @($all)
 }
 
+# Whether a csproj builds without the default **/*.cs glob, so only the files it names compile: EnableDefaultCompileItems or
+# EnableDefaultItems false outside any Condition, in the nearest Directory.Build.props (which properties, unlike items, can set before
+# the SDK reads them) or in the csproj, the later one winning, as in MSBuild.
+function Test-CompileGlobOff([string]$Csproj) {
+    $files = [System.Collections.Generic.List[string]]::new()
+    $dir = Split-Path -Parent ([System.IO.Path]::GetFullPath($Csproj))
+    while ($dir) {
+        $props = Join-Path $dir 'Directory.Build.props'
+        if (Test-Path -LiteralPath $props -PathType Leaf) { $files.Add($props); break }
+        $dir = Split-Path -Parent $dir
+    }
+    $files.Add([System.IO.Path]::GetFullPath($Csproj))
+    $values = @{ EnableDefaultCompileItems = ''; EnableDefaultItems = '' }
+    foreach ($file in $files) {
+        try { $xml = [xml](Get-Content -LiteralPath $file -Raw) } catch { continue }
+        if (-not $xml.DocumentElement) { continue }
+        foreach ($group in $xml.DocumentElement.ChildNodes) {
+            if ($group -isnot [System.Xml.XmlElement] -or $group.LocalName -ne 'PropertyGroup' -or $group.GetAttribute('Condition')) { continue }
+            foreach ($property in $group.ChildNodes) {
+                if ($property -isnot [System.Xml.XmlElement] -or $property.GetAttribute('Condition') -or -not $values.ContainsKey($property.LocalName)) { continue }
+                $values[$property.LocalName] = $property.InnerText.Trim()
+            }
+        }
+    }
+    # The SDK sets EnableDefaultCompileItems from EnableDefaultItems only when it is not set itself.
+    $compile = if ($values['EnableDefaultCompileItems']) { $values['EnableDefaultCompileItems'] } else { $values['EnableDefaultItems'] }
+    return $compile -eq 'false'
+}
+
 # Each copy of the kit inside the folder of one of a game's csproj files: the csproj, the kit's folder relative to it (with /), and
 # whether the csproj leaves the folder out of Compile.
 function Get-KitCompileItems([string[]]$Csprojs) {
@@ -284,26 +319,17 @@ function Get-KitCompileItems([string[]]$Csprojs) {
         $dir = Split-Path -Parent $csproj
         $kits = @(Find-KitFolders $dir)
         if ($kits.Count -eq 0) { continue }
-        # Without the default **/*.cs glob, only what the csproj names compiles: an unconditional EnableDefaultCompileItems=false.
-        $noGlob = $false
-        try { $xml = [xml](Get-Content -LiteralPath $csproj -Raw) } catch { $xml = $null }
-        if ($xml -and $xml.DocumentElement) {
-            foreach ($group in $xml.DocumentElement.ChildNodes) {
-                if ($group -isnot [System.Xml.XmlElement] -or $group.LocalName -ne 'PropertyGroup' -or $group.GetAttribute('Condition')) { continue }
-                foreach ($property in $group.ChildNodes) {
-                    if ($property -is [System.Xml.XmlElement] -and $property.LocalName -eq 'EnableDefaultCompileItems' -and -not $property.GetAttribute('Condition') -and
-                        $property.InnerText.Trim() -eq 'false') { $noGlob = $true }
-                }
-            }
-        }
+        $noGlob = Test-CompileGlobOff $csproj
         $removed = @(Get-CompileRemovedFolders $csproj)
         foreach ($kit in $kits) {
             $relative = [System.IO.Path]::GetRelativePath($dir, $kit) -replace '\\', '/'
             $excluded = $noGlob
             foreach ($entry in $removed) {
                 if ($entry.AnyDepth) {
-                    # **/name/** removes every folder of that name below the project, and all under it.
-                    if ("/$relative/".IndexOf("/$($entry.Folder)/", $comparison) -ge 0) { $excluded = $true }
+                    # [base/]**/name/** removes every folder of that name below base, and all under it.
+                    $belowBase = $kit.Equals($entry.Base, $comparison) -or $kit.StartsWith($entry.Base + [System.IO.Path]::DirectorySeparatorChar, $comparison)
+                    $fromBase = [System.IO.Path]::GetRelativePath($entry.Base, $kit) -replace '\\', '/'
+                    if ($belowBase -and "/$fromBase/".IndexOf("/$($entry.Folder)/", $comparison) -ge 0) { $excluded = $true }
                 } elseif ($kit.Equals($entry.Folder, $comparison) -or $kit.StartsWith($entry.Folder + [System.IO.Path]::DirectorySeparatorChar, $comparison)) { $excluded = $true }
             }
             [pscustomobject]@{ Csproj = $csproj; Kit = $kit; Relative = $relative; Excluded = $excluded }
