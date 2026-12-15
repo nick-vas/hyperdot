@@ -1,7 +1,8 @@
 #!/usr/bin/env pwsh
 # Self-test of the input hash of docs/ci-cache.md (stage 0): .github/scripts/Select-Jobs.ps1 -Inputs, Get-InputHash.ps1 and
 # Write-CacheObservations.ps1. A small repository is made in a temporary folder from the real workflow and scripts: a change
-# moves the hash of exactly the jobs that read the file, a docs-only commit moves lint's alone, and the observations say
+# moves the hash of exactly the jobs that read the file, a docs-only commit moves lint's and plan's alone (both hashed over
+# the whole tree), and the observations say
 # what to record. No Godot.
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
@@ -36,33 +37,36 @@ try {
     }
     $jobs = @($inputs.Keys)
     $base = Get-Hashes
-    Assert-True ($base.Count -eq $jobs.Count + 1 -and $base.ContainsKey('lint') -and @($base.Values | Where-Object { $_ -notmatch '^[0-9a-f]{32}$' }).Count -eq 0) "a hash of 32 hex characters for lint and each of the $($jobs.Count) gated jobs"
+    Assert-True ($base.Count -eq $jobs.Count + 2 -and $base.ContainsKey('lint') -and $base.ContainsKey('plan') -and @($base.Values | Where-Object { $_ -notmatch '^[0-9a-f]{32}$' }).Count -eq 0) "a hash of 32 hex characters for lint, plan and each of the $($jobs.Count) gated jobs"
     # What the hash is made of, spelled out for lint (the job, the event, the runner image, the PowerShell version, the tree).
     $treeId = "$(& git -C $repo rev-parse 'HEAD^{tree}')".Trim()
     $text = "job=lint`nevent=pull_request`nrunner=ubuntu24-1`npwsh=$($PSVersionTable.PSVersion)`ntree=$treeId"
     $want = [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($text))).Replace('-', '').ToLowerInvariant().Substring(0, 32)
     Assert-True ($base['lint'] -eq $want) "lint's hash is the sha256 of its job, event, runner image, PowerShell version and tree ($($base['lint']) against $want)"
+    $text = "job=plan`nevent=pull_request`nrunner=ubuntu24-1`npwsh=$($PSVersionTable.PSVersion)`ntree=$treeId"
+    $want = [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($text))).Replace('-', '').ToLowerInvariant().Substring(0, 32)
+    Assert-True ($base['plan'] -eq $want -and $base['plan'] -ne $base['lint']) "plan's hash is over the tree too, and differs from lint's by its job id ($($base['plan']) against $want)"
     $again = Get-Hashes
     Assert-True ((($base.Keys | ForEach-Object { "$_=$($base[$_])" }) -join ',') -eq (($again.Keys | ForEach-Object { "$_=$($again[$_])" }) -join ',')) 'the same commit gives the same hashes'
     function Get-Changed($Before, $After) { return @($Before.Keys | Where-Object { $Before[$_] -ne $After[$_] } | Sort-Object) }
 
     Add-Content -LiteralPath (Join-Path $repo 'docs/notes.md') -Value 'more notes'; & $git @('commit', '-q', '-am', 'docs')
-    Assert-True (((Get-Changed $base (Get-Hashes)) -join ',') -eq 'lint') 'a documentation commit changes lint alone'
+    Assert-True (((Get-Changed $base (Get-Hashes)) -join ',') -eq 'lint,plan') 'a documentation commit changes lint and plan alone'
 
     $base = Get-Hashes
     Add-Content -LiteralPath (Join-Path $repo 'ci/godot/lib/Web.ps1') -Value '# changed'; & $git @('commit', '-q', '-am', 'web')
     $changed = Get-Changed $base (Get-Hashes)
-    Assert-True ('web' -in $changed -and 'lint' -in $changed -and 'zero-config' -in $changed -and 'field-test' -notin $changed) "a lib the web job reads changes web, the kit's example jobs and lint, not the field test ($($changed -join ', '))"
+    Assert-True ('web' -in $changed -and 'lint' -in $changed -and 'plan' -in $changed -and 'zero-config' -in $changed -and 'field-test' -notin $changed) "a lib the web job reads changes web, the kit's example jobs, lint and plan, not the field test ($($changed -join ', '))"
 
     $base = Get-Hashes
     Add-Content -LiteralPath (Join-Path $repo 'benchmark/Invoke-Thing.ps1') -Value '# changed'; & $git @('commit', '-q', '-am', 'benchmark')
     $changed = Get-Changed $base (Get-Hashes)
-    Assert-True ('field-test' -in $changed -and 'web' -notin $changed -and 'zero-config' -notin $changed -and 'lint' -in $changed) "a benchmark file changes the field test, the game benchmark and lint, not the example jobs ($($changed -join ', '))"
+    Assert-True ('field-test' -in $changed -and 'web' -notin $changed -and 'zero-config' -notin $changed -and 'lint' -in $changed -and 'plan' -in $changed) "a benchmark file changes the field test, the game benchmark, lint and plan, not the example jobs ($($changed -join ', '))"
 
     $base = Get-Hashes
     Add-Content -LiteralPath (Join-Path $repo 'file with space.txt') -Value 'x'; & $git @('commit', '-q', '-am', 'unrelated')
     $changed = Get-Changed $base (Get-Hashes)
-    Assert-True (((Get-Changed $base (Get-Hashes)) -join ',') -eq 'lint') "a file no job reads changes lint alone, a name with a space included ($($changed -join ', '))"
+    Assert-True (((Get-Changed $base (Get-Hashes)) -join ',') -eq 'lint,plan') "a file no job reads changes lint and plan alone, a name with a space included ($($changed -join ', '))"
 
     $base = Get-Hashes
     Assert-True ((Get-Changed $base (Get-Hashes -EventName 'push')).Count -eq $base.Count) 'a pull request and a push have different hashes for every job'
@@ -99,9 +103,9 @@ try {
     Assert-True ('zero-config' -in (Get-Changed $base (Get-Hashes))) 'changing the lower-case twin moves the hash'
 
     # The observations: what is recorded, what is not.
-    $needs = [ordered]@{ changes = [ordered]@{ result = 'success'; outputs = [ordered]@{ 'zero-config' = 'true'; web = 'false'; 'hash-lint' = ('a' * 32); 'hit-lint' = ''; 'hash-zero-config' = ('b' * 32); 'hit-zero-config' = 'true'
+    $needs = [ordered]@{ changes = [ordered]@{ result = 'success'; outputs = [ordered]@{ 'zero-config' = 'true'; web = 'false'; 'hash-lint' = ('a' * 32); 'hit-lint' = ''; 'hash-plan' = ('e' * 32); 'hit-plan' = 'true'; 'hash-zero-config' = ('b' * 32); 'hit-zero-config' = 'true'
             'hash-web' = ('c' * 32); 'hit-web' = ''; 'hash-measure' = ('d' * 32); 'hit-measure' = ''; measure = 'true' } }
-        lint = @{ result = 'success' }; 'zero-config' = @{ result = 'success' }; web = @{ result = 'skipped' }; measure = @{ result = 'failure' } }
+        lint = @{ result = 'success' }; plan = @{ result = 'success' }; 'zero-config' = @{ result = 'success' }; web = @{ result = 'skipped' }; measure = @{ result = 'failure' } }
     $outFile = Join-Path $temp 'github-output'; $summary = Join-Path $temp 'summary.md'
     foreach ($f in $outFile, $summary) { Set-Content -LiteralPath $f -Value '' }
     $env:GITHUB_OUTPUT = $outFile; $env:GITHUB_STEP_SUMMARY = $summary
@@ -110,10 +114,10 @@ try {
         Assert-True ($LASTEXITCODE -eq 0) 'the observations script runs'
     } finally { Remove-Item Env:GITHUB_OUTPUT, Env:GITHUB_STEP_SUMMARY }
     $saves = @{}; foreach ($line in Get-Content -LiteralPath $outFile) { if ($line -match '^save-(.+)=(true|false)$') { $saves[$Matches[1]] = $Matches[2] } }
-    Assert-True ($saves['lint'] -eq 'true' -and $saves['zero-config'] -eq 'false' -and $saves['web'] -eq 'false' -and $saves['measure'] -eq 'false') 'a marker is saved for a green job without one, not for a hit, a skipped job or a failed one'
+    Assert-True ($saves['lint'] -eq 'true' -and $saves['plan'] -eq 'false' -and $saves['zero-config'] -eq 'false' -and $saves['web'] -eq 'false' -and $saves['measure'] -eq 'false') 'a marker is saved for a green job without one, not for a hit, a skipped job or a failed one'
     $observed = @(Get-Content -LiteralPath (Join-Path $temp 'cache-observations.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })
     $zero = $observed | Where-Object { $_.job -eq 'zero-config' }
-    Assert-True ($observed.Count -eq 11 -and $zero.hit -eq $true -and $zero.selected -eq $true -and $zero.runAttempt -eq 2 -and $zero.runId -eq '7' -and $zero.hitStale -eq $true) 'an observation per job: hash, hit, selected, result, run attempt and run id'
+    Assert-True ($observed.Count -eq 12 -and @($observed | Where-Object { $_.job -eq 'plan' -and $_.selected -and $_.hit }).Count -eq 1 -and $zero.hit -eq $true -and $zero.selected -eq $true -and $zero.runAttempt -eq 2 -and $zero.runId -eq '7' -and $zero.hitStale -eq $true) 'an observation per job: hash, hit, selected, result, run attempt and run id'
     Assert-True ((Get-Content -LiteralPath $summary -Raw) -match 'Input hashes' -and (Get-Content -LiteralPath $summary -Raw) -match 'bbbbbbbbbbbb') 'the summary table names the first 12 characters of each hash'
     foreach ($f in $outFile) { Set-Content -LiteralPath $f -Value '' }
     $env:GITHUB_OUTPUT = $outFile; $env:GITHUB_STEP_SUMMARY = $summary

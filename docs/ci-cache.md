@@ -160,6 +160,7 @@ green result for the same hash is a green result for this one.
 |---|---|---|
 | `changes` | never | It computes the selection and the keys; it must run to decide anything. About one minute. |
 | `lint` | **yes** | About 60 steps: pinned PSScriptAnalyzer 1.25.0 and actionlint 1.7.12, text and fixture self-tests, no Godot. Its inputs are most of the tree (it reads docs, tests, every `.ps1`), so its hit needs an exact tree match. The stand-in project sync is `main`-only already. Its network steps (`Test-DownloadFailed`, 15 s) assert a failure, not a download. |
+| `plan` | **yes** | One step, `Test-Plan.ps1` (13 to 18 minutes), moved out of `lint` for its length: no Godot, fake `git` and `gh`, fixed expectations. Hashed over the whole tree like `lint`. |
 | `zero-config` | **yes** | Calls `godot.yml` on the shallowest example; Godot download is pinned by version; gdscript + GUT. Skipping loses nothing but the PR comment from this run (the previous one stays). |
 | `csharp` | **yes, with a note** | Same, plus exports, a Windows launch on a Windows runner, coverage minimum 40, a release dry run. Deterministic; it posts the pull request comment, which stays from the earlier green run. Its coverage figure is a measurement but gated by a minimum, not a timing. |
 | `explicit-runners` | **yes** | The same workflow with `runners: gdunit4,gut`; no comment. |
@@ -232,10 +233,10 @@ The owner chose stage 0 on 2026-10-27, with the file set derived from `Select-Jo
 | Piece | What it does |
 |---|---|
 | `Select-Jobs.ps1 -Inputs` | The decision "which jobs does a change to this file run" is now a function of one file (`Get-FileJobs`); the selection of a pull request calls it for each changed file, and `-Inputs` calls it for every tracked file that is not documentation and prints job -> files as JSON. `tests/Test-SelectJobs.ps1` holds the selection to the same rules as before. |
-| `Get-InputHash.ps1` | Per job, the sha256 of the job id, the event kind (pull request or not), the runner image (`ImageOS-ImageVersion`, or the label given in `-RunnerByJob` for a job on another runner), the PowerShell version and the git mode and object id of each file in the job's set, read from the commit's tree. `lint` is hashed over the whole tree id. |
+| `Get-InputHash.ps1` | Per job, the sha256 of the job id, the event kind (pull request or not), the runner image (`ImageOS-ImageVersion`, or the label given in `-RunnerByJob` for a job on another runner), the PowerShell version and the git mode and object id of each file in the job's set, read from the commit's tree. `lint` and `plan` are hashed over the whole tree id. |
 | `changes` job | Computes the hashes and looks each one up with `actions/cache/restore` (`lookup-only`), key `ci-job-<job>-<hash>`. The outputs `hash-<job>` and `hit-<job>` go to `record`. |
 | `record` job | After every job (`if: always()`): writes `cache-observations.jsonl` (job, hash, hit, selected, result, event, run attempt, run id), uploads it as the `cache-observations` artifact (14 days), appends a table to the step summary and saves a one-line marker for each job that succeeded without a marker for its hash. A pull request from a fork saves none. |
-| `tests/Test-InputHash.ps1` | A temporary repository: a change moves the hash of the jobs that read the file; a documentation commit moves lint's alone; the event and the runner image move every hash, a runner label only its job's; names with a space, a non-ASCII character or only a different case are inputs; what `record` saves and what it does not. |
+| `tests/Test-InputHash.ps1` | A temporary repository: a change moves the hash of the jobs that read the file; a documentation commit moves lint's and plan's alone; the event and the runner image move every hash, a runner label only its job's; names with a space, a non-ASCII character or only a different case are inputs; what `record` saves and what it does not. |
 
 Not in stage 0: the `game-programme` pairs (a matrix job; keyed later, per game folder), `coverage`, and every `if:` that would skip.
 

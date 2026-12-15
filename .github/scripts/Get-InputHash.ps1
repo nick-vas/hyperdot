@@ -5,7 +5,8 @@
 #   the job id, the kind of event (pull_request or not), the runner image and the PowerShell version,
 #   and the git object id and mode of every file the job reads: the files Select-Jobs.ps1 -Inputs lists for it (a file is
 #   an input of a job exactly when a change to that file alone would run the job), read from the commit's tree, not the disk.
-# `lint` has no such list (it always runs and reads most of the tree): its hash is over the commit's whole tree id.
+# `lint` and `plan` have no such list (they always run and read most of the tree): their hash is over the commit's whole
+# tree id.
 # Git object ids are the content hash: two commits with different ids but the same files for a job give the same hash.
 #
 # Outputs `<job>=<first 32 hex characters>`: appended to $GITHUB_OUTPUT, or printed as JSON with -Json.
@@ -53,11 +54,12 @@ if ($LASTEXITCODE -ne 0) { throw "git rev-parse $Commit^{tree} failed" }
 $kind = if ($EventName -eq 'pull_request') { 'pull_request' } else { 'other' }
 $pwshVersion = $PSVersionTable.PSVersion.ToString()
 $hashes = [ordered]@{}
-$jobs = @('lint') + @($inputs.Keys)
+$alwaysRun = 'lint', 'plan'
+$jobs = @($alwaysRun) + @($inputs.Keys)
 foreach ($job in $jobs) {
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add("job=$job"); $lines.Add("event=$kind"); $lines.Add("runner=$(if ($runnerOf.ContainsKey($job)) { $runnerOf[$job] } else { $Runner })"); $lines.Add("pwsh=$pwshVersion")
-    if ($job -eq 'lint') { $lines.Add("tree=$treeId") }
+    if ($job -in $alwaysRun) { $lines.Add("tree=$treeId") }
     else {
         foreach ($file in @($inputs[$job] | Sort-Object { $_ } -CaseSensitive)) {
             if ($tree.ContainsKey($file)) { $lines.Add("$($tree[$file]) $file") }

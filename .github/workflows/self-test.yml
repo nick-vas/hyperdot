@@ -199,9 +199,6 @@ jobs:
       - name: The data runner checks tables against data.json
         shell: pwsh
         run: ./tests/Test-Data.ps1
-      - name: The plan's vertical-slice gates (tech debt automatic, frame budget manual), the gates the skill names, and the release timeline
-        shell: pwsh
-        run: ./tests/Test-Plan.ps1
       - name: State from before the Hyperdot rename moves once (history, GUT stamp, tools folder, workflow, plugin entry)
         shell: pwsh
         run: ./tests/Test-OldState.ps1
@@ -334,6 +331,30 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: coverage-lint
+          path: ${{ runner.temp }}/hyperdot-coverage
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The plan's self-test, out of lint: it takes 13 to 18 minutes, and inside lint it pushed that job past its 45-minute
+  # limit on main. Like lint it always runs, needs no Godot and is hashed over the whole tree.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # Every kit run in this job records the functions it entered and the error code it stopped with; the coverage job
+      # at the end adds them up (tests/Get-KitCoverage.ps1).
+      - name: Record what the kit reaches
+        shell: pwsh
+        run: '"HYPERDOT_COVERAGE=$env:RUNNER_TEMP/hyperdot-coverage" >> $env:GITHUB_ENV'
+      - name: The plan's vertical-slice gates (tech debt automatic, frame budget manual), the gates the skill names, and the release timeline
+        shell: pwsh
+        run: ./tests/Test-Plan.ps1
+      - name: Keep what this job's kit runs reached
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-plan
           path: ${{ runner.temp }}/hyperdot-coverage
           if-no-files-found: ignore
           retention-days: 14
@@ -792,6 +813,8 @@ jobs:
       pairs: ${{ steps.select.outputs.pairs }}
       hash-lint: ${{ steps.hash.outputs.lint }}
       hit-lint: ${{ steps.lookup-lint.outputs.cache-hit }}
+      hash-plan: ${{ steps.hash.outputs.plan }}
+      hit-plan: ${{ steps.lookup-plan.outputs.cache-hit }}
       hash-zero-config: ${{ steps.hash.outputs.zero-config }}
       hit-zero-config: ${{ steps.lookup-zero-config.outputs.cache-hit }}
       hash-csharp: ${{ steps.hash.outputs.csharp }}
@@ -841,6 +864,12 @@ jobs:
         with:
           path: ${{ runner.temp }}/ci-marker
           key: ci-job-lint-${{ steps.hash.outputs.lint }}
+          lookup-only: true
+      - id: lookup-plan
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/ci-marker
+          key: ci-job-plan-${{ steps.hash.outputs.plan }}
           lookup-only: true
       - id: lookup-zero-config
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -1148,7 +1177,7 @@ jobs:
   # jobs (the change filter) and steps (kept for main and the nightly run), whose records are then missing by design, so
   # it only reports what was reached. Pushes to main, the nightly run and manual runs enforce the floors.
   coverage:
-    needs: [changes, lint, zero-config, csharp, explicit-runners, init, measure, game-benchmark, field-test, web, action, local-windows]
+    needs: [changes, lint, plan, zero-config, csharp, explicit-runners, init, measure, game-benchmark, field-test, web, action, local-windows]
     # Not on a cancelled run (a newer push, a covered nightly run): its jobs stopped part-way and the floors would fail.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
@@ -1200,7 +1229,7 @@ jobs:
   # when no marker for its hash existed, and never for a pull request from a fork. Nothing reads a marker to skip a job.
   # The observations of every job (hash, hit, selected, result) are kept for 14 days for the analysis of the two weeks.
   record:
-    needs: [changes, lint, zero-config, csharp, explicit-runners, action, local-windows, init, measure, game-benchmark, field-test, web]
+    needs: [changes, lint, plan, zero-config, csharp, explicit-runners, action, local-windows, init, measure, game-benchmark, field-test, web]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1218,6 +1247,11 @@ jobs:
         with:
           path: ${{ runner.temp }}/ci-marker
           key: ci-job-lint-${{ needs.changes.outputs.hash-lint }}
+      - if: ${{ steps.observe.outputs.save-plan == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/ci-marker
+          key: ci-job-plan-${{ needs.changes.outputs.hash-plan }}
       - if: ${{ steps.observe.outputs.save-zero-config == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:

@@ -1,0 +1,1 @@
+Changed: the plan's self-test (`Test-Plan.ps1`, 13 to 18 minutes) runs in a Self-test job of its own, `plan`, instead of inside `lint`, which it had pushed past its 45-minute limit on pushes to `main`. Like `lint`, `plan` always runs, and stage 0 of the CI cache hashes it over the whole tree.
