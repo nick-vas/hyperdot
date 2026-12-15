@@ -3,9 +3,10 @@
 # workflow's output) and checks that every Markdown source has its page; every internal href and src leads to a file and
 # every #fragment to an id on its page; no relative link still ends in .md; every link to the repository names a file or
 # folder that exists; every page has one h1, a title, lang and the viewport meta; nothing is fetched from another host;
-# the label SVGs are shown; and the colours pass WCAG 2.2 AA in light and dark. A made-up repository with a broken link
-# and a broken anchor proves the checks fail, and shows the builder's fixes for where Markdig differs from GitHub.
-# No Godot.
+# the label SVGs are shown; every page from Markdown has its Markdown copy, whose links (found by Markdig, so code spans
+# are left alone) all resolve, and llms.txt lists every copy; and the colours pass WCAG 2.2 AA in light and dark. A
+# made-up repository with a broken link and a broken anchor proves the checks fail, and shows the builder's fixes for
+# where Markdig differs from GitHub. No Godot.
 param(
     # A built site to check instead of building one (the Pages workflow's output).
     [string]$Site
@@ -13,6 +14,12 @@ param(
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
+# Markdig, loaded by ConvertFrom-Markdown, finds the links of the Markdown copies (a regex would also find code spans).
+$null = ConvertFrom-Markdown -InputObject ' '
+$mdBuilder = [Markdig.MarkdownPipelineBuilder]::new()
+$mdBuilder = [Markdig.MarkdownExtensions]::UsePipeTables($mdBuilder)
+$mdBuilder = [Markdig.MarkdownExtensions]::UseFootnotes($mdBuilder)
+$mdPipeline = $mdBuilder.Build()
 $builder = Join-Path $root 'site/Build-Site.ps1'
 $failures = [System.Collections.Generic.List[string]]::new()
 function Assert-True([bool]$Condition, [string]$What) {
@@ -39,6 +46,21 @@ function Get-ExpectedPages([string]$RepoRoot) {
     return $expected
 }
 
+# The relative and repository links of a Markdown copy: inline links and images, reference definitions, HTML href and src.
+function Get-MarkdownLinks([string]$Text) {
+    $links = [System.Collections.Generic.List[string]]::new()
+    $document = [Markdig.Markdown]::Parse($Text, $mdPipeline)
+    foreach ($node in [Markdig.Syntax.MarkdownObjectExtensions]::Descendants($document)) {
+        if ($node -is [Markdig.Syntax.Inlines.LinkInline] -and $null -eq $node.Reference) { $links.Add($node.Url) }
+        elseif ($node -is [Markdig.Syntax.LinkReferenceDefinition]) { $links.Add($node.Url) }
+        elseif ($node -is [Markdig.Syntax.HtmlBlock] -or $node -is [Markdig.Syntax.Inlines.HtmlInline]) {
+            $html = if ($node -is [Markdig.Syntax.HtmlBlock]) { $node.Lines.ToString() } else { $node.Tag }
+            foreach ($m in [regex]::Matches($html, '\s(?:href|src)="([^"]*)"')) { $links.Add([System.Net.WebUtility]::HtmlDecode($m.Groups[1].Value)) }
+        }
+    }
+    return $links
+}
+
 # Every problem of a built site, as text: the checks the self-test and the workflow rely on.
 function Get-SiteProblems([string]$SiteDir, [string]$RepoRoot) {
     $problems = [System.Collections.Generic.List[string]]::new()
@@ -55,9 +77,10 @@ function Get-SiteProblems([string]$SiteDir, [string]$RepoRoot) {
     }
     # A link from page $From (site-relative) to $Url: the problem, or $null.
     $checkLink = {
-        param($From, $Url)
+        param($From, $Url, [switch]$Copy)
         $path, $fragment = $Url -split '#', 2
-        if ($path -match '\.md$') { return "${From}: $Url still ends in .md" }
+        if (-not $Copy -and $path -match '\.md$') { return "${From}: $Url still ends in .md" }
+        if ($Copy -and $path -match '\.html$') { return "${From}: $Url links the HTML page, not its Markdown copy" }
         $target = $From
         if ($path) {
             $dir = Split-Path $From
@@ -68,9 +91,19 @@ function Get-SiteProblems([string]$SiteDir, [string]$RepoRoot) {
             if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { return "${From}: $Url does not exist" }
             $target = [System.IO.Path]::GetRelativePath($SiteDir, $full) -replace '\\', '/'
         }
-        if ($fragment -and $target -like '*.html' -and -not (& $readPage $target).Contains([uri]::UnescapeDataString($fragment))) {
+        if ($fragment -and -not $Copy -and $target -like '*.html' -and -not (& $readPage $target).Contains([uri]::UnescapeDataString($fragment))) {
             return "${From}: $Url has no id #$fragment"
         }
+        return $null
+    }
+    # A link to the repository on GitHub: the problem when it names nothing the repository has, else $null.
+    $checkRepoLink = {
+        param($From, $Url)
+        $repo = [regex]::Match($Url, '^https://github\.com/nick-vas/hyperdot/(?<kind>blob|tree)/[0-9a-f]{7,40}/(?<path>[^#?]+)')
+        if (-not $repo.Success) { return $null }
+        $repoPath = Join-Path $RepoRoot ([uri]::UnescapeDataString($repo.Groups['path'].Value))
+        $type = if ($repo.Groups['kind'].Value -eq 'blob') { 'Leaf' } else { 'Container' }
+        if (-not (Test-Path -LiteralPath $repoPath -PathType $type)) { return "${From}: $Url names a $($type.ToLowerInvariant()) the repository does not have" }
         return $null
     }
 
@@ -90,13 +123,17 @@ function Get-SiteProblems([string]$SiteDir, [string]$RepoRoot) {
         foreach ($m in [regex]::Matches($text, '<(img|script|link|iframe|source|video|audio|embed|object)\b[^>]*\s(src|href|data)="((https?:)?//[^"]*)"')) {
             $problems.Add("${page}: fetches $($m.Groups[3].Value) from another host")
         }
+        # The page's Markdown copy, the one relative link allowed to end in .md.
+        foreach ($m in [regex]::Matches($text, '<link rel="alternate" type="text/markdown" href="([^"]*)">')) {
+            $problem = & $checkLink $page ([System.Net.WebUtility]::HtmlDecode($m.Groups[1].Value)) -Copy
+            if ($problem) { $problems.Add($problem) }
+        }
+        $text = [regex]::Replace($text, '<link rel="alternate" type="text/markdown" href="[^"]*">', '')
         foreach ($m in [regex]::Matches($text, '\s(href|src)="([^"]*)"')) {
             $url = [System.Net.WebUtility]::HtmlDecode($m.Groups[2].Value)
-            $repo = [regex]::Match($url, '^https://github\.com/nick-vas/hyperdot/(?<kind>blob|tree)/[0-9a-f]{7,40}/(?<path>[^#?]+)')
-            if ($repo.Success) {
-                $repoPath = Join-Path $RepoRoot ([uri]::UnescapeDataString($repo.Groups['path'].Value))
-                $type = if ($repo.Groups['kind'].Value -eq 'blob') { 'Leaf' } else { 'Container' }
-                if (-not (Test-Path -LiteralPath $repoPath -PathType $type)) { $problems.Add("${page}: $url names a $($type.ToLowerInvariant()) the repository does not have") }
+            if ($url -match '^https://github\.com/nick-vas/hyperdot/(blob|tree)/') {
+                $problem = & $checkRepoLink $page $url
+                if ($problem) { $problems.Add($problem) }
                 continue
             }
             if ($url -match '^[A-Za-z][A-Za-z0-9+.-]*:' -or $url.StartsWith('//') -or $url -eq '') { continue }
@@ -104,6 +141,33 @@ function Get-SiteProblems([string]$SiteDir, [string]$RepoRoot) {
             if ($problem) { $problems.Add($problem) }
         }
     }
+
+    # The Markdown copies: one next to each page from Markdown, every link resolving (anchors are checked on the HTML
+    # pages), and llms.txt listing them.
+    foreach ($expected in @(Get-ExpectedPages $RepoRoot | Where-Object { $_ -notin 'docs/index.html', 'benchmark.html' })) {
+        $copy = $expected -replace '\.html$', '.md'
+        if (-not (Test-Path -LiteralPath (Join-Path $SiteDir $copy) -PathType Leaf)) { $problems.Add("no Markdown copy $copy") }
+    }
+    $copies = @(Get-ChildItem -LiteralPath $SiteDir -Recurse -File -Filter '*.md' | ForEach-Object { [System.IO.Path]::GetRelativePath($SiteDir, $_.FullName) -replace '\\', '/' })
+    $llmsPath = Join-Path $SiteDir 'llms.txt'
+    if (Test-Path -LiteralPath $llmsPath) { $copies += 'llms.txt' } else { $problems.Add('no llms.txt') }
+    if (Test-Path -LiteralPath $llmsPath) {
+        $listed = @(Get-MarkdownLinks ([System.IO.File]::ReadAllText($llmsPath)))
+        foreach ($copy in @($copies | Where-Object { $_ -ne 'llms.txt' -and $_ -notin $listed })) { $problems.Add("llms.txt does not list $copy") }
+    }
+    foreach ($copy in $copies) {
+        foreach ($url in @(Get-MarkdownLinks ([System.IO.File]::ReadAllText((Join-Path $SiteDir $copy))))) {
+            if ($url -match '^https://github\.com/nick-vas/hyperdot/(blob|tree)/') {
+                $problem = & $checkRepoLink $copy $url
+                if ($problem) { $problems.Add($problem) }
+                continue
+            }
+            if ($url -match '^[A-Za-z][A-Za-z0-9+.-]*:' -or $url.StartsWith('//') -or $url -eq '' -or $url.StartsWith('#')) { continue }
+            $problem = & $checkLink $copy $url -Copy
+            if ($problem) { $problems.Add($problem) }
+        }
+    }
+
     $index = Join-Path $SiteDir 'static/search-index.json'
     if (Test-Path -LiteralPath $index) {
         foreach ($entry in @(Get-Content -LiteralPath $index -Raw | ConvertFrom-Json)) {
@@ -225,7 +289,14 @@ The base rate is 1 - (1 - p)^9 of them:
 - [x] done
 - [ ] open
 
-Back to [the home page](../README.md#documentation).
+Back to [the home page](../README.md#documentation), see the [changes][log].
+Code is left alone: `[not a link](nowhere.md)`.
+
+```text
+[nor this](../nowhere.md)
+```
+
+[log]: ../CHANGELOG.md
 '@
     Set-Content -LiteralPath (Join-Path $repo 'docs/token-benchmark.md') "# Token benchmark`n`n## Reference runs (made up)`n`nSee [the method](#the-method) and [the label](label.md).`n`n## The method`n`nCounted.`n"
     Set-Content -LiteralPath (Join-Path $repo 'docs/label/hyperdot-9.9.9-tool-m.svg') '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="560"><rect width="400" height="560" fill="#1f4e79"/></svg>'
@@ -239,8 +310,19 @@ Back to [the home page](../README.md#documentation).
     $text = $madeProblems -join "`n"
     Assert-True ($text -match 'index\.html: docs/missing\.md still ends in \.md') "the checker fails a link to a page that does not exist: $(Format-Problems $madeProblems)"
     Assert-True ($text -match 'index\.html: docs/a\.html#no-such-heading has no id') 'the checker fails an anchor no heading has'
-    Assert-True ($madeProblems.Count -eq 2) "nothing else fails in the made-up site ($($madeProblems.Count) problems)"
+    Assert-True ($text -match 'index\.md: docs/missing\.md does not exist') 'the checker fails the same missing page in the Markdown copy'
+    Assert-True ($madeProblems.Count -eq 3) "nothing else fails in the made-up site ($($madeProblems.Count) problems)"
+    $aCopy = [System.IO.File]::ReadAllText((Join-Path $made 'docs/a.md'))
+    $homeCopy = [System.IO.File]::ReadAllText((Join-Path $made 'index.md'))
+    Assert-True ($aCopy.Contains('[the home page](../index.md#documentation)') -and $aCopy.Contains('[log]: ../changelog.md') -and $homeCopy.Contains('[the doc](docs/a.md#c-and-net-8--gut-v971)') -and $homeCopy.Contains('[changelog](changelog.md)')) 'the Markdown copies link each other''s copies, reference definitions too, keeping their anchors'
+    Assert-True ($homeCopy.Contains("[the script](https://github.com/nick-vas/hyperdot/blob/$('a' * 40)/scripts/tool.ps1)") -and $homeCopy.Contains("[the scripts](https://github.com/nick-vas/hyperdot/tree/$('a' * 40)/scripts)")) 'repository files and folders in the copies go to GitHub at the commit'
+    Assert-True ($aCopy.Contains('`[not a link](nowhere.md)`') -and $aCopy.Contains('[nor this](../nowhere.md)') -and $aCopy.Contains('(1 - p)^9')) 'code spans and fences in the copies stay as written'
+    $llms = [System.IO.File]::ReadAllText((Join-Path $made 'llms.txt'))
+    Assert-True ($llms.StartsWith("# Hyperdot`n`n> The home page.") -and $llms -match '(?m)^## Using it$' -and $llms.Contains('- [A doc](docs/a.md): The base rate') -and $llms -match '(?m)^## Reference$' -and $llms.Contains('(changelog.md)')) 'llms.txt has the H1, the summary, the README''s groups with each copy''s first sentence, and the changelog'
+    $labelCopy = [System.IO.File]::ReadAllText((Join-Path $made 'docs/label.md'))
+    Assert-True ($labelCopy.Contains('[label](label/hyperdot-9.9.9-tool-m.svg), [information sheet](label/hyperdot-9.9.9-tool-m.md), [JSON](label/hyperdot-9.9.9-tool-m.json)') -and -not $labelCopy.Contains('<!-- RATING -->')) 'the label page''s copy lists the labels where the page marks the rating'
     $a = [System.IO.File]::ReadAllText((Join-Path $made 'docs/a.html'))
+    Assert-True ($a -match '<link rel="alternate" type="text/markdown" href="a.md">' -and $a -match '<link rel="describedby" href="../llms.txt"') 'each page links its Markdown copy and llms.txt'
     $madeHome = [System.IO.File]::ReadAllText((Join-Path $made 'index.html'))
     Assert-True ($a -match '<h2 id="c-and-net-8--gut-v971">') 'headings get GitHub''s ids (Markdig''s default keeps the dots: c-and.net-8-gut-v9.7.1)'
     Assert-True ($a -notmatch '<sup>|<mark>' -and $a -match '\(1 - p\)\^9' -and $a -match '==not marked==') 'carets and == stay text (Markdig''s advanced extensions read them as superscript and highlight)'

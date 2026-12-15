@@ -116,7 +116,7 @@ function New-HelpMarkdown($Entries, $Groups) {
     $out = [System.Collections.Generic.List[string]]::new()
     $out.Add('# Hyperdot kit help')
     $out.Add('')
-    $out.Add('Written by `hyperdot.ps1 help` from the kit''s `docs/help.md`; the kit rewrites it, so change the text there. One page: `/kit <name>` or `hyperdot.ps1 help <name>`. Every parameter: the kit''s `docs/reference.md`.')
+    $out.Add('Written by `hyperdot.ps1 help` from the kit''s `docs/help.md`; the kit rewrites it, so change the text there. One page: `/kit <name>` or `hyperdot.ps1 help <name>`. Every parameter: the kit''s `docs/reference.md`, which matches this version; the latest docs are also online as Markdown, indexed at https://nick-vas.github.io/hyperdot/llms.txt.')
     foreach ($section in $sections) {
         $ofKind = @($Entries | Where-Object kind -eq $section.kind)
         if ($ofKind.Count -eq 0) { continue }

@@ -376,7 +376,9 @@ Logs go to stderr. See [docs/json.md](docs/json.md).
 ## Documentation
 
 Also as a website: [nick-vas.github.io/hyperdot](https://nick-vas.github.io/hyperdot/), the repository's default github.io
-address, built from these files on every change ([docs/site.md](docs/site.md)).
+address, built from these files on every change ([docs/site.md](docs/site.md)). For agents, every page is also there as
+Markdown (`.md` in place of `.html`), indexed in [llms.txt](https://nick-vas.github.io/hyperdot/llms.txt). Those describe
+the latest version; in a game, read the `docs/` of the kit it uses, which match its version.
 
 **Using the kit**
 - [docs/usage.md](docs/usage.md): usage scenarios, from adding the kit to a game to several games in one repository
