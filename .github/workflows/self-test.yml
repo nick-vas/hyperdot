@@ -441,6 +441,9 @@ jobs:
       - name: The placement checker finds an AI point off the navmesh, a torch out of reach and a blocked zip line
         shell: pwsh
         run: ./tests/Test-Placement.ps1
+      - name: The netsim harness runs Godot's multiplayer over a seeded network, in GDScript and C#, and its checks catch lost reliable packets
+        shell: pwsh
+        run: ./tests/Test-NetSim.ps1
       - name: The xr skill's engine names exist, and its XR rig and numbers hold with no headset
         shell: pwsh
         run: ./tests/Test-Xr.ps1

@@ -1,0 +1,308 @@
+namespace NetSimCs.Tests;
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading.Tasks;
+using GdUnit4;
+using Godot;
+using static GdUnit4.Assertions;
+
+// The netsim harness's C# twin on the game of tests/netsim-fixture: the host spawns crates and moves them, each client
+// owns a player and moves it, everything through MultiplayerSpawner and MultiplayerSynchronizer, and clients broadcast
+// reliable RPCs through the host.
+[TestSuite]
+[RequireGodotRuntime]
+public class NetSimTest
+{
+    NetSim? _sim;
+    NetSim Sim => _sim!;
+
+    static SceneTree Tree => (SceneTree)Engine.GetMainLoop();
+
+    // Asserts a list of findings is empty, with the findings on the failure's first line (the one the kit reports).
+    static void AssertNone(IReadOnlyCollection<string> found, string what = "") =>
+        AssertThat(found.Count).OverrideFailureMessage($"{what}{(what == "" ? "" : ": ")}{string.Join("; ", found)}").IsEqual(0);
+
+    static readonly Dictionary<string, double> Properties = new() { ["position"] = 0.01, ["rotation"] = 0.0001 };
+
+    [AfterTest]
+    public void DisposeSim()
+    {
+        _sim?.Dispose();
+        _sim = null;
+    }
+
+    // --- The game ----------------------------------------------------------------------------------------------------
+
+    void BuildWorld(Node branch)
+    {
+        branch.AddChild(new NetSimWorld { Name = "World", Sim = _sim });
+        var spawner = new MultiplayerSpawner
+        {
+            Name = "Spawner",
+            SpawnPath = new NodePath("../World"),
+            SpawnFunction = Callable.From((Godot.Collections.Array data) => MakeThing(data)),
+        };
+        branch.AddChild(spawner);
+    }
+
+    // data: ["crate", n] (the host's) or ["player", peer id] (owned by that peer).
+    static Node MakeThing(Godot.Collections.Array data)
+    {
+        bool player = data[0].AsString() == "player";
+        int n = data[1].AsInt32();
+        var node = new Node2D { Name = (player ? "Player" : "Crate") + n };
+        var config = new SceneReplicationConfig();
+        config.AddProperty(".:position");
+        config.PropertySetReplicationMode(".:position", SceneReplicationConfig.ReplicationMode.Always);
+        config.AddProperty(".:rotation");
+        config.PropertySetSpawn(".:rotation", true);
+        config.PropertySetReplicationMode(".:rotation", SceneReplicationConfig.ReplicationMode.OnChange);
+        node.AddChild(new MultiplayerSynchronizer { Name = "Sync", ReplicationConfig = config, RootPath = new NodePath("..") });
+        if (player) node.SetMultiplayerAuthority(n, true);
+        return node;
+    }
+
+    static NetSimWorld World(NetSimPeer peer) => peer.Branch.GetNode<NetSimWorld>("World");
+    static MultiplayerSpawner Spawner(NetSimPeer peer) => peer.Branch.GetNode<MultiplayerSpawner>("Spawner");
+
+    // The host's crates: one spawned every 20 frames up to frame 200, every crate moving one pixel a frame (by Delta,
+    // not Godot's delta), turning now and then, and the oldest freed every 50 frames.
+    void Crates(int frame)
+    {
+        var hostWorld = World(Sim.Host);
+        if (frame > 200) return;
+        if (frame % 20 == 0) Spawner(Sim.Host).Spawn(new Godot.Collections.Array { "crate", frame });
+        if (frame % 50 == 0 && hostWorld.GetChildCount() > 1) hostWorld.GetChild(0).QueueFree();
+        foreach (var crate in hostWorld.GetChildren().OfType<Node2D>().Where(c => c.Name.ToString().StartsWith("Crate")))
+        {
+            crate.Position += new Vector2((float)(60 * Sim.Delta), 0);
+            if (frame % 37 == 0) crate.Rotation += 0.5f;
+        }
+    }
+
+    // Each client moves its own player on a circle.
+    void Players(int frame)
+    {
+        foreach (int id in Sim.ConnectedIds())
+        {
+            if (id == 1 || Sim.Peers[id].IsPaused) continue;
+            if (World(Sim.Peers[id]).GetNodeOrNull($"Player{id}") is Node2D player)
+            {
+                double t = frame * Sim.Delta + id;
+                player.Position = new Vector2((float)Math.Cos(t), (float)Math.Sin(t)) * 200 + new Vector2(id * 1000, 0);
+            }
+        }
+    }
+
+    async Task<NetSim> CrateRun(int seed, double loss)
+    {
+        _sim = new NetSim(Tree, new NetSimSettings { Seed = seed, Latency = 0.05, Jitter = 0.02, Loss = loss });
+        Sim.AddHost(BuildWorld);
+        await Sim.Join(BuildWorld);
+        await Sim.Join(BuildWorld);
+        await Sim.Step(100, Crates);
+        await Sim.Join(BuildWorld);         // a late joiner, while crates come and go
+        await Sim.Step(200, Crates);
+        await Sim.Step(60);                 // a second to settle
+        return Sim;
+    }
+
+    // --- Scenarios ---------------------------------------------------------------------------------------------------
+
+    [TestCase]
+    public async Task Same_seed_same_traffic()
+    {
+        string first = (await CrateRun(1, 0.05)).TrafficHash();
+        DisposeSim();
+        string second = (await CrateRun(1, 0.05)).TrafficHash();
+        DisposeSim();
+        string other = (await CrateRun(2, 0.05)).TrafficHash();
+        AssertThat(second).OverrideFailureMessage("the same seed gives the same traffic").IsEqual(first);
+        AssertThat(other).OverrideFailureMessage("another seed gives other traffic").IsNotEqual(first);
+    }
+
+    [TestCase]
+    public async Task Late_joiner_gets_the_world_as_it_is()
+    {
+        await CrateRun(1, 0.2);
+        AssertNone(Sim.Problems);
+        AssertThat(World(Sim.Peers[4]).GetChildCount()).IsEqual(World(Sim.Host).GetChildCount());
+        AssertNone(Sim.Differences("World", Properties));
+    }
+
+    [TestCase]
+    public async Task Unsynced_property_is_caught()
+    {
+        await CrateRun(1, 0.05);
+        foreach (var crate in World(Sim.Host).GetChildren().OfType<Node2D>()) crate.Scale = new Vector2(1.5f, 1.5f);
+        await Sim.Step(30);
+        var found = Sim.Differences("World", new Dictionary<string, double> { ["scale"] = 0 });
+        AssertThat(found.Count).IsGreater(0);
+        AssertThat(found[0]).Contains("scale");
+    }
+
+    [TestCase]
+    public async Task Reliable_broadcast_runs_once_on_every_peer_the_caller_knew()
+    {
+        _sim = new NetSim(Tree, new NetSimSettings { Seed = 3, Latency = 0.04, Jitter = 0.03, Loss = 0.05 });
+        Sim.AddHost(BuildWorld);
+        await Sim.Join(BuildWorld);
+        var third = await Sim.Join(BuildWorld);
+        int seq = 0;
+        void Broadcast(int frame)
+        {
+            if (frame % 7 != 0) return;
+            foreach (int id in Sim.ConnectedIds())
+            {
+                if (id == 1 || Sim.Peers[id].IsPaused) continue;
+                seq++;
+                var world = World(Sim.Peers[id]);
+                Sim.RpcCalled(world, "hit", seq);
+                world.Rpc(NetSimWorld.MethodName.Hit, seq);   // a client broadcast goes through the host
+            }
+        }
+        await Sim.Step(60, Broadcast);
+        Sim.Outage(third, 2.0);
+        await Sim.Step(60, Broadcast);
+        Sim.AddClient(BuildWorld);           // joins while the calls go on
+        await Sim.Step(180, Broadcast);
+        await Sim.Step(60);
+        AssertThat(seq).IsGreater(60);
+        AssertNone(Sim.RpcProblems("hit"));
+    }
+
+    [TestCase]
+    public async Task Moving_players_never_freeze()
+    {
+        _sim = new NetSim(Tree, new NetSimSettings { Seed = 4, Latency = 0.05, Jitter = 0.02, Loss = 0.05 });
+        Sim.AddHost(BuildWorld);
+        for (int i = 0; i < 3; i++)
+        {
+            var client = await Sim.Join(BuildWorld);
+            Spawner(Sim.Host).Spawn(new Godot.Collections.Array { "player", client.Id });
+        }
+        Sim.WatchMotion("World");
+        await Sim.Step(60, Players);
+        Sim.ResetStuck();
+        await Sim.Step(300, Players);
+        AssertNone(Sim.Stuck(0.25), "no one sees a moving player stand still for a quarter second");
+        // The check notices a freeze: an outage stops one player for everyone else.
+        Sim.Outage(Sim.Peers[2], 1.0);
+        await Sim.Step(120, Players);
+        AssertThat(Sim.Stuck(0.5).Count).IsGreater(0);
+    }
+
+    [TestCase]
+    public async Task Outage_then_recovery()
+    {
+        _sim = new NetSim(Tree, new NetSimSettings { Seed = 5, Latency = 0.05, Loss = 0.05, Timeout = 10 });
+        Sim.AddHost(BuildWorld);
+        var client = await Sim.Join(BuildWorld);
+        await Sim.Join(BuildWorld);
+        await Sim.Step(60, Crates);
+        Sim.Outage(client, 5.0);
+        await Sim.Step(400, Crates);
+        await Sim.Step(60);
+        AssertThat(Sim.ConnectedIds()).ContainsExactly(1, 2, 3);
+        AssertNone(Sim.Differences("World", Properties));
+    }
+
+    [TestCase]
+    public async Task Outage_past_the_timeout_disconnects()
+    {
+        _sim = new NetSim(Tree, new NetSimSettings { Seed = 6, Latency = 0.05, Timeout = 5 });
+        Sim.AddHost(BuildWorld);
+        var client = await Sim.Join(BuildWorld);
+        bool lost = false;
+        client.Api.ServerDisconnected += () => lost = true;
+        await Sim.Step(30);
+        Sim.Outage(client, 8.0);
+        await Sim.RunSeconds(6.0);
+        AssertThat(lost).OverrideFailureMessage("the client lost the host").IsTrue();
+        AssertThat(Sim.Host.Api.GetPeers()).NotContains(client.Id);
+    }
+
+    [TestCase]
+    public async Task Client_hitch_under_the_timeout_recovers()
+    {
+        _sim = new NetSim(Tree, new NetSimSettings { Seed = 7, Latency = 0.05, Loss = 0.02 });
+        Sim.AddHost(BuildWorld);
+        var client = await Sim.Join(BuildWorld);
+        await Sim.Step(60, Crates);
+        Sim.Hitch(client, 1.0);
+        await Sim.Step(120, Crates);
+        await Sim.Step(60);
+        AssertThat(Sim.ConnectedIds()).ContainsExactly(1, 2);
+        AssertNone(Sim.Differences("World", Properties));
+    }
+
+    [TestCase]
+    public async Task Client_leaves()
+    {
+        _sim = new NetSim(Tree, new NetSimSettings { Seed = 8, Latency = 0.05 });
+        Sim.AddHost(BuildWorld);
+        var leaving = await Sim.Join(BuildWorld);
+        var staying = await Sim.Join(BuildWorld);
+        var gone = new List<long>();
+        Sim.Host.Api.PeerDisconnected += id => gone.Add(id);
+        await Sim.Step(30);
+        Sim.Leave(leaving);
+        await Sim.Step(30);
+        AssertThat(gone).ContainsExactly((long)leaving.Id);
+        AssertThat(Sim.Host.Api.GetPeers()).ContainsExactly(staying.Id);
+        AssertThat(staying.Api.GetPeers()).OverrideFailureMessage("the other client heard it through the host").ContainsExactly(1);
+    }
+
+    [TestCase]
+    public async Task Host_closes()
+    {
+        _sim = new NetSim(Tree, new NetSimSettings { Seed = 9, Latency = 0.05 });
+        Sim.AddHost(BuildWorld);
+        var lost = new List<int>();
+        for (int i = 0; i < 2; i++)
+        {
+            var client = await Sim.Join(BuildWorld);
+            client.Api.ServerDisconnected += () => lost.Add(client.Id);
+        }
+        await Sim.Step(30);
+        Sim.CloseHost();
+        await Sim.Step(30);
+        AssertThat(lost.OrderBy(id => id).ToList()).ContainsExactly(2, 3);
+        AssertThat(Sim.ConnectedIds()).ContainsExactly(1);
+    }
+
+    [TestCase]
+    public async Task Synchronizer_interval_is_refused()
+    {
+        _sim = new NetSim(Tree, new NetSimSettings { Seed = 10 });
+        Sim.AddHost(BuildWorld);
+        await Sim.Join(BuildWorld);
+        Spawner(Sim.Host).Spawn(new Godot.Collections.Array { "crate", 1 });
+        World(Sim.Host).GetNode<MultiplayerSynchronizer>("Crate1/Sync").ReplicationInterval = 0.05;
+        await Sim.Step(10);
+        AssertThat(Sim.Problems.Count).IsEqual(1);
+        AssertThat(Sim.Problems[0]).Contains("wall clock");
+        DisposeSim();
+
+        _sim = new NetSim(Tree, new NetSimSettings { Seed = 10, ZeroIntervals = true });
+        Sim.AddHost(BuildWorld);
+        await Sim.Join(BuildWorld);
+        Spawner(Sim.Host).Spawn(new Godot.Collections.Array { "crate", 1 });
+        World(Sim.Host).GetNode<MultiplayerSynchronizer>("Crate1/Sync").ReplicationInterval = 0.05;
+        await Sim.Step(10);
+        AssertNone(Sim.Problems);
+        AssertThat(Sim.IntervalsZeroed.Count).IsEqual(1);
+    }
+
+    [TestCase]
+    public async Task Seven_hundred_frames_are_fast()
+    {
+        var watch = Stopwatch.StartNew();
+        await CrateRun(1, 0.05);
+        await Sim.Step(340);
+        AssertThat(watch.ElapsedMilliseconds).OverrideFailureMessage($"{Sim.Frame} frames took {watch.ElapsedMilliseconds} ms").IsLess(3000);
+    }
+}
