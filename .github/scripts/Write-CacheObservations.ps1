@@ -23,14 +23,14 @@ $ErrorActionPreference = 'Stop'
 
 $jobResults = $Needs | ConvertFrom-Json -AsHashtable
 $changes = $jobResults['changes']['outputs']
-$jobs = 'lint', 'zero-config', 'csharp', 'explicit-runners', 'action', 'local-windows', 'init', 'measure', 'game-benchmark', 'field-test', 'web'
+$jobs = 'lint', 'plan', 'zero-config', 'csharp', 'explicit-runners', 'action', 'local-windows', 'init', 'measure', 'game-benchmark', 'field-test', 'web'
 $lines = [System.Collections.Generic.List[string]]::new()
 $rows = [System.Collections.Generic.List[string]]::new()
 $outputs = [System.Collections.Generic.List[string]]::new()
 foreach ($job in $jobs) {
     $hash = if ($changes.ContainsKey("hash-$job")) { [string]$changes["hash-$job"] } else { '' }
     $hit = $changes.ContainsKey("hit-$job") -and [string]$changes["hit-$job"] -eq 'true'
-    $selected = if ($job -eq 'lint') { $true } elseif ($changes.ContainsKey($job)) { [string]$changes[$job] -eq 'true' } else { $false }
+    $selected = if ($job -in 'lint', 'plan') { $true } elseif ($changes.ContainsKey($job)) { [string]$changes[$job] -eq 'true' } else { $false }
     $result = if ($jobResults.ContainsKey($job)) { [string]$jobResults[$job]['result'] } else { 'unknown' }
     $save = $result -eq 'success' -and -not $hit -and $hash -and $MayWrite -eq 'true'
     $outputs.Add("save-$job=$("$save".ToLowerInvariant())")

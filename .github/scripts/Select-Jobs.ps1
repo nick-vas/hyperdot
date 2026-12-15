@@ -7,6 +7,7 @@
 # a push to main or the nightly schedule, and when the base commit cannot be fetched or compared: rather skip nothing than
 # a check. On a pull request, from the files it changes against its base:
 #   lint        always: it holds every test that needs no Godot, and the tests that read the docs.
+#   plan        always: the plan's self-test (tests/Test-Plan.ps1), out of lint for its length.
 #   docs only   (docs/ except docs/json.md, Markdown outside the skills, subagents and templates, site/, the licence files)
 #               runs nothing else.
 #   shared core (the workflow, its actions and scripts, hyperdot.ps1, Common, Runners, Setup, Detect and Report, validate
@@ -36,7 +37,7 @@ param(
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 
-# The jobs a change can skip; lint and coverage always run.
+# The jobs a change can skip; lint, plan and coverage always run.
 $gated = 'zero-config', 'csharp', 'explicit-runners', 'action', 'local-windows', 'init', 'measure', 'game-benchmark', 'field-test', 'web'
 
 # Scripts of .github/scripts/ that belong to no job: the release workflows', the token benchmark workflow's and the nightly
