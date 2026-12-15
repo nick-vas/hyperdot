@@ -3,7 +3,11 @@
 # It records the wall-clock time of every frame, not an average FPS: averages hide the hitches players notice. Game args
 # after "--" stay visible to the game (OS.get_cmdline_user_args()), so a "--stress" or "--autoplay" flag still works.
 # Custom monitors the game registers (Performance.add_custom_monitor), for example C# GC collection counts, are reported as
-# start, end and delta, which is how a C# game shows "zero GC in the frame loop".
+# start, end and delta. Two have names the kit knows: "hyperdot/allocated_bytes" (C#: GC.GetTotalAllocatedBytes(true),
+# every thread) and "hyperdot/allocated_bytes_main" (GC.GetAllocatedBytesForCurrentThread(), read here on the main
+# thread). When the first is registered, both are read after every measured frame and "allocations" says how many bytes
+# each frame allocated: a collection count lags by megabytes and varies by machine, a per-frame count does not. The read
+# pauses the runtime for about a microsecond (more with many threads); unpaced, its time is left out like the counting's.
 # Each frame time is paired with where the camera was, so slow frames get a place as well as a time: "hotspots" are the
 # grid cells of camera positions with the worst 99th-percentile frame time (--bench-cell sets the cell size).
 # "loadMs" is how long the scene took from load() until its first frame was done: reading the resource, instantiating
@@ -25,6 +29,10 @@ const CELL_2D := 512.0
 const HISTOGRAM_MS := [1000.0 / 120.0, 1000.0 / 60.0, 1000.0 / 30.0, 1000.0 / 20.0]
 # How often subjects are counted: often enough to see a crowd come and go, rarely enough to cost nothing measurable.
 const SUBJECT_INTERVAL_USEC := 100000
+const ALLOCATED := &"hyperdot/allocated_bytes"
+const ALLOCATED_MAIN := &"hyperdot/allocated_bytes_main"
+# The frames that allocated most, listed in "allocations".
+const MAX_ALLOCATING_FRAMES := 10
 
 var _options := {}
 # One entry per --bench-subject: name, expected (the count a sample must reach, or equal when exact), monitor (true for
@@ -84,6 +92,13 @@ func _initialize() -> void:
 	var monitors := {}
 	for monitor_name in Performance.get_custom_monitor_names():
 		monitors[str(monitor_name)] = {"start": Performance.get_custom_monitor(monitor_name)}
+	# Bytes allocated by each measured frame, from the monitors read after the frame before (or at the start).
+	var allocated_read := Performance.has_custom_monitor(ALLOCATED)
+	var allocated_main_read := allocated_read and Performance.has_custom_monitor(ALLOCATED_MAIN)
+	var allocated := PackedInt64Array()
+	var allocated_main := PackedInt64Array()
+	var allocated_last := int(Performance.get_custom_monitor(ALLOCATED)) if allocated_read else 0
+	var allocated_main_last := int(Performance.get_custom_monitor(ALLOCATED_MAIN)) if allocated_main_read else 0
 	var objects_start := Performance.get_monitor(Performance.OBJECT_COUNT)
 	var memory_start := Performance.get_monitor(Performance.MEMORY_STATIC)
 
@@ -106,6 +121,19 @@ func _initialize() -> void:
 	while last - start < seconds * 1000000.0:
 		await process_frame
 		var now := Time.get_ticks_usec()
+		# First, so nothing the benchmark does below falls between this frame and its count. process_frame resumes before
+		# this frame's _process calls, so a delta holds the previous frame's _process and drawing: like the frame time, a
+		# frame's bytes are pinned one frame late, which totals and the limit do not mind.
+		var read_spent := 0
+		if allocated_read:
+			var value := int(Performance.get_custom_monitor(ALLOCATED))
+			allocated.append(value - allocated_last)
+			allocated_last = value
+			if allocated_main_read:
+				var main_value := int(Performance.get_custom_monitor(ALLOCATED_MAIN))
+				allocated_main.append(main_value - allocated_main_last)
+				allocated_main_last = main_value
+			read_spent = Time.get_ticks_usec() - now
 		times.append((now - last) / 1000.0)
 		stamps.append((now - start) / 1000000.0)
 		draw_calls.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
@@ -114,7 +142,8 @@ func _initialize() -> void:
 		_sample_camera(places, kinds)
 		if not _subjects.is_empty():
 			_sync_window_camera()
-		last = now
+		# Unpaced, the next frame's time starts after the reads (see the counting below).
+		last = now + (0 if paced else read_spent)
 		if not _subjects.is_empty() and now - last_count >= SUBJECT_INTERVAL_USEC:
 			var count_start := Time.get_ticks_usec()
 			_count_subjects()
@@ -125,7 +154,7 @@ func _initialize() -> void:
 			# V-Sync or a frame cap, the wait for the next frame absorbs it, and leaving it out would make frames look
 			# shorter than the pacing allows.
 			if not paced:
-				last = now + spent
+				last += spent
 
 	for monitor_name in monitors:
 		var end_value: Variant = Performance.get_custom_monitor(StringName(monitor_name))
@@ -202,6 +231,7 @@ func _initialize() -> void:
 			"end": snappedf(Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, 0.01),
 		},
 		"customMonitors": monitors,
+		"allocations": _allocations(allocated, allocated_main, stamps) if allocated_read else null,
 		"subjects": _subject_results(),
 		"subjectSampling": {"samples": count_ms.size(), "intervalMs": SUBJECT_INTERVAL_USEC / 1000.0, "costMs": _avg_max(count_ms, 0.001), "costExcluded": not paced},
 		"display": DisplayServer.get_name(),
@@ -679,6 +709,47 @@ func _avg_max(values: PackedFloat64Array, step: float) -> Dictionary:
 		total += v
 		most = maxf(most, v)
 	return {"avg": snappedf(total / maxi(values.size(), 1), step), "max": snappedf(most, step)}
+
+
+# Bytes allocated per measured frame, every thread and (when "hyperdot/allocated_bytes_main" is registered) the main
+# thread: avg, p99 and max a frame, the frames that allocated anything, the total, when the first one came (seconds into
+# the measured window) and the frames that allocated most.
+func _allocations(bytes: PackedInt64Array, main_bytes: PackedInt64Array, stamps: PackedFloat64Array) -> Dictionary:
+	var result := {"bytesPerFrame": _bytes_per_frame(bytes), "framesAllocating": 0, "totalBytes": 0, "firstAllocatingSeconds": null,
+		"mainBytesPerFrame": null, "mainFramesAllocating": null, "mainTotalBytes": null, "worstFrames": []}
+	var order := []
+	for i in bytes.size():
+		result.totalBytes += bytes[i]
+		if bytes[i] > 0:
+			result.framesAllocating += 1
+			order.append(i)
+			if result.firstAllocatingSeconds == null:
+				result.firstAllocatingSeconds = snappedf(stamps[i], 0.001)
+	if not main_bytes.is_empty():
+		result.mainBytesPerFrame = _bytes_per_frame(main_bytes)
+		result.mainFramesAllocating = 0
+		result.mainTotalBytes = 0
+		for b in main_bytes:
+			result.mainTotalBytes += b
+			if b > 0:
+				result.mainFramesAllocating += 1
+	order.sort_custom(func(a: int, b: int) -> bool: return bytes[a] > bytes[b] or (bytes[a] == bytes[b] and a < b))
+	for i: int in order.slice(0, MAX_ALLOCATING_FRAMES):
+		result.worstFrames.append({"t": snappedf(stamps[i], 0.001), "bytes": bytes[i],
+			"mainBytes": main_bytes[i] if not main_bytes.is_empty() else null})
+	return result
+
+
+func _bytes_per_frame(bytes: PackedInt64Array) -> Dictionary:
+	var sorted := PackedFloat64Array()
+	var total := 0.0
+	for b in bytes:
+		sorted.append(float(b))
+		total += b
+	sorted.sort()
+	var count := sorted.size()
+	return {"avg": snappedf(total / maxi(count, 1), 0.1), "p99": int(_percentile(sorted, 0.99)) if count > 0 else 0,
+		"max": int(sorted[count - 1]) if count > 0 else 0}
 
 
 func _finish(result: Dictionary) -> void:

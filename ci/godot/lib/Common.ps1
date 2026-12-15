@@ -999,11 +999,11 @@ $script:KitCommandFlags = [ordered]@{
     plan      = @('Do', 'Id', 'Game', 'Title', 'Column', 'Board', 'Feature', 'Item', 'PlanProfile', 'Gate', 'Phase', 'Override', 'TimeoutSec')
     status    = @('Runners', 'Handoff', 'Checked', 'Verdict', 'TimeoutSec')
     bench     = @('Scene', 'Seconds', 'Warmup', 'Resolution', 'Uncapped', 'MaxFps', 'Headless', 'BudgetMs', 'Label', 'GameArgs', 'HotspotCell',
-        'MaxDrawCalls', 'MaxLoadMs', 'GpuValidation', 'Sweep', 'Rounds', 'Expect')
+        'MaxDrawCalls', 'MaxLoadMs', 'GpuValidation', 'Sweep', 'Rounds', 'Expect', 'MaxAllocBytesPerFrame')
     shot      = @('Scene', 'Frames', 'Resolution', 'GameArgs', 'Baseline', 'MaxChangedPercent', 'Locale', 'Pseudo', 'ColorVision',
         'MaxOffPalettePercent', 'PaletteTolerance', 'Palette', 'GpuValidation', 'RequireResolution', 'NameBySize')
     deck      = @('Scene', 'Seconds', 'Warmup', 'Frames', 'BudgetMs', 'MaxDrawCalls', 'MaxLoadMs', 'GameArgs', 'Locale', 'Pseudo', 'GpuValidation',
-        'Resolution')
+        'Resolution', 'MaxAllocBytesPerFrame')
     soak      = @('Clients', 'Seconds', 'Warmup', 'GameArgs', 'MaxGrowthMbPerHour', 'MaxMetricGrowth', 'JunkPps', 'PlayersPerClient',
         'StopGraceSeconds', 'RequireCleanStop')
     audio     = @('Mix', 'TargetLufs', 'MaxOnsetMs', 'Seconds', 'Scene', 'GameArgs', 'SoundSet', 'Baseline')

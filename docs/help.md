@@ -90,7 +90,9 @@ bench-results/bench.csv under -Label. -Sweep runs once per value with --<name>=<
 value (sweep.rows); a value over a budget is marked, not failed. -Rounds N repeats the sweep in alternating order and
 says whether each value differs from the first by more than its rounds vary (vsFirst.withinNoise; 4 rounds or more for
 a verdict). -Expect <group>=<n> (or monitor:<name>=<n>) fails with bench-subject-missing when fewer than n were drawn in
-95% of samples; =sweep expects exactly each run's value.
+95% of samples; =sweep expects exactly each run's value. A C# game that registers hyperdot/allocated_bytes gets
+bench.allocations (bytes per frame, frames allocating); -MaxAllocBytesPerFrame 0 fails with bench-over-allocations
+when any frame allocates.
 
 ### shot
 Save real screenshots of scenes at a resolution, and compare them with earlier ones.
@@ -170,7 +172,7 @@ rounds, votes) and adds per event its count, label shares and medians.
 ### deck
 The Steam Deck check in one run at 1280x800: text size, layout, a screenshot and bench with a 30 fps budget, one verdict.
 
-    hyperdot.ps1 deck -Json [-Scene res://levels/Boss.tscn] [-BudgetMs 33.3] [-MaxDrawCalls 2000] [-MaxLoadMs 3000]
+    hyperdot.ps1 deck -Json [-Scene res://levels/Boss.tscn] [-BudgetMs 33.3] [-MaxDrawCalls 2000] [-MaxLoadMs 3000] [-MaxAllocBytesPerFrame 0]
 
 Every part runs even when one fails; the run fails with deck-failed, and deck.parts gives each part's own code. Needs
 a display. bench measures this machine at the Deck's resolution, not a Deck's speed.

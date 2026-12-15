@@ -123,6 +123,9 @@ param(
     # bench: fail when the scene takes longer than this many milliseconds to load, from load() to its first frame drawn
     # (bench-over-load-time). 0: no limit.
     [double]$MaxLoadMs = 0,
+    # bench, deck: fail when any measured frame allocates more managed bytes than this (bench-over-allocations). -1: off;
+    # 0: no allocation at all. Needs the game to register the monitor hyperdot/allocated_bytes (C#; the performance skill).
+    [double]$MaxAllocBytesPerFrame = -1,
     # bench, shot, export -Run: turn on the graphics API's validation layers (Vulkan) and fail on their errors
     # (gpu-validation-errors); a run that could not be validated (OpenGL, headless, no layer installed) fails with
     # no-gpu-validation. export -Run then launches the build with a window instead of headless.
@@ -881,16 +884,18 @@ switch ($Command) {
     'test' { Invoke-Setup; Invoke-Build; Invoke-Tests }
     'export' { Invoke-Setup -WithTemplates; Assert-ExportTemplates; Invoke-Build; Invoke-Export }
     'bench' {
+        Assert-MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
         Invoke-Setup; Invoke-Build
         if ($benchSweep) {
             Invoke-BenchSweep -Info $info -Sweep $benchSweep -Scene ($scenes -join ',') -Seconds $Seconds -Warmup $Warmup -Resolution $Resolution -Uncapped:$Uncapped `
                 -MaxFps $MaxFps -Headless:$Headless -BudgetMs $BudgetMs -Label $Label -GameArgs $GameArgs -HotspotCell $HotspotCell -ResultsDir $commandResultsDir `
-                -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -GpuValidation:$GpuValidation -Expect $benchExpect -Rounds $Rounds
+                -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -GpuValidation:$GpuValidation -Expect $benchExpect -Rounds $Rounds `
+                -MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
             break
         }
         Invoke-Bench -Info $info -Scene ($scenes -join ',') -Seconds $Seconds -Warmup $Warmup -Resolution $Resolution -Uncapped:$Uncapped `
             -MaxFps $MaxFps -Headless:$Headless -BudgetMs $BudgetMs -Label $Label -GameArgs $GameArgs -HotspotCell $HotspotCell -ResultsDir $commandResultsDir `
-            -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -GpuValidation:$GpuValidation -Expect $benchExpect
+            -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -GpuValidation:$GpuValidation -Expect $benchExpect -MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
     }
     'shot' {
         Invoke-Setup; Invoke-Build
@@ -898,9 +903,11 @@ switch ($Command) {
             -MaxOffPalettePercent $MaxOffPalettePercent -PaletteTolerance $(if ($PSBoundParameters.ContainsKey('PaletteTolerance')) { $PaletteTolerance } else { -1 }) -Palette $Palette -OutputDir $commandResultsDir -GpuValidation:$GpuValidation -RequireResolution:$RequireResolution -NameBySize:$NameBySize
     }
     'deck' {
+        Assert-MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
         Invoke-Setup; Invoke-Build
         Invoke-Deck -Info $info -Scene $Scene -Seconds $Seconds -Warmup $Warmup -Frames $Frames -BudgetMs $BudgetMs -MaxDrawCalls $MaxDrawCalls `
-            -MaxLoadMs $MaxLoadMs -GameArgs $GameArgs -Locale $Locale -Pseudo:$Pseudo -GpuValidation:$GpuValidation -ResultsDir $commandResultsDir
+            -MaxLoadMs $MaxLoadMs -GameArgs $GameArgs -Locale $Locale -Pseudo:$Pseudo -GpuValidation:$GpuValidation -ResultsDir $commandResultsDir `
+            -MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
     }
     'soak' {
         Invoke-Setup; Invoke-Build
