@@ -101,3 +101,5 @@ if ($failures.Count) {
     exit 1
 }
 Write-Host "`nnetsim: all checks passed"
+# The negative controls end with a kit run that fails on purpose; GitHub's pwsh wrapper would exit with its code.
+exit 0
