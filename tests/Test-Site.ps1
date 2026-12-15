@@ -4,9 +4,9 @@
 # every #fragment to an id on its page; no relative link still ends in .md; every link to the repository names a file or
 # folder that exists; every page has one h1, a title, lang and the viewport meta; nothing is fetched from another host;
 # the label SVGs are shown; every page from Markdown has its Markdown copy, whose links (found by Markdig, so code spans
-# are left alone) all resolve, and llms.txt lists the copies; and the colours pass WCAG 2.2 AA in light and dark. A made-up repository with a broken link
-# and a broken anchor proves the checks fail, and shows the builder's fixes for where Markdig differs from GitHub.
-# No Godot.
+# are left alone) all resolve, and llms.txt lists every copy; and the colours pass WCAG 2.2 AA in light and dark. A
+# made-up repository with a broken link and a broken anchor proves the checks fail, and shows the builder's fixes for
+# where Markdig differs from GitHub. No Godot.
 param(
     # A built site to check instead of building one (the Pages workflow's output).
     [string]$Site
