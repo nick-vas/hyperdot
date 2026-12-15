@@ -21,8 +21,18 @@ $temp = Join-Path ([System.IO.Path]::GetTempPath()) "art-$([guid]::NewGuid().ToS
 $project = Join-Path $temp 'game'
 Copy-Item -Recurse -LiteralPath (Join-Path $PSScriptRoot 'art-fixture') $project
 New-Item -ItemType Directory -Force (Join-Path $project 'fonts') | Out-Null
+# The C# example has GUT once a run of the kit set it up there; on a fresh checkout (this test alone, or a CI part that runs
+# no such step first) the test installs the same GUT release into a folder of its own instead.
+$font = Join-Path $root 'examples/csharp/game/addons/gut/fonts/CourierPrime-Regular.ttf'
+if (-not (Test-Path -LiteralPath $font)) {
+    . (Join-Path $root 'ci/godot/lib/Setup.ps1')
+    $exampleGodot = [regex]::Match((Get-Content -LiteralPath (Join-Path $root 'examples/csharp/game/project.godot') -Raw), 'config/features=PackedStringArray\("(\d+\.\d+)"').Groups[1].Value
+    $gutHome = Join-Path $temp 'gut'
+    Install-Addon $gutHome "gut@$(Get-GutTag $exampleGodot)"
+    $font = Join-Path $gutHome 'addons/gut/fonts/CourierPrime-Regular.ttf'
+}
 foreach ($name in 'Title', 'Body', 'Rogue') {
-    Copy-Item -LiteralPath (Join-Path $root 'examples/csharp/game/addons/gut/fonts/CourierPrime-Regular.ttf') (Join-Path $project "fonts/$name.ttf")
+    Copy-Item -LiteralPath $font (Join-Path $project "fonts/$name.ttf")
 }
 $info = [pscustomobject]@{ ProjectDir = $project }
 # A PNG written byte by byte (colour type, palette, tRNS, interlace), for the source-image checks.
