@@ -1,0 +1,1 @@
+Changed: the Self-test `measure` job runs as four parts side by side (`bench`, `audio`, `screens`, `soak`), a matrix under one job id. Its steps took about 40 minutes in one job and set the length of every full run.

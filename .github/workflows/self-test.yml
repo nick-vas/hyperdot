@@ -578,11 +578,19 @@ jobs:
 
   # bench, shot and -GameArgs. A virtual display stands in for a screen; rendering is software OpenGL, so the numbers only
   # prove the commands work, not how fast anything is.
+  # Four parts side by side, each step in one (its `if:`): in one job the steps took about 40 minutes and set the length of
+  # every full run. The steps share nothing but the checkout and the display. Test-ErrorCodes is in `audio`, beside ffmpeg,
+  # which its audio-failed check needs.
   measure:
     needs: changes
     if: needs.changes.outputs.measure == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [bench, audio, screens, soak]
+    name: measure (${{ matrix.part }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # Every kit run in this job records the functions it entered and the error code it stopped with; the coverage job
@@ -597,6 +605,7 @@ jobs:
           Xvfb :99 -screen 0 1920x1080x24 &
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
       - name: bench, headless and with a window
+        if: matrix.part == 'bench'
         shell: pwsh
         run: |
           $ci = './ci/godot/hyperdot.ps1'
@@ -613,18 +622,23 @@ jobs:
           # The budget check ends with a command that fails on purpose; GitHub's pwsh wrapper exits with $LASTEXITCODE.
           exit 0
       - name: bench names the slow place (hotspots by camera position)
+        if: matrix.part == 'bench'
         shell: pwsh
         run: ./tests/Test-BenchHotspots.ps1
       - name: bench -Sweep runs once per value and marks the values over the budget
+        if: matrix.part == 'bench'
         shell: pwsh
         run: ./tests/Test-BenchSweep.ps1
       - name: bench -Expect proves the run measured its subject
+        if: matrix.part == 'bench'
         shell: pwsh
         run: ./tests/Test-BenchSubjects.ps1
       - name: bench counts what each frame allocates and fails -MaxAllocBytesPerFrame
+        if: matrix.part == 'bench'
         shell: pwsh
         run: ./tests/Test-BenchAllocations.ps1
       - name: shot
+        if: matrix.part == 'bench'
         shell: pwsh
         run: |
           $d = pwsh -NoProfile -File ./ci/godot/hyperdot.ps1 shot -Json -Project examples/csharp/game -Resolution 1920x1080 -Frames 30 2>$null | ConvertFrom-Json
@@ -641,27 +655,35 @@ jobs:
           if ($d.ok -or $d.error.code -ne 'invalid-arguments') { throw "-Baseline equal to -Output should be refused: $($d | ConvertTo-Json -Depth 5)" }
           exit 0
       - name: The textsize runner fails text under 9 px at 1280x800, and integer scaling that cuts off
+        if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-TextSize.ps1
       - name: The kit runs from a folder with [ ] in its name
+        if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-KitPaths.ps1
       - name: The layout runner catches screens that do not fit phones, tablets and ultrawides
+        if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-Layout.ps1
       - name: deck runs text size, layout, a screenshot and bench at 1280x800 and gives one verdict
+        if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-Deck.ps1
       - name: UI flows rotate the window with an action held, and name every bad resize, hold and release
+        if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-Flows.ps1
       - name: soak runs a server and clients, and catches a leak and a crash
+        if: matrix.part == 'soak'
         shell: pwsh
         run: ./tests/Test-Soak.ps1
       - name: credits builds credits and notices from assets.json and refuses incomplete entries
+        if: matrix.part == 'soak'
         shell: pwsh
         run: ./tests/Test-Credits.ps1
       - name: shot -Locale -Pseudo finds cut-off, off-screen and missing-glyph text
+        if: matrix.part == 'screens'
         shell: pwsh
         run: |
           # A fresh checkout: the import also has to cope with translations listed before they are made.
@@ -676,48 +698,63 @@ jobs:
           foreach ($pass in 'fr', 'pseudo') { if ($by[$pass] -notcontains 'cut off:Play') { throw "[$pass] the button text should be cut off, got: $($by[$pass] -join ', ')" } }
           exit 0
       - name: shot -ColorVision saves each screen as protanopes, deuteranopes and tritanopes see it
+        if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-ColorVision.ps1
       - name: The mono option (StereoEnhance on Master) turns each side into (L+R)/2
+        if: matrix.part == 'audio'
         shell: pwsh
         run: ./tests/Test-MonoAudio.ps1
       - name: validate fails a .tres that keeps a renamed export's old key
+        if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-StaleTres.ps1
       - name: The edit hook reports a broken script or scene at once and says nothing for a file that loads
+        if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-EditCheck.ps1
       - name: shot -MaxChangedPercent fails a screen that changed against its baseline
+        if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-ShotChanged.ps1
       - name: The palette check reads docs/STYLE.md and passes anti-aliased edges; shot -MaxOffPalettePercent fails a swatch not in its palette
+        if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-Palette.ps1
       - name: The art runner checks Theme colours, overrides, fonts and the lineup against STYLE.md and art.json, and fails after the art lock
+        if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-Art.ps1
       - name: palette writes STYLE.md's palette as .gpl, .hex and a Palette class, leaves hand edits alone, and Godot loads the class
+        if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-PaletteFiles.ps1
       - name: shot records the look values that win (Environment, lights, screen shaders) and compares them with the Grading table
+        if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-Look.ps1
       - name: The playthrough check wants every milestone in order; the runner passes a bot that finishes and fails one stuck in level 1
+        if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-Playthrough.ps1
       - name: Capture mode hides the HUD, mutes only the music, and freezes the game while the free camera flies
+        if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-Capture.ps1
       - uses: ./.github/actions/apt
+        if: matrix.part == 'audio'
         with:
           packages: ffmpeg
       - name: audio measures sound files and doctor names missing buses; -Mix records the game's mix and judges its loudness
+        if: matrix.part == 'audio'
         shell: pwsh
         run: ./tests/Test-Audio.ps1 -Mix
       - name: clip records a scene with Movie Maker as an MP4 and a GIF of the right length and colour, and refuses bad -Seconds, a missing scene and no display
+        if: matrix.part == 'audio'
         shell: pwsh
         run: ./tests/Test-Clip.ps1
       - name: -GameArgs reach the game
+        if: matrix.part == 'audio'
         shell: pwsh
         run: |
           $game = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'args-game')
@@ -731,13 +768,14 @@ jobs:
           if ($d.ok -or $d.error.code -ne 'tests-failed') { throw "without the flag the smoke run should fail: $($d | ConvertTo-Json -Depth 6)" }
           exit 0   # the last run failed on purpose; see the bench step
       - name: Every documented error code no other test raises is raised and reported
+        if: matrix.part == 'audio'
         shell: pwsh
         run: ./tests/Test-ErrorCodes.ps1
       - name: Keep what this job's kit runs reached
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: coverage-measure
+          name: coverage-measure-${{ matrix.part }}
           path: ${{ runner.temp }}/hyperdot-coverage
           if-no-files-found: ignore
           retention-days: 14
