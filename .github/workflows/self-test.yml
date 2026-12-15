@@ -566,6 +566,8 @@ jobs:
           $ci = './ci/godot/hyperdot.ps1'
           $d = pwsh -NoProfile -File $ci bench -Json -Headless -Project examples/csharp/game -Seconds 2 -Warmup 1 -Label headless 2>$null | ConvertFrom-Json
           if (-not $d.ok -or $d.bench.display -ne 'headless' -or $d.bench.frames -lt 10) { throw "headless bench: $($d | ConvertTo-Json -Depth 5)" }
+          # The example registers the allocation monitors, and its main scene allocates nothing a frame.
+          if ($null -eq $d.bench.allocations -or $d.bench.allocations.framesAllocating -ne 0) { throw "example allocations: $($d.bench.allocations | ConvertTo-Json -Depth 5)" }
           $d = pwsh -NoProfile -File $ci bench -Json -Project examples/csharp/game -Seconds 2 -Warmup 1 -Resolution 1280x720 -Label window 2>$null | ConvertFrom-Json
           if (-not $d.ok -or $d.bench.display -eq 'headless' -or $d.bench.resolution -ne '1280x720') { throw "window bench: $($d | ConvertTo-Json -Depth 5)" }
           $d = pwsh -NoProfile -File $ci bench -Json -Headless -Project examples/csharp/game -Seconds 1 -Warmup 0 -BudgetMs 0.001 2>$null | ConvertFrom-Json
@@ -583,6 +585,9 @@ jobs:
       - name: bench -Expect proves the run measured its subject
         shell: pwsh
         run: ./tests/Test-BenchSubjects.ps1
+      - name: bench counts what each frame allocates and fails -MaxAllocBytesPerFrame
+        shell: pwsh
+        run: ./tests/Test-BenchAllocations.ps1
       - name: shot
         shell: pwsh
         run: |

@@ -103,15 +103,22 @@ before and after; `doctor` lists the referenced libraries that do not (INFO).
 
 ## C#: zero garbage in the frame loop
 
-A GC collection mid-fight is a hitch. Report collections as a custom monitor so `bench` shows them (`customMonitors`):
+A GC collection mid-fight is a hitch, and the collection count lags: a little garbage every frame can last a whole run
+without one. Register these in an autoload and `bench` counts each frame's bytes (`allocations`); `-MaxAllocBytesPerFrame 0`
+fails on any (`bench-over-allocations`):
 
 ```csharp
-public override void _Ready() =>
-    Performance.AddCustomMonitor("game/gc_gen0", Callable.From(() => GC.CollectionCount(0)));
-public override void _ExitTree() => Performance.RemoveCustomMonitor("game/gc_gen0"); // or the engine can crash on exit
+static readonly StringName All = "hyperdot/allocated_bytes", Main = "hyperdot/allocated_bytes_main";
+public override void _Ready() {
+    Performance.AddCustomMonitor(All, Callable.From(() => GC.GetTotalAllocatedBytes(true)));
+    Performance.AddCustomMonitor(Main, Callable.From(() => GC.GetAllocatedBytesForCurrentThread()));
+}
+public override void _ExitTree() { // or the engine can crash on exit
+    Performance.RemoveCustomMonitor(All); Performance.RemoveCustomMonitor(Main);
+}
 ```
 
-`delta` should be 0 over a fight. Common allocations:
+`framesAllocating` should be 0 over a fight; `worstFrames` says when, `mainBytes` whether your code did. Common allocations:
 
 | Allocates every frame | Instead |
 |---|---|

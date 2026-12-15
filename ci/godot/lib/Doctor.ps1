@@ -933,6 +933,12 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
             if ($refText -match 'Godot\.NET\.Sdk|Microsoft\.NET\.Test\.Sdk' -or $refText -match '<Optimize>') { continue }
             Add-Check INFO "Godot builds the game in Debug, so $(Split-Path $refPath -Leaf) runs unoptimised in every kit run and in bench" 'If it holds a hot path (a server tick, pathfinding, a simulation), set <Optimize>true</Optimize> in its csproj for every configuration, and measure before and after'
         }
+        # bench counts the managed bytes each frame allocates only through a monitor the game registers (issue 392): a
+        # gen-0 collection count stays at 0 for small steady garbage, which still collects later as a hitch.
+        $registers = @(Find-ProjectFiles -Root $project -Filter '*.cs' | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match 'hyperdot/allocated_bytes' })
+        if ($registers.Count -eq 0) {
+            Add-Check INFO 'bench cannot count what each frame allocates: no C# file registers the monitor hyperdot/allocated_bytes' 'Register it in an autoload (the performance skill, "C#: zero garbage in the frame loop"); bench then reports allocations and takes -MaxAllocBytesPerFrame'
+        }
     }
     # quarantine.json: a test in quarantine still runs but does not fail the run, for a few weeks, with an owner. After its
     # date the test counts again, and this is a FAIL until it is fixed or deleted (Rare's rule for Sea of Thieves).

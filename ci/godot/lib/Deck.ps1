@@ -76,7 +76,8 @@ function ConvertTo-DeckRunnerPart($Result) {
 
 function Invoke-Deck {
     param($Info, [string[]]$Scene, [double]$Seconds, [double]$Warmup, [int]$Frames, [double]$BudgetMs, [double]$MaxDrawCalls,
-        [double]$MaxLoadMs, [string[]]$GameArgs, [string[]]$Locale, [switch]$Pseudo, [switch]$GpuValidation, [string]$ResultsDir)
+        [double]$MaxLoadMs, [string[]]$GameArgs, [string[]]$Locale, [switch]$Pseudo, [switch]$GpuValidation, [string]$ResultsDir,
+        [double]$MaxAllocBytesPerFrame = -1)
     $budget = if ($BudgetMs -gt 0) { $BudgetMs } else { $script:DeckBudgetMs }
     $scenes = @($Scene | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     New-Item -ItemType Directory -Force $ResultsDir | Out-Null
@@ -100,9 +101,10 @@ function Invoke-Deck {
     $parts.Add((Invoke-DeckPart 'bench' {
         Invoke-Bench -Info $Info -Scene $(if ($scenes) { $scenes[0] } else { '' }) -Seconds $Seconds -Warmup $Warmup -Resolution $script:DeckResolution `
             -BudgetMs $budget -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -Label 'steam deck' -GameArgs $GameArgs -GpuValidation:$GpuValidation `
-            -ResultsDir (Join-Path $ResultsDir 'bench')
+            -ResultsDir (Join-Path $ResultsDir 'bench') -MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
         $result = Get-Content -LiteralPath (Join-Path $ResultsDir 'bench/bench.json') -Raw | ConvertFrom-Json
-        [ordered]@{ p99Ms = $result.frameMs.p99; fpsAvg = $result.fps.avg }
+        [ordered]@{ p99Ms = $result.frameMs.p99; fpsAvg = $result.fps.avg
+            allocMaxBytes = $(if ($result.allocations) { $result.allocations.bytesPerFrame.max } else { $null }) }
     }))
     $failed = @($parts | Where-Object { -not $_.ok })
     # Not a part and never a failure: how the project's frame cap paces on the Deck's two displays.
