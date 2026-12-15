@@ -32,6 +32,8 @@ Alongside, every run measures an *input hash* per job and records which jobs wen
 
 The `measure` job runs as four parts side by side, a matrix under one job id (`bench`, `audio`, `screens`, `soak`; each step's `if:` names its part). In one job its steps took about 40 minutes and set the length of every full run; split, the longest part takes about 10. Being one job id, it is selected, hashed and recorded as one job. `lint` runs the same way, as three parts (`1` to `3`) balanced by its steps' times on `main`: about 27 minutes in one job, about 9 a part.
 
+A full run is limited by how many jobs GitHub runs at once for the repository (about 20): its jobs need about 550 runner-minutes, 85% of them in the `game-programme` pairs, so a slow pair is shortened by using less runner time, not by more jobs. Each pair grades three tasks at once (`Test-GameProgramme.ps1 -Parallel 3`): a grading run of the kit is mostly one busy core of the runner's four, and the idle C# alpha stage took 256 s instead of 445 with the same results. The arena pairs grade one at a time, as their games listen on a fixed port.
+
 Skipped jobs report as skipped, which satisfies a required check. The `coverage` job enforces its floors only on the full
 runs; on a pull request it reports what was reached, since a skipped job's records are missing by design.
 `tests/Test-SelectJobs.ps1` holds all of this, and checks that every test a skippable job runs selects that job.
