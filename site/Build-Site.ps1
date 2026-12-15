@@ -58,14 +58,21 @@ $imageExtensions = @('.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.avif', 
 # --- Markdig with GitHub's extensions --------------------------------------------------------------------------------------
 # ConvertFrom-Markdown loads Markdig; its pipeline is fixed, so the builder makes its own from the same assembly.
 $null = ConvertFrom-Markdown -InputObject ' '
-$builder = [Markdig.MarkdownPipelineBuilder]::new()
-$builder = [Markdig.MarkdownExtensions]::UsePipeTables($builder)
-$builder = [Markdig.MarkdownExtensions]::UseTaskLists($builder)
-$builder = [Markdig.MarkdownExtensions]::UseAutoLinks($builder)
-$builder = [Markdig.MarkdownExtensions]::UseFootnotes($builder)
-$builder = [Markdig.MarkdownExtensions]::UseEmphasisExtras($builder, [Markdig.Extensions.EmphasisExtras.EmphasisExtraOptions]::Strikethrough)
-$builder = [Markdig.MarkdownExtensions]::UseAutoIdentifiers($builder, [Markdig.Extensions.AutoIdentifiers.AutoIdentifierOptions]::GitHub)
-$pipeline = $builder.Build()
+# A builder caches the pipeline it built, so the Markdown copies' pipeline, which also records where each node is in
+# the source (to rewrite links where they are), comes from a builder of its own.
+function New-GitHubPipeline([switch]$SourceLocations) {
+    $builder = [Markdig.MarkdownPipelineBuilder]::new()
+    $builder = [Markdig.MarkdownExtensions]::UsePipeTables($builder)
+    $builder = [Markdig.MarkdownExtensions]::UseTaskLists($builder)
+    $builder = [Markdig.MarkdownExtensions]::UseAutoLinks($builder)
+    $builder = [Markdig.MarkdownExtensions]::UseFootnotes($builder)
+    $builder = [Markdig.MarkdownExtensions]::UseEmphasisExtras($builder, [Markdig.Extensions.EmphasisExtras.EmphasisExtraOptions]::Strikethrough)
+    $builder = [Markdig.MarkdownExtensions]::UseAutoIdentifiers($builder, [Markdig.Extensions.AutoIdentifiers.AutoIdentifierOptions]::GitHub)
+    if ($SourceLocations) { $builder = [Markdig.MarkdownExtensions]::UsePreciseSourceLocation($builder) }
+    return $builder.Build()
+}
+$pipeline = New-GitHubPipeline
+$sourcePipeline = New-GitHubPipeline -SourceLocations
 
 function ConvertTo-HtmlText([string]$Text) { return [System.Net.WebUtility]::HtmlEncode($Text) }
 function ConvertTo-PlainText([string]$Html) {
@@ -131,6 +138,34 @@ function Resolve-RepoPath([string]$SourceDir, [string]$Path) {
     return $parts -join '/'
 }
 
+# Where a relative link of a source in $SourceDir leads: a page of the site (Target is its .html), a copied file (Target
+# is its path), GitHub at the commit (Url), or nowhere it can be sent (Keep). Fragment is $null without a #.
+function Resolve-SiteLink([string]$Raw, [string]$SourceDir, [string]$Page, [string]$Attribute, [switch]$Warn) {
+    $path, $fragment = $Raw -split '#', 2
+    $path = ($path -split '\?', 2)[0]
+    $link = [pscustomobject]@{ Kind = 'keep'; Target = ''; Url = ''; Fragment = $fragment }
+    $repoPath = Resolve-RepoPath $SourceDir ([uri]::UnescapeDataString($path))
+    if ($null -eq $repoPath) { if ($Warn) { $warnings.Add("${Page}: $Raw leaves the repository") }; return $link }
+    $full = if ($repoPath) { Join-Path $Root $repoPath } else { $Root }
+    if ($pageOf.ContainsKey($repoPath)) { $link.Kind = 'page'; $link.Target = $pageOf[$repoPath] }
+    elseif ($repoPath -eq '') { $link.Kind = 'page'; $link.Target = 'index.html' }
+    elseif ($repoPath -eq 'docs') { $link.Kind = 'page'; $link.Target = $docsIndexPage }
+    elseif ($pageOf.ContainsKey("$repoPath/README.md")) { $link.Kind = 'page'; $link.Target = $pageOf["$repoPath/README.md"] }
+    elseif (Test-Path -LiteralPath $full -PathType Leaf) {
+        $extension = [System.IO.Path]::GetExtension($repoPath).ToLowerInvariant()
+        if ($Attribute -eq 'src' -or $extension -in $imageExtensions -or $repoPath -like 'docs/label/*') {
+            [void]$copies.Add($repoPath); $link.Kind = 'file'; $link.Target = $repoPath
+        } else {
+            $link.Kind = 'github'; $link.Url = (Get-RepositoryUrl 'blob' $repoPath) + $(if ($null -ne $fragment) { "#$fragment" })
+        }
+    } elseif (Test-Path -LiteralPath $full -PathType Container) {
+        $link.Kind = 'github'; $link.Url = Get-RepositoryUrl 'tree' $repoPath
+    } elseif ($Warn) {
+        $warnings.Add("${Page}: $Raw does not exist")
+    }
+    return $link
+}
+
 # One href or src of a page: a page link to its .html, an image or label file to its copy, another repository file to
 # GitHub at the commit. Links to other hosts and to anchors on the same page stay as they are.
 function Convert-Link([string]$Value, [string]$SourceDir, [string]$SourcePage, [string]$Page, [string]$Attribute) {
@@ -141,32 +176,73 @@ function Convert-Link([string]$Value, [string]$SourceDir, [string]$SourcePage, [
         $prefix = if ($SourcePage -cne $Page) { Get-RelativeUrl $Page $SourcePage } else { '' }
         return ConvertTo-HtmlText ($prefix + '#' + $raw.Substring(1).ToLowerInvariant())
     }
-    $path, $fragment = $raw -split '#', 2
-    $path = ($path -split '\?', 2)[0]
-    $repoPath = Resolve-RepoPath $SourceDir ([uri]::UnescapeDataString($path))
-    if ($null -eq $repoPath) { $warnings.Add("${Page}: $raw leaves the repository"); return $Value }
-    $full = if ($repoPath) { Join-Path $Root $repoPath } else { $Root }
-    $target = $null
-    $isPage = $false
-    if ($pageOf.ContainsKey($repoPath)) { $target = $pageOf[$repoPath]; $isPage = $true }
-    elseif ($repoPath -eq '') { $target = 'index.html'; $isPage = $true }
-    elseif ($repoPath -eq 'docs') { $target = $docsIndexPage; $isPage = $true }
-    elseif ($pageOf.ContainsKey("$repoPath/README.md")) { $target = $pageOf["$repoPath/README.md"]; $isPage = $true }
-    elseif (Test-Path -LiteralPath $full -PathType Leaf) {
-        $extension = [System.IO.Path]::GetExtension($repoPath).ToLowerInvariant()
-        if ($Attribute -eq 'src' -or $extension -in $imageExtensions -or $repoPath -like 'docs/label/*') {
-            [void]$copies.Add($repoPath); $target = $repoPath
-        } else {
-            return ConvertTo-HtmlText ((Get-RepositoryUrl 'blob' $repoPath) + $(if ($null -ne $fragment) { "#$fragment" }))
-        }
-    } elseif (Test-Path -LiteralPath $full -PathType Container) {
-        return ConvertTo-HtmlText (Get-RepositoryUrl 'tree' $repoPath)
-    } else {
-        $warnings.Add("${Page}: $raw does not exist"); return $Value
-    }
-    $url = if ($target -ceq $Page -and $null -ne $fragment) { '' } else { Get-RelativeUrl $Page $target }
-    if ($null -ne $fragment) { $url += '#' + $(if ($isPage) { $fragment.ToLowerInvariant() } else { $fragment }) }
+    $link = Resolve-SiteLink $raw $SourceDir $Page $Attribute -Warn
+    if ($link.Kind -eq 'keep') { return $Value }
+    if ($link.Kind -eq 'github') { return ConvertTo-HtmlText $link.Url }
+    $fragment = $link.Fragment
+    $url = if ($link.Target -ceq $Page -and $null -ne $fragment) { '' } else { Get-RelativeUrl $Page $link.Target }
+    if ($null -ne $fragment) { $url += '#' + $(if ($link.Kind -eq 'page') { $fragment.ToLowerInvariant() } else { $fragment }) }
     return ConvertTo-HtmlText $url
+}
+
+# The Markdown copy of a page: x.md next to x.html. The docs index has none; llms.txt lists the pages instead.
+function Get-MarkdownPage([string]$Page) {
+    if ($Page -eq $docsIndexPage) { return 'llms.txt' }
+    return $Page -replace '\.html$', '.md'
+}
+
+# One link of a Markdown copy, or $null to leave it as written: links between pages go to their copies and keep their
+# anchors as written, files and folders go where the HTML pages send them. The HTML pass has warned of broken ones.
+function Convert-MarkdownUrl([string]$Raw, [string]$SourceDir, [string]$MdPage, [string]$Attribute) {
+    if ($Raw -match '^[A-Za-z][A-Za-z0-9+.-]*:' -or $Raw.StartsWith('//') -or $Raw -eq '' -or $Raw.StartsWith('#')) { return $null }
+    $link = Resolve-SiteLink $Raw $SourceDir $MdPage $Attribute
+    if ($link.Kind -eq 'keep') { return $null }
+    if ($link.Kind -eq 'github') { return $link.Url }
+    $target = if ($link.Kind -eq 'page') { Get-MarkdownPage $link.Target } else { $link.Target }
+    $url = if ($target -ceq $MdPage -and $null -ne $link.Fragment) { '' } else { Get-RelativeUrl $MdPage $target }
+    if ($null -ne $link.Fragment) { $url += "#$($link.Fragment)" }
+    return $url
+}
+
+# The source of a page with its links rewritten for the site, found in Markdig's syntax tree so that code spans and
+# fences, which only look like links, stay as written: inline links and images, reference definitions, and the href and
+# src of HTML (the README's logo). Everything else is the source, byte for byte.
+function ConvertTo-MarkdownCopy([string]$Markdown, [string]$Source, [string]$MdPage) {
+    $sourceDir = if ($Source.Contains('/')) { $Source.Substring(0, $Source.LastIndexOf('/')) } else { '' }
+    $document = [Markdig.Markdown]::Parse($Markdown, $sourcePipeline)
+    $edits = [System.Collections.Generic.SortedDictionary[int, object]]::new()
+    foreach ($node in [Markdig.Syntax.MarkdownObjectExtensions]::Descendants($document)) {
+        $span = $null
+        $attribute = 'href'
+        if ($node -is [Markdig.Syntax.Inlines.LinkInline]) {
+            # A reference link's UrlSpan is its definition's, which is rewritten once, as a LinkReferenceDefinition.
+            if ($null -ne $node.Reference -or $node.IsAutoLink) { continue }
+            $span = $node.UrlSpan
+            if ($node.IsImage) { $attribute = 'src' }
+        } elseif ($node -is [Markdig.Syntax.LinkReferenceDefinition]) {
+            $span = $node.UrlSpan
+        } elseif ($node -is [Markdig.Syntax.HtmlBlock] -or $node -is [Markdig.Syntax.Inlines.HtmlInline]) {
+            $html = $Markdown.Substring($node.Span.Start, $node.Span.Length)
+            foreach ($m in [regex]::Matches($html, '(?<=<[a-zA-Z][^>]*\s)(href|src)="([^"]*)"')) {
+                $new = Convert-MarkdownUrl ([System.Net.WebUtility]::HtmlDecode($m.Groups[2].Value)) $sourceDir $MdPage $m.Groups[1].Value
+                if ($null -ne $new) { $edits[$node.Span.Start + $m.Groups[2].Index] = @($m.Groups[2].Length, (ConvertTo-HtmlText $new)) }
+            }
+            continue
+        }
+        if ($null -eq $span -or $span.IsEmpty -or $span.Length -le 0) { continue }
+        $text = $Markdown.Substring($span.Start, $span.Length)
+        $bracketed = $text.StartsWith('<') -and $text.EndsWith('>')
+        $raw = if ($bracketed) { $text.Substring(1, $text.Length - 2) } else { $text }
+        $new = Convert-MarkdownUrl ($raw -replace '\\(?=[!-/:-@\[-`{-~])', '') $sourceDir $MdPage $attribute
+        if ($null -eq $new) { continue }
+        if ($bracketed -or $new -match '[\s()<>]') { $new = "<$new>" }
+        $edits[$span.Start] = @($span.Length, $new)
+    }
+    $sb = [System.Text.StringBuilder]::new($Markdown)
+    foreach ($start in @($edits.Keys | Sort-Object -Descending)) {
+        [void]$sb.Remove($start, $edits[$start][0]).Insert($start, $edits[$start][1])
+    }
+    return $sb.ToString()
 }
 
 # The rendered Markdown of one source, with its links rewritten for $Page and the differences from GitHub fixed.
@@ -298,6 +374,20 @@ function New-LabelGallery([string]$Page) {
     return $sb.ToString()
 }
 
+# The labels for the Markdown copy of the label page: each label's SVG, information sheet and JSON, as links.
+function New-LabelMarkdown([string]$MdPage) {
+    if (-not $labelSvgs.Count) { return 'No version has been rated yet.' }
+    $lines = foreach ($svg in $labelSvgs) {
+        $name = $svg.BaseName
+        $links = [System.Collections.Generic.List[string]]::new()
+        $links.Add("[label]($(Get-RelativeUrl $MdPage "docs/label/$($svg.Name)"))")
+        if ($pageOf.ContainsKey("docs/label/$name.md")) { $links.Add("[information sheet]($(Get-RelativeUrl $MdPage "docs/label/$name.md"))") }
+        if (Test-Path -LiteralPath (Join-Path $labelDir "$name.json")) { $links.Add("[JSON]($(Get-RelativeUrl $MdPage "docs/label/$name.json"))") }
+        "- ${name}: $($links -join ', ')"
+    }
+    return "## Labels`n`n$(@($lines) -join "`n")"
+}
+
 # A section of a Markdown file: the heading that matches $Pattern at $Level, to the next heading at that level or above.
 function Get-MarkdownSection([string]$Source, [int]$Level, [string]$Pattern) {
     $path = Join-Path $Root $Source
@@ -345,6 +435,8 @@ function New-PageHtml($PageInfo, [string]$Content, [string]$Toc, [string]$Source
         '{{HOME}}'        = Get-RelativeUrl $page 'index.html'
         '{{NAV}}'         = $nav.ToString()
         '{{PAGECLASS}}'   = "page page-$($PageInfo.Kind)$(if ($Toc) { ' has-toc' })"
+        '{{ALTERNATE}}'   = $(if ($PageInfo.Source) { "<link rel=`"alternate`" type=`"text/markdown`" href=`"$(Get-RelativeUrl $page (Get-MarkdownPage $page))`">" } else { '' })
+        '{{LLMS}}'        = Get-RelativeUrl $page 'llms.txt'
         '{{ICON}}'        = $(if ($iconPath) { "<link rel=`"icon`" href=`"$(Get-RelativeUrl $page $iconPath)`" type=`"image/svg+xml`">" } else { '' })
         '{{TOC}}'         = $Toc
         '{{SOURCE}}'      = ConvertTo-HtmlText $SourceUrl
@@ -388,6 +480,14 @@ foreach ($p in @($pages | Where-Object { $_.Page -eq 'docs/label.html' })) {
         $at = $p.Html.IndexOf('<h2')
         $p.Html = if ($at -ge 0) { $p.Html.Insert($at, $gallery) } else { $p.Html + $gallery }
     }
+}
+
+# Each page's Markdown copy, next to it (the label page's with its labels as links where the HTML shows them).
+foreach ($p in $pages) {
+    $mdPage = Get-MarkdownPage $p.Page
+    $copy = ConvertTo-MarkdownCopy ([System.IO.File]::ReadAllText((Join-Path $Root $p.Source))) $p.Source $mdPage
+    if ($p.Page -eq 'docs/label.html') { $copy = $copy.Replace('<!-- RATING -->', (New-LabelMarkdown $mdPage)) }
+    Write-SiteFile $mdPage $copy
 }
 
 foreach ($p in $pages) {
@@ -450,6 +550,33 @@ $indexInfo = [pscustomobject]@{ Source = ''; Page = $docsIndexPage; Kind = 'docs
 $searchEntries.Add(@('Documentation', $docsIndexPage, ''))
 Write-SiteFile $docsIndexPage (New-PageHtml $indexInfo $indexInfo.Html '' (Get-RepositoryUrl 'blob' 'site/Build-Site.ps1'))
 
+# llms.txt (llmstxt.org): the site's index for agents, every page's Markdown copy grouped as the docs index groups
+# them, with its first sentence. Links are relative, so the site works under any address.
+function ConvertTo-LinkText([string]$Text) { return $Text -replace '([\[\]\\])', '\$1' }
+$llms = [System.Text.StringBuilder]::new()
+[void]$llms.Append("# $siteName`n`n")
+$homePage = @($pages | Where-Object { $_.Page -eq 'index.html' })
+$tagline = if ($homePage.Count) { $h3 = [regex]::Match($homePage[0].Html, '(?s)<h3\b[^>]*>(.*?)</h3>'); if ($h3.Success) { ConvertTo-PlainText $h3.Groups[1].Value } else { $homePage[0].Summary } } else { '' }
+if ($tagline) { [void]$llms.Append("> $tagline`n`n") }
+[void]$llms.Append("Each link is the Markdown source of a page of this site, with its links rewritten to the site's other copies; the page as HTML has .html in place of .md. These pages describe the latest $siteName. An agent working in a game should read the docs folder of the kit the game uses instead, which matches that version.`n")
+foreach ($group in $order) {
+    $items = @($groups[$group])
+    $items = if ($group -in $readmeGroups) { @($items | Sort-Object { $rankOf[$_.Source] }) } else { @($items | Sort-Object { $_.Source -notlike '*/README.md' }, Title) }
+    [void]$llms.Append("`n## $group`n`n")
+    foreach ($p in $items) {
+        [void]$llms.Append("- [$(ConvertTo-LinkText $p.Title)]($(Get-MarkdownPage $p.Page))$(if ($p.Summary) { ": $($p.Summary)" })`n")
+    }
+}
+$reference = @($pages | Where-Object { $_.Kind -in 'home', 'changelog' })
+if ($reference.Count) {
+    [void]$llms.Append("`n## Reference`n`n")
+    foreach ($p in $reference) {
+        $title = if ($p.Kind -eq 'home') { "$siteName README" } else { $p.Title }
+        [void]$llms.Append("- [$(ConvertTo-LinkText $title)]($(Get-MarkdownPage $p.Page))$(if ($p.Summary) { ": $($p.Summary)" })`n")
+    }
+}
+Write-SiteFile 'llms.txt' $llms.ToString()
+
 # The benchmark page: the labels, the reference runs from docs/token-benchmark.md and the field test from docs/label.md.
 $bench = [System.Text.StringBuilder]::new()
 [void]$bench.Append('<h1 id="benchmark-results">Benchmark results</h1>')
@@ -489,12 +616,12 @@ foreach ($repoPath in $copies) {
 }
 
 foreach ($w in $warnings) { Write-Host "warning: $w" }
-Write-Host "Built $($pages.Count + 2) pages ($($pages.Count) from Markdown) and copied $($copies.Count) files into $Out (commit $Commit)"
+Write-Host "Built $($pages.Count + 2) pages ($($pages.Count) from Markdown, each with its Markdown copy), llms.txt, and copied $($copies.Count) files into $Out (commit $Commit)"
 if (-not $Serve) { exit 0 }
 
 # -Serve: the built site at http://localhost:<Port>/hyperdot/, the path it has on github.io, until Ctrl+C.
 $types = @{ '.html' = 'text/html; charset=utf-8'; '.css' = 'text/css; charset=utf-8'; '.js' = 'text/javascript; charset=utf-8'
-    '.json' = 'application/json'; '.svg' = 'image/svg+xml'; '.png' = 'image/png'; '.jpg' = 'image/jpeg'; '.jpeg' = 'image/jpeg'; '.gif' = 'image/gif'; '.webp' = 'image/webp' }
+    '.json' = 'application/json'; '.md' = 'text/markdown; charset=utf-8'; '.txt' = 'text/plain; charset=utf-8'; '.svg' = 'image/svg+xml'; '.png' = 'image/png'; '.jpg' = 'image/jpeg'; '.jpeg' = 'image/jpeg'; '.gif' = 'image/gif'; '.webp' = 'image/webp' }
 $listener = [System.Net.HttpListener]::new()
 $listener.Prefixes.Add("http://localhost:$Port/")
 $listener.Start()

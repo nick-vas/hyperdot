@@ -5,7 +5,9 @@ subagents, the skills in groups (written to `.godot/kit-help.md` of the game, a 
 page for one of them (`hyperdot.ps1 help shot`, `/kit shot`). This file is the only source of that text. Each entry is a `###`
 heading with the name, one line saying what it does, then its page. A skill's or subagent's page also gets the "when to
 use it" line of its own file. `tests/Test-Help.ps1` fails when a command, skill or subagent has no entry here, or an entry
-names one that does not exist. Every parameter: [reference.md](reference.md); every JSON field: [json.md](json.md).
+names one that does not exist. Every parameter: [reference.md](reference.md); every JSON field: [json.md](json.md). The help page ends its header with
+where the docs are: the kit's `docs/`, which matches the version a game uses, and the website's Markdown copies, indexed
+in `llms.txt` ([site.md](site.md)), which describe the latest.
 
 ## Commands
 
