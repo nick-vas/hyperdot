@@ -1,0 +1,9 @@
+; The netsim fixture: tests/Test-NetSim.ps1 copies ci/godot/templates/netsim/net_sim.gd and net_sim_peer.gd into test/
+; and runs test/test_netsim.gd with the kit's gut runner. The game is two kinds of node under a World: crates the host
+; spawns and moves, and players each client owns and moves, all through MultiplayerSpawner and MultiplayerSynchronizer.
+config_version=5
+
+[application]
+
+config/name="netsim-fixture"
+config/features=PackedStringArray("4.8")

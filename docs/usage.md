@@ -15,7 +15,7 @@ With the kit outside, `init -Agents` writes its commands into `AGENTS.md` as `pw
 To share one pinned version with everyone on the game's repository instead, add it as a submodule:
 `git submodule add https://github.com/nick-vas/hyperdot tools/hyperdot`. Its folders carry a `.gdignore` file, so
 Godot never imports or exports them, and the kit's own detection ignores them. If you copy only the `ci/godot` folder,
-keep its `.gdignore`: without it, the kit's `.gd` tool scripts (ten in `ci/godot/tools`, and the templates' `placement_check.gd`) would be exported with your game.
+keep its `.gdignore`: without it, the kit's `.gd` tool scripts (ten in `ci/godot/tools`, and the templates' `placement_check.gd` and `netsim/*.gd`) would be exported with your game.
 In a C# game, `.gdignore` is not enough: MSBuild never reads it, and Godot.NET.Sdk compiles every `.cs` file under the
 csproj's folder, so the kit's own C# (its examples, test fixtures and tools, about 1,100 files) would be built into your
 game, and the build fails. Leave the kit's folder (`ci/godot` for a copy of that folder alone) out of Compile in the csproj,
