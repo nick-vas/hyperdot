@@ -113,10 +113,12 @@ Make the change, then compare:
 pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 shot -Json -Quiet -Scene res://ui/Hud.tscn -Resolution 1920x1080 -Output screenshots/after -Baseline screenshots/before
 ```
 
-Each shot gets `compare.changedPercent` and `compare.image`: before | after | changes in red. Look at the comparison image,
+Each shot gets `compare.changedPercent` (at quarter size), `compare.bands` (pixels by how far they moved, at full size) and
+`compare.image`: before | after | changes in red. Look at the comparison image,
 then ask one multiple-choice question: **Keep before**, **Take after**, or one or two **named tweaks** you can see would help.
-Put the comparison image's path and a one-line description of what changed in the question, so the user can open it. A change
-of 0% means the edit did not reach that screen; say so instead of asking.
+Put the comparison image's path and a one-line description of what changed in the question, so the user can open it. A comparison
+with empty `bands` means the edit did not reach that screen; say so instead of asking. For regression checks,
+`shot-tolerances.json` in the baseline folder sets each picture's allowance with a reason (docs/shot-tolerances.md).
 
 Revert or keep the change as chosen, and add the decision under "Choices" in `docs/STYLE.md`
 (`yyyy-mm-dd, screen: what was chosen and why`), so later critiques respect it.
