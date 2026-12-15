@@ -191,6 +191,7 @@ function Add-CSharpTestSetup([string]$ProjectDir, $Info) {
   <ItemGroup Condition="'$(IncludeTests)' != 'true'">
     <Compile Remove="test/**;gdunit4_testadapter*/**" />
   </ItemGroup>
+
 '@
         $newline = if ($content.Contains("`r`n")) { "`r`n" } else { "`n" }
         $content = $content -replace '</Project>\s*$', { ($block -replace "`r?`n", { $newline }) + "</Project>$newline" }
@@ -231,6 +232,33 @@ public class ExampleTest
 $sceneTest}
 "@
     Write-InitStep added 'test/ExampleTest.cs (gdUnit4Net starter tests)'
+}
+
+# A copy of the kit inside a csproj's folder (a submodule at tools/hyperdot): MSBuild reads no .gdignore and would compile the kit's
+# C# into the game, so the csproj gets an unconditional Compile Remove for the kit's folder. Adds only, before </Project>.
+function Add-KitCompileExclusion($Info) {
+    foreach ($item in @(Get-KitCompileItems (Get-GameCsprojFiles $Info))) {
+        $name = Split-Path $item.Csproj -Leaf
+        if ($item.Excluded) { Write-InitStep skipped "$name already leaves the kit in $($item.Relative)/ out of the build"; continue }
+        $content = Get-Content -LiteralPath $item.Csproj -Raw
+        if ($content -notmatch '</Project>\s*$') { Write-InitStep skipped "$name does not end with </Project>: add <Compile Remove=`"$([System.Security.SecurityElement]::Escape((ConvertTo-MSBuildItemPath $item.Relative)))/**`" /> to it by hand"; continue }
+        # MSBuild's special characters in an item path are escaped as %XX, and the attribute is escaped for XML.
+        $pattern = (ConvertTo-MSBuildItemPath $item.Relative) + '/**'
+        # An XML comment may hold no '--': every run of dashes in the folder's name becomes one.
+        $block = @"
+  <!-- Hyperdot: the kit in $($item.Relative -replace '-{2,}', '-') is tools, not game code. Godot skips it (.gdignore); MSBuild needs telling. -->
+  <ItemGroup>
+    <Compile Remove="$([System.Security.SecurityElement]::Escape($pattern))" />
+  </ItemGroup>
+
+"@
+        $newline = if ($content.Contains("`r`n")) { "`r`n" } else { "`n" }
+        $content = $content -replace '</Project>\s*$', { ($block -replace "`r?`n", { $newline }) + "</Project>$newline" }
+        $bom = [System.IO.File]::ReadAllBytes($item.Csproj)
+        $encoding = if ($bom.Length -ge 3 -and $bom[0] -eq 0xEF -and $bom[1] -eq 0xBB -and $bom[2] -eq 0xBF) { 'utf8BOM' } else { 'utf8' }
+        Set-Content -LiteralPath $item.Csproj -Value $content -NoNewline -Encoding $encoding
+        Write-InitStep updated "$($name): the kit in $($item.Relative)/ left out of the build (MSBuild compiles every .cs under the csproj's folder)"
+    }
 }
 
 function Add-GutStarterTest([string]$ProjectDir) {
@@ -302,6 +330,7 @@ function Initialize-Project($Info) {
     if ($isCSharp) {
         $ignore += 'gdunit4_testadapter*/'; $excludes += 'gdunit4_testadapter*/*'
         Add-CSharpTestSetup $project $Info
+        Add-KitCompileExclusion $Info
         Set-SolutionDirectory $project $Info.Solution
     } else {
         $ignore += 'addons/gut/'; $excludes += 'addons/gut/*'

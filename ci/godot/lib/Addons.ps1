@@ -82,6 +82,24 @@ function Resolve-GdextensionPath([string]$ProjectDir, [string]$ExtensionFile, [s
     return Join-Path (Split-Path $ExtensionFile) $Path
 }
 
+# The .gdextension files Godot loads: none under .godot, and none in a folder with a .gdignore file or below one, which Godot never
+# scans (a copy of this kit inside the game carries the steam fixture's godotsteam.gdextension, which no game loads).
+function Get-ProjectGdextensionFiles([string]$ProjectDir) {
+    $root = [System.IO.Path]::GetFullPath($ProjectDir).TrimEnd('/', '\')
+    $ignored = @{}
+    foreach ($file in @(Get-ChildItem -LiteralPath $ProjectDir -Recurse -File -Filter '*.gdextension' -ErrorAction SilentlyContinue)) {
+        if ($file.FullName -match '[\\/]\.godot[\\/]') { continue }
+        $skip = $false
+        $dir = $file.DirectoryName
+        while ($dir -and $dir.Length -gt $root.Length) {
+            if (-not $ignored.ContainsKey($dir)) { $ignored[$dir] = [System.IO.File]::Exists((Join-Path $dir '.gdignore')) }
+            if ($ignored[$dir]) { $skip = $true; break }
+            $dir = Split-Path -Parent $dir
+        }
+        if (-not $skip) { $file }
+    }
+}
+
 # Every .gdextension in the project against every export preset (a preset that excludes the extension's folder is
 # skipped), and against the Godot the project uses (compatibility_minimum and _maximum). $Presets: export preset details,
 # or platform names for a preset with default options. Returns { Status, Message, Fix } objects.
@@ -92,8 +110,7 @@ function Get-GdextensionProblems([string]$ProjectDir, $Presets, [string]$GodotVe
     $problems = [System.Collections.Generic.List[object]]::new()
     $add = { param([string]$Status, [string]$Message, [string]$Fix) $problems.Add([pscustomobject]@{ Status = $Status; Message = $Message; Fix = $Fix }) }
     $engine = [regex]::Match($GodotVersion, '^\d+\.\d+(\.\d+)?')
-    $files = @(Get-ChildItem -LiteralPath $ProjectDir -Recurse -File -Filter '*.gdextension' -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -notmatch '[\\/]\.godot[\\/]' })
+    $files = @(Get-ProjectGdextensionFiles $ProjectDir)
     foreach ($file in $files) {
         $res = ConvertTo-ResPath $ProjectDir $file.FullName
         $relative = $res -replace '^res://', ''
@@ -158,8 +175,7 @@ function Get-GdextensionHostProblems([string]$ProjectDir) {
         'x64' { 'x86_64' } 'arm64' { 'arm64' } 'x86' { 'x86_32' } 'arm' { 'arm32' } default { 'x86_64' } }
     $tags = @('pc', $os, 'editor', 'debug', 'single', $arch) + @(switch ($os) { 'linux' { 'linuxbsd' } 'macos' { 'universal' } })
     $features = [System.Collections.Generic.HashSet[string]]::new([string[]]$tags)
-    $files = @(Get-ChildItem -LiteralPath $ProjectDir -Recurse -File -Filter '*.gdextension' -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -notmatch '[\\/]\.godot[\\/]' })
+    $files = @(Get-ProjectGdextensionFiles $ProjectDir)
     foreach ($file in $files) {
         $res = ConvertTo-ResPath $ProjectDir $file.FullName
         $ext = Read-GdextensionFile $file.FullName
@@ -175,6 +191,151 @@ function Get-GdextensionHostProblems([string]$ProjectDir) {
         }
     }
     return @($problems)
+}
+
+# Copies of the kit below a folder (a submodule at tools/hyperdot, a copy of the repository): the folders that hold
+# ci/godot/hyperdot.ps1, or a copy of ci/godot alone (hyperdot.ps1 next to lib/Common.ps1), not the folder itself. Godot skips the kit for its .gdignore files, but MSBuild reads no .gdignore:
+# Godot.NET.Sdk compiles every **/*.cs under the csproj's folder, so the kit's examples, fixtures and tools land in the game's
+# assembly (1,142 files and 21,064 errors with Godot.NET.Sdk 4.8.0 and .NET 10). Folders whose name starts with a dot are
+# skipped, as MSBuild skips them (DefaultItemExcludesInProjectFolder), and node_modules for its size; a kit's own subfolders too.
+function Find-KitFolders([string]$Root) {
+    $options = [System.IO.EnumerationOptions]::new()
+    $options.AttributesToSkip = [System.IO.FileAttributes]::None      # MSBuild compiles folders Windows marks hidden too
+    $queue = [System.Collections.Generic.Queue[System.IO.DirectoryInfo]]::new()
+    $queue.Enqueue([System.IO.DirectoryInfo]::new([System.IO.Path]::GetFullPath($Root)))
+    while ($queue.Count -gt 0) {
+        if (Test-DeadlinePassed) { Add-PartialStep 'kit folders' "reading folder $($queue.Peek().FullName)"; break }
+        foreach ($sub in $queue.Dequeue().EnumerateDirectories('*', $options)) {
+            if ($sub.Name.StartsWith('.') -or $sub.Name -eq 'node_modules') { continue }
+            if ([System.IO.File]::Exists((Join-Path $sub.FullName 'ci/godot/hyperdot.ps1')) -or
+                ([System.IO.File]::Exists((Join-Path $sub.FullName 'hyperdot.ps1')) -and [System.IO.File]::Exists((Join-Path $sub.FullName 'lib/Common.ps1')))) { $sub.FullName; continue }
+            $queue.Enqueue($sub)
+        }
+    }
+}
+
+# A folder path as an MSBuild item spec: its special characters escaped as %XX (MSBuild would split at ; and expand $ and @).
+function ConvertTo-MSBuildItemPath([string]$Path) {
+    return ($Path -replace '%', '%25' -replace ';', '%3B' -replace '\$', '%24' -replace '@', '%40' -replace "'", '%27')
+}
+
+# The folders a csproj removes from Compile as a whole (folder/**, folder/**/*, folder/**/*.cs, and [base/]**/name/** for a folder of
+# that name at any depth below base, the project's folder without one), as { Folder (a full path, or the name for any depth), Base
+# (the full path any depth starts from), AnyDepth }, from the csproj and
+# the Directory.Build.targets MSBuild imports for it (the nearest at or above its folder). Not Directory.Build.props: MSBuild imports
+# it before the SDK adds **/*.cs, so a Remove there removes nothing (checked with Godot.NET.Sdk 4.8.0). Only unconditional removes
+# count: one under a Condition (init's test exclusion, which applies to release exports only) leaves the files in other builds.
+# MSBuild's %XX escapes (init writes %27 for ') are decoded.
+function Get-CompileRemovedFolders([string]$Csproj) {
+    $projectDir = Split-Path -Parent ([System.IO.Path]::GetFullPath($Csproj))
+    $files = [System.Collections.Generic.List[string]]::new()
+    $files.Add([System.IO.Path]::GetFullPath($Csproj))
+    foreach ($name in @('Directory.Build.targets')) {
+        $dir = $projectDir
+        while ($dir) {
+            $candidate = Join-Path $dir $name
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) { $files.Add($candidate); break }
+            $dir = Split-Path -Parent $dir
+        }
+    }
+    foreach ($file in $files) {
+        try { $xml = [xml](Get-Content -LiteralPath $file -Raw) } catch { continue }
+        if (-not $xml.DocumentElement) { continue }
+        $fileDir = Split-Path -Parent $file
+        foreach ($group in $xml.DocumentElement.ChildNodes) {
+            if ($group -isnot [System.Xml.XmlElement] -or $group.LocalName -ne 'ItemGroup' -or $group.GetAttribute('Condition')) { continue }
+            foreach ($item in $group.ChildNodes) {
+                if ($item -isnot [System.Xml.XmlElement] -or $item.LocalName -ne 'Compile' -or $item.GetAttribute('Condition')) { continue }
+                foreach ($pattern in ($item.GetAttribute('Remove') -split ';')) {
+                    $pattern = [regex]::Replace($pattern, '%([0-9A-Fa-f]{2})', { param($m) [string][char][System.Convert]::ToInt32($m.Groups[1].Value, 16) })
+                    $pattern = $pattern.Trim().Replace('\', '/').Replace('$(MSBuildProjectDirectory)', $projectDir).Replace('$(MSBuildThisFileDirectory)', "$fileDir/")
+                    if (-not $pattern -or $pattern.Contains('$(')) { continue }
+                    # [base/]**/name/**: a folder of that name anywhere below base (a $(...) prefix makes base a full path).
+                    $anyDepth = [regex]::Match($pattern, '^(?:(?<base>[^*?]*?)/)?\*\*/(?<f>[^*?]+?)/\*\*(/\*(\.cs)?)?$')
+                    if ($anyDepth.Success) {
+                        $base = $anyDepth.Groups['base'].Value
+                        $base = if (-not $base) { $projectDir } elseif ([System.IO.Path]::IsPathRooted($base)) { $base } else { Join-Path $projectDir $base }
+                        [pscustomobject]@{ Folder = $anyDepth.Groups['f'].Value.Trim('/'); Base = [System.IO.Path]::GetFullPath($base).TrimEnd('/', '\'); AnyDepth = $true }
+                        continue
+                    }
+                    $whole = [regex]::Match($pattern, '^(?<f>.*?)/?\*\*(/\*(\.cs)?)?$')
+                    if (-not $whole.Success -or $whole.Groups['f'].Value -match '[*?]') { continue }
+                    $folder = $whole.Groups['f'].Value
+                    if (-not [System.IO.Path]::IsPathRooted($folder)) { $folder = Join-Path $projectDir $folder }
+                    [pscustomobject]@{ Folder = [System.IO.Path]::GetFullPath($folder).TrimEnd('/', '\'); Base = ''; AnyDepth = $false }
+                }
+            }
+        }
+    }
+}
+
+# The csproj files of a C# game: those in the project folder and, with a .sln elsewhere, those under the solution's folder (tests,
+# libraries), as full paths. The kit's own csproj files are not among them: Find-ProjectFiles skips its folder (.gdignore).
+function Get-GameCsprojFiles($Info) {
+    $all = [System.Collections.Generic.List[string]]::new()
+    foreach ($file in @(Get-ChildItem -LiteralPath $Info.ProjectDir -File -Filter '*.csproj')) { $all.Add($file.FullName) }
+    if ($Info.Solution -and $Info.Solution -notlike '*.csproj') {
+        foreach ($file in @(Find-ProjectFiles -Root (Split-Path -Parent $Info.Solution) -Filter '*.csproj')) {
+            if (-not $all.Contains($file.FullName)) { $all.Add($file.FullName) }
+        }
+    }
+    return @($all)
+}
+
+# Whether a csproj builds without the default **/*.cs glob, so only the files it names compile: EnableDefaultCompileItems or
+# EnableDefaultItems false outside any Condition (the SDK globs only when both are true), in the nearest Directory.Build.props, the
+# csproj or the nearest Directory.Build.targets, the later one winning: MSBuild evaluates every property, from every import, before
+# any item, so unlike a Compile Remove a property counts in either file.
+function Test-CompileGlobOff([string]$Csproj) {
+    $files = [System.Collections.Generic.List[string]]::new()
+    foreach ($name in 'Directory.Build.props', '', 'Directory.Build.targets') {
+        if (-not $name) { $files.Add([System.IO.Path]::GetFullPath($Csproj)); continue }
+        $dir = Split-Path -Parent ([System.IO.Path]::GetFullPath($Csproj))
+        while ($dir) {
+            $candidate = Join-Path $dir $name
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) { $files.Add($candidate); break }
+            $dir = Split-Path -Parent $dir
+        }
+    }
+    $values = @{ EnableDefaultCompileItems = ''; EnableDefaultItems = '' }
+    foreach ($file in $files) {
+        try { $xml = [xml](Get-Content -LiteralPath $file -Raw) } catch { continue }
+        if (-not $xml.DocumentElement) { continue }
+        foreach ($group in $xml.DocumentElement.ChildNodes) {
+            if ($group -isnot [System.Xml.XmlElement] -or $group.LocalName -ne 'PropertyGroup' -or $group.GetAttribute('Condition')) { continue }
+            foreach ($property in $group.ChildNodes) {
+                if ($property -isnot [System.Xml.XmlElement] -or $property.GetAttribute('Condition') -or -not $values.ContainsKey($property.LocalName)) { continue }
+                $values[$property.LocalName] = $property.InnerText.Trim()
+            }
+        }
+    }
+    return $values['EnableDefaultCompileItems'] -eq 'false' -or $values['EnableDefaultItems'] -eq 'false'
+}
+
+# Each copy of the kit inside the folder of one of a game's csproj files: the csproj, the kit's folder relative to it (with /), and
+# whether the csproj leaves the folder out of Compile.
+function Get-KitCompileItems([string[]]$Csprojs) {
+    $comparison = if ($IsWindows -or $IsMacOS) { [System.StringComparison]::OrdinalIgnoreCase } else { [System.StringComparison]::Ordinal }
+    foreach ($csproj in $Csprojs) {
+        $dir = Split-Path -Parent $csproj
+        $kits = @(Find-KitFolders $dir)
+        if ($kits.Count -eq 0) { continue }
+        $noGlob = Test-CompileGlobOff $csproj
+        $removed = @(Get-CompileRemovedFolders $csproj)
+        foreach ($kit in $kits) {
+            $relative = [System.IO.Path]::GetRelativePath($dir, $kit) -replace '\\', '/'
+            $excluded = $noGlob
+            foreach ($entry in $removed) {
+                if ($entry.AnyDepth) {
+                    # [base/]**/name/** removes every folder of that name below base, and all under it.
+                    $belowBase = $kit.Equals($entry.Base, $comparison) -or $kit.StartsWith($entry.Base + [System.IO.Path]::DirectorySeparatorChar, $comparison)
+                    $fromBase = [System.IO.Path]::GetRelativePath($entry.Base, $kit) -replace '\\', '/'
+                    if ($belowBase -and "/$fromBase/".IndexOf("/$($entry.Folder)/", $comparison) -ge 0) { $excluded = $true }
+                } elseif ($kit.Equals($entry.Folder, $comparison) -or $kit.StartsWith($entry.Folder + [System.IO.Path]::DirectorySeparatorChar, $comparison)) { $excluded = $true }
+            }
+            [pscustomobject]@{ Csproj = $csproj; Kit = $kit; Relative = $relative; Excluded = $excluded }
+        }
+    }
 }
 
 # C# files in a project with no .csproj or .sln: nothing compiles them, and the editor still writes a .cs.uid file for each.
@@ -355,8 +516,7 @@ function Get-KnownAddonProblems([string]$ProjectDir, [string]$GodotVersion = '',
     if (Test-Path -LiteralPath $addonsDir) {
         foreach ($dir in @(Get-ChildItem -LiteralPath $addonsDir -Directory -ErrorAction SilentlyContinue)) { $installed["addons/$($dir.Name)".ToLowerInvariant()] = "res://addons/$($dir.Name)" }
     }
-    $extensions = @(Get-ChildItem -LiteralPath $ProjectDir -Recurse -File -Filter '*.gdextension' -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -notmatch '[\\/]\.godot[\\/]' })
+    $extensions = @(Get-ProjectGdextensionFiles $ProjectDir)
     $engine = [regex]::Match($GodotVersion, '^\d+\.\d+(\.\d+)?')
     foreach ($entry in $entries) {
         $where = @(foreach ($folder in @($entry.folders)) { if ($installed.ContainsKey($folder.ToLowerInvariant())) { $installed[$folder.ToLowerInvariant()] } })

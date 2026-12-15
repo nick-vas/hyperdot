@@ -589,6 +589,15 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     $staticSuites = Get-StaticTestSuiteProblem $project
     if ($staticSuites) { Add-Check $staticSuites.Status $staticSuites.Message $staticSuites.Fix }
     if ($isCSharp) {
+        # A copy of the kit inside a csproj's folder: Godot skips it (.gdignore), MSBuild compiles its C# into the game.
+        foreach ($item in @(Get-KitCompileItems (Get-GameCsprojFiles $Info))) {
+            $name = Split-Path $item.Csproj -Leaf
+            if ($item.Excluded) { Add-Check OK "$name leaves the kit in $($item.Relative)/ out of the build" }
+            else {
+                Add-Check FAIL "$name compiles the kit's C# in $($item.Relative)/ (its tools, tests and examples): Godot skips the folder for its .gdignore, MSBuild does not, so the build fails or the kit's code ships in the game" `
+                    "Add <ItemGroup><Compile Remove=`"$([System.Security.SecurityElement]::Escape((ConvertTo-MSBuildItemPath $item.Relative)))/**`" /></ItemGroup> to $name (or run: $(Format-KitCommand 'init'))"
+            }
+        }
         foreach ($csproj in $csprojs) {
             $sdkProblem = Get-SdkPinProblem (Get-Content -LiteralPath $csproj.FullName -Raw) $Info.GodotVersion $csproj.Name
             if ($sdkProblem) { Add-Check $sdkProblem.Status $sdkProblem.Message $sdkProblem.Fix }
