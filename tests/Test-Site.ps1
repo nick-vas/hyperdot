@@ -151,6 +151,10 @@ function Get-SiteProblems([string]$SiteDir, [string]$RepoRoot) {
     $copies = @(Get-ChildItem -LiteralPath $SiteDir -Recurse -File -Filter '*.md' | ForEach-Object { [System.IO.Path]::GetRelativePath($SiteDir, $_.FullName) -replace '\\', '/' })
     $llmsPath = Join-Path $SiteDir 'llms.txt'
     if (Test-Path -LiteralPath $llmsPath) { $copies += 'llms.txt' } else { $problems.Add('no llms.txt') }
+    if (Test-Path -LiteralPath $llmsPath) {
+        $listed = @(Get-MarkdownLinks ([System.IO.File]::ReadAllText($llmsPath)))
+        foreach ($copy in @($copies | Where-Object { $_ -ne 'llms.txt' -and $_ -notin $listed })) { $problems.Add("llms.txt does not list $copy") }
+    }
     foreach ($copy in $copies) {
         foreach ($url in @(Get-MarkdownLinks ([System.IO.File]::ReadAllText((Join-Path $SiteDir $copy))))) {
             if ($url -match '^https://github\.com/nick-vas/hyperdot/(blob|tree)/') {
