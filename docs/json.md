@@ -74,7 +74,7 @@ Branch on `error.code`; `message` can change.
 | `soak-unclean-stop` | `soak -RequireCleanStop`: the server did not quit with 0 within `-StopGraceSeconds` of SIGTERM | `soak.stop` |
 | `web-run-failed` | `export -Run`: a Web build did not start in a browser, or printed a page error, failed request, console error or Godot `ERROR`/`SCRIPT ERROR` | `webRuns[]` |
 | `no-browser` | `export -Run` of a Web preset: Node.js, the playwright package or the browser is missing | `webRuns[].errors` |
-| `shot-changed` | `shot -Baseline -MaxChangedPercent <n>`: a picture differs from its baseline by more than n% of pixels, or changed size | `shots[].compare` |
+| `shot-changed` | `shot -Baseline -MaxChangedPercent <n>`: a picture differs from its baseline by more than n% of pixels, or changed size. With `shot-tolerances.json` in the `-Baseline` folder, a picture has more pixels in a band than its rule allows (or, with no rule, any pixel 3 or more off, or `-MaxChangedPercent` when given); the message names the picture, the band and the rule's `reason` ([shot-tolerances.md](shot-tolerances.md)) | `shots[].compare.tolerance` |
 | `shot-size` | `shot -Resolution <WxH> -RequireResolution`: a picture is not that size (the stretch aspect keep renders at the base size) | `shots[].requested`, `shots[].sizeMatches` |
 | `shot-text` | `shot -Locale`/`-Pseudo` found text that is cut off, off screen or missing glyphs | `shots[].text` |
 | `shot-off-palette` | `shot -MaxOffPalettePercent <n>`: more than n% of a picture is in colours off the palette in `docs/STYLE.md` | `shots[].palette` |
@@ -416,15 +416,23 @@ are not frame times to keep.
 **shot**: `shots[]` with `scene`, `file` (absolute path of the PNG, `<name>.png` after the scene, or after its path, `a_main.png`,
 when two scenes share a name), `width`, `height`, `locale` (`null` for the project's own,
 else the `-Locale` entry or `pseudo`) and `text[]`: `node` (path from the scene root), `problem` (`cut off`, `off screen`,
-`missing glyphs`) and `detail`. `renderer`: `driver` (`vulkan`, `opengl3`, `d3d12` or `metal`, from Godot's own line) and
+`missing glyphs`) and `detail`. `renderer`: `driver` (`vulkan`, `opengl3`, `d3d12` or `metal`, from Godot's own line), `method` (`Forward+`, `Mobile` (Godot prints `Forward Mobile`) or
+`Compatibility`: the method that drew, not the one asked for) and `device` (as Godot names it, e.g. `Mesa - llvmpipe (LLVM
+20.1.2, 256 bits)`; both `null` when the line does not name them), and
 `fallbackFromVulkan` (true when the machine has no Vulkan and Godot drew with OpenGL 3 instead, as under Xvfb on a cloud runner:
 its two Vulkan errors are then not engine errors, but the pictures differ from the project's renderer, so compare them only with
 pictures taken the same way). With a fixed aspect ratio (`keep`), the
 picture is the game area without the black bars, so it can be smaller than `-Resolution`. With `-Baseline <folder>`, each shot
 also has `compare`: `baseline` (the earlier PNG with the same name, or `null` when there is none), `changedPercent` (pixels that
-differ at quarter resolution, `null` without a baseline), `sizeChanged`, and `image` (`<name>.compare.png`: before, after, and the
-changes in red); `-MaxChangedPercent <n>` turns it into a check that fails with `shot-changed`, and a shot with no baseline picture
-is new, not changed. With `-ColorVision protan,deutan,tritan,achroma`, each shot also has `colorVision`: one absolute PNG path per kind asked
+differ at quarter resolution, `null` without a baseline), `sizeChanged`, `image` (`<name>.compare.png`: before, after, and the
+changes in red) and `bands` (pixels counted at full resolution by their largest channel difference, 0 to 255: `"1"` to `"15"`,
+`"16-31"`, `"32-63"`, `"64-127"` and `"128+"`, non-empty ones only; absent when the size changed); `-MaxChangedPercent <n>` turns
+it into a check that fails with `shot-changed`, and a shot with no baseline picture is new, not changed. With
+`shot-tolerances.json` in the `-Baseline` folder each compared shot also has `compare.tolerance`: `by` (`rule`,
+`max-changed-percent` or `strict`), `rule` (`index`, `shot`, `method`, `device`; `null` without one), `reason`, `bands[]`
+(`band`, `pixels`, `allowed`, `over`: the headroom; `other 3+` for differences no band names), `ok` and `failure`; and the
+run has `shotTolerances`: `file`, `rules` (how many) and `stale[]` (rules for this renderer that match no picture in the
+folder). [shot-tolerances.md](shot-tolerances.md) has the format. With `-ColorVision protan,deutan,tritan,achroma`, each shot also has `colorVision`: one absolute PNG path per kind asked
 for (`<name>.protan.png`, `<name>.deutan.png`, `<name>.tritan.png`, `<name>.achroma.png`), the picture as a protanope, deuteranope or tritanope sees
 it (Machado, Oliveira and Fernandes 2009, severity 1.0, in linear RGB), and for `achroma` as someone with no colour vision sees it:
 each pixel a grey of the same relative luminance, so the same CIE L* (the value view of a picture). An unknown kind is `invalid-arguments`; a picture that

@@ -11,7 +11,7 @@ gives the percentages and the floors CI holds them to.
 |---|---|---|
 | [Commands](#commands) | 24 | 24 |
 | [Error codes](#error-codes) | 84 | 81 |
-| [Library files](#library-files) | 46 | 44 |
+| [Library files](#library-files) | 47 | 45 |
 | [Tools](#tools) | 25 | 25 |
 | [Skills](#skills) | 57 | 57 |
 | [Subagents](#subagents) | 2 | 2 |
@@ -179,6 +179,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Runners.ps1` | 7/13 | `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-StaleTres.ps1`, `Test-Detect.ps1`, `Test-FixedFps.ps1`, `Test-SelectJobs.ps1`, `Test-TestsNotRun.ps1`, `Test-ErrorCodes.ps1` and 11 more |
 | `Setup.ps1` | 11/16 | `Test-DownloadFailed.ps1`, `Test-BenchSweep.ps1`, `Test-Flows.ps1`, `Test-InstallLock.ps1`, `Test-GameVersion.ps1`, `Test-InstallAddon.ps1`, `Test-ReportPins.ps1`, `Test-SelectJobs.ps1` and 37 more |
 | `Sfx.ps1` | 5/6 | `Test-SelectJobs.ps1`, `Test-Sfx.ps1` |
+| `ShotCompare.ps1` | 0/11 | `Test-ShotChanged.ps1` |
 | `Soak.ps1` | 6/14 | `Test-Soak.ps1` |
 | `SoundStyle.ps1` | 0/8 | **none** |
 | `SoundUsage.ps1` | 0/6 | **none** |

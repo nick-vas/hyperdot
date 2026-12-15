@@ -525,6 +525,9 @@ function Invoke-Shot {
         if (-not (Test-Path -LiteralPath $baselineDir)) { Stop-GodotCi "-Baseline $Baseline does not exist; take the 'before' screenshots there first" 'invalid-arguments' }
         if ($baselineDir.TrimEnd('\', '/') -eq $dir.TrimEnd('\', '/')) { Stop-GodotCi '-Baseline must differ from -Output, or the new screenshots would replace the ones they are compared with' 'invalid-arguments' }
     }
+    # shot-tolerances.json beside the baselines (issue 393): read before Godot starts, so a wrong one stops at once.
+    $tolerances = if ($baselineDir) { Read-ShotTolerances $baselineDir } else { [pscustomobject]@{ File = $null; Rules = @(); Problems = @() } }
+    if (@($tolerances.Problems).Count) { Stop-GodotCi "$(@($tolerances.Problems) -join '; ') (docs/shot-tolerances.md)" 'invalid-arguments' }
     New-Item -ItemType Directory -Force $dir | Out-Null
     $engine = @('--path', $Info.ProjectDir) + (Get-WindowArgs $Resolution) + @(Get-GpuValidationArgs -On:$GpuValidation)
     $scenes = @($Scene | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
@@ -589,11 +592,21 @@ function Invoke-Shot {
     # With art.json, each off-palette colour names the scenes and resources that set it (the art runner's colour inventory).
     $inventory = @(if (-not $style.problem -and (Test-Path -LiteralPath (Join-Path $Info.ProjectDir 'art.json'))) { Get-ArtColourInventory (Read-ArtResourceFiles $Info.ProjectDir) })
     $unread = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $histograms = @{}
     Import-PaletteCheck
     foreach ($shot in $shots) {
         $image = $null
         try { $image = [GodotCi.PngImage]::Read($shot.file) }
         catch { $problems += "reading $($shot.file): $($_.Exception.GetBaseException().Message)"; [void]$unread.Add($shot.file); continue }
+        # The comparison at full resolution: every pixel by how far it moved (issue 393). compare.changedPercent stays the
+        # quarter-size count shot.gd makes for its picture; the bands see a single pixel.
+        if ($shot.Contains('compare') -and $shot.compare.image -and -not $shot.compare.sizeChanged) {
+            try {
+                $histogram = [GodotCi.PictureDiff]::Histogram([GodotCi.PngImage]::Read($shot.compare.baseline), $image)
+                $histograms[$shot.file] = $histogram
+                $shot.compare['bands'] = Get-ShotBands $histogram
+            } catch { $problems += "comparing $($shot.file) with $($shot.compare.baseline): $($_.Exception.GetBaseException().Message)" }
+        }
         # Value, chroma and hue (#338): data for the verifier, compared within each palette group below. Not for pictures in
         # other locales: the language does not change them, and they are not compared.
         if (-not $shot.locale) {
@@ -669,7 +682,10 @@ function Invoke-Shot {
         foreach ($problem in $shot.text) { Write-CiLog "  text $($problem.problem): $($problem.node): $($problem.detail)" }
         if ($shot.Contains('colorVision')) { foreach ($kind in $shot.colorVision.Keys) { Write-CiLog "  as $kind vision -> $($shot.colorVision[$kind])" } }
         if ($shot.Contains('compare')) {
-            if ($shot.compare.image) { Write-CiLog "  $($shot.compare.changedPercent)% changed$(if ($shot.compare.sizeChanged) { ', size changed' }) -> $($shot.compare.image)" }
+            if ($shot.compare.image) {
+                Write-CiLog "  $($shot.compare.changedPercent)% changed$(if ($shot.compare.sizeChanged) { ', size changed' }) -> $($shot.compare.image)"
+                if ($shot.compare.Contains('bands') -and $shot.compare.bands.Count) { Write-CiLog "  pixels off by: $(@($shot.compare.bands.GetEnumerator() | ForEach-Object { "$($_.Key): $($_.Value)" }) -join ', ')" }
+            }
             else { Write-CiLog '  no baseline picture to compare with' }
         }
         if ($shot.Contains('palette')) {
@@ -692,6 +708,7 @@ function Invoke-Shot {
     # differ from the project's own renderer in colour, lighting and anti-aliasing.
     $rendering = Get-RenderingInfo @(Get-Content -LiteralPath $log)
     Set-JsonField renderer $rendering
+    if ($tolerances.File) { Set-ShotTolerances $shots $tolerances $histograms $rendering $baselineDir $MaxChangedPercent }
     if ($rendering.fallbackFromVulkan) {
         Write-CiLog 'This machine has no Vulkan, so Godot drew these pictures with OpenGL 3 (the Compatibility renderer): colours, lighting and anti-aliasing can differ from the project''s own renderer. Compare them only with pictures taken the same way.'
     }
@@ -717,7 +734,15 @@ function Invoke-Shot {
     }
     # A visual regression: more of the picture changed than allowed, or its size changed. A shot with no baseline picture is
     # new, not changed.
-    if ($MaxChangedPercent -ge 0) {
+    if ($tolerances.File) {
+        $changed = @(foreach ($shot in $shots) {
+            if (-not $shot.Contains('compare') -or -not $shot.compare.image) { continue }
+            if ($shot.compare.sizeChanged) { "$(Split-Path $shot.file -Leaf) changed size"; continue }
+            $t = $shot.compare['tolerance']
+            if ($t -and -not $t.ok) { "$(Split-Path $shot.file -Leaf): $($t.failure)" }
+        })
+        if ($changed) { Stop-GodotCi "$($changed -join '; '); see each shots[].compare.image and .tolerance, and update -Baseline if the change is wanted" 'shot-changed' }
+    } elseif ($MaxChangedPercent -ge 0) {
         $changed = @(foreach ($shot in $shots) {
             if (-not $shot.Contains('compare') -or -not $shot.compare.image) { continue }
             if ($shot.compare.sizeChanged) { "$(Split-Path $shot.file -Leaf) changed size" }

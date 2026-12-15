@@ -525,17 +525,23 @@ function Remove-RendererFallbackNoise([string[]]$Lines) {
 
 # The renderer a windowed run drew with, from Godot's own line (Vulkan 1.x, OpenGL API, D3D12, Metal), and whether Godot
 # fell back to OpenGL 3 because the machine has no Vulkan. Headless runs print no renderer line: driver is then null.
+# The renderer line names the rendering method that drew (not the one asked for: without Vulkan, Forward+ and Mobile
+# print Compatibility; Mobile prints "Forward Mobile", reported as Mobile) and the device, e.g. "Vulkan 1.3.280 - Forward+ - Using Device #0: NVIDIA - GeForce RTX 3060" or
+# "OpenGL API 4.5 (Core Profile) Mesa 25.2.8 - Compatibility - Using Device: Mesa - llvmpipe (LLVM 20.1.2, 256 bits)".
 function Get-RenderingInfo([string[]]$Lines) {
-    $driver = $null
+    $driver = $null; $method = $null; $device = $null
     foreach ($raw in $Lines) {
         $line = $raw -replace "`e\[[0-9;]*m", ''
-        if ($line -match '^Vulkan \d') { $driver = 'vulkan'; break }
-        if ($line -match '^OpenGL API ') { $driver = 'opengl3'; break }
-        if ($line -match '^D3D12 ') { $driver = 'd3d12'; break }
-        if ($line -match '^Metal ') { $driver = 'metal'; break }
+        $found = if ($line -match '^Vulkan \d') { 'vulkan' } elseif ($line -match '^OpenGL API ') { 'opengl3' } elseif ($line -match '^D3D12 ') { 'd3d12' } elseif ($line -match '^Metal ') { 'metal' } else { $null }
+        if (-not $found) { continue }
+        $driver = $found
+        if ($line -match ' - (?<method>Forward\+|Forward Mobile|Mobile|Compatibility) - Using Device(?: #\d+)?: (?<device>.+?)\s*$') {
+            $method = if ($Matches.method -eq 'Forward Mobile') { 'Mobile' } else { $Matches.method }; $device = $Matches.device
+        }
+        break
     }
     $fallback = @($Lines | Where-Object { $_ -match $script:RendererFallbackPattern }).Count -gt 0
-    return [ordered]@{ driver = $driver; fallbackFromVulkan = $fallback }
+    return [ordered]@{ driver = $driver; method = $method; device = $device; fallbackFromVulkan = $fallback }
 }
 
 # Godot often exits 0 after printing errors, so builds, exports and smoke runs also scan the log.

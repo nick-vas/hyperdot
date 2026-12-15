@@ -103,6 +103,8 @@ Needs a display. Also checks text cut off in other languages, colour-blind views
 
 A project whose stretch aspect is `keep` (the default) renders at its base size with bars, whatever the window: `-Resolution 2560x1080` then returns a 1920x1080 picture and `shot` says so (a warning, naming the stretch setting); set the aspect to `expand` to judge a wide or 4:3 layout, and add `-RequireResolution` to fail with `shot-size` when a picture is not the size asked for (`/look` does); `doctor` warns when docs/STYLE.md lists resolutions of another shape than the base size under aspect `keep`. `-NameBySize` puts each picture's own size in its name (`main.1920x1080.png`), so the pictures of one scene at several sizes sit side by side; a `-Baseline` without the size in its names is still found. Several game flags go in one comma-joined argument: `-GameArgs "--stage=x,--seed=1"`; separate tokens give `invalid-arguments`.
 
+With `-Baseline`, each shot's `compare.bands` counts pixels at full resolution by how far they moved. `shot-tolerances.json` in the baseline folder gives each picture (or renderer, or device) its own allowance with a reason; with it, a picture no rule covers may have no pixel 3 or more off, and one over its allowance fails with `shot-changed` (docs/shot-tolerances.md).
+
 ### status
 Everything computable about where the game is, in one read-only pass: GDD features, tagged tests, plan, runs, git.
 

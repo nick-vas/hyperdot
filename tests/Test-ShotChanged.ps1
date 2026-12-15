@@ -1,7 +1,9 @@
 #!/usr/bin/env pwsh
-# Self-test of shot -MaxChangedPercent on a copy of tests/colorvision-fixture: the same scene again passes, the scene with one
+# Self-test of shot -MaxChangedPercent and shot-tolerances.json on copies of tests/colorvision-fixture: the same scene again passes, the scene with one
 # swatch repainted fails with shot-changed, -MaxChangedPercent without -Baseline is refused, and scenes that share a name in
-# different folders get a picture each. Needs Godot (GODOT_BIN, or the kit installs it) and a display (Xvfb :99, DISPLAY=:99).
+# different folders get a picture each. With shot-tolerances.json beside the baselines, a noisy scene passes under its own
+# rule while one bright pixel in a strict one fails (shot-changed); a rule for another device is ignored, a rule for a removed
+# scene is stale, and a malformed file is refused (invalid-arguments). Needs Godot (GODOT_BIN, or the kit installs it) and a display (Xvfb :99, DISPLAY=:99).
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -66,7 +68,98 @@ $twinJson = & pwsh -NoProfile -NonInteractive -File $kit shot -Project $project 
 $twins = $twinJson | Out-String | ConvertFrom-Json
 $twinFiles = @(@($twins.shots) | ForEach-Object { Split-Path -Leaf $_.file })
 if (-not $twins.ok -or ($twinFiles -join ',') -ne 'swatches.png,a_swatches.png,b_swatches.png') { $failures += "scenes with the same name should get their own pictures: $($twinFiles -join ', ')" }
+
+# shot-tolerances.json (issue 393): a full-resolution compare judged per picture. A scene of unseeded particles changes from
+# run to run; a rule for it alone lets it pass while the stable scene stays strict (no pixel 3 or more off), so one bright
+# pixel added to the stable scene fails, which the quarter-size -MaxChangedPercent misses at any limit the noisy scene passes.
+$tol = Join-Path $temp 'tolerances'
+$tolGame = Join-Path $tol 'game'
+New-Item -ItemType Directory -Force $tolGame | Out-Null
+Copy-Item -Path (Join-Path $PSScriptRoot 'colorvision-fixture/*') -Destination $tolGame -Recurse
+@'
+[gd_scene format=3]
+
+[node name="Noisy" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.2, 0.2, 0.25, 1)
+
+[node name="Sparks" type="CPUParticles2D" parent="."]
+position = Vector2(320, 180)
+amount = 200
+lifetime = 2.0
+preprocess = 1.0
+emission_shape = 3
+emission_rect_extents = Vector2(200, 100)
+gravity = Vector2(0, 0)
+initial_velocity_min = 10.0
+initial_velocity_max = 40.0
+spread = 180.0
+scale_amount_min = 2.0
+scale_amount_max = 2.0
+color = Color(1, 0.9, 0.3, 1)
+'@ | Set-Content -LiteralPath (Join-Path $tolGame 'noisy.tscn')
+function Invoke-TolShot([string[]]$More) {
+    $json = & pwsh -NoProfile -NonInteractive -File $kit shot -Project $tolGame -Scene 'res://swatches.tscn,res://noisy.tscn' -Resolution 640x360 -Frames 5 -Json @More 2>(Join-Path $tol 'stderr.txt')
+    return ($json | Out-String | ConvertFrom-Json)
+}
+$base = Join-Path $tol 'base'
+$b = Invoke-TolShot @('-Output', $base)
+if (-not $b.ok) { $failures += "tolerance baselines failed: $($b.error.code) $($b.error.message)" }
+elseif (-not $b.renderer.method -or -not $b.renderer.device) { $failures += "renderer.method and renderer.device should come from Godot's renderer line: $($b.renderer | ConvertTo-Json -Depth 3 -Compress)" }
+$plainBase = Join-Path $tol 'plain-base'
+Copy-Item -LiteralPath $base -Destination $plainBase -Recurse
+$rules = [ordered]@{ rules = @(
+        [ordered]@{ shot = 'noisy'; allow = [ordered]@{ '1-2' = 100000; '3+' = 20000 }; reason = 'the sparks are unseeded particles' }
+        # Keyed to a device this machine does not have: ignored, so the stable scene stays strict.
+        [ordered]@{ shot = 'swatches'; device = '*No Such GPU*'; allow = [ordered]@{ '3+' = 100000 }; reason = 'another machine' }
+        [ordered]@{ shot = 'gone'; allow = [ordered]@{ '3+' = 0 }; reason = 'a scene removed since' }) }
+$rules | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $base 'shot-tolerances.json')
+$again = Invoke-TolShot @('-Output', (Join-Path $tol 'again'), '-Baseline', $base)
+$noisy = @($again.shots | Where-Object { $_.file -like '*noisy.png' })[0]
+$stable = @($again.shots | Where-Object { $_.file -like '*swatches.png' })[0]
+if (-not $again.ok) { $failures += "the noisy scene under its rule and the unchanged stable one should pass: $($again.error.code) $($again.error.message)" }
+elseif ($noisy.compare.tolerance.by -ne 'rule' -or $noisy.compare.tolerance.rule.index -ne 1 -or $noisy.compare.tolerance.reason -notmatch 'unseeded') { $failures += "the noisy scene should be judged by rule 1: $($noisy.compare.tolerance | ConvertTo-Json -Depth 5 -Compress)" }
+elseif ($stable.compare.tolerance.by -ne 'strict') { $failures += "a rule for another device should not apply; the stable scene stays strict: $($stable.compare.tolerance | ConvertTo-Json -Depth 5 -Compress)" }
+elseif (@($noisy.compare.bands.PSObject.Properties).Count -eq 0) { $failures += 'the unseeded particles should move some pixels (compare.bands)' }
+if ($again.ok -and (@($again.shotTolerances.stale) -join '|') -notmatch "rule 3 \(shot 'gone'\)" -or $again.ok -and @($again.shotTolerances.stale).Count -ne 1) { $failures += "only the rule for the removed scene is stale: $(@($again.shotTolerances.stale) -join '|')" }
+# One bright pixel in the stable scene.
+Add-Content -LiteralPath (Join-Path $tolGame 'swatches.tscn') -Value "`n[node name=""Speck"" type=""ColorRect"" parent="".""]`noffset_left = 300.0`noffset_top = 20.0`noffset_right = 301.0`noffset_bottom = 21.0`ncolor = Color(1, 0, 0, 1)"
+$quarter = Invoke-TolShot @('-Output', (Join-Path $tol 'quarter'), '-Baseline', $plainBase, '-MaxChangedPercent', '5')
+if (-not $quarter.ok) { $failures += "without the file the quarter-size compare misses the pixel at a limit the noisy scene passes (today's behaviour): $($quarter.error.code) $($quarter.error.message)" }
+elseif (@($quarter.shots | Where-Object { $_.file -like '*swatches.png' })[0].compare.bands.'128+' -ne 1) { $failures += "compare.bands should still count the one pixel: $(@($quarter.shots)[0].compare.bands | ConvertTo-Json -Depth 3 -Compress)" }
+$speck = Invoke-TolShot @('-Output', (Join-Path $tol 'speck'), '-Baseline', $base)
+if ($speck.ok -or $speck.error.code -ne 'shot-changed' -or $speck.error.message -notmatch 'swatches\.png: 1 pixel\(s\) 3\+ off, 0 allowed' -or $speck.error.message -match 'noisy\.png') { $failures += "one bright pixel in the strict scene should fail with shot-changed naming it alone: $($speck.error.code) $($speck.error.message)" }
+# A malformed file stops before Godot starts.
+'{ "rules": [ { "shot": "noisy", "allow": { "3-2": 1 } } ] }' | Set-Content -LiteralPath (Join-Path $base 'shot-tolerances.json')
+$bad = Invoke-TolShot @('-Output', (Join-Path $tol 'bad'), '-Baseline', $base)
+if ($bad.ok -or $bad.error.code -ne 'invalid-arguments' -or $bad.error.message -notmatch "band '3-2'" -or $bad.error.message -notmatch 'needs "reason"') { $failures += "a malformed shot-tolerances.json should be refused with what is wrong: $($bad.error.code) $($bad.error.message)" }
+# Rule choice and bands without Godot.
+. (Join-Path $root 'ci/godot/lib/ShotCompare.ps1')
+$r = { param($i, $shot, $method, $device) [ordered]@{ index = $i; shot = $shot; method = $method; device = $device; allow = [ordered]@{ '3+' = 0 }; reason = 'x' } }
+$set = @((& $r 1 'default' $null $null), (& $r 2 'main*' $null $null), (& $r 3 'main' 'Compat*' $null), (& $r 4 'main' $null '*llvmpipe*'), (& $r 5 'main' 'Forward+' $null))
+$llvm = [ordered]@{ method = 'Compatibility'; device = 'Mesa - llvmpipe (LLVM 20.1.2, 256 bits)' }
+$picks = @(
+    @((Select-ShotTolerance $set 'main' $llvm).index, 4, 'device beats method'),
+    @((Select-ShotTolerance $set 'main' ([ordered]@{ method = 'Compatibility'; device = 'NVIDIA' })).index, 3, 'method beats shot'),
+    @((Select-ShotTolerance $set 'main.fr' ([ordered]@{ method = 'Mobile'; device = 'x' })).index, 2, 'a named shot beats default'),
+    @((Select-ShotTolerance $set 'menu' $llvm).index, 1, 'default when nothing else matches'))
+foreach ($p in $picks) { if ($p[0] -ne $p[1]) { $failures += "rule choice, $($p[2]): got rule $($p[0]), expected $($p[1])" } }
+if ((Get-ShotName 'C:/x/main.fr.1920x1080.png') -ne 'main.fr') { $failures += "Get-ShotName should drop the size: $(Get-ShotName 'main.fr.1920x1080.png')" }
+$h = [long[]]::new(256); $h[1] = 50; $h[2] = 5; $h[9] = 3; $h[200] = 2
+$res = @(Test-ShotAllowance $h ([ordered]@{ '1-2' = 60; '16+' = 1 }))
+if ((@($res | ForEach-Object { "$($_.band)=$($_.pixels)/$($_.allowed)/$($_.over)" }) -join ' ') -ne '1-2=55/60/False 16+=2/1/True other 3+=3/0/True') { $failures += "allowances, with differences no band names held to 0: $(@($res | ForEach-Object { "$($_.band)=$($_.pixels)/$($_.allowed)/$($_.over)" }) -join ' ')" }
+if ((@((Get-ShotBands $h).Keys) -join ',') -ne '1,2,9,128+') { $failures += "bands: $(@((Get-ShotBands $h).Keys) -join ',')" }
+
 Remove-Item -Recurse -Force $temp
 if ($failures) { $failures | ForEach-Object { Write-Host "FAIL $_" -ForegroundColor Red }; exit 1 }
-Write-Host "shot -MaxChangedPercent passes an unchanged scene, fails a repainted one with shot-changed ($(@($changed.shots)[0].compare.changedPercent)% changed), and needs -Baseline"
+Write-Host "shot -MaxChangedPercent passes an unchanged scene, fails a repainted one with shot-changed ($(@($changed.shots)[0].compare.changedPercent)% changed), and needs -Baseline; shot-tolerances.json lets a noisy scene pass while one bright pixel fails a strict one"
 exit 0

@@ -932,4 +932,23 @@ public static class PaletteCheck
             return result;
         }
     }
+
+    /// <summary>The comparison of <c>shot -Baseline</c> at full resolution (lib/ShotCompare.ps1): how many pixels differ by
+    /// each amount from 0 to 255, the largest change of the three colour channels. Alpha is left out: Godot saves the viewport
+    /// opaque. A 1920x1080 pair takes a few milliseconds once both are decoded.</summary>
+    public static class PictureDiff
+    {
+        public static long[] Histogram(PngImage before, PngImage after)
+        {
+            if (before.Width != after.Width || before.Height != after.Height) throw new ArgumentException("The pictures differ in size");
+            var counts = new long[256];
+            byte[] a = before.Rgba, b = after.Rgba;
+            for (int i = 0; i < a.Length; i += 4)
+            {
+                int d = Math.Max(Math.Abs(a[i] - b[i]), Math.Max(Math.Abs(a[i + 1] - b[i + 1]), Math.Abs(a[i + 2] - b[i + 2])));
+                counts[d]++;
+            }
+            return counts;
+        }
+    }
 }

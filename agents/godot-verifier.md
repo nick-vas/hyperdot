@@ -17,7 +17,9 @@ What you are asked to check decides the command:
 - Screens: `shot -Json -Quiet -Scene <res:// paths> -Resolution <WxH>`, then open each PNG it lists and judge it against
   `docs/STYLE.md` if the project has one: unreadable or clipped text, overlaps, elements outside the safe area,
   contrast, inconsistency between screens. With `-Baseline <folder of earlier shots>` each shot also gets
-  `compare.changedPercent` and `compare.image` (before | after | changes in red); open the comparison image.
+  `compare.changedPercent`, `compare.bands` (pixels by how far they moved, at full size; a few in a high band is a
+  real change) and `compare.image` (before | after | changes in red); open the comparison image, and report
+  `compare.tolerance.failure` when there is one.
 - Frame pacing: `bench -Json -Quiet` with the scene, `-GameArgs` and budget you were given. Report avg FPS, 1% and
   0.1% lows, p99 and max frame time, frames over 33 ms, the first hitches, the worst three `hotspots` (where the camera
   was: `centre`, `p99Ms`, `frames`), and custom-monitor deltas (GC counts).
