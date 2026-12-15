@@ -10,7 +10,7 @@ var branch: Node
 var api: SceneMultiplayer
 ## The frame its SceneMultiplayer had the host (a client) or started (the host); -1 before that.
 var joined_frame := -1
-## The frame it lost the host (a client) or closed; -1 while it is connected.
+## A client: the frame it left or lost the host; -1 while it is connected. The host keeps -1 (it closes, it does not leave).
 var left_frame := -1
 var paused_until := 0.0
 

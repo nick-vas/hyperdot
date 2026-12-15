@@ -54,7 +54,7 @@ var delta := 1.0 / 60.0
 var peers := {}                 # id -> NetSimPeer
 var host: NetSimPeer
 ## Every send: "frame from>to channel mode bytes hash", plus " lost" for one the network dropped.
-var log: PackedStringArray = []
+var sends: PackedStringArray = []
 ## What the harness could not simulate or found wrong in the setup.
 var problems: PackedStringArray = []
 var intervals_zeroed: PackedStringArray = []
@@ -67,17 +67,18 @@ var _last_ordered := {}         # "from>to#channel" -> order delivered last
 var _sending_until := {}        # sender id -> when its upload is free
 var _hiccups := {}              # sender id -> [next stall, stall ends]
 var _down := {}                 # peer id -> until: its links drop unreliable packets and hold reliable ones
-var _silent := {}               # peer id -> {"from", "until", "timed_out"}: an outage or a hitch, for the timeout
+var _silent := {}               # client id -> {"from", "until", "timed_out"}: its link to the host silent, for the timeout
 var _events: Array = []         # [at, order, target id, kind, remote id]
 var _stats := {}                # sender id -> {bytes, messages, lost, lost_bytes, repeats}
-var _sent_this_frame := {}      # sender id -> {hash: true}
+var _sent_this_frame := {}      # sender id -> {"to:hash": true}
 var _synchronizers: Array[MultiplayerSynchronizer] = []
 var _rpc_calls := {}            # "method#seq" -> [frame, caller id, the peers the caller knew]
 var _rpc_runs := {}             # "method#seq" -> {peer id: count}
 var _watch: Array = []          # [container, property]
 var _last_value := {}           # "peer|container/name|property" -> value
-var _last_change := {}          # same key -> frame
+var _still := {}                # same key -> frames the observer saw it still while its authority moved it
 var _worst_stuck := {}          # "observer|container/name" -> frames
+var _reported := {}             # problems already reported once
 var _poll_was := true
 var _sleep_was := 0
 var _disposed := false
@@ -199,10 +200,11 @@ func connected_ids() -> Array[int]:
 
 ## Every send's description, hashed: the same seed and the same game give the same traffic.
 func traffic_hash() -> String:
-	return "\n".join(log).md5_text()
+	return "\n".join(sends).md5_text()
 
 
-## Per sender: bytes and messages sent, lost (and their bytes), and repeats (the same bytes again in the same frame).
+## Per sender: bytes and messages sent, lost (and their bytes), and repeats (the same bytes to the same peer again in
+## the same frame).
 func traffic() -> Dictionary:
 	return _stats.duplicate(true)
 
@@ -221,7 +223,8 @@ func differences(container: NodePath, properties: Dictionary, max_lines := 20) -
 	for node: Node in host_root.get_children():
 		var authority := node.get_multiplayer_authority()
 		var truth_peer: NetSimPeer = peers.get(authority, host) if authority in ids else host
-		var truth := truth_peer.branch.get_node_or_null(container).get_node_or_null(NodePath(node.name))
+		var truth_root := truth_peer.branch.get_node_or_null(container)
+		var truth := truth_root.get_node_or_null(NodePath(node.name)) if truth_root != null else null
 		if truth == null:
 			_add_line(out, "%s: its authority, peer %d, does not have it" % [node.name, authority], max_lines)
 			continue
@@ -234,6 +237,9 @@ func differences(container: NodePath, properties: Dictionary, max_lines := 20) -
 				_add_line(out, "%s: missing on peer %d" % [node.name, id], max_lines)
 				continue
 			for property: String in properties:
+				if property not in truth:
+					_add_line(out, "%s has no property '%s'" % [node.name, property], max_lines)
+					continue
 				var a: Variant = seen.get(property)
 				var b: Variant = truth.get(property)
 				if not _close_enough(a, b, float(properties[property])):
@@ -287,12 +293,14 @@ func rpc_problems(method: StringName, call_local := false, max_lines := 20) -> P
 	return out
 
 
-## Watches property of every child of container: rpc-free movement that never reaches someone shows in stuck().
+## Watches property of every child of container: movement that never reaches someone shows in stuck(). A node a peer
+## does not have yet counts as standing still there: call reset_stuck() once the spawns have reached everyone.
 func watch_motion(container: NodePath, property := "position") -> void:
 	_watch.append([container, property])
 
 
-## Observer and node pairs that went longer than seconds without seeing the node move while its authority moved it.
+## Observer and node pairs that saw the node stand still for more than seconds of its authority moving it (frames it
+## stood still for its authority too do not count).
 func stuck(seconds: float) -> PackedStringArray:
 	var limit := int(seconds * frame_rate)
 	var out: PackedStringArray = []
@@ -349,17 +357,18 @@ func send_packet(from: NetSimPeer, to: int, data: PackedByteArray, mode: int, ch
 		var message_loss := 1.0 - pow(1.0 - loss, fragments)
 		var roll := _rng.randf() if loss > 0.0 else 1.0
 		if down_until > now or roll < message_loss:
-			log.append(line + " lost")
+			sends.append(line + " lost")
 			stats.lost += 1
 			stats.lost_bytes += size
 			return
-	log.append(line)
+	sends.append(line)
 	stats.bytes += size
 	stats.messages += 1
 	var seen: Dictionary = _sent_this_frame.get_or_add(from.id, {})
-	if seen.has(digest):
+	var sent := "%d:%d" % [to, digest]
+	if seen.has(sent):
 		stats.repeats += 1
-	seen[digest] = true
+	seen[sent] = true
 
 	var at := now + latency + (_rng.randf() * jitter if jitter > 0.0 else 0.0)
 	if reliable and loss > 0.0:
@@ -440,13 +449,17 @@ func _down_until(id: int) -> float:
 	return float(_down.get(id, 0.0))
 
 
+# A link between the host and a client is silent while either end is: an outage or a hitch on the host silences every
+# link, one on a client its own. Windows that touch merge, so the timeout counts from the first.
 func _mark_silent(id: int, seconds: float) -> void:
-	var window: Dictionary = _silent.get(id, {})
-	if window.is_empty() or float(window.until) < now:
-		window = {"from": now, "until": now + seconds, "timed_out": false}
-	else:
-		window.until = maxf(float(window.until), now + seconds)
-	_silent[id] = window
+	var clients: Array = [id] if id != 1 else connected_ids().filter(func(other: int) -> bool: return other != 1)
+	for client: int in clients:
+		var window: Dictionary = _silent.get(client, {})
+		if window.is_empty() or float(window.until) < now:
+			window = {"from": now, "until": now + seconds, "timed_out": false}
+		else:
+			window.until = maxf(float(window.until), now + seconds)
+		_silent[client] = window
 
 
 func _hiccup_ends(id: int) -> float:
@@ -455,9 +468,10 @@ func _hiccup_ends(id: int) -> float:
 	if not _hiccups.has(id):
 		_hiccups[id] = [now + _next_interval(), 0.0]
 	var h: Array = _hiccups[id]
-	if now >= h[0]:
+	# Stalls come whether or not the peer sends: draw every one due by now, each starting where it was due.
+	while now >= h[0]:
 		var length := hiccup_seconds * (0.5 + 0.5 * _rng.randf())
-		h = [now + length + _next_interval(), now + length]
+		h = [h[0] + length + _next_interval(), h[0] + length]
 	_hiccups[id] = h
 	return h[1] if h[1] > now else 0.0
 
@@ -467,34 +481,47 @@ func _next_interval() -> float:
 
 
 func _check_timeouts() -> void:
-	for id: int in _silent.keys():
-		var window: Dictionary = _silent[id]
+	for client: int in _silent.keys():
+		var window: Dictionary = _silent[client]
 		if window.timed_out or now - float(window.from) < timeout or now > float(window.until) + 1e-9:
 			continue
 		window.timed_out = true
 		# Both ends give up on a silent link: the host drops the client, the client loses the host.
-		var others: Array = [1] if id != 1 else connected_ids().filter(func(other: int) -> bool: return other != 1)
-		for other: int in others:
-			var client: int = id if id != 1 else other
-			_queue_event(now, client, "disconnect", 1)
-			_queue_event(now, 1, "disconnect", client)
-			if peers[client].left_frame < 0:
-				peers[client].left_frame = frame
+		_queue_event(now, client, "disconnect", 1)
+		_queue_event(now, 1, "disconnect", client)
+		if peers.has(client) and peers[client].left_frame < 0:
+			peers[client].left_frame = frame
 
 
 func _deliver_due() -> void:
 	_events.sort_custom(_by_time)
 	while not _events.is_empty() and _events[0][0] <= now + 1e-9:
 		var event: Array = _events.pop_front()
+		# A client that closed before its connection reached the host never arrives there.
+		var remote: NetSimPeer = peers.get(event[4])
+		if event[3] == "connect" and remote != null and remote.status == MultiplayerPeer.CONNECTION_DISCONNECTED:
+			continue
 		if peers.has(event[2]):
 			peers[event[2]].queue_event(event[3], event[4])
 	if _in_flight.is_empty():
 		return
 	_in_flight.sort_custom(_by_time)
+	var held: Array = []
 	while not _in_flight.is_empty() and _in_flight[0][0] <= now + 1e-9:
 		var p: Array = _in_flight.pop_front()
 		var target: NetSimPeer = peers.get(p[3])
 		if target == null or not target.connected.has(p[2]):
+			continue
+		# An outage that began while the packet was on its way: unreliable ones are lost, reliable ones wait for it.
+		var down_until := maxf(_down_until(p[2]), _down_until(p[3]))
+		if down_until > now:
+			if p[5] == MultiplayerPeer.TRANSFER_MODE_RELIABLE:
+				p[0] = down_until + latency
+				held.append(p)
+			else:
+				var stats: Dictionary = _stats[p[2]]
+				stats.lost += 1
+				stats.lost_bytes += p[4].size()
 			continue
 		if p[5] == MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED:
 			var key := "%d>%d#%d" % [p[2], p[3], p[6]]
@@ -502,6 +529,13 @@ func _deliver_due() -> void:
 				continue
 			_last_ordered[key] = p[1]
 		target.inbox.append([p[2], p[4], p[5], p[6]])
+	_in_flight.append_array(held)
+
+
+func _report_once(line: String) -> void:
+	if not _reported.has(line):
+		_reported[line] = true
+		problems.append(line)
 
 
 func _by_time(a: Array, b: Array) -> bool:
@@ -550,17 +584,23 @@ func _observe() -> void:
 			var authority := node.get_multiplayer_authority()
 			if authority not in ids:
 				continue
+			var authority_root: Node = peers[authority].branch.get_node_or_null(container)
+			var truth := authority_root.get_node_or_null(NodePath(node.name)) if authority_root != null else null
+			if truth != null and property not in truth:
+				_report_once("watch_motion: %s has no property '%s'" % [node.name, property])
+				continue
 			var moved := _changed(authority, container, node.name, property)
 			for id in ids:
 				if id == authority or peers[id].is_paused():
 					continue
 				var key := "%d|%s/%s|%s" % [id, container, node.name, property]
-				var changed := _changed(id, container, node.name, property)
-				if changed or not _last_change.has(key):
-					_last_change[key] = frame
+				# Only the frames its authority moved it count: a node that stops and starts again is not frozen.
+				if _changed(id, container, node.name, property):
+					_still[key] = 0
 				elif moved:
+					_still[key] = int(_still.get(key, 0)) + 1
 					var stuck_key := "%d|%s/%s" % [id, container, node.name]
-					_worst_stuck[stuck_key] = maxi(int(_worst_stuck.get(stuck_key, 0)), frame - int(_last_change[key]))
+					_worst_stuck[stuck_key] = maxi(int(_worst_stuck.get(stuck_key, 0)), int(_still[key]))
 
 
 # Whether a peer's copy of a node's property changed since the last frame (missing counts as standing still).

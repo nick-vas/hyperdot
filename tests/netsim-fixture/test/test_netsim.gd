@@ -4,15 +4,15 @@
 extends GutTest
 
 var sim: NetSim
-## Per peer id, the "hit" RPCs its World received, as the game would count them.
-var hits := {}
+## Per peer id, the "blip" RPCs its World received.
+var blips := {}
 
 
 func after_each() -> void:
 	if sim != null:
 		sim.dispose()
 		sim = null
-	hits.clear()
+	blips.clear()
 
 
 # --- The game ---------------------------------------------------------------------------------------------------------
@@ -56,6 +56,10 @@ class World extends Node2D:
 	@rpc("any_peer", "reliable")
 	func hit(seq: int) -> void:
 		test.sim.rpc_ran(self, &"hit", seq)
+
+	@rpc("authority", "unreliable")
+	func blip(seq: int) -> void:
+		test.blips[multiplayer.get_unique_id()] = seq
 
 
 func world(peer: NetSimPeer) -> Node:
@@ -180,6 +184,35 @@ func test_moving_players_never_freeze() -> void:
 	assert_gt(sim.stuck(0.5).size(), 0, "an outage shows as players standing still")
 
 
+func test_players_that_stop_and_start_are_not_frozen() -> void:
+	sim = NetSim.new(get_tree(), {"seed": 11, "latency": 0.05, "jitter": 0.02, "loss": 0.05})
+	sim.add_host(build_world)
+	for i in 2:
+		var client := await sim.join(build_world)
+		spawner(sim.host).spawn(["player", client.id])
+	sim.watch_motion(^"World")
+	var walk_and_wait := func(frame: int) -> void:
+		if (frame / 60) % 2 == 0:      # a second walking, a second standing
+			players(frame)
+	await sim.step(60, players)
+	sim.reset_stuck()                      # the spawns have reached everyone
+	await sim.step(360, walk_and_wait)
+	assert_eq(sim.stuck(0.25), PackedStringArray(), "standing still with its authority is not a freeze")
+
+
+func test_misspelled_property_is_reported() -> void:
+	sim = NetSim.new(get_tree(), {"seed": 12})
+	sim.add_host(build_world)
+	await sim.join(build_world)
+	spawner(sim.host).spawn(["crate", 1])
+	await sim.step(10)
+	var found := sim.differences(^"World", {"postion": 0.0})
+	assert_eq(found, PackedStringArray(["Crate1 has no property 'postion'"]))
+	sim.watch_motion(^"World", "postion")
+	await sim.step(2)
+	assert_eq(sim.problems, PackedStringArray(["watch_motion: Crate1 has no property 'postion'"]))
+
+
 func test_outage_then_recovery() -> void:
 	sim = NetSim.new(get_tree(), {"seed": 5, "latency": 0.05, "loss": 0.05, "timeout": 10.0})
 	sim.add_host(build_world)
@@ -204,6 +237,60 @@ func test_outage_past_the_timeout_disconnects() -> void:
 	await sim.run_seconds(6.0)
 	assert_true(lost[0], "the client lost the host")
 	assert_false(sim.host.api.get_peers().has(client.id), "the host dropped the client")
+
+
+func test_outages_at_both_ends_add_up_to_a_timeout() -> void:
+	sim = NetSim.new(get_tree(), {"seed": 13, "latency": 0.05, "timeout": 5.0})
+	sim.add_host(build_world)
+	var client := await sim.join(build_world)
+	var lost := [false]
+	client.api.server_disconnected.connect(func() -> void: lost[0] = true)
+	sim.outage(sim.host, 4.0)
+	await sim.run_seconds(3.0)
+	sim.outage(client, 4.0)               # the link stays silent from 0 to 7 s
+	await sim.run_seconds(3.0)
+	assert_true(lost[0], "a link silent for longer than the timeout drops, whichever end went quiet")
+
+
+func test_outage_catches_packets_on_their_way() -> void:
+	sim = NetSim.new(get_tree(), {"seed": 14, "latency": 0.1})
+	sim.add_host(build_world)
+	var client := await sim.join(build_world)
+	await sim.step(10)
+	world(sim.host).blip.rpc(1)
+	sim.outage(client, 1.0)               # the packet left just before the outage
+	await sim.run_seconds(2.0)
+	assert_false(blips.has(client.id), "an unreliable packet on its way when the link went down is lost")
+	world(sim.host).blip.rpc(2)
+	await sim.step(10)
+	assert_eq(blips.get(client.id), 2, "the link carries packets again after the outage")
+
+
+func test_stalls_and_a_slow_upload_settle() -> void:
+	var hashes := []
+	for run in 2:
+		sim = NetSim.new(get_tree(), {"seed": 15, "latency": 0.05, "loss": 0.05, "hiccups_per_second": 0.5,
+			"hiccup_seconds": 0.3, "upload_bytes_per_second": 20000.0})
+		sim.add_host(build_world)
+		await sim.join(build_world)
+		await sim.join(build_world)
+		await sim.step(260, crates)
+		await sim.step(90)
+		assert_eq(sim.differences(^"World", PROPERTIES), PackedStringArray())
+		hashes.append(sim.traffic_hash())
+		sim.dispose()
+	sim = null
+	assert_eq(hashes[1], hashes[0], "stalls and the upload queue come from the seed too")
+
+
+func test_client_that_leaves_while_joining_never_arrives() -> void:
+	sim = NetSim.new(get_tree(), {"seed": 16, "latency": 0.05})
+	sim.add_host(build_world)
+	var quitter := sim.add_client(build_world)
+	sim.leave(quitter)                     # before its connection reached the host
+	await sim.step(30)
+	assert_eq(Array(sim.host.api.get_peers()), [], "the host never saw it")
+	assert_eq(sim.connected_ids(), [1])
 
 
 func test_client_hitch_under_the_timeout_recovers() -> void:

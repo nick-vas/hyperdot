@@ -1,12 +1,15 @@
 #!/usr/bin/env pwsh
 # Self-test of the netsim harness (ci/godot/templates/netsim): Godot's SceneMultiplayer, MultiplayerSpawner,
 # MultiplayerSynchronizer and RPCs for a host and clients in one process, over a simulated network from one seed.
-# tests/netsim-fixture runs the GDScript harness under GUT (13 scenarios), tests/netsim-fixture-cs its C# twin under
-# gdUnit4 (12): the same seed gives the same traffic, a late joiner gets the world, a property left out of the replication
+# tests/netsim-fixture runs the GDScript harness under GUT (19 scenarios), tests/netsim-fixture-cs its C# twin under
+# gdUnit4 (18): the same seed gives the same traffic, a late joiner gets the world, a property left out of the replication
 # config shows as differences, reliable broadcasts run once on every peer the caller knew, moving players never freeze,
-# outages and hitches recover under the timeout and disconnect past it, leaving and closing reach the others, and a
-# synchronizer interval (timed by the wall clock) is refused. Then the negative controls: a harness that loses reliable
-# packets must fail the RPC scenario, and one that ignores the seed must fail the traffic scenario, each by name.
+# nor do players that stop and start, outages and hitches recover under the timeout and disconnect past it (outages at
+# both ends of a link add up, and catch packets on their way), leaving and closing reach the others, a client that leaves
+# while joining never arrives, stalls and a slow upload settle, a misspelled property and a synchronizer interval (timed
+# by the wall clock) are reported. Then the negative controls: a harness that loses reliable packets must fail the RPC
+# scenario, one that ignores the seed the traffic scenario (both languages), and one that counts every still frame the
+# stop-and-start scenario, each by name.
 # Needs Godot (GODOT_BIN, or the kit installs it); the C# half needs .NET and Godot mono.
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
@@ -21,7 +24,17 @@ function Assert-True([bool]$Condition, [string]$What) {
 # A game uses the harness as a copy next to its tests. File, Find and Replace break the copy for a negative control.
 function Invoke-NetSim([string]$Fixture, [string]$Pattern, [string]$Runner, [string]$Filter, [string]$File = '', [string]$Find = '', [string]$Replace = '') {
     $game = Join-Path ([IO.Path]::GetTempPath()) "netsim-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
-    Copy-Item -Recurse (Join-Path $PSScriptRoot $Fixture) $game
+    try {
+        return Invoke-NetSimCopy $game $Fixture $Pattern $Runner $Filter $File $Find $Replace
+    }
+    finally {
+        if (Test-Path -LiteralPath $game) { Remove-Item -LiteralPath $game -Recurse -Force }
+    }
+}
+
+function Invoke-NetSimCopy([string]$Game, [string]$Fixture, [string]$Pattern, [string]$Runner, [string]$Filter, [string]$File, [string]$Find, [string]$Replace) {
+    $game = $Game
+    Copy-Item -Recurse -LiteralPath (Join-Path $PSScriptRoot $Fixture) -Destination $game
     foreach ($template in @(Get-ChildItem -LiteralPath $templates -File -Filter $Pattern)) {
         Copy-Item -LiteralPath $template.FullName (Join-Path $game "test/$($template.Name)")
     }
@@ -34,7 +47,9 @@ function Invoke-NetSim([string]$Fixture, [string]$Pattern, [string]$Runner, [str
     $results = Join-Path $game 'r'
     $arguments = @('test', '-Json', '-Quiet', '-Project', $game, '-Runners', $Runner, '-Results', $results)
     if ($Filter) { $arguments += '-Filter', $Filter }
-    $json = pwsh -NoProfile -NonInteractive -File $kit @arguments 2>$null | ConvertFrom-Json
+    # The kit's log goes to stderr; kept, so a run that never reached its tests says why.
+    $stderr = Join-Path $game 'kit.stderr'
+    $json = pwsh -NoProfile -NonInteractive -File $kit @arguments 2>$stderr | ConvertFrom-Json
     $result = @($json.runnerResults | Where-Object runner -eq $Runner)
     # GUT's log has what the tests print. (gdUnit4 keeps a test's output in the .trx only now and then: on a fresh
     # project it was missing, so the C# speed scenario asserts its own limit instead of printing for this script.)
@@ -45,19 +60,19 @@ function Invoke-NetSim([string]$Fixture, [string]$Pattern, [string]$Runner, [str
         Ok = [bool]$json.ok; Error = $(if ($json.PSObject.Properties['error']) { $json.error } else { $null })
         Runner = $(if ($result.Count) { $result[0] } else { $null }); Failures = $failed
         Log = $(if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Raw } else { '' })
+        Stderr = (@(Get-Content -LiteralPath $stderr -Tail 15) -join "`n")
     }
-    Remove-Item -LiteralPath $game -Recurse -Force
     return $run
 }
 
 function Get-Counts($Run) {
-    if ($null -eq $Run.Runner) { return "no $($Run.Error.code) $($Run.Error.message)" }
+    if ($null -eq $Run.Runner) { return "no runner result: $($Run.Error.code) $($Run.Error.message)`n$($Run.Stderr)" }
     return "$($Run.Runner.passed) of $($Run.Runner.total) passed$(if ($Run.Failures.Count) { ': ' + ($Run.Failures -join '; ') })"
 }
 
 # --- GDScript, GUT -----------------------------------------------------------------------------------------------------
 $gd = Invoke-NetSim 'netsim-fixture' '*.gd' 'gut' ''
-Assert-True ($gd.Ok -and $gd.Runner.total -eq 13 -and $gd.Runner.passed -eq 13) "GDScript: every scenario passes ($(Get-Counts $gd))"
+Assert-True ($gd.Ok -and $gd.Runner.total -eq 19 -and $gd.Runner.passed -eq 19) "GDScript: every scenario passes ($(Get-Counts $gd))"
 $speed = [regex]::Match($gd.Log, 'netsim: (\d+) frames, 4 peers, (\d+) ms')
 Assert-True ($speed.Success -and [int]$speed.Groups[1].Value -ge 700) "GDScript: 700 frames of 4 peers run and are timed ($($speed.Value))"
 # A clean teardown frees every node, peer and SceneMultiplayer: nothing leaks and the engine reports nothing.
@@ -68,13 +83,18 @@ $lossy = Invoke-NetSim 'netsim-fixture' '*.gd' 'gut' 'test_reliable_broadcast_ru
 Assert-True (-not $lossy.Ok -and @($lossy.Failures -match 'ran 0 times on peer').Count -gt 0) "GDScript: a harness that loses reliable packets fails the RPC scenario ($(Get-Counts $lossy))"
 $unseeded = Invoke-NetSim 'netsim-fixture' '*.gd' 'gut' 'test_same_seed_same_traffic' 'net_sim.gd' '_rng.seed = seed_value' '_rng.randomize()'
 Assert-True (-not $unseeded.Ok -and @($unseeded.Failures -match 'the same seed gives the same traffic').Count -gt 0) "GDScript: a harness that ignores the seed fails the traffic scenario ($(Get-Counts $unseeded))"
+# Counting every frame a peer saw a node still, not only those its authority moved it, flags a player that stops and starts.
+$still = Invoke-NetSim 'netsim-fixture' '*.gd' 'gut' 'test_players_that_stop_and_start_are_not_frozen' 'net_sim.gd' "`t`t`t`telif moved:" "`t`t`t`telse:"
+Assert-True (-not $still.Ok -and @($still.Failures -match 'stand still for').Count -gt 0) "GDScript: a harness that counts every still frame fails the stop-and-start scenario ($(Get-Counts $still))"
 
 # --- C#, gdUnit4 -------------------------------------------------------------------------------------------------------
 $cs = Invoke-NetSim 'netsim-fixture-cs' '*.cs' 'gdunit4' ''
-Assert-True ($cs.Ok -and $cs.Runner.total -eq 12 -and $cs.Runner.passed -eq 12) "C#: every scenario passes ($(Get-Counts $cs))"
+Assert-True ($cs.Ok -and $cs.Runner.total -eq 18 -and $cs.Runner.passed -eq 18) "C#: every scenario passes ($(Get-Counts $cs))"
 
 $lossy = Invoke-NetSim 'netsim-fixture-cs' '*.cs' 'gdunit4' 'FullyQualifiedName~Reliable_broadcast' 'NetSim.cs' 'if (!reliable)' 'if (true)'
 Assert-True (-not $lossy.Ok -and @($lossy.Failures -match 'ran 0 times on peer').Count -gt 0) "C#: a harness that loses reliable packets fails the RPC scenario ($(Get-Counts $lossy))"
+$unseeded = Invoke-NetSim 'netsim-fixture-cs' '*.cs' 'gdunit4' 'FullyQualifiedName~Same_seed_same_traffic' 'NetSim.cs' '_rng = new Random(Settings.Seed);' '_rng = new Random();'
+Assert-True (-not $unseeded.Ok -and @($unseeded.Failures -match 'the same seed gives the same traffic').Count -gt 0) "C#: a harness that ignores the seed fails the traffic scenario ($(Get-Counts $unseeded))"
 
 if ($failures.Count) {
     Write-Host "`n$($failures.Count) netsim check(s) failed" -ForegroundColor Red

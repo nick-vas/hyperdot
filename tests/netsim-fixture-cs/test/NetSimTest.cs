@@ -21,6 +21,8 @@ public class NetSimTest
 
     static SceneTree Tree => (SceneTree)Engine.GetMainLoop();
 
+    static string Lines(IEnumerable<string> lines) => string.Join("; ", lines);
+
     // Asserts a list of findings is empty, with the findings on the failure's first line (the one the kit reports).
     static void AssertNone(IReadOnlyCollection<string> found, string what = "") =>
         AssertThat(found.Count).OverrideFailureMessage($"{what}{(what == "" ? "" : ": ")}{string.Join("; ", found)}").IsEqual(0);
@@ -32,6 +34,7 @@ public class NetSimTest
     {
         _sim?.Dispose();
         _sim = null;
+        NetSimWorld.Blips.Clear();
     }
 
     // --- The game ----------------------------------------------------------------------------------------------------
@@ -196,6 +199,37 @@ public class NetSimTest
     }
 
     [TestCase]
+    public async Task Players_that_stop_and_start_are_not_frozen()
+    {
+        _sim = new NetSim(Tree, new NetSimSettings { Seed = 11, Latency = 0.05, Jitter = 0.02, Loss = 0.05 });
+        Sim.AddHost(BuildWorld);
+        for (int i = 0; i < 2; i++)
+        {
+            var client = await Sim.Join(BuildWorld);
+            Spawner(Sim.Host).Spawn(new Godot.Collections.Array { "player", client.Id });
+        }
+        Sim.WatchMotion("World");
+        await Sim.Step(60, Players);
+        Sim.ResetStuck();                    // the spawns have reached everyone
+        await Sim.Step(360, frame => { if (frame / 60 % 2 == 0) Players(frame); });   // a second walking, a second standing
+        AssertNone(Sim.Stuck(0.25), "standing still with its authority is not a freeze");
+    }
+
+    [TestCase]
+    public async Task Misspelled_property_is_reported()
+    {
+        _sim = new NetSim(Tree, new NetSimSettings { Seed = 12 });
+        Sim.AddHost(BuildWorld);
+        await Sim.Join(BuildWorld);
+        Spawner(Sim.Host).Spawn(new Godot.Collections.Array { "crate", 1 });
+        await Sim.Step(10);
+        AssertThat(Lines(Sim.Differences("World", new Dictionary<string, double> { ["postion"] = 0 }))).IsEqual("Crate1 has no property 'postion'");
+        Sim.WatchMotion("World", "postion");
+        await Sim.Step(2);
+        AssertThat(Lines(Sim.Problems)).IsEqual("WatchMotion: Crate1 has no property 'postion'");
+    }
+
+    [TestCase]
     public async Task Outage_then_recovery()
     {
         _sim = new NetSim(Tree, new NetSimSettings { Seed = 5, Latency = 0.05, Loss = 0.05, Timeout = 10 });
@@ -223,6 +257,68 @@ public class NetSimTest
         await Sim.RunSeconds(6.0);
         AssertThat(lost).OverrideFailureMessage("the client lost the host").IsTrue();
         AssertThat(Sim.Host.Api.GetPeers()).NotContains(client.Id);
+    }
+
+    [TestCase]
+    public async Task Outages_at_both_ends_add_up_to_a_timeout()
+    {
+        _sim = new NetSim(Tree, new NetSimSettings { Seed = 13, Latency = 0.05, Timeout = 5 });
+        Sim.AddHost(BuildWorld);
+        var client = await Sim.Join(BuildWorld);
+        bool lost = false;
+        client.Api.ServerDisconnected += () => lost = true;
+        Sim.Outage(Sim.Host, 4.0);
+        await Sim.RunSeconds(3.0);
+        Sim.Outage(client, 4.0);             // the link stays silent from 0 to 7 s
+        await Sim.RunSeconds(3.0);
+        AssertThat(lost).OverrideFailureMessage("a link silent for longer than the timeout drops, whichever end went quiet").IsTrue();
+    }
+
+    [TestCase]
+    public async Task Outage_catches_packets_on_their_way()
+    {
+        _sim = new NetSim(Tree, new NetSimSettings { Seed = 14, Latency = 0.1 });
+        Sim.AddHost(BuildWorld);
+        var client = await Sim.Join(BuildWorld);
+        await Sim.Step(10);
+        World(Sim.Host).Rpc(NetSimWorld.MethodName.Blip, 1);
+        Sim.Outage(client, 1.0);             // the packet left just before the outage
+        await Sim.RunSeconds(2.0);
+        AssertThat(NetSimWorld.Blips.ContainsKey(client.Id)).OverrideFailureMessage("an unreliable packet on its way when the link went down is lost").IsFalse();
+        World(Sim.Host).Rpc(NetSimWorld.MethodName.Blip, 2);
+        await Sim.Step(10);
+        AssertThat(NetSimWorld.Blips.GetValueOrDefault(client.Id)).IsEqual(2);
+    }
+
+    [TestCase]
+    public async Task Stalls_and_a_slow_upload_settle()
+    {
+        var hashes = new List<string>();
+        for (int run = 0; run < 2; run++)
+        {
+            _sim = new NetSim(Tree, new NetSimSettings { Seed = 15, Latency = 0.05, Loss = 0.05, HiccupsPerSecond = 0.5, HiccupSeconds = 0.3, UploadBytesPerSecond = 20000 });
+            Sim.AddHost(BuildWorld);
+            await Sim.Join(BuildWorld);
+            await Sim.Join(BuildWorld);
+            await Sim.Step(260, Crates);
+            await Sim.Step(90);
+            AssertNone(Sim.Differences("World", Properties));
+            hashes.Add(Sim.TrafficHash());
+            DisposeSim();
+        }
+        AssertThat(hashes[1]).OverrideFailureMessage("stalls and the upload queue come from the seed too").IsEqual(hashes[0]);
+    }
+
+    [TestCase]
+    public async Task Client_that_leaves_while_joining_never_arrives()
+    {
+        _sim = new NetSim(Tree, new NetSimSettings { Seed = 16, Latency = 0.05 });
+        Sim.AddHost(BuildWorld);
+        var quitter = Sim.AddClient(BuildWorld);
+        Sim.Leave(quitter);                  // before its connection reached the host
+        await Sim.Step(30);
+        AssertThat(Sim.Host.Api.GetPeers().Length).OverrideFailureMessage("the host never saw it").IsEqual(0);
+        AssertThat(Sim.ConnectedIds()).ContainsExactly(1);
     }
 
     [TestCase]

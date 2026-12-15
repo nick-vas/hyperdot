@@ -13,7 +13,7 @@ public partial class NetSimPeer : MultiplayerPeerExtension
     public SceneMultiplayer Api = null!;
     /// <summary>The frame its SceneMultiplayer had the host (a client) or started (the host); -1 before that.</summary>
     public int JoinedFrame = -1;
-    /// <summary>The frame it lost the host (a client) or closed; -1 while it is connected.</summary>
+    /// <summary>A client: the frame it left or lost the host; -1 while it is connected. The host keeps -1 (it closes, it does not leave).</summary>
     public int LeftFrame = -1;
     public double PausedUntil;
 
@@ -32,6 +32,8 @@ public partial class NetSimPeer : MultiplayerPeerExtension
         Id = id;
         _status = id == 1 ? ConnectionStatus.Connected : ConnectionStatus.Connecting;
     }
+
+    internal ConnectionStatus Status => _status;
 
     public bool IsPaused => Sim != null && PausedUntil > Sim.Now;
 

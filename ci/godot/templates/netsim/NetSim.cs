@@ -7,7 +7,7 @@
 //   var host = sim.AddHost(BuildWorld);              // BuildWorld(Node branch) adds the game's nodes to a peer
 //   var client = await sim.Join(BuildWorld);
 //   await sim.Step(300, frame => MoveThings(host.Branch, sim.Delta));
-//   AssertThat(sim.Differences("World", new() { ["position"] = 0.01 })).IsEmpty();
+//   AssertThat(sim.Differences("World", new Dictionary<string, double> { ["position"] = 0.01 })).IsEmpty();
 //
 // Each peer is a branch under the root with its own SceneMultiplayer (SceneTree.SetMultiplayer). Every frame the
 // harness advances its own clock by 1 / FrameRate, delivers what is due, then polls the host and the clients in id
@@ -62,7 +62,7 @@ public sealed class NetSim : IDisposable
     public readonly SortedDictionary<int, NetSimPeer> Peers = new();
     public NetSimPeer Host { get; private set; } = null!;
     /// <summary>Every send: "frame from>to channel mode bytes hash", plus " lost" for one the network dropped.</summary>
-    public readonly List<string> Log = new();
+    public readonly List<string> Sends = new();
     /// <summary>What the harness could not simulate or found wrong in the setup.</summary>
     public readonly List<string> Problems = new();
     public readonly List<string> IntervalsZeroed = new();
@@ -80,13 +80,14 @@ public sealed class NetSim : IDisposable
     readonly Dictionary<int, double> _down = new();
     readonly Dictionary<int, (double From, double Until, bool TimedOut)> _silent = new();
     readonly Dictionary<int, Stats> _stats = new();
-    readonly Dictionary<int, HashSet<ulong>> _sentThisFrame = new();
+    readonly Dictionary<int, HashSet<(int To, ulong Digest)>> _sentThisFrame = new();
     readonly List<MultiplayerSynchronizer> _synchronizers = new();
     readonly Dictionary<string, (int Frame, int Caller, int[] Knew)> _rpcCalls = new();
     readonly Dictionary<string, Dictionary<int, int>> _rpcRuns = new();
     readonly List<(NodePath Container, string Property)> _watch = new();
     readonly Dictionary<string, Variant> _lastValue = new();
-    readonly Dictionary<string, int> _lastChange = new();
+    readonly Dictionary<string, int> _still = new();
+    readonly HashSet<string> _reported = new();
     readonly SortedDictionary<string, int> _worstStuck = new(StringComparer.Ordinal);
     readonly bool _pollWas;
     readonly int _sleepWas;
@@ -192,9 +193,9 @@ public sealed class NetSim : IDisposable
 
     /// <summary>Every send's description, hashed: the same seed and the same game give the same traffic.</summary>
     public string TrafficHash() =>
-        Convert.ToHexString(System.Security.Cryptography.MD5.HashData(Encoding.UTF8.GetBytes(string.Join("\n", Log)))).ToLowerInvariant();
+        Convert.ToHexString(System.Security.Cryptography.MD5.HashData(Encoding.UTF8.GetBytes(string.Join("\n", Sends)))).ToLowerInvariant();
 
-    /// <summary>Per sender: bytes and messages sent, lost (and their bytes), and repeats (the same bytes again in the same frame).</summary>
+    /// <summary>Per sender: bytes and messages sent, lost (and their bytes), and repeats (the same bytes to the same peer again in the same frame).</summary>
     public IReadOnlyDictionary<int, Stats> Traffic => _stats;
 
     // --- Checks ------------------------------------------------------------------------------------------------------
@@ -229,6 +230,11 @@ public sealed class NetSim : IDisposable
                 }
                 foreach (var (property, tolerance) in properties)
                 {
+                    if (!HasProperty(truth, property))
+                    {
+                        AddLine(output, $"{node.Name} has no property '{property}'", maxLines);
+                        continue;
+                    }
                     var a = seen.Get(property);
                     var b = truth.Get(property);
                     if (!CloseEnough(a, b, tolerance))
@@ -284,10 +290,12 @@ public sealed class NetSim : IDisposable
         return output;
     }
 
-    /// <summary>Watches property of every child of container: movement that never reaches someone shows in Stuck().</summary>
+    /// <summary>Watches property of every child of container: movement that never reaches someone shows in Stuck(). A node a
+    /// peer does not have yet counts as standing still there: call ResetStuck() once the spawns have reached everyone.</summary>
     public void WatchMotion(NodePath container, string property = "position") => _watch.Add((container, property));
 
-    /// <summary>Observer and node pairs that went longer than seconds without seeing the node move while its authority moved it.</summary>
+    /// <summary>Observer and node pairs that saw the node stand still for more than seconds of its authority moving it
+    /// (frames it stood still for its authority too do not count).</summary>
     public List<string> Stuck(double seconds)
     {
         int limit = (int)(seconds * Settings.FrameRate);
@@ -340,17 +348,17 @@ public sealed class NetSim : IDisposable
             double roll = loss > 0 ? _rng.NextDouble() : 1;
             if (downUntil > Now || roll < messageLoss)
             {
-                Log.Add(line + " lost");
+                Sends.Add(line + " lost");
                 stats.Lost++;
                 stats.LostBytes += size;
                 return;
             }
         }
-        Log.Add(line);
+        Sends.Add(line);
         stats.Bytes += size;
         stats.Messages++;
         if (!_sentThisFrame.TryGetValue(from.Id, out var seen)) _sentThisFrame[from.Id] = seen = new();
-        if (!seen.Add(digest)) stats.Repeats++;
+        if (!seen.Add((to, digest))) stats.Repeats++;
 
         double at = Now + Settings.Latency + (Settings.Jitter > 0 ? _rng.NextDouble() * Settings.Jitter : 0);
         if (reliable && loss > 0)
@@ -423,23 +431,30 @@ public sealed class NetSim : IDisposable
 
     double DownUntil(int id) => _down.GetValueOrDefault(id);
 
+    // A link between the host and a client is silent while either end is: an outage or a hitch on the host silences every
+    // link, one on a client its own. Windows that touch merge, so the timeout counts from the first.
     void MarkSilent(int id, double seconds)
     {
-        if (!_silent.TryGetValue(id, out var window) || window.Until < Now)
-            window = (Now, Now + seconds, false);
-        else
-            window.Until = Math.Max(window.Until, Now + seconds);
-        _silent[id] = window;
+        var clients = id != 1 ? new List<int> { id } : ConnectedIds().Where(other => other != 1).ToList();
+        foreach (int client in clients)
+        {
+            if (!_silent.TryGetValue(client, out var window) || window.Until < Now)
+                window = (Now, Now + seconds, false);
+            else
+                window.Until = Math.Max(window.Until, Now + seconds);
+            _silent[client] = window;
+        }
     }
 
     double HiccupEnds(int id)
     {
         if (Settings.HiccupsPerSecond <= 0) return 0;
         (double Next, double Until) h = _hiccups.TryGetValue(id, out var known) ? known : (Now + NextInterval(), 0.0);
-        if (Now >= h.Next)
+        // Stalls come whether or not the peer sends: draw every one due by now, each starting where it was due.
+        while (Now >= h.Next)
         {
             double length = Settings.HiccupSeconds * (0.5 + 0.5 * _rng.NextDouble());
-            h = (Now + length + NextInterval(), Now + length);
+            h = (h.Next + length + NextInterval(), h.Next + length);
         }
         _hiccups[id] = h;
         return h.Until > Now ? h.Until : 0;
@@ -449,20 +464,15 @@ public sealed class NetSim : IDisposable
 
     void CheckTimeouts()
     {
-        foreach (var id in _silent.Keys.ToList())
+        foreach (var client in _silent.Keys.ToList())
         {
-            var window = _silent[id];
+            var window = _silent[client];
             if (window.TimedOut || Now - window.From < Settings.Timeout || Now > window.Until + 1e-9) continue;
-            _silent[id] = window with { TimedOut = true };
+            _silent[client] = window with { TimedOut = true };
             // Both ends give up on a silent link: the host drops the client, the client loses the host.
-            var others = id != 1 ? new List<int> { 1 } : ConnectedIds().Where(o => o != 1).ToList();
-            foreach (int other in others)
-            {
-                int client = id != 1 ? id : other;
-                QueueEvent(Now, client, false, 1);
-                QueueEvent(Now, 1, false, client);
-                if (Peers[client].LeftFrame < 0) Peers[client].LeftFrame = Frame;
-            }
+            QueueEvent(Now, client, false, 1);
+            QueueEvent(Now, 1, false, client);
+            if (Peers.TryGetValue(client, out var peer) && peer.LeftFrame < 0) peer.LeftFrame = Frame;
         }
     }
 
@@ -473,15 +483,30 @@ public sealed class NetSim : IDisposable
         {
             var e = _events[0];
             _events.RemoveAt(0);
+            // A client that closed before its connection reached the host never arrives there.
+            if (e.Connect && Peers.TryGetValue(e.Remote, out var remote) && remote.Status == MultiplayerPeer.ConnectionStatus.Disconnected) continue;
             if (Peers.TryGetValue(e.Target, out var target)) target.QueueEvent(e.Connect, e.Remote);
         }
         if (_inFlight.Count == 0) return;
         _inFlight.Sort((a, b) => a.At != b.At ? a.At.CompareTo(b.At) : a.Order.CompareTo(b.Order));
         int due = 0;
+        var held = new List<(double At, long Order, int From, int To, byte[] Data, MultiplayerPeer.TransferModeEnum Mode, int Channel)>();
         while (due < _inFlight.Count && _inFlight[due].At <= Now + 1e-9)
         {
             var p = _inFlight[due++];
             if (!Peers.TryGetValue(p.To, out var target) || !target.Connected.Contains(p.From)) continue;
+            // An outage that began while the packet was on its way: unreliable ones are lost, reliable ones wait for it.
+            double downUntil = Math.Max(DownUntil(p.From), DownUntil(p.To));
+            if (downUntil > Now)
+            {
+                if (p.Mode == MultiplayerPeer.TransferModeEnum.Reliable) held.Add(p with { At = downUntil + Settings.Latency });
+                else
+                {
+                    _stats[p.From].Lost++;
+                    _stats[p.From].LostBytes += p.Data.Length;
+                }
+                continue;
+            }
             if (p.Mode == MultiplayerPeer.TransferModeEnum.UnreliableOrdered)
             {
                 string key = $"{p.From}>{p.To}#{p.Channel}";
@@ -491,6 +516,7 @@ public sealed class NetSim : IDisposable
             target.Inbox.Add((p.From, p.Data, p.Mode, p.Channel));
         }
         _inFlight.RemoveRange(0, due);
+        _inFlight.AddRange(held);
     }
 
     void OnNodeAdded(Node node)
@@ -533,17 +559,24 @@ public sealed class NetSim : IDisposable
                 int authority = node.GetMultiplayerAuthority();
                 if (!ids.Contains(authority)) continue;
                 string name = node.Name.ToString();
+                var truth = Peers[authority].Branch.GetNodeOrNull(container)?.GetNodeOrNull(name);
+                if (truth != null && !HasProperty(truth, property))
+                {
+                    ReportOnce($"WatchMotion: {name} has no property '{property}'");
+                    continue;
+                }
                 bool moved = Changed(authority, container, name, property);
                 foreach (int id in ids)
                 {
                     if (id == authority || Peers[id].IsPaused) continue;
                     string key = $"{id}|{container}/{name}|{property}";
-                    bool changed = Changed(id, container, name, property);
-                    if (changed || !_lastChange.ContainsKey(key)) _lastChange[key] = Frame;
+                    // Only the frames its authority moved it count: a node that stops and starts again is not frozen.
+                    if (Changed(id, container, name, property)) _still[key] = 0;
                     else if (moved)
                     {
+                        _still[key] = _still.GetValueOrDefault(key) + 1;
                         string stuckKey = $"{id}|{container}/{name}";
-                        _worstStuck[stuckKey] = Math.Max(_worstStuck.GetValueOrDefault(stuckKey), Frame - _lastChange[key]);
+                        _worstStuck[stuckKey] = Math.Max(_worstStuck.GetValueOrDefault(stuckKey), _still[key]);
                     }
                 }
             }
@@ -597,6 +630,15 @@ public sealed class NetSim : IDisposable
         }
         return GD.VarToStr(a) == GD.VarToStr(b);
     }
+
+    void ReportOnce(string line)
+    {
+        if (_reported.Add(line)) Problems.Add(line);
+    }
+
+    // A property that holds a value exists; only a null one needs the (slower) property list.
+    static bool HasProperty(GodotObject target, string property) =>
+        target.Get(property).VariantType != Variant.Type.Nil || target.GetPropertyList().Any(p => p["name"].AsString() == property);
 
     static ulong Fnv1a(byte[] data)
     {

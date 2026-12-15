@@ -114,10 +114,11 @@ Lobbies, linked state, host migration and crossplay: [sessions.md](sessions.md).
   (about a third less CPU). A dedicated-server export adds the `dedicated_server` feature tag
   (`OS.HasFeature("dedicated_server")`). Build and run the headless server from the first multiplayer commit, started
   from a config file that names a scenario scene: the shared map plus one logic node, so maps are not copied per mode.
-- ENet has no simulated lag. To test spawners, synchronizers and RPCs, copy `NetSim.cs` and `NetSimPeer.cs` from
-  `${CLAUDE_PLUGIN_ROOT}/ci/godot/templates/netsim/` into the tests: a host and clients in one Godot (a `SceneMultiplayer`
-  per branch), seeded latency, loss and outages, `Differences`, `RpcProblems` and `Stuck`. Synchronizer intervals run
-  on the wall clock: 0 in tests. Keep game logic testable without Godot, like the C# example's `SimulatedLink`.
+- ENet has no simulated lag. To test spawners, synchronizers and RPCs, copy `NetSim.cs` and `NetSimPeer.cs` (GDScript:
+  `net_sim.gd`, `net_sim_peer.gd`) from `${CLAUDE_PLUGIN_ROOT}/ci/godot/templates/netsim/` into the tests: a host and
+  clients in one Godot (a `SceneMultiplayer` per branch), seeded latency, loss and outages, `Differences`, `RpcProblems`
+  and `Stuck`. Synchronizer intervals run on the wall clock: 0 in tests. Real sockets: Linux `tc qdisc ... netem`, where
+  the kernel has it. Keep game logic testable without Godot, like the C# example's `SimulatedLink`.
 
 **Chat players can all use:** one window for typed and transcribed messages, quick messages and pings beside text
 chat, a speaking icon per player, incoming lines optionally read aloud; in the US, the CVAA (`legal`):
