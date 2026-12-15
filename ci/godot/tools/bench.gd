@@ -121,7 +121,9 @@ func _initialize() -> void:
 	while last - start < seconds * 1000000.0:
 		await process_frame
 		var now := Time.get_ticks_usec()
-		# First, so nothing the benchmark does below falls between this frame and its count.
+		# First, so nothing the benchmark does below falls between this frame and its count. process_frame resumes before
+		# this frame's _process calls, so a delta holds the previous frame's _process and drawing: like the frame time, a
+		# frame's bytes are pinned one frame late, which totals and the limit do not mind.
 		var read_spent := 0
 		if allocated_read:
 			var value := int(Performance.get_custom_monitor(ALLOCATED))

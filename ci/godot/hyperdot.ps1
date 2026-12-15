@@ -884,6 +884,7 @@ switch ($Command) {
     'test' { Invoke-Setup; Invoke-Build; Invoke-Tests }
     'export' { Invoke-Setup -WithTemplates; Assert-ExportTemplates; Invoke-Build; Invoke-Export }
     'bench' {
+        Assert-MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
         Invoke-Setup; Invoke-Build
         if ($benchSweep) {
             Invoke-BenchSweep -Info $info -Sweep $benchSweep -Scene ($scenes -join ',') -Seconds $Seconds -Warmup $Warmup -Resolution $Resolution -Uncapped:$Uncapped `
@@ -902,6 +903,7 @@ switch ($Command) {
             -MaxOffPalettePercent $MaxOffPalettePercent -PaletteTolerance $(if ($PSBoundParameters.ContainsKey('PaletteTolerance')) { $PaletteTolerance } else { -1 }) -Palette $Palette -OutputDir $commandResultsDir -GpuValidation:$GpuValidation -RequireResolution:$RequireResolution -NameBySize:$NameBySize
     }
     'deck' {
+        Assert-MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
         Invoke-Setup; Invoke-Build
         Invoke-Deck -Info $info -Scene $Scene -Seconds $Seconds -Warmup $Warmup -Frames $Frames -BudgetMs $BudgetMs -MaxDrawCalls $MaxDrawCalls `
             -MaxLoadMs $MaxLoadMs -GameArgs $GameArgs -Locale $Locale -Pseudo:$Pseudo -GpuValidation:$GpuValidation -ResultsDir $commandResultsDir `

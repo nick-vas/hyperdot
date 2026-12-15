@@ -456,13 +456,18 @@ function Add-BenchCsvRow([string]$Path, $Result) {
     if ($exists) {
         # Export-Csv -Append drops the columns an older file's header lacks without a word: write the file again with
         # every column first, the old rows empty in the new ones.
-        $old = @(Import-Csv -LiteralPath $Path)
-        $header = if ($old.Count -gt 0) { @($old[0].PSObject.Properties.Name) } else { @() }
+        # The header from the first line, so a file whose rows were cleared is upgraded too.
+        $first = @(Get-Content -LiteralPath $Path -TotalCount 1)
+        $header = if ($first.Count -gt 0 -and $first[0]) { @((@($first[0], $first[0]) | ConvertFrom-Csv)[0].PSObject.Properties.Name) } else { @() }
         $missing = @($row.Keys | Where-Object { $_ -notin $header })
-        if ($old.Count -gt 0 -and $missing.Count -gt 0) {
+        if ($header.Count -gt 0 -and $missing.Count -gt 0) {
+            $old = @(Import-Csv -LiteralPath $Path)
             $columns = @($header) + $missing
-            $upgraded = @(foreach ($line in $old) { $line | Select-Object -Property $columns })
-            Export-InvariantCsv $upgraded $Path
+            if ($old.Count -gt 0) {
+                Export-InvariantCsv @(foreach ($line in $old) { $line | Select-Object -Property $columns }) $Path
+            } else {
+                Set-Content -LiteralPath $Path -Value (($columns | ForEach-Object { '"' + ($_ -replace '"', '""') + '"' }) -join ',') -Encoding utf8
+            }
         }
     }
     Export-InvariantCsv @([pscustomobject]$row) $Path -Append:$exists

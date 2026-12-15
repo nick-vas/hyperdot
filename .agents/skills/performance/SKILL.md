@@ -23,7 +23,7 @@ slower), a timestamped `hitches[]` log, the slowest places (`hotspots`), draw ca
 Each run appends a labelled row to `bench-results/bench.csv`, so runs stay comparable. Several benchmark runs are a good job
 for the `godot-verifier` subagent, which returns the numbers without the logs. `-BudgetMs` fails the run
 (`bench-over-budget`) when p99 is above the budget; `-MaxDrawCalls` (`bench-over-draw-calls`, the average a frame) and
-`-MaxLoadMs` (`bench-over-load-time`) hold the other two budgets.
+`-MaxLoadMs` (`bench-over-load-time`) hold two more; C# adds `-MaxAllocBytesPerFrame` (below).
 
 - **Benchmark the worst case**, not the menu: the heaviest scene with the most on screen. Give the game a flag for it
   (`--stress`: a boss that never dies, every effect on) and pass it with `-GameArgs` (`automation-hooks`).

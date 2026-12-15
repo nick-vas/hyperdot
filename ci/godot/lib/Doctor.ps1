@@ -935,7 +935,8 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
         }
         # bench counts the managed bytes each frame allocates only through a monitor the game registers (issue 392): a
         # gen-0 collection count stays at 0 for small steady garbage, which still collects later as a hitch.
-        $registers = @(Find-ProjectFiles -Root $project -Filter '*.cs' | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match 'hyperdot/allocated_bytes' })
+        # The solution folder, so a library beside the game that registers them counts; a comment naming it does not.
+        $registers = @(Find-ProjectFiles -Root $searchRoot -Filter '*.cs' | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match '"hyperdot/allocated_bytes"' })
         if ($registers.Count -eq 0) {
             Add-Check INFO 'bench cannot count what each frame allocates: no C# file registers the monitor hyperdot/allocated_bytes' 'Register it in an autoload (the performance skill, "C#: zero garbage in the frame loop"); bench then reports allocations and takes -MaxAllocBytesPerFrame'
         }
