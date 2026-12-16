@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-# Every shader quoted in a skill (a ```glsl block) must compile: they are written to a scratch Godot project and loaded by the
+# Every shader quoted in a skill or its side files (a ```glsl block) must compile: they are written to a scratch Godot project and loaded by the
 # validate runner, which compiles each .gdshader. Needs Godot (GODOT_BIN, or the kit installs it).
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
@@ -8,7 +8,8 @@ $game = Join-Path ([System.IO.Path]::GetTempPath()) "skill-shaders-$([guid]::New
 New-Item -ItemType Directory $game | Out-Null
 Set-Content (Join-Path $game 'project.godot') "config_version=5`n`n[application]`n`nconfig/name=`"Skill shaders`""
 $count = 0
-foreach ($skill in Get-ChildItem (Join-Path $root '.agents/skills') -Filter SKILL.md -Recurse) {
+# SKILL.md and its side files (a skill's recipes.md).
+foreach ($skill in Get-ChildItem (Join-Path $root '.agents/skills') -Filter *.md -Recurse) {
     $blocks = [regex]::Matches((Get-Content -LiteralPath $skill.FullName -Raw), '(?ms)^```glsl\r?\n(?<code>.*?)^```')
     foreach ($block in $blocks) {
         $count++

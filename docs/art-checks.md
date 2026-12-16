@@ -106,9 +106,9 @@ in `architecture.json`.
 - **`reference`**: the object other 3D scales are compared with (#339).
 - **`checks`**: a check runs when what it needs exists (a Palette table for colours, a Type table for fonts, a `lineup`
   key for the lineup, classes with the rule for the rest). `checks` only turns one off: `colours`, `fonts`, `lineup`,
-  `imports`, `sources`, `environment`, `budgets`.
+  `imports`, `sources`, `environment`, `budgets`, `materials`, `albedo`.
 - **`exceptions`**: globs a rule skips, by rule name (`palette` for colours in scenes and resources, `source` for source
-  images, `wholeScale`, `import`, `filter`, `font`, `override`, `environment`, `budget`, `density`, `scale`, `lineup`).
+  images, `wholeScale`, `import`, `filter`, `font`, `override`, `environment`, `budget`, `density`, `scale`, `material`, `albedo`, `lineup`).
 - **`strict`**: only for a game without `plan.json` (section 5).
 - **`foreground`**: the node group `shot` measures against its surround (#333; default `hyperdot_foreground`).
 
@@ -200,6 +200,33 @@ STYLE.md, which turns on the checks the tables allow, and `doctor` says once whe
   every height is judged at that ratio; a reference that does not exist or has no mesh is a finding, and heights are then
   judged unscaled. It runs only when a class or the reference asks for it, and needs Godot (the `test` command sets
   it up).
+- **Materials** (#409). Every StandardMaterial3D and ORMMaterial3D written in a scene or resource (a `[resource]` or
+  `[sub_resource]`), with the textures it loads by `ExtResource`. The `material` rule (check `materials`) reports:
+  a texture in a slot whose feature flag is off (`normal_texture` without `normal_enabled = true`, and the same for
+  emission, rim, clearcoat, anisotropy, ambient occlusion, height, subsurface scattering and transmittance, backlight,
+  refraction, bent normals and the detail textures), which Godot never samples; a texture in a normal slot (`normal_texture`,
+  `detail_normal`, `bent_normal_texture`) whose name says colour (`_albedo`, `_basecolor`, `_diffuse`, `_col`...; a
+  resolution suffix such as `_2k` is allowed) or whose pixels are not tangent-space normals (under 80% decode to unit vectors
+  facing out, every pixel whatever its alpha, with a two-channel map's blue 0 accepted: a colour image or a height map), and
+  a normal map in a colour slot (`albedo_texture`, `detail_albedo`, `emission_texture`) by its name (`_n`, `_nrm`,
+  `_normal`...) or its pixels; on the image, once, a normal map compressed for VRAM (`vram`, `basis`) without
+  `compress/normal_map=1`, a colour texture imported as a normal map, and a texture imported without mipmaps that a material
+  samples with mipmap filtering (its `texture_filter` is not 0 or 1; a class whose `"import"` says `"mipmaps": false`
+  is left alone); and a constant `metallic` between 0.1 and 0.9 with no metallic or ORM texture. Godot's Detect settings
+  (normal map, 3D) change an import only when the editor sees the texture assigned in the inspector: in Godot 4.8, a
+  material written as text and then run, opened in the editor, or opened with its scene left the `.import` untouched
+  (normal map on Detect, no mipmaps), so a project an agent writes keeps the 2D defaults until someone sets them.
+  The `albedo` rule (check `albedo`) holds the albedo (`albedo_color`, or the median of the albedo texture's opaque
+  pixels times it) to real opaque surfaces from [Physically Based](https://physicallybased.info/), measured as the sRGB
+  encoding of Rec. 709 luminance: 39 (charcoal) to 239 (whiteboard) for non-metals, so under 30 or over 240 is a finding,
+  and 163 (silicon) to 253 (silver) for metals (`metallic` 0.5 or more), so under 160 is one. It skips unshaded,
+  emissive, refracting, vertex-coloured and translucent (alpha under 0.9) materials, those with a metallic or ORM texture and
+  a `metallic` above 0 (with 0 the texture cannot make it metal, so it is judged as a non-metal), and an
+  `albedo_color` left at Godot's default. A stylised game whose albedos are a choice turns it off with
+  `"checks": { "albedo": false }`. Only PNGs are decoded (`Palette.cs`, at most 65,536 pixels each on a grid), cached in
+  `.godot/hyperdot-material-cache.json`. Not read: ShaderMaterials, materials inside `.glb`/`.gltf` files, and whether a
+  normal map is OpenGL or DirectX (green up or down), which only looking at it lit tells. The `materials` skill has the
+  values and the fixes.
 - **Add-ons and tests.** Every scan skips `addons/` and `tests/`, as the `architecture` runner does: GUT ships its own Themes,
   full of colours that are not the game's.
 - **The renderer.** Without Vulkan (a cloud session, most CI runners) Godot falls back to Compatibility, which `shot` reports
