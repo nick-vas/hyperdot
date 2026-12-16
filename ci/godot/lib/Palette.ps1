@@ -207,13 +207,26 @@ function Get-LookSettingValues($Look, [string]$Setting) {
         '^CameraAttributes(Practical|Physical)?$' {
             if ($Look.cameraAttributes -and ($class -eq 'CameraAttributes' -or $class -eq $Look.cameraAttributes.class)) { & $add $Look.cameraAttributes.class $Look.cameraAttributes.values $property }
         }
-        '^(Light3D|Light2D|DirectionalLight3D|OmniLight3D|SpotLight3D|DirectionalLight2D|PointLight2D)$' {
+        '^(Light3D|Light2D|DirectionalLight3D|OmniLight3D|SpotLight3D|AreaLight3D|DirectionalLight2D|PointLight2D)$' {
             foreach ($light in @($Look.lights)) {
                 $family = ($class -eq 'Light3D' -and $light.class -like '*3D') -or ($class -eq 'Light2D' -and $light.class -like '*2D')
                 if ($family -or $light.class -eq $class) { & $add "$($light.path) ($($light.class))" $light.values $property }
             }
         }
         '^CanvasModulate$' { foreach ($m in @($Look.canvasModulate)) { & $add $m.path $m.values $property } }
+        # Global illumination, the sky and the project's light units (#407); a look recorded before them has none.
+        '^(LightmapGI|VoxelGI)$' {
+            if (-not $Look.PSObject.Properties['gi']) { return $null }
+            foreach ($node in @($Look.gi)) { if ($node.class -eq $class) { & $add "$($node.path) ($($node.class))" $node.values $property } }
+        }
+        '^(Physical|Panorama|Procedural)?SkyMaterial$' {
+            if (-not $Look.PSObject.Properties['sky']) { return $null }
+            if ($Look.sky -and ($class -eq 'SkyMaterial' -or $class -eq $Look.sky.class)) { & $add $Look.sky.class $Look.sky.values $property }
+        }
+        '^Project$' {
+            if (-not $Look.PSObject.Properties['project'] -or -not $Look.project) { return $null }
+            & $add 'project.godot' $Look.project.values $property
+        }
         default { return $null }
     }
     return $result

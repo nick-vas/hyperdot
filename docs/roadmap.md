@@ -299,8 +299,14 @@ In the skills:
   and macOS export through the workflow's secrets, the LFS and Gradle caches, and `environment:` left empty.
 - Headless Blender export in CI (Blender not installed); Godot's Texture Atlas importer headless (wrote no atlas, once
   hung; cause unknown).
-- Forward+ and Mobile numbers (particles, LODs, batching, post-processing) and GPU profiling (`--gpu-profile`): no Vulkan
-  or GPU here, everything used Compatibility.
+- Forward+ and Mobile numbers (particles, LODs, batching, post-processing) and GPU profiling (`--gpu-profile`): no GPU here.
+  Since #407 Forward+ runs on Mesa's software Vulkan (lavapipe, `mesa-vulkan-drivers`), which shows that each GI method
+  draws and how much it brightens a room (`tests/Test-LightingGI.ps1`), but its frame times are CPU numbers, not a GPU's.
+  The Mobile renderer was not tried. SDFGI's bounce depends on the driver: Mesa 25.2's lavapipe (here) brightens the test
+  room 1.67x, Mesa 26.2's (the CI runner) 1.02x even after 200 frames, so the test prints it instead of judging it until a
+  GPU or a newer Mesa settles which is right.
+- Baking a LightmapGI (#407): Godot bakes only in the editor on a GPU (scripts cannot call a bake), so the lighting skill's
+  LightmapGI advice and cost come from Godot's documentation, not from a run here.
 - `audio -Mix` on Windows (tested on Linux under Xvfb).
 - aseprite-mcp against a real Aseprite on Windows (checked with a stand-in; it writes its Lua scripts in the system's
   code page).

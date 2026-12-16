@@ -353,6 +353,9 @@ Shaders, particles, post-processing and graphics quality settings.
 ### materials
 StandardMaterial3D values that look real, textures imported for their slot, decals, and shader recipes for wet, worn, snowy and layered surfaces.
 
+### lighting
+Global illumination chosen by renderer, a sun and sky, light units and colour temperature, area lights, a shot lit on purpose, time of day, and what to use where Godot has no ray tracing.
+
 ### asset-pipeline
 Bringing in textures, pixel art, models and fonts, and crediting others' assets.
 
@@ -419,7 +422,7 @@ How the page `help` writes sorts the skills. One bullet per group, in the order 
 - **Test and verify**: `godot-test-loop`, `verify-before-done`, `ui-flows`, `godot-diagnose`, `godot-pitfalls`, `automation-hooks`, `debug-tools`, `godot-editor-bridge`
 - **Plan and design**: `game-plan`, `game-design`, `game-playtest`, `progression`, `narrative`
 - **Code and systems**: `patterns`, `math`, `algorithms`, `procgen`, `game-ai`, `game-data`, `saves`, `input`, `xr`, `determinism`, `godot-addons`, `llm`
-- **Look and feel**: `game-juice`, `camera`, `animation`, `godot-shaders-vfx`, `materials`, `asset-pipeline`, `game-audio`, `ui-accessibility`, `typography`, `localization`
+- **Look and feel**: `game-juice`, `camera`, `animation`, `godot-shaders-vfx`, `materials`, `lighting`, `asset-pipeline`, `game-audio`, `ui-accessibility`, `typography`, `localization`
 - **Performance and online**: `performance`, `multiplayer`, `servers`, `anti-cheat`, `game-telemetry`, `modding`
 - **Ship and sell**: `godot-export-release`, `release-readiness`, `mobile-web`, `steam`, `store-page`, `calendar`, `legal`, `console-cert`
 

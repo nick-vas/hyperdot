@@ -301,6 +301,94 @@ function Test-MaxFpsAtTickRate([string]$ProjectDir, [string]$ProjectGodot) {
     return $false
 }
 
+# Lighting traps in the game's scenes and resources (#407), each a problem whatever the art style:
+#   a LightmapGI with no baked data draws no lightmap (INFO: it may be baked later, on a machine with a GPU);
+#   light_temperature or light_intensity_lux/_lumens written with physical light units off do nothing (Godot 4.8 neither
+#   applies nor saves them then: measured, and their property usage has no storage flag), so someone wrote them by hand;
+#   physical light units on with no CameraAttributes anywhere: lux-scale suns with no exposure, a white screen;
+#   VoxelGI, SDFGI and SSIL under Mobile or Compatibility, and light projectors and area-light shadows under
+#   Compatibility, which those renderers do not draw: the project's renderer, and the one an Android, iOS or Web export
+#   preset draws with (a Forward+ game draws with Mobile on phones and Compatibility on the web unless told otherwise).
+function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
+    $problems = [System.Collections.Generic.List[object]]::new()
+    $physical = $ProjectGodot -match '(?m)^lights_and_shadows/use_physical_light_units=true\s*$'
+    # The renderer each target draws with: the project's, and for Android and iOS presets rendering_method.mobile (default
+    # Mobile), for a Web preset rendering_method.web (default Compatibility), as Godot 4.8 picks them.
+    $setting = { param([string]$Key, [string]$Default) if ($ProjectGodot -match "(?m)^renderer/$([regex]::Escape($Key))=`"(?<r>[^`"]+)`"") { $Matches.r } else { $Default } }
+    $targets = [System.Collections.Generic.List[object]]::new()
+    $targets.Add([pscustomobject]@{ Name = 'the project'; Renderer = (& $setting 'rendering_method' 'forward_plus') })
+    $presets = Join-Path $ProjectDir 'export_presets.cfg'
+    $presetText = if (Test-Path -LiteralPath $presets) { [System.IO.File]::ReadAllText($presets) } else { '' }
+    foreach ($platform in 'Android', 'iOS') { if ($presetText -match "(?m)^platform=`"$platform`"") { $targets.Add([pscustomobject]@{ Name = "the $platform preset"; Renderer = (& $setting 'rendering_method.mobile' 'mobile') }) } }
+    if ($presetText -match '(?m)^platform="Web"') { $targets.Add([pscustomobject]@{ Name = 'the Web preset'; Renderer = (& $setting 'rendering_method.web' 'gl_compatibility') }) }
+    $rendererNames = @{ forward_plus = 'Forward+'; mobile = 'Mobile'; gl_compatibility = 'Compatibility' }
+    $describe = { param($Target) "$($Target.Name) draws with $(if ($rendererNames.ContainsKey($Target.Renderer)) { $rendererNames[$Target.Renderer] } else { $Target.Renderer })" }
+    $notForward = @($targets | Where-Object Renderer -ne 'forward_plus')
+    $compatibility = @($targets | Where-Object Renderer -eq 'gl_compatibility')
+    $unbaked = [System.Collections.Generic.List[string]]::new()
+    $unitProps = [System.Collections.Generic.List[string]]::new()
+    $forwardOnly = [System.Collections.Generic.List[string]]::new()
+    $notInCompatibility = [System.Collections.Generic.List[string]]::new()
+    $hasAttributes = $false
+    $files = @(Find-ProjectFiles $ProjectDir '*.tscn') + @(Find-ProjectFiles $ProjectDir '*.tres')
+    foreach ($file in $files) {
+        $path = [System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName) -replace '\\', '/'
+        if ($path -match '^(addons|tests?)/') { continue }
+        $type = ''; $name = ''; $start = 0; $number = 0; $props = @{}; $resourceType = ''
+        $close = {
+            if ($type -eq 'LightmapGI' -and -not $props.ContainsKey('light_data')) { $unbaked.Add("res://${path}:$start $name") }
+            if ($type -eq 'VoxelGI') { $forwardOnly.Add("res://${path}:$start VoxelGI $name") }
+            foreach ($p in 'sdfgi_enabled', 'ssil_enabled') { if ($type -eq 'Environment' -and $props[$p] -eq 'true') { $forwardOnly.Add("res://${path}:$start Environment $p") } }
+            if ($type -match 'Light3D$') {
+                if (-not $physical) { foreach ($p in 'light_temperature', 'light_intensity_lux', 'light_intensity_lumens') { if ($props.ContainsKey($p)) { $unitProps.Add("res://${path}:$start $name $p") } } }
+                if ($props.ContainsKey('light_projector')) { $notInCompatibility.Add("res://${path}:$start $name light_projector") }
+                if ($type -eq 'AreaLight3D' -and $props['shadow_enabled'] -eq 'true') { $notInCompatibility.Add("res://${path}:$start $name AreaLight3D shadows") }
+                if ($type -eq 'AreaLight3D' -and $props.ContainsKey('area_texture')) { $notInCompatibility.Add("res://${path}:$start $name AreaLight3D area_texture") }
+            }
+        }
+        foreach ($line in [System.IO.File]::ReadLines($file.FullName)) {
+            $number++
+            if ($line.StartsWith('[')) {
+                & $close
+                $props = @{}; $start = $number
+                $t = [regex]::Match($line, '\btype="(?<t>[^"]+)"')
+                $type = if ($t.Success) { $t.Groups['t'].Value } else { '' }
+                if ($line.StartsWith('[gd_resource')) { $resourceType = $type; $type = '' }
+                elseif ($line.StartsWith('[resource]')) { $type = $resourceType }
+                $n = [regex]::Match($line, '\bname="(?<n>[^"]+)"')
+                $name = if ($n.Success) { $n.Groups['n'].Value } else { '' }
+                if ($type -like 'CameraAttributes*') { $hasAttributes = $true }
+                continue
+            }
+            $eq = $line.IndexOf(' = ')
+            if ($eq -gt 0) { $props[$line.Substring(0, $eq)] = $line.Substring($eq + 3) }
+        }
+        & $close
+    }
+    $list = { param($Items) (@($Items | Select-Object -First 3) -join '; ') + $(if (@($Items).Count -gt 3) { " and $(@($Items).Count - 3) more" } else { '' }) }
+    if ($unbaked.Count) {
+        $problems.Add([pscustomobject]@{ Status = 'INFO'; Message = "LightmapGI with no baked lightmap (no light_data), so it lights nothing yet: $(& $list $unbaked)"
+                Fix = 'Bake it in the editor (select the LightmapGI, Bake Lightmaps) on a machine with Vulkan, Direct3D 12 or Metal; meshes need UV2 and a Static bake mode (lighting skill)' })
+    }
+    if ($unitProps.Count) {
+        $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = "Physical light units are off, so these do nothing (Godot neither applies nor saves them): $(& $list $unitProps)"
+                Fix = 'Turn on Rendering > Lights and Shadows > Use Physical Light Units and add CameraAttributes, or set light_color and light_energy instead (lighting skill)' })
+    }
+    if ($physical -and -not $hasAttributes) {
+        $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = 'Physical light units are on, but no scene or resource has CameraAttributes: a sun of 100,000 lux with no exposure draws a white screen'
+                Fix = 'Give the WorldEnvironment (camera_attributes) or the Camera3D (attributes) a CameraAttributesPhysical or CameraAttributesPractical (lighting skill)' })
+    }
+    if ($notForward.Count -and $forwardOnly.Count) {
+        $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = "VoxelGI, SDFGI and SSIL are Forward+ only, but $((@($notForward | ForEach-Object { & $describe $_ })) -join ' and '): $(& $list $forwardOnly)"
+                Fix = 'Use LightmapGI and ReflectionProbes, which every renderer draws, or switch to Forward+ (lighting skill)' })
+    }
+    if ($compatibility.Count -and $notInCompatibility.Count) {
+        $problems.Add([pscustomobject]@{ Status = 'INFO'; Message = "Compatibility ($((@($compatibility | ForEach-Object Name)) -join ', ')) does not draw light projectors, area-light shadows or area-light textures: $(& $list $notInCompatibility)"
+                Fix = 'Expect them only on Forward+ and Mobile, or fake the pattern with a Decal or an emissive mesh (lighting skill)' })
+    }
+    return @($problems)
+}
+
 # GDScript overrides of Node3D's _enter_world/_exit_world: Godot 4.7.2 calls them, 4.8.0 removed the virtuals and calls
 # neither, with no warning (measured on both). NOTIFICATION_ENTER_WORLD/EXIT_WORLD in _notification works on both. Only a
 # script that is a 3D node counts: its extends chain, through class_name and res:// or relative-path scripts (the game's
@@ -584,6 +672,7 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     foreach ($problem in @(Get-GdextensionHostProblems $project)) { Add-Check $problem.Status $problem.Message $problem.Fix }
     $csProblem = Get-CsWithoutProjectProblem $project ([bool]($isCSharp -or $Info.Solution))
     if ($csProblem) { Add-Check $csProblem.Status $csProblem.Message $csProblem.Fix }
+    foreach ($problem in @(Get-LightingProblems $project $projectGodot)) { Add-Check $problem.Status $problem.Message $problem.Fix }
     $worldCallbacks = Get-WorldCallbackProblem $project $Info.GodotVersion
     if ($worldCallbacks) { Add-Check $worldCallbacks.Status $worldCallbacks.Message $worldCallbacks.Fix }
     $staticSuites = Get-StaticTestSuiteProblem $project

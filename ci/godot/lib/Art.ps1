@@ -32,7 +32,7 @@ $script:ArtRules = [ordered]@{
     'albedo'   = 'A StandardMaterial3D or ORMMaterial3D whose albedo (colour, or texture times colour) is darker or brighter than any real opaque surface: under 30 or over 240 sRGB luminance for a non-metal, under 160 for a metal (materials)'
     'lineup'   = 'A character or prop scene (art.json classes with "lineup": true) not instanced in the lineup scene, so it was never judged beside the others (look)'
 }
-$script:ArtGradingSections = '^(Environment|CameraAttributes(Practical|Physical)?|ShaderMaterial|WorldEnvironment|Camera3D|CanvasModulate|(Directional|Omni|Spot)Light3D|(Directional|Point)Light2D)$'
+$script:ArtGradingSections = '^(Environment|CameraAttributes(Practical|Physical)?|ShaderMaterial|WorldEnvironment|Camera3D|CanvasModulate|(Directional|Omni|Spot|Area)Light3D|(Directional|Point)Light2D|LightmapGI|VoxelGI|Sky|(Physical|Panorama|Procedural)SkyMaterial)$'
 $script:ArtScanExclude = '^(tests?|addons)/|/(tests?)/'
 # BaseMaterial3D's texture slots (Godot 4.8) and the flag that must be on for each to be drawn ($null: always drawn).
 $script:ArtMaterialSlots = [ordered]@{
@@ -314,9 +314,9 @@ function Read-ArtResourceFile([string]$FullName, [string]$Path) {
         $property = $line.Substring(0, $eq)
         $value = $line.Substring($eq + 3)
         # The sections the grading check reads (Environment, camera attributes, shader materials, lights, CanvasModulate,
-        # and the nodes that hold them), with their properties as written.
+        # and the nodes that hold them), with their properties as written; every node's transform too, for a sun under a rig.
         if ($section -and ($null -eq $section.NodePath -or -not $section.Type -or $section.Type -match $script:ArtGradingSections -or
-                $property -in 'visible', 'material', 'anchors_preset', 'anchor_right', 'anchor_bottom', 'anchor_left', 'anchor_top')) {
+                $property -in 'visible', 'transform', 'top_level', 'material', 'anchors_preset', 'anchor_right', 'anchor_bottom', 'anchor_left', 'anchor_top')) {
             $section.Props[$property] = [pscustomobject]@{ Value = $value; Line = $number; File = $Path }
         }
         # What a sub_resource loads (an AtlasTexture's atlas, a SpriteFrames' frames, a TileSet's sources), for the textures
@@ -1019,6 +1019,9 @@ $script:ArtGradingDefaults = @{
     Light2D = @{ color = '#FFFFFF'; energy = 1.0; shadow_enabled = $false }
     CanvasModulate = @{ color = '#FFFFFF' }
     CameraAttributes = @{ exposure_multiplier = 1.0; auto_exposure_enabled = $false }
+    LightmapGI = @{ quality = 'medium'; bounces = 3.0; interior = $false; directional = $false; environment_mode = 'scene'; texel_scale = 1.0; use_denoiser = $true }
+    VoxelGI = @{ subdiv = '128' }
+    SkyMaterial = @{ energy_multiplier = 1.0 }
 }
 $script:ArtGradingEnums = @{
     'Environment.tonemap_mode' = @('linear', 'reinhard', 'filmic', 'aces', 'agx')
@@ -1029,6 +1032,12 @@ $script:ArtGradingEnums = @{
     'Environment.reflected_light_source' = @('background', 'disabled', 'sky')
     'Environment.sdfgi_y_scale' = @('50% (compact)', '75% (balanced)', '100% (sparse)')
     'Light3D.light_bake_mode' = @('disabled', 'static', 'dynamic')
+    'DirectionalLight3D.sky_mode' = @('light and sky', 'light only', 'sky only')
+    'LightmapGI.quality' = @('low', 'medium', 'high', 'ultra')
+    'LightmapGI.environment_mode' = @('disabled', 'scene', 'custom sky', 'custom color')
+    'LightmapGI.shadowmask_mode' = @('none', 'replace', 'overlay')
+    'LightmapGI.generate_probes_subdiv' = @('disabled', '4', '8', '16', '32')
+    'VoxelGI.subdiv' = @('64', '128', '256', '512')
     'DirectionalLight3D.directional_shadow_mode' = @('orthogonal', 'pssm 2 splits', 'pssm 4 splits')
     'OmniLight3D.omni_shadow_mode' = @('dual paraboloid', 'cube')
     'Light2D.blend_mode' = @('add', 'subtract', 'mix')
@@ -1067,6 +1076,40 @@ function Get-ArtGradingValues($Props, [string]$Type, [string]$Family) {
         if ($null -ne $v) { $values[$k] = $v }
     }
     return [pscustomobject]$values
+}
+
+# A DirectionalLight3D's elevation above the horizon and azimuth (0 toward -Z, 90 toward +X), in degrees, of the direction its
+# light comes from (its basis Z), from the Transform3D a scene writes (row by row: the Z column is the 3rd, 6th and 9th
+# number). With no transform anywhere the light points down -Z: elevation 0, azimuth 180.
+# Parents whose transform does not reach a 3D child: Godot's global transform stops there.
+$script:ArtNot3DParent = '^(Node|CanvasLayer|WorldEnvironment|Timer|AnimationPlayer|AnimationTree|AudioStreamPlayer|HTTPRequest|ResourcePreloader|SubViewport|Window|CanvasModulate)$|2D$|^(Control|Container|Panel|Label|Button|TextureRect|ColorRect)$|Container$'
+# $Transforms: the light's own transform first, then each parent's, nearest first ('' for none: no turn).
+function Get-ArtSunAngles([string[]]$Transforms) {
+    $inv = [cultureinfo]::InvariantCulture
+    $z = $null
+    foreach ($transform in @($Transforms)) {
+        $basis = if (-not $transform) { @(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0) } else {
+            $m = [regex]::Match($transform, '^Transform3D\((?<n>[^)]*)\)$')
+            if (-not $m.Success) { return $null }
+            $n = @($m.Groups['n'].Value -split ',' | ForEach-Object { [double]::Parse($_.Trim(), $inv) })
+            if ($n.Count -ne 12) { return $null }
+            # Godot writes the basis row by row.
+            @($n[0..8])
+        }
+        # The light's Z column, then turned by each parent's basis.
+        $z = if ($null -eq $z) { @($basis[2], $basis[5], $basis[8]) } else {
+            @(($basis[0] * $z[0] + $basis[1] * $z[1] + $basis[2] * $z[2]), ($basis[3] * $z[0] + $basis[4] * $z[1] + $basis[5] * $z[2]), ($basis[6] * $z[0] + $basis[7] * $z[1] + $basis[8] * $z[2]))
+        }
+    }
+    if ($null -eq $z) { $z = @(0.0, 0.0, 1.0) }
+    $length = [math]::Sqrt($z[0] * $z[0] + $z[1] * $z[1] + $z[2] * $z[2])
+    if ($length -lt 1e-9) { return $null }
+    $elevation = [math]::Asin([math]::Clamp($z[1] / $length, -1.0, 1.0)) * 180 / [math]::PI
+    $azimuth = [math]::Atan2($z[0], -$z[2]) * 180 / [math]::PI
+    if ($azimuth -lt 0) { $azimuth += 360 }
+    # Straight up or down the azimuth is noise: 0, as shot.gd gives it.
+    if ([math]::Abs($elevation) -ge 89.99) { $azimuth = 0.0 }
+    return [pscustomobject]@{ elevation = [math]::Round($elevation, 2); azimuth = [math]::Round($azimuth, 2) }
 }
 
 # The uniform defaults a .gdshader declares (uniform lowp float vignette : hint_range(0, 1) = 0.6;), numbers and flags
@@ -1127,6 +1170,10 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
     $instanced = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($file in $Files) { foreach ($k in $file.Instances.Keys) { if ($k -ne '.') { [void]$instanced.Add($file.Instances[$k]) } } }
     $projectGodot = Get-Content -LiteralPath (Join-Path $ProjectDir 'project.godot') -Raw
+    $unitsOn = $projectGodot -match '(?m)^lights_and_shadows/use_physical_light_units=true\s*$'
+    $unitsLine = 1
+    $godotLines = @($projectGodot -split '\r?\n')
+    for ($l = 0; $l -lt $godotLines.Count; $l++) { if ($godotLines[$l] -match '^lights_and_shadows/use_physical_light_units=') { $unitsLine = $l + 1; break } }
     $defaultEnvironment = if ($projectGodot -match '(?m)^environment/defaults/default_environment="(?<p>[^"]+)"') { ConvertTo-ArtPath $Matches.p } else { $null }
     # A resource a property names, from the file that writes the property: its section and where it is.
     $resolve = {
@@ -1155,6 +1202,7 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
         $group = & $GroupOf $file.Path
         $isLevel = -not $instanced.Contains($file.Path)
         $look = [ordered]@{ environment = $null; cameraAttributes = $null; lights = @(); canvasModulate = @(); shaders = @() }
+        $envSection = $null
         # Where each written value is, by the look's "where" and the property: the line that writes it, not the node's.
         $lines = @{}
         $remember = { param([string]$Where, $Props) foreach ($k in $Props.Keys) { $lines["$Where|$k"] = "$($Props[$k].File)|$($Props[$k].Line)" } }
@@ -1165,6 +1213,7 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
             if (-not $look.environment -and $holder.Props.Contains('environment')) {
                 $env = & $resolve $holder.Props['environment']
                 if ($env -and $env.Section.Type -eq 'Environment') {
+                    $envSection = $env.Section
                     $look.environment = [pscustomobject]@{ source = "$(& $at $env.File.Path $env.Section.Line)$(if ($env.Embedded) { ' (embedded)' })"; values = (Get-ArtGradingValues $env.Section.Props 'Environment' 'Environment') }
                     & $remember $look.environment.source $env.Section.Props
                     # Embedded in this level's own file; one embedded in a shared scene the levels instance is the shared place.
@@ -1185,6 +1234,7 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
         if (-not $look.environment -and $isLevel -and $is3d -and $defaultEnvironment -and $byPath.ContainsKey($defaultEnvironment)) {
             $sec = @($byPath[$defaultEnvironment].Sections | Where-Object { $_.Id -eq '.' -and $_.Type -eq 'Environment' })
             if ($sec.Count) {
+                $envSection = $sec[0]
                 $look.environment = [pscustomobject]@{ source = "$(& $at $defaultEnvironment $sec[0].Line) (the project default)"; values = (Get-ArtGradingValues $sec[0].Props 'Environment' 'Environment') }
                 & $remember $look.environment.source $sec[0].Props
             }
@@ -1193,8 +1243,63 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
             $n = $nodes[$key]
             $path = "$(& $at $n.File $n.Line) $($n.Name)"
             & $remember "$path ($($n.Type))" $n.Props
-            [pscustomobject]@{ class = $n.Type; path = $path; values = (Get-ArtGradingValues $n.Props $n.Type $(if ($n.Type -like '*3D') { 'Light3D' } else { 'Light2D' })) }
+            $values = Get-ArtGradingValues $n.Props $n.Type $(if ($n.Type -like '*3D') { 'Light3D' } else { 'Light2D' })
+            # Physical-unit values (#407) count only with the units on, as Godot applies and shot records them: then the
+            # temperature defaults to 6500 K; off, a written one does nothing and is left out.
+            if ($n.Type -like '*3D') {
+                foreach ($unitProperty in 'light_temperature', 'light_intensity_lux', 'light_intensity_lumens') {
+                    if (-not $unitsOn -and $values.PSObject.Properties[$unitProperty]) { $values.PSObject.Properties.Remove($unitProperty) }
+                }
+                if ($unitsOn -and -not $values.PSObject.Properties['light_temperature']) { $values | Add-Member -NotePropertyName light_temperature -NotePropertyValue 6500.0 }
+            }
+            # The sun's elevation and azimuth (#407), as shot.gd records them from its global transform: the light's own
+            # transform turned by each parent's, up to the scene's root (instanced scenes' overrides included).
+            if ($n.Type -eq 'DirectionalLight3D') {
+                $chain = [System.Collections.Generic.List[string]]::new()
+                $setAt = $null
+                $parts = @(if ($key -ne '.') { $key -split '/' })
+                for ($p = $parts.Count; $p -ge 0; $p--) {
+                    $ancestor = if ($p -eq 0) { '.' } else { $parts[0..($p - 1)] -join '/' }
+                    if (-not $nodes.Contains($ancestor)) { continue }
+                    # Godot's global transform stops at a parent that is not a Node3D (a plain Node as a folder): its own
+                    # type is known only when the scene writes it, so an untyped override is taken as 3D.
+                    if ($p -lt $parts.Count -and $nodes[$ancestor].Type -and $nodes[$ancestor].Type -match $script:ArtNot3DParent) { break }
+                    $props = $nodes[$ancestor].Props
+                    $chain.Add($(if ($props.Contains('transform')) { $props['transform'].Value } else { '' }))
+                    if (-not $setAt -and $props.Contains('transform')) { $setAt = $props['transform'] }
+                    # A top_level node ignores its parents' transforms.
+                    if ($ancestor -eq '.' -or ($props.Contains('top_level') -and $props['top_level'].Value -eq 'true')) { break }
+                }
+                $angles = Get-ArtSunAngles @($chain)
+                if ($angles) {
+                    $values | Add-Member -NotePropertyName elevation -NotePropertyValue $angles.elevation; $values | Add-Member -NotePropertyName azimuth -NotePropertyValue $angles.azimuth
+                    # Reported at the nearest transform that turns it.
+                    if ($setAt) { foreach ($k in 'elevation', 'azimuth') { $lines["$path ($($n.Type))|$k"] = "$($setAt.File)|$($setAt.Line)" } }
+                }
+            }
+            [pscustomobject]@{ class = $n.Type; path = $path; values = $values }
         })
+        # GI nodes, the sky's material and the project's light units (#407), as shot.gd records them.
+        $look['gi'] = @(foreach ($key in @($visible | Where-Object { $nodes[$_].Type -in 'LightmapGI', 'VoxelGI' })) {
+            $n = $nodes[$key]
+            $path = "$(& $at $n.File $n.Line) $($n.Name)"
+            & $remember "$path ($($n.Type))" $n.Props
+            [pscustomobject]@{ class = $n.Type; path = $path; values = (Get-ArtGradingValues $n.Props $n.Type $n.Type) }
+        })
+        $look['sky'] = $null
+        if ($look.environment -and $envSection -and $envSection.Props.Contains('sky')) {
+            $sky = & $resolve $envSection.Props['sky']
+            if ($sky -and $sky.Section.Type -eq 'Sky' -and $sky.Section.Props.Contains('sky_material')) {
+                $material = & $resolve $sky.Section.Props['sky_material']
+                if ($material -and $material.Section.Type -match 'SkyMaterial$') {
+                    $look['sky'] = [pscustomobject]@{ class = $material.Section.Type; values = (Get-ArtGradingValues $material.Section.Props $material.Section.Type 'SkyMaterial') }
+                    & $remember $material.Section.Type $material.Section.Props
+                }
+            }
+        }
+        $look['project'] = [pscustomobject]@{ values = [pscustomobject]@{ use_physical_light_units = $unitsOn } }
+        # Reported once, at project.godot, not at every scene.
+        $lines['project.godot|use_physical_light_units'] = "project.godot|$unitsLine"
         $look.canvasModulate = @(foreach ($key in @($visible | Where-Object { $nodes[$_].Type -eq 'CanvasModulate' })) {
             $n = $nodes[$key]
             $path = "$(& $at $n.File $n.Line) $($n.Name)"
@@ -1223,7 +1328,7 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
             }
             [pscustomobject]@{ shader = [System.IO.Path]::GetFileNameWithoutExtension($shaderPath); file = "res://$shaderPath"; path = "$(& $at $mat.File.Path $mat.Section.Line) on $($n.Name)"; uniforms = [pscustomobject]$uniforms }
         })
-        if (-not $look.environment -and $look.lights.Count -eq 0 -and $look.canvasModulate.Count -eq 0 -and $look.shaders.Count -eq 0 -and -not $look.cameraAttributes) { continue }
+        if (-not $look.environment -and $look.lights.Count -eq 0 -and $look.canvasModulate.Count -eq 0 -and $look.shaders.Count -eq 0 -and $look.gi.Count -eq 0 -and -not $look.cameraAttributes) { continue }
         if ($embeddedAt -and $isLevel -and $group -and @(Get-GradingRowsFor $grading $group | Where-Object { $_.setting -like 'Environment.*' }).Count) {
             $found.Add([pscustomobject]@{ Rule = 'environment'; File = $embeddedAt.File; Line = $embeddedAt.Line; Message = "$($embeddedAt.Name) in the level res://$($file.Path) embeds its own Environment; save it as a .tres the levels of $group share (or use the project default), so one grade is edited in one place" })
         }
