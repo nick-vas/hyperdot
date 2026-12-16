@@ -1,7 +1,7 @@
 extends GutTest
 ## The netcode over real ENet, server and client in one Godot: each in its own branch with its own SceneMultiplayer.
 
-const PORT := 24651
+var port: int
 
 var host_session: NetSession
 var join_session: NetSession
@@ -15,14 +15,24 @@ func before_each():
 	client = ArenaClient.new(courts)
 	host_session = _branch("Host")
 	join_session = _branch("Joiner")
-	assert_eq(host_session.host(PORT), OK)
+	port = _free_port()
+	assert_eq(host_session.host(port), OK)
 	host_session.serve(server)
-	assert_eq(join_session.join("127.0.0.1", PORT, client), OK)
+	assert_eq(join_session.join("127.0.0.1", port, client), OK)
 
 
 func after_each():
 	host_session.close()
 	join_session.close()
+
+
+## A UDP port nothing listens on now, so copies of the game tested at once never take the same one.
+func _free_port() -> int:
+	var probe := PacketPeerUDP.new()
+	assert_eq(probe.bind(0), OK)
+	var found := probe.get_local_port()
+	probe.close()
+	return found
 
 
 func _branch(branch_name: String) -> NetSession:

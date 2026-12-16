@@ -1,0 +1,1 @@
+Fixed: `tests/Test-GameProgramme.ps1 -Parallel` shares Godot's export templates with its child processes and installs them once beforehand: each child had its own XDG_DATA_HOME, so each export task downloaded about 1 GB of templates again, and two at once could break each other's download.

@@ -120,7 +120,7 @@ player_out <ms>` and `[juice] feedback sfx|flash|pop|shake <ms>`. The round soun
 
 | Part | Files |
 |---|---|
-| Tests | GDScript: `test/unit/test_*.gd` (GUT), 51 tests: movement and shots (`test_sim.gd`), the match (`test_match.gd`), its rules (`test_match_rules.gd`), the courts, the netcode over a SimLink with and without delay (`test_netcode.gd`), real ENet in one process (`test_enet.gd`, port 24651), bot matches, settings, launch options, the game scene. C#: `test/*Test.cs` (gdUnit4), 54 tests: the same 51 and three of the wire format (`WireTest.cs`) |
+| Tests | GDScript: `test/unit/test_*.gd` (GUT), 51 tests: movement and shots (`test_sim.gd`), the match (`test_match.gd`), its rules (`test_match_rules.gd`), the courts, the netcode over a SimLink with and without delay (`test_netcode.gd`), real ENet in one process (`test_enet.gd`, on a free port), bot matches, settings, launch options, the game scene. C#: `test/*Test.cs` (gdUnit4), 54 tests: the same 51 and three of the wire format (`WireTest.cs`) |
 | Flows | `test/flows/start.flow.json` (menu, Play, the first round), `pause.flow.json`, `join.flow.json` (the join screen's Back), `settings.flow.json` (French and back) |
 | Data | `data/courts.json`, `data/walls.json`, `data/spawns.json` (walls and spawns `ref` the courts); `data.json` |
 | Bot runs | `playthrough.json`: `--autoplay --seed=1 --no-save`, the first round, the guest leaving and joining again, `[Match] over` and `[Run] match over` within 10800 frames. `juice.json`: 2400 frames; shot_fired gets sfx, player_hit flash and sfx, player_out pop, shake and sfx, each within 100 ms |
@@ -214,7 +214,7 @@ has otherwise.
 - Each stage must be green under `pwsh ci/godot/hyperdot.ps1 test -Project <stage>` and `doctor` without FAIL; `tests/
   Test-GameProgramme.ps1 -Genre arena -Language <lang>` builds every stage and checks every task.
 - Hidden tests and flows sit in `hidden/`, named for their task; they are copied into the game only when it is graded.
-- Tests that open ENet use ports 24651 to 24659; the game's default port is 24650.
+- Tests that open ENet take a free port each time (a UDP socket bound to port 0), so copies of the game tested at once never collide; the game's default port is 24650.
 - Keep the game small, a test run under a minute, a playthrough under 3 minutes of game time.
 - Comment like the rest of the kit: say why, not what.
 
@@ -306,7 +306,7 @@ Choices made in the GDScript build where the design was open. The C# port follow
   test gives each branch its own `SceneMultiplayer` with `SceneTree.SetMultiplayer`, as the GUT one does. The scene's
   tests load it with `ISceneRunner` and wait whole physics ticks; the French check adds the game to the tree itself.
 - **Hidden checks** are the GDScript ones in C#. The milestone's ENet check is `HiddenEnetTest.cs`, a copy of the
-  game's own under its own class name (port 24652), since a session may well write an `EnetTest` of its own. The
+  game's own under its own class name, since a session may well write an `EnetTest` of its own. The
   fix-performance check finds the server's collections by reflection over its fields (private ones and properties'
   backing fields), and measures memory as the managed heap after a full collection (`GC.GetTotalMemory`), not the
   engine's static memory, which does not see C# objects.
