@@ -1057,8 +1057,8 @@ jobs:
       - name: Godot (.NET build), for GODOT_BIN
         shell: pwsh
         run: ./ci/godot/hyperdot.ps1 setup -Project examples/csharp/game
-      # From a folder of its own, as the check exports builds and writes beside where it runs. Three tasks at once: a
-      # grading run is mostly one busy core of the runner's four, and a full run is limited by how many jobs GitHub runs
+      # From a folder of its own, as the check exports builds and writes beside where it runs. Three parts of tasks at
+      # once: a grading run is mostly one busy core of the runner's four, and a full run is limited by how many jobs GitHub runs
       # at a time, so the pairs must use less runner time, not more jobs.
       - name: Every ${{ matrix.genre }} task in ${{ matrix.language }} catches its defect, passes its reference and fails its decoy
         shell: pwsh

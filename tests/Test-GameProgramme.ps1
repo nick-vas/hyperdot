@@ -14,12 +14,13 @@ For each task the selection covers, three copies of its stage, made as a session
 
 A task without a reference fails. Needs Godot (GODOT_BIN), as the grading runs the kit's tests.
 
--Parallel N grades N tasks at once, each in a child process of this script (-TaskOnly) with its own XDG_DATA_HOME,
-XDG_CONFIG_HOME and XDG_CACHE_HOME, so copies of one game never share Godot's user:// folder (saves) or its editor
-settings; HOME, and with it the NuGet cache, stays shared. So do Godot's export templates, which the kit installs under
-XDG_DATA_HOME: each child's folder links to this process's, installed once beforehand for every game a task exports.
-Linux only (elsewhere Godot keeps user:// under other folders). A grading run of the kit is mostly one busy core, so a
-4-core runner grades about three tasks in the time of one.
+-Parallel N grades N parts at once, the costliest first: each stage's check and each task's untouched copy, reference
+and decoy, each in a child process of this script (-TaskOnly -Part) with its own XDG_DATA_HOME, XDG_CONFIG_HOME and
+XDG_CACHE_HOME, so copies of one game never share Godot's user:// folder (saves) or its editor settings; HOME, and with
+it the NuGet cache, stays shared. So do Godot's export templates, which the kit installs under XDG_DATA_HOME: each
+child's folder links to this process's, installed once beforehand for every game a task exports. Linux only (elsewhere
+Godot keeps user:// under other folders). A grading run of the kit is mostly one busy core, so a 4-core runner grades
+about three parts in the time of one.
 
 .EXAMPLE
 pwsh tests/Test-GameProgramme.ps1
@@ -34,11 +35,14 @@ param(
     [string[]]$Language,
     [string[]]$TaskId,
     [switch]$Json,
-    # Tasks graded at once (see the description); 1 grades them in turn in this process.
+    # Parts graded at once (see the description); 1 grades the tasks in turn in this process.
     [ValidateRange(1, 8)][int]$Parallel = 1,
     # Set by -Parallel for its child processes: grade the selected tasks only, without the runner's dry run and the stage
     # checks, which the parent has done.
-    [switch]$TaskOnly
+    [switch]$TaskOnly,
+    # Set by -Parallel for its child processes, with -TaskOnly and one -TaskId: grade one part of that task (its untouched
+    # copy, its reference or its decoy), or check its stage.
+    [ValidateSet('stage', 'untouched', 'reference', 'decoy')][string]$Part
 )
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
@@ -83,27 +87,47 @@ function Test-Variant($TaskSpec, [string]$Overlay) {
     } finally { Remove-GameWorkspace $game.Dir }
 }
 
-function Test-ProgrammeTask($t) {
+# The parts of a task's check, each a copy of the game graded on its own: the untouched one, the reference, the decoy.
+function Get-TaskParts($t) { @('untouched', 'reference') + @(if ($t.game.Contains('decoy')) { 'decoy' }) }
+
+# The problems one part finds, in the words the task's line reports.
+function Get-PartProblems($t, [string]$Part) {
     $problems = [System.Collections.Generic.List[string]]::new()
     $answerOnly = $t.expected.Contains('mustInclude') -or $t.expected.Contains('mustAdd')
-    $untouched = @(Test-Variant $t '')
-    if (-not $answerOnly -and $untouched.Count -eq 0) { $problems.Add('the untouched game passes: the task does not catch its defect') }
-    if (-not $t.game.Contains('reference')) { $problems.Add('no reference solution') }
-    else {
-        $reference = @(Test-Variant $t $t.game.reference)
-        if ($reference.Count) { $problems.Add("the reference fails: $($reference -join '; ')") }
-        $answer = Join-Path $t.game.reference 'answer.md'
-        if ($answerOnly -and -not (Test-Path -LiteralPath $answer)) { $problems.Add('the task is graded by its answer, and the reference has no answer.md') }
-        if (Test-Path -LiteralPath $answer) {
-            # The grader returns its reasons as one array (`, $list`): assigned straight, never wrapped in @().
-            $why = Test-BenchmarkAnswer (Get-Content -LiteralPath $answer -Raw) $t.expected
-            if ($why.Count) { $problems.Add("the reference answer fails: $($why -join '; ')") }
+    if ($Part -eq 'untouched') {
+        $untouched = @(Test-Variant $t '')
+        if (-not $answerOnly -and $untouched.Count -eq 0) { $problems.Add('the untouched game passes: the task does not catch its defect') }
+    } elseif ($Part -eq 'reference') {
+        if (-not $t.game.Contains('reference')) { $problems.Add('no reference solution') }
+        else {
+            $reference = @(Test-Variant $t $t.game.reference)
+            if ($reference.Count) { $problems.Add("the reference fails: $($reference -join '; ')") }
+            $answer = Join-Path $t.game.reference 'answer.md'
+            if ($answerOnly -and -not (Test-Path -LiteralPath $answer)) { $problems.Add('the task is graded by its answer, and the reference has no answer.md') }
+            if (Test-Path -LiteralPath $answer) {
+                # The grader returns its reasons as one array (`, $list`): assigned straight, never wrapped in @().
+                $why = Test-BenchmarkAnswer (Get-Content -LiteralPath $answer -Raw) $t.expected
+                if ($why.Count) { $problems.Add("the reference answer fails: $($why -join '; ')") }
+            }
         }
-    }
-    if ($t.game.Contains('decoy')) {
+    } else {
         $decoy = @(Test-Variant $t $t.game.decoy)
         if ($decoy.Count -eq 0) { $problems.Add('the decoy passes: the grading accepts a wrong fix') }
     }
+    return $problems.ToArray()
+}
+
+# About how many runs of the game's tests a part costs, so -Parallel starts the longest first: the suite, each kit command
+# (export and doctor build the game) and each mutant (judged by new tests, which the untouched game does not have).
+function Get-PartCost($t, [string]$Part) {
+    if ($Part -eq 'reference' -and -not $t.game.Contains('reference')) { return 0 }
+    $cost = 1 + @(if ($t.game.Contains('kit')) { $t.game.kit }).Count
+    if ($Part -ne 'untouched') { $cost += @(if ($t.game.Contains('mutants')) { $t.game.mutants }).Count }
+    return $cost
+}
+
+function Test-ProgrammeTask($t) {
+    $problems = @(foreach ($part in Get-TaskParts $t) { Get-PartProblems $t $part })
     return [pscustomobject]@{ task = $t.id; ok = $problems.Count -eq 0; why = ($problems -join '; ') }
 }
 
@@ -121,19 +145,38 @@ try {
         throw 'No task selected'
     }
     foreach ($m in $expanded.Missing) { Write-Host "not written yet: $m" }
-    # Every stage must be green on its own before its tasks plant anything.
-    foreach ($source in @(if (-not $TaskOnly) { $tasks | ForEach-Object { $_.game.source } | Sort-Object -Unique })) {
-        $check = Invoke-GameSuite $source @() "$source-results"
-        $results.Add([pscustomobject]@{ task = "stage $(Split-Path $source -Leaf)"; ok = $check.Ok; why = ($check.Failed -join ', ') })
-    }
-    if ($Parallel -gt 1 -and $tasks.Count -gt 1) {
-        # Each task in a child process of this script, $Parallel at a time, with Godot's user, config and cache folders
-        # of its own; the results come back as the child's -Json and are reported in task order.
+    $sources = @($tasks | ForEach-Object { $_.game.source } | Sort-Object -Unique)
+    if ($Part) {
+        # A child of -Parallel: one part of one task, or the check of its stage.
+        if ($tasks.Count -ne 1) { throw "-Part grades one task; -TaskId selects $($tasks.Count)" }
+        $t = $tasks[0]
+        if ($Part -eq 'stage') {
+            $check = Invoke-GameSuite $t.game.source @() "$($t.game.source)-results"
+            $results.Add([pscustomobject]@{ task = "stage $(Split-Path $t.game.source -Leaf)"; ok = $check.Ok; why = ($check.Failed -join ', ') })
+        } else {
+            $problems = @(Get-PartProblems $t $Part)
+            $results.Add([pscustomobject]@{ task = $t.id; ok = $problems.Count -eq 0; why = ($problems -join '; ') })
+        }
+    } elseif ($Parallel -gt 1) {
+        # Every stage check and every part of every task in a child process of this script, $Parallel at a time and the
+        # costliest first, so no long part starts last; each child has Godot's user, config and cache folders of its own.
+        # The results come back as the child's -Json, and each task's line joins its parts' problems in their order.
         $pwshPath = (Get-Process -Id $PID).Path
         $work = Join-Path ([System.IO.Path]::GetTempPath()) "programme-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
         $childArgs = @('-NoProfile', '-NonInteractive', '-File', $PSCommandPath, '-SpecPath', $SpecPath, '-TaskOnly', '-Json')
         foreach ($pair in @(@('-Genre', $Genre), @('-Stage', $Stage), @('-Language', $Language))) { if ($pair[1]) { $childArgs += @($pair[0], ($pair[1] -join ',')) } }
-        $slots = @(for ($i = 0; $i -lt $tasks.Count; $i++) { [pscustomobject]@{ Index = $i; Id = $tasks[$i].id; Dir = (Join-Path $work "task$i") } })
+        $units = [System.Collections.Generic.List[object]]::new()
+        foreach ($source in $sources) {
+            $first = @($tasks | Where-Object { $_.game.source -eq $source })[0]
+            $units.Add([pscustomobject]@{ Id = $first.id; Part = 'stage'; Label = "stage $(Split-Path $source -Leaf)"; Cost = 1 })
+        }
+        foreach ($t in $tasks) {
+            foreach ($p in Get-TaskParts $t) { $units.Add([pscustomobject]@{ Id = $t.id; Part = $p; Label = "$($t.id) $p"; Cost = (Get-PartCost $t $p) }) }
+        }
+        $order = @($units | Sort-Object -Property Cost -Descending -Stable)
+        $slots = @(for ($i = 0; $i -lt $order.Count; $i++) {
+            [pscustomobject]@{ Index = $i; Id = $order[$i].Id; Part = $order[$i].Part; Label = $order[$i].Label; Dir = (Join-Path $work "part$i") }
+        })
         # Godot's export templates (about 1 GB) live under XDG_DATA_HOME too, and the kit installs them there for an export
         # that lacks them. They stay shared: each child's godot/export_templates links to this process's, installed here
         # once for every game whose task exports, so the children neither download them again nor race on one download.
@@ -151,7 +194,7 @@ try {
             $runs = @($slots | ForEach-Object -ThrottleLimit $Parallel -Parallel {
                 $slot = $_
                 $start = [System.Diagnostics.ProcessStartInfo]::new($using:pwshPath)
-                foreach ($argument in @($using:childArgs) + @('-TaskId', $slot.Id)) { $start.ArgumentList.Add($argument) }
+                foreach ($argument in @($using:childArgs) + @('-TaskId', $slot.Id, '-Part', $slot.Part)) { $start.ArgumentList.Add($argument) }
                 foreach ($name in 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME') {
                     $folder = Join-Path $slot.Dir $name
                     [void][System.IO.Directory]::CreateDirectory($folder)
@@ -165,13 +208,15 @@ try {
                 $errors = $process.StandardError.ReadToEndAsync()
                 $out = $process.StandardOutput.ReadToEnd()
                 $process.WaitForExit()
-                Write-Host "graded $($slot.Id) (exit $($process.ExitCode))"
-                [pscustomobject]@{ Index = $slot.Index; Id = $slot.Id; Exit = $process.ExitCode; Out = $out; Err = $errors.Result }
+                Write-Host "graded $($slot.Label) (exit $($process.ExitCode))"
+                [pscustomobject]@{ Id = $slot.Id; Part = $slot.Part; Exit = $process.ExitCode; Out = $out; Err = $errors.Result }
             })
         } finally {
             Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
         }
-        foreach ($run in @($runs | Sort-Object Index)) {
+        # What each child found, by task and part.
+        $found = @{}
+        foreach ($run in $runs) {
             # The child's -Json document is its last top-level object, from a line '{' to the next line '}'; its progress
             # comes before it and its summary line after.
             $lines = [string[]]@($run.Out -split '\r?\n')
@@ -179,17 +224,31 @@ try {
             $end = if ($at -ge 0) { [array]::IndexOf($lines, '}', $at) } else { -1 }
             $doc = $null
             if ($end -gt $at) { try { $doc = ($lines[$at..$end] -join "`n") | ConvertFrom-Json -AsHashtable } catch { $doc = $null } }
-            $taskResults = @(if ($doc -is [System.Collections.IDictionary] -and $doc.Contains('results')) { $doc.results })
-            if ($taskResults.Count -eq 0) {
+            $childResults = @(if ($doc -is [System.Collections.IDictionary] -and $doc.Contains('results')) { $doc.results })
+            $found["$($run.Id) $($run.Part)"] = if ($childResults.Count -eq 1) {
+                [pscustomobject]@{ task = [string]$childResults[0].task; ok = [bool]$childResults[0].ok; why = [string]$childResults[0].why }
+            } else {
                 $tail = (@($run.Err -split '\r?\n' | Where-Object { $_.Trim() }) | Select-Object -Last 5) -join ' | '
-                $taskResults = @([ordered]@{ task = $run.Id; ok = $false; why = "its grading gave no result (exit $($run.Exit)): $tail" })
-            }
-            foreach ($r in $taskResults) {
-                $line = [pscustomobject]@{ task = $r.task; ok = [bool]$r.ok; why = [string]$r.why }
-                $results.Add($line); Write-ProgrammeLine $line
+                [pscustomobject]@{ task = $run.Id; ok = $false; why = "its $($run.Part) grading gave no result (exit $($run.Exit)): $tail" }
             }
         }
+        foreach ($source in $sources) {
+            $first = @($tasks | Where-Object { $_.game.source -eq $source })[0]
+            $results.Add($found["$($first.id) stage"])
+        }
+        foreach ($line in @($results)) { Write-ProgrammeLine $line }
+        foreach ($t in $tasks) {
+            $parts = @(foreach ($p in Get-TaskParts $t) { $found["$($t.id) $p"] })
+            $failedParts = @($parts | Where-Object { -not $_.ok })
+            $line = [pscustomobject]@{ task = $t.id; ok = $failedParts.Count -eq 0; why = (@($failedParts | ForEach-Object why) -join '; ') }
+            $results.Add($line); Write-ProgrammeLine $line
+        }
     } else {
+        # Every stage must be green on its own before its tasks plant anything.
+        foreach ($source in @(if (-not $TaskOnly) { $sources })) {
+            $check = Invoke-GameSuite $source @() "$source-results"
+            $results.Add([pscustomobject]@{ task = "stage $(Split-Path $source -Leaf)"; ok = $check.Ok; why = ($check.Failed -join ', ') })
+        }
         foreach ($t in $tasks) { $line = Test-ProgrammeTask $t; $results.Add($line); Write-ProgrammeLine $line }
     }
 } finally {
