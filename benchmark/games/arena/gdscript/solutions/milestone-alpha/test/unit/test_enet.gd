@@ -29,7 +29,7 @@ func after_each():
 ## A UDP port nothing listens on now, so copies of the game tested at once never take the same one.
 func _free_port() -> int:
 	var probe := PacketPeerUDP.new()
-	probe.bind(0)
+	assert_eq(probe.bind(0), OK)
 	var found := probe.get_local_port()
 	probe.close()
 	return found
