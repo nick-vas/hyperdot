@@ -44,8 +44,8 @@ func _box(size: Vector3, at: Vector3, colour: Color) -> void:
 	box.position = at
 	world.add_child(box)
 
-func _measure(name: String, extra := {}) -> Dictionary:
-	for i in WARMUP:
+func _measure(name: String, extra := {}, warmup := WARMUP) -> Dictionary:
+	for i in warmup:
 		await process_frame
 	var start := Time.get_ticks_usec()
 	for i in FRAMES:
@@ -121,7 +121,8 @@ func _run() -> void:
 	results.append(await _measure("SSIL"))
 	environment.ssil_enabled = false
 	environment.sdfgi_enabled = true
-	results.append(await _measure("SDFGI"))
+	# SDFGI converges over frames (rendering/global_illumination/sdfgi/frames_to_converge): on a fast runner 20 were not enough.
+	results.append(await _measure("SDFGI", {}, 200))
 	print("GI " + JSON.stringify({ "renderer": RenderingServer.get_current_rendering_method(), "results": results }))
 	quit()
 '@
@@ -159,7 +160,7 @@ func _run() -> void:
         }
         if ($renderer[0] -eq 'forward_plus') {
             foreach ($gi in 'VoxelGI', 'SDFGI') {
-                Assert-True ([double]$byName[$gi].luma -gt 1.3 * $none) "Forward+: $gi bounces the sun into the room: the view is ($([math]::Round([double]$byName[$gi].luma / $none, 2))x as bright as with no GI)"
+                Assert-True ([double]$byName[$gi].luma -gt 1.3 * $none) "Forward+: $gi bounces the sun into the room: the view is $([math]::Round([double]$byName[$gi].luma / $none, 2))x as bright as with no GI"
             }
             Assert-True ([double]$byName['SSIL'].luma -ge 0.98 * $none -and [double]$byName['ReflectionProbe'].luma -ge 0.98 * $none) 'Forward+: SSIL and an interior ReflectionProbe do not darken the room'
         } else {
