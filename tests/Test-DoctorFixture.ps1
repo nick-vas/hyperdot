@@ -71,7 +71,7 @@ try {
     $lit = @(Get-DoctorChecks $compat)
     Assert-True ([bool]($lit -match '^INFO LightmapGI with no baked lightmap.*res://lit\.tscn:5 Lightmap$')) "an unbaked LightmapGI is noted with its line: $($lit -match 'LightmapGI')"
     Assert-True ([bool]($lit -match '^WARN Physical light units are off, so these do nothing.*res://lit\.tscn:8 Lamp light_temperature$')) "a temperature with physical units off warns: $($lit -match 'units')"
-    Assert-True ([bool]($lit -match '^WARN VoxelGI, SDFGI and SSIL are Forward\+ only, but the project draws with Compatibility: .*VoxelGI Voxels$')) "VoxelGI under Compatibility warns: $($lit -match 'Forward\+ only')"
+    Assert-True ([bool]($lit -match '^WARN VoxelGI, SDFGI, SSIL, SSR and contact shadows are Forward\+ only, but the project draws with Compatibility: .*VoxelGI Voxels$')) "VoxelGI under Compatibility warns: $($lit -match 'Forward\+ only')"
     Assert-True ([bool]($lit -match '^INFO Compatibility \(the project\) does not draw light projectors.*Panel AreaLight3D shadows$')) "an area light's shadows under Compatibility are noted: $($lit -match 'does not draw light')"
     $units = New-FixtureCopy 'units' { param($t) "$t`n[rendering]`n`nlights_and_shadows/use_physical_light_units=true`n" }
     Set-Content -LiteralPath (Join-Path $units 'lit.tscn') $litScene -NoNewline
@@ -82,7 +82,19 @@ try {
     # A Forward+ project exported to Android and the Web draws with Mobile and Compatibility there (Godot's defaults).
     Set-Content -LiteralPath (Join-Path $units 'export_presets.cfg') "[preset.0]`n`nname=`"Android`"`nplatform=`"Android`"`n`n[preset.1]`n`nname=`"Web`"`nplatform=`"Web`"`n" -NoNewline
     $exported = @(Get-DoctorChecks $units)
-    Assert-True ([bool]($exported -match '^WARN VoxelGI, SDFGI and SSIL are Forward\+ only, but the Android preset draws with Mobile and the Web preset draws with Compatibility: ') -and [bool]($exported -match '^INFO Compatibility \(the Web preset\) does not draw light projectors')) "a Forward+ game's Android and Web presets are named: $($exported -match 'Forward\+ only|does not draw light')"
+    Assert-True ([bool]($exported -match '^WARN VoxelGI, SDFGI, SSIL, SSR and contact shadows are Forward\+ only, but the Android preset draws with Mobile and the Web preset draws with Compatibility: ') -and [bool]($exported -match '^INFO Compatibility \(the Web preset\) does not draw light projectors')) "a Forward+ game's Android and Web presets are named: $($exported -match 'Forward\+ only|does not draw light')"
+
+    # Shadows, AO and reflections (#408): two probes updated every frame in one scene, SSAO and SSR for a Mobile build, and
+    # contact shadows. One Always probe in another scene is fine.
+    $probes = New-FixtureCopy 'probes' { param($t) "$t`n[rendering]`n`nrenderer/rendering_method=`"mobile`"`nlights_and_shadows/contact_shadow/enabled=true`n" }
+    $probeScene = "[gd_scene load_steps=2 format=3]`n`n[sub_resource type=`"Environment`" id=`"Env`"]`nssao_enabled = true`nssr_enabled = true`n`n[node name=`"Level`" type=`"Node3D`"]`n`n[node name=`"Sky`" type=`"WorldEnvironment`" parent=`".`"]`nenvironment = SubResource(`"Env`")`n`n[node name=`"Car`" type=`"ReflectionProbe`" parent=`".`"]`nupdate_mode = 1`n`n[node name=`"Hall`" type=`"ReflectionProbe`" parent=`".`"]`nupdate_mode = 1`n"
+    Set-Content -LiteralPath (Join-Path $probes 'garage.tscn') $probeScene -NoNewline
+    Set-Content -LiteralPath (Join-Path $probes 'street.tscn') "[gd_scene format=3]`n`n[node name=`"Street`" type=`"Node3D`"]`n`n[node name=`"Car`" type=`"ReflectionProbe`" parent=`".`"]`nupdate_mode = 1`n" -NoNewline
+    $shade = @(Get-DoctorChecks $probes)
+    $always = @($shade -match '^WARN More than one ReflectionProbe in a scene updates every frame')
+    Assert-True ($always.Count -eq 1 -and $always[0] -match 'res://garage\.tscn:\d+ Car; res://garage\.tscn:\d+ Hall$') "two Always probes in one scene warn, one in another scene does not: $always"
+    Assert-True ([bool]($shade -match '^WARN VoxelGI, SDFGI, SSIL, SSR and contact shadows are Forward\+ only, but the project draws with Mobile: project\.godot contact shadows; res://garage\.tscn:\d+ Environment ssr_enabled$')) "SSR and contact shadows under Mobile warn: $($shade -match 'Forward\+ only')"
+    Assert-True ([bool]($shade -match '^INFO Mobile \(the project\) does not draw SSAO: res://garage\.tscn:\d+ Environment ssao_enabled$')) "SSAO under Mobile is noted: $($shade -match 'SSAO')"
 
     # GODOT_BIN: a project that pins "4.7" (the kit reads it as 4.7.2) accepts Godot 4.7.2, and a 4.6 one is refused (a stand-in that prints its version).
     if (-not $IsWindows) {

@@ -296,6 +296,25 @@ func _save_background(scene_path: String, file: String, group: String) -> void:
 	print("@@shot foreground %s|%s|%s|%s|%d" % [file, with_file, out, group, drawn.size()])
 
 
+# The project's rendering settings a look records (#407, #408), by the name a Grading row gives them (Project.<name>); the
+# same list as Art.ps1's ArtProjectSettings.
+const PROJECT_SETTINGS := {
+	"use_physical_light_units": "lights_and_shadows/use_physical_light_units",
+	"contact_shadow": "lights_and_shadows/contact_shadow/enabled",
+	"contact_shadow_length": "lights_and_shadows/contact_shadow/shadow_length",
+	"directional_shadow_size": "lights_and_shadows/directional_shadow/size",
+	"directional_soft_shadow_quality": "lights_and_shadows/directional_shadow/soft_shadow_filter_quality",
+	"positional_shadow_atlas_size": "lights_and_shadows/positional_shadow/atlas_size",
+	"positional_soft_shadow_quality": "lights_and_shadows/positional_shadow/soft_shadow_filter_quality",
+	"specular_occlusion": "reflections/specular_occlusion/enabled",
+	"roughness_limiter": "anti_aliasing/screen_space_roughness_limiter/enabled",
+	"roughness_limiter_amount": "anti_aliasing/screen_space_roughness_limiter/amount",
+	"roughness_limiter_limit": "anti_aliasing/screen_space_roughness_limiter/limit",
+	"reflection_atlas_size": "reflections/reflection_atlas/reflection_size",
+	"reflection_atlas_count": "reflections/reflection_atlas/reflection_count",
+}
+
+
 # The values that decide the look of this frame, whoever set them: a value a scene sets and a script or a grade preset
 # later overrides shows here with the value that won. Saved as <png name>.look.json.
 func _save_look(file: String) -> void:
@@ -338,10 +357,10 @@ func _save_look(file: String) -> void:
 				light_values.merge(_sun_angles(-(light as Node3D).global_transform.basis.z))
 			lights.append({"class": light.get_class(), "path": str(root.get_path_to(light)), "values": light_values})
 	look["lights"] = lights
-	# Global illumination (#407): the GI nodes in the scene (SDFGI and SSIL are Environment values), the sky's material,
-	# and whether the project uses physical light units.
+	# Global illumination (#407): the GI nodes and reflection probes (#408) in the scene (SDFGI and SSIL are Environment
+	# values), the sky's material, and the project's light, shadow and reflection settings.
 	var gi := []
-	for node in root.find_children("*", "LightmapGI", true, false) + root.find_children("*", "VoxelGI", true, false):
+	for node in root.find_children("*", "LightmapGI", true, false) + root.find_children("*", "VoxelGI", true, false) + root.find_children("*", "ReflectionProbe", true, false):
 		if (node as Node3D).is_visible_in_tree():
 			gi.append({"class": node.get_class(), "path": str(root.get_path_to(node)), "values": _look_values(node)})
 	look["gi"] = gi
@@ -350,7 +369,15 @@ func _save_look(file: String) -> void:
 	if environment != null and environment.sky != null and environment.sky.sky_material != null and environment.sky.sky_material.get_class().ends_with("SkyMaterial"):
 		sky_material = environment.sky.sky_material
 	look["sky"] = {"class": sky_material.get_class(), "values": _look_values(sky_material)} if sky_material != null else null
-	look["project"] = {"values": {"use_physical_light_units": bool(ProjectSettings.get_setting("rendering/lights_and_shadows/use_physical_light_units", false))}}
+	var project := {}
+	var hints := {}
+	for property in ProjectSettings.get_property_list():
+		hints[property["name"]] = property
+	for name in PROJECT_SETTINGS:
+		var setting: String = "rendering/" + PROJECT_SETTINGS[name]
+		var property: Dictionary = hints.get(setting, {})
+		project[name] = _look_value(ProjectSettings.get_setting(setting), int(property.get("hint", 0)), str(property.get("hint_string", "")))
+	look["project"] = {"values": project}
 	var modulates := []
 	for modulate in root.find_children("*", "CanvasModulate", true, false):
 		if modulate.is_visible_in_tree():

@@ -99,6 +99,14 @@ if (-not $NoGodot) {
         $static = Get-ArtSunAngles 'Transform3D(0.8660254, -0.3213938, 0.38302222, 0, 0.76604444, 0.6427876, -0.5, -0.55667037, 0.66341394, 0, 0, 0)'
         Assert-True ([math]::Abs($sunValues.elevation - 40) -lt 0.05 -and [math]::Abs($sunValues.azimuth - 150) -lt 0.05 -and $static.elevation -eq $sunValues.elevation -and $static.azimuth -eq $sunValues.azimuth) "shot records the sun at 40/150, as art reads it ($($sunValues.elevation)/$($sunValues.azimuth), art $($static.elevation)/$($static.azimuth))"
         Assert-True (@($recorded.PSObject.Properties.Name) -contains 'gi' -and @($recorded.gi).Count -eq 0 -and @($recorded.PSObject.Properties.Name) -contains 'sky' -and $null -eq $recorded.sky -and $recorded.project.values.use_physical_light_units -eq $false) 'the look file lists no GI, no sky material, and physical light units off'
+        # #408: shot records every project setting art reads, with the same default where project.godot leaves it out.
+        $differ = @(foreach ($name in $script:ArtProjectSettings.Keys) {
+            $want = $script:ArtProjectSettings[$name].Default
+            $got = if ($recorded.project.values.PSObject.Properties[$name]) { $recorded.project.values.$name } else { '(missing)' }
+            $same = if ($want -is [bool] -or $want -is [string]) { "$got" -eq "$want" } else { $got -isnot [string] -and [math]::Abs([double]$got - [double]$want) -lt 1e-6 }
+            if (-not $same) { "$name shot $got, art $want" }
+        })
+        Assert-True ($differ.Count -eq 0) "shot and art agree on the project's light, shadow and reflection defaults ($($differ -join '; '))"
         Assert-True (@($a.values.lightness.bins).Count -eq 10 -and @($a.values.chroma.bins).Count -eq 10 -and @($a.values.hue).Count -eq 10 -and $a.values.lightness.median -ge 0 -and $a.values.lightness.median -le 100) 'every shot has ten-bin value, chroma and hue histograms'
         Assert-True (@($doc.values.groups).Count -eq 1 -and $doc.values.groups[0].group -eq 'World a' -and $doc.values.groups[0].screens -eq 2 -and $null -eq $doc.values.groups[0].furthest) 'two screens of one group: histograms only'
         $lookProblems = @($doc.look.problems)

@@ -552,6 +552,9 @@ jobs:
       - name: The netsim harness runs Godot's multiplayer over a seeded network, in GDScript and C#, and its checks catch lost reliable packets
         shell: pwsh
         run: ./tests/Test-NetSim.ps1
+      - name: The planar reflection template's C# twin mirrors the camera as the GDScript one does
+        shell: pwsh
+        run: ./tests/Test-PlanarReflectionCs.ps1
       - name: The xr skill's engine names exist, and its XR rig and numbers hold with no headset
         shell: pwsh
         run: ./tests/Test-Xr.ps1
@@ -753,6 +756,11 @@ jobs:
           # Mesa's lavapipe: Forward+ on the CPU, so the test checks what each GI draws, not how fast a GPU draws it.
           sudo apt-get update -q && sudo apt-get install -y -q mesa-vulkan-drivers
           ./tests/Test-LightingGI.ps1
+      - name: The lighting skill's shadow bias, SSAO, SSR and SSIL, and the planar reflection template draw as it says under Forward+, Mobile and Compatibility
+        if: matrix.part == 'screens'
+        shell: pwsh
+        # Mesa's lavapipe, installed by the step before.
+        run: ./tests/Test-Shadows.ps1
       - name: UI flows rotate the window with an action held, and name every bad resize, hold and release
         if: matrix.part == 'screens'
         shell: pwsh

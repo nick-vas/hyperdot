@@ -263,7 +263,7 @@ try {
     # light (not a level), a hidden light, the project default Environment, a light enum by name, shader comments.
     New-Item -ItemType Directory -Force (Join-Path $grade 'common'), (Join-Path $grade 'props'), (Join-Path $grade 'other') | Out-Null
     Set-Content -LiteralPath (Join-Path $grade 'art.json') -Value '{ "groups": { "levels/**": "World a", "other/**": "World b" } }'
-    Add-Content -LiteralPath (Join-Path $grade 'docs/STYLE.md') -Value @('| World a | DirectionalLight3D.light_energy | 0.5 to 2 | |', '| World a | DirectionalLight3D.directional_shadow_mode | one of pssm 4 splits | |',
+    Add-Content -LiteralPath (Join-Path $grade 'docs/STYLE.md') -Value @('| World a | DirectionalLight3D.light_energy | 0.5 to 2 | |', '| World a | DirectionalLight3D.directional_shadow_mode | one of pssm 4 splits (slow) | |',
         '| World b | Environment.tonemap_mode | one of aces | |', '| default | Shader:veil.strength | 0.5 to 0.7 | |')
     Set-Content -LiteralPath (Join-Path $grade 'common/world_env.tscn') -Value @('[gd_scene load_steps=2 format=3]', '', '[sub_resource type="Environment" id="Env"]', 'tonemap_mode = 3', '',
         '[node name="WorldEnvironment" type="WorldEnvironment"]', 'environment = SubResource("Env")')
@@ -285,7 +285,7 @@ try {
     Assert-True (@($more | Where-Object { $_ -match 'world_env\.tscn:\d+ .*embeds' }).Count -eq 0 -and @($more | Where-Object { $_ -match 'tonemap_mode differs between levels of World a: res://levels/base\.tscn aces; res://levels/inherited\.tscn aces' }).Count -eq 1) "a shared environment scene instanced by a level is the level's environment, and not told to become a .tres ($moreText)"
     Assert-True (@($more | Where-Object { $_ -match '^res://levels/inherited\.tscn:8 DirectionalLight3D\.light_energy is 9 ' }).Count -eq 1) 'an inherited level''s override of its sun is checked, at the line that writes it'
     Assert-True (@($more | Where-Object { $_ -match 'torch\.tscn 0\.6|Moon|is 50 ' }).Count -eq 0 -and @($more | Where-Object { $_ -match 'light_energy differs between levels of World a: res://levels/base\.tscn 1; res://levels/inherited\.tscn 9' }).Count -eq 1) 'a prop''s light is not a level, a hidden light is not drawn; the inherited level''s brighter sun differs from its base'
-    Assert-True (@($more | Where-Object { $_ -match 'directional_shadow_mode' }).Count -eq 0) 'a light enum is compared by name (pssm 4 splits)'
+    Assert-True (@($more | Where-Object { $_ -match 'directional_shadow_mode' }).Count -eq 0) 'a light enum is compared by name, as shot records it (pssm 4 splits (slow))'
     Assert-True (@($more | Where-Object { $_ -match '^res://default_env\.tres:4 Environment\.tonemap_mode is linear .*\(the project default\), in res://other/cave\.tscn' }).Count -eq 1) 'a 3D level without an Environment draws with the project default'
     Assert-True (@($more | Where-Object { $_ -match 'Shader:veil\.strength is 0\.9 ' }).Count -eq 1) 'a shader default after a precision qualifier, with a commented-out uniform ignored'
     $gradeOff = (Read-ArtConfig $grade).Config
@@ -439,6 +439,33 @@ try {
     Set-Content -LiteralPath (Join-Path $rig 'project.godot') -Value @('config_version=5', '', '[rendering]', '', 'lights_and_shadows/use_physical_light_units=true')
     $rigUnits = @((Get-ArtFindings ([pscustomobject]@{ ProjectDir = $rig }) (Read-ArtConfig $rig).Config).Findings | Where-Object { $_.Message -match 'light_temperature' })
     Assert-True ($rigUnits.Count -eq 1 -and $rigUnits[0].Message -match 'light_temperature is 6500 ' -and "$($rigUnits[0].File)" -match 'top\.tscn$') "lighting: with the units on, the written 2500 K passes and the default 6500 K does not ($(@($rigUnits | ForEach-Object Message) -join ' | '))"
+    # Shadows, AO and reflections (#408): a class's own defaults over its family's (a spot light's bias is 0.03, an omni
+    # light's normal bias 1), a ReflectionProbe's enum, an SSAO default, and the project's shadow settings, written and not.
+    $shade = Join-Path $temp 'shadows'
+    foreach ($dir in 'levels', 'docs') { New-Item -ItemType Directory -Force (Join-Path $shade $dir) | Out-Null }
+    Set-Content -LiteralPath (Join-Path $shade 'project.godot') -Value @('config_version=5', '', '[rendering]', '', 'lights_and_shadows/directional_shadow/soft_shadow_filter_quality=4')
+    Set-Content -LiteralPath (Join-Path $shade 'art.json') -Value '{ "groups": { "levels/**": "World a" } }'
+    Set-Content -LiteralPath (Join-Path $shade 'docs/STYLE.md') -Value @('## Grading', '', '| Group | Setting | Allowed | Why |', '|---|---|---|---|',
+        '| World a | SpotLight3D.shadow_bias | 0.05 to 0.5 | |', '| World a | Light3D.shadow_normal_bias | 1.5 to 3 | |', '| World a | ReflectionProbe.update_mode | one of once (fast) | |',
+        '| World a | Environment.ssao_intensity | 0.5 to 1.5 | |', '| default | Project.directional_soft_shadow_quality | one of soft medium (average), soft high (slow) | |',
+        '| default | Project.positional_soft_shadow_quality | one of soft medium (average), soft high (slow) | |', '| default | Project.contact_shadow | off | |')
+    Set-Content -LiteralPath (Join-Path $shade 'levels/room.tscn') -Value @('[gd_scene load_steps=2 format=3]', '',
+        '[sub_resource type="Environment" id="Env"]', 'ssao_enabled = true', '',
+        '[node name="Level" type="Node3D"]', '',
+        '[node name="WorldEnvironment" type="WorldEnvironment" parent="."]', 'environment = SubResource("Env")', '',
+        '[node name="Sun" type="DirectionalLight3D" parent="."]', 'shadow_enabled = true', '',
+        '[node name="Lamp" type="SpotLight3D" parent="."]', 'shadow_enabled = true', '',
+        '[node name="Bulb" type="OmniLight3D" parent="."]', 'shadow_normal_bias = 2.0', '',
+        '[node name="Probe" type="ReflectionProbe" parent="."]', 'update_mode = 1')
+    $shadeText = @((Get-ArtFindings ([pscustomobject]@{ ProjectDir = $shade }) (Read-ArtConfig $shade).Config).Findings | Where-Object Rule -eq 'environment' | ForEach-Object { "$($_.File):$($_.Line) $($_.Message)" })
+    $shadeAll = $shadeText -join ' | '
+    Assert-True (@($shadeText | Where-Object { $_ -match 'room\.tscn:\d+ SpotLight3D\.shadow_bias is 0\.03 ' }).Count -eq 1) "shadows: a spot light's unwritten bias is SpotLight3D's own default, 0.03, not Light3D's 0.1 ($shadeAll)"
+    Assert-True (@($shadeText | Where-Object { $_ -match 'Light3D\.shadow_normal_bias is ' }).Count -eq 1 -and $shadeAll -match 'Light3D\.shadow_normal_bias is 1 \(\S+ Lamp \(SpotLight3D\)') "shadows: the sun's default normal bias (2) and the omni light's written 2 pass, the spot light's default 1 does not"
+    Assert-True (@($shadeText | Where-Object { $_ -match 'room\.tscn:\d+ ReflectionProbe\.update_mode is always \(slow\) ' }).Count -eq 1) 'shadows: a ReflectionProbe updated every frame, by the name shot records'
+    Assert-True (@($shadeText | Where-Object { $_ -match 'Environment\.ssao_intensity is 2 ' }).Count -eq 1) 'shadows: SSAO''s default intensity where the Environment leaves it out'
+    $quality = @($shadeText | Where-Object { $_ -match 'soft_shadow_quality' })
+    Assert-True ($quality.Count -eq 1 -and $quality[0] -match 'project\.godot:1 Project\.positional_soft_shadow_quality is soft low \(fast\) ' -and $shadeAll -notmatch 'contact_shadow') "shadows: the project's written shadow quality passes, the default one fails once at project.godot, contact shadows default off ($($quality -join ' | '))"
+
     # Checks turned off, and a missing STYLE.md: notes, not findings.
     $off = Read-ArtConfig $project
     $off.Config.checks['colours'] = $false; $off.Config.checks['fonts'] = $false; $off.Config.checks['lineup'] = $false

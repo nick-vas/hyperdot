@@ -1,6 +1,6 @@
 ---
 name: lighting
-description: Use when lighting a 3D scene in Godot (choosing global illumination, a sun and sky, light units or colour temperature, area lights, projectors, time of day) or when a scene looks flat, washed out, leaks light, or someone asks for ray tracing, RTGI, path tracing or Lumen.
+description: Use when lighting a 3D scene in Godot (choosing global illumination, a sun and sky, light units or colour temperature, area lights, projectors, time of day, shadows, ambient occlusion or reflections) or when a scene looks flat, washed out, leaks light, has striped or floating shadows, or someone asks for ray tracing, RTGI, path tracing, Lumen or a mirror floor.
 ---
 
 # Lighting in Godot 4
@@ -8,7 +8,8 @@ description: Use when lighting a 3D scene in Godot (choosing global illumination
 Light a scene on purpose: one key light the eye can name, the rest there to support it. Pick the global illumination
 (GI) the renderer can draw before placing a single light, since it decides what bounces. The `art` runner reads the
 lights, the GI node, the sky and the light units into Grading (`${CLAUDE_PLUGIN_ROOT}/docs/art-checks.md`, section 7), and
-`doctor` reports an unbaked LightmapGI, unit values that do nothing and GI the renderer does not draw.
+`doctor` reports an unbaked LightmapGI, unit values that do nothing and GI the renderer does not draw. Shadows, ambient
+occlusion and reflections, with measured bias and cost and a planar reflection template, are in [shadows.md](shadows.md).
 
 ## 1. Choose the GI by renderer and by game
 
@@ -98,7 +99,8 @@ Off by default, `rendering/lights_and_shadows/use_physical_light_units`. With it
   most 8 DirectionalLight3Ds. Past a limit, lights skip meshes silently: split big floors so the lights near each mesh
   stay under the limit.
 - **Shadows:** contact shadows and soft directional (PCSS) shadows are Forward+ only; Mobile has soft shadows from Omni
-  and Spot lights. Turn shadows off on fill lights.
+  and Spot lights. Turn shadows off on fill lights. Acne, peter-panning, cascades, SSAO, SSR, probes and planar
+  reflections: [shadows.md](shadows.md).
 
 ## 6. Lighting a shot on purpose
 
@@ -137,7 +139,7 @@ None of these exist in Godot 4.8. Say so, use the substitute, and do not invent 
 | ReSTIR, stochastic many-light sampling | the clustered renderer's light limits; fewer, larger lights |
 | Hardware ray tracing: ray queries, BVH, TLAS and BLAS | none in the renderer. Physics ray casts are CPU-only and not for shading |
 | RTGI | SDFGI or VoxelGI |
-| RT reflections | ReflectionProbe, SSR (Forward+), sky reflections |
+| RT reflections | ReflectionProbe, SSR (Forward+), sky reflections, the kit's planar reflection ([shadows.md](shadows.md)) |
 | RT shadows, translucency | shadow maps with PCSS (Forward+), `shadow_opacity`, subsurface scattering (Forward+) |
 | Caustics | a scrolling caustic texture in a projector or a Decal |
 | Path tracing | bake LightmapGI with `quality` High or Ultra for stills |

@@ -214,8 +214,8 @@ function Get-LookSettingValues($Look, [string]$Setting) {
             }
         }
         '^CanvasModulate$' { foreach ($m in @($Look.canvasModulate)) { & $add $m.path $m.values $property } }
-        # Global illumination, the sky and the project's light units (#407); a look recorded before them has none.
-        '^(LightmapGI|VoxelGI)$' {
+        # Global illumination and reflection probes (#407, #408), the sky and the project's settings; a look recorded before them has none.
+        '^(LightmapGI|VoxelGI|ReflectionProbe)$' {
             if (-not $Look.PSObject.Properties['gi']) { return $null }
             foreach ($node in @($Look.gi)) { if ($node.class -eq $class) { & $add "$($node.path) ($($node.class))" $node.values $property } }
         }
