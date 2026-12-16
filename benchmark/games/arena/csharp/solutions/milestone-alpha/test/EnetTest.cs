@@ -12,7 +12,7 @@ using static GdUnit4.Assertions;
 [RequireGodotRuntime]
 public class EnetTest
 {
-    private const int Port = 24651;
+    private int _port;
 
     private readonly List<Node> _branches = new();
     private NetSession _hostSession = null!;
@@ -22,6 +22,13 @@ public class EnetTest
 
     private static SceneTree Tree => (SceneTree)Engine.GetMainLoop();
 
+    /// <summary>A UDP port nothing listens on now, so copies of the game tested at once never take the same one.</summary>
+    private static int FreePort()
+    {
+        using var probe = new System.Net.Sockets.UdpClient(0);
+        return ((System.Net.IPEndPoint)probe.Client.LocalEndPoint!).Port;
+    }
+
     [BeforeTest]
     public void Connect()
     {
@@ -30,9 +37,10 @@ public class EnetTest
         _client = new ArenaClient(courts);
         _hostSession = Branch("Host");
         _joinSession = Branch("Joiner");
-        AssertThat(_hostSession.Host(Port)).IsEqual(Error.Ok);
+        _port = FreePort();
+        AssertThat(_hostSession.Host(_port)).IsEqual(Error.Ok);
         _hostSession.Serve(_server);
-        AssertThat(_joinSession.Join("127.0.0.1", Port, _client)).IsEqual(Error.Ok);
+        AssertThat(_joinSession.Join("127.0.0.1", _port, _client)).IsEqual(Error.Ok);
     }
 
     [AfterTest]

@@ -18,7 +18,6 @@ A task without a reference fails. Needs Godot (GODOT_BIN), as the grading runs t
 XDG_CONFIG_HOME and XDG_CACHE_HOME, so copies of one game never share Godot's user:// folder (saves) or its editor
 settings; HOME, and with it the NuGet cache, stays shared. Linux only (elsewhere Godot keeps user:// under other
 folders). A grading run of the kit is mostly one busy core, so a 4-core runner grades about three tasks in the time of one.
-Not for a game whose tests listen on a fixed port (arena): two copies would take the same port.
 
 .EXAMPLE
 pwsh tests/Test-GameProgramme.ps1
