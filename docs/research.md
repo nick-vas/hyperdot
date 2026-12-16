@@ -185,6 +185,25 @@ the tests' 24 s to seven tests that wait for physics ticks, which in real time c
 - **Little gain with coverage.** Coverage collection (coverlet) slows the plain .NET tests from 12 s to about 61 s, so they become the slowest part, and the flag saves only 2 s.
 - **Not measured:** Windows, GUT and GoDotTest with the flag, and tests that use audio, the network or .NET timers. Those follow the wall clock and so would see much less time pass.
 
+### gdUnit4Net's editor wait
+
+Godot 4.7.2 mono, gdUnit4.api 5.0.0, a 4-core Linux container, December 2026. Before each run gdUnit4Net writes its
+runner scene into the project and opens the project in Godot's editor with `-e --headless --quit-after 1000`, so that
+the scene is compiled. An idle editor sleeps `interface/editor/timers/low_processor_mode_sleep_usec` (6900 µs by
+default) on every main-loop iteration, so the 1000 iterations are a wait of about 7 s. `test` on Linux now gives the test
+host an editor config of its own (XDG_CONFIG_HOME in the run's temp folder) that sets the sleep to 100 µs.
+
+| Run | Default sleep | 100 µs |
+|---|---|---|
+| The editor step alone, on a C# game (2 runs) | 11.9 s, 11.9 s | 4.9 s, 4.9 s |
+| `test -Runners gdunit4` on that game (warm) | 25.5 s | 19.2 s, 19.4 s |
+
+- **Same results.** The game's gdUnit4 tests passed as before; on `examples/csharp` every runner passed (633 .NET
+  and 2 GoDotTest tests among them), and mutation checks still caught their bugs.
+- **A fresh config costs nothing.** The editor with an empty config folder took the same 11.9 s as with the user's.
+- **Not measured:** Godot 4.8, the kit's target (its editor settings use the same file name and key, so the kit sets it
+  there too), and Windows and macOS, where Godot keeps its editor settings elsewhere and the kit changes nothing.
+
 ## Published evidence
 
 | Finding | Source | What the kit does with it |

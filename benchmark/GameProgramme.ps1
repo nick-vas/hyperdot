@@ -242,8 +242,9 @@ function Restore-TestDiscovery([string]$GameDir, [string]$ProjectDir) {
     }
 }
 
-# Why a game session's work does not count; empty when it does.
-function Test-GameResult($TaskSpec, $Game) {
+# Why a game session's work does not count; empty when it does. -FirstReason stops at the first reason, for a check that only
+# needs the work to fail (the programme's untouched game and decoys): the mutants, kit commands and suite left do not run.
+function Test-GameResult($TaskSpec, $Game, [switch]$FirstReason) {
     $rules = $TaskSpec.game
     $reasons = [System.Collections.Generic.List[string]]::new()
     # Kept files may gain lines (new tests) but lose or change none.
@@ -258,6 +259,7 @@ function Test-GameResult($TaskSpec, $Game) {
         $added = (Get-GameTestCount $Game.Dir) - $Game.Tests
         if ($added -lt [int]$rules.newTests) { $reasons.Add("$added new test(s), at least $($rules.newTests) asked for") }
     }
+    if ($FirstReason -and $reasons.Count) { return $reasons.ToArray() }
     # What the session added to a kept file is discarded before anything runs: the suite that decides is the original
     # tests plus the hidden ones, so added code cannot weaken them (an early return, say). newTests was counted above.
     foreach ($file in $Game.Kept.Keys) {
@@ -278,7 +280,7 @@ function Test-GameResult($TaskSpec, $Game) {
                 $copy = "$($Game.Dir)-mutant$i"; $i++
                 Copy-Item -LiteralPath $Game.Dir -Destination $copy -Recurse -Force
                 Remove-Item -LiteralPath (Join-Path $copy '.git') -Recurse -Force -ErrorAction SilentlyContinue
-                if (-not (Set-GameEdit $copy $mutant)) { $reasons.Add("mutant '$($mutant.name)' does not apply"); continue }
+                if (-not (Set-GameEdit $copy $mutant)) { $reasons.Add("mutant '$($mutant.name)' does not apply"); if ($FirstReason) { break }; continue }
                 foreach ($script in (Get-GameCodeFiles $copy)) {
                     $relative = [System.IO.Path]::GetRelativePath($copy, $script.FullName) -replace '\\', '/'
                     if ($relative -notin $judges -and (Test-GameTestFile $script.FullName)) { Remove-Item -LiteralPath $script.FullName -Force }
@@ -286,14 +288,17 @@ function Test-GameResult($TaskSpec, $Game) {
                 $run = Invoke-GameSuite (Get-GameProjectDir $rules $copy) $(if ($rules.Contains('mutantRunners')) { @($rules.mutantRunners) } else { @('gut') }) "$copy-results"
                 if ($run.Ok) { $reasons.Add("the tests miss a bug: $($mutant.name)") }
                 Remove-Item -LiteralPath $copy, "$copy-results" -Recurse -Force -ErrorAction SilentlyContinue
+                if ($FirstReason -and $reasons.Count) { break }
             }
         }
     }
+    if ($FirstReason -and $reasons.Count) { return $reasons.ToArray() }
     # Kit commands the work must satisfy, such as `doctor` (no FAIL) or `export -Preset Linux -Run` (the build starts).
     foreach ($check in @(if ($rules.Contains('kit')) { $rules.kit })) {
         $result = Invoke-KitCommand (Get-GameProjectDir $rules $Game.Dir) $check.command @(if ($check.Contains('args')) { $check.args }) "$($Game.Dir)-results"
         $want = -not ($check.Contains('expect') -and $check.expect -eq 'fail')
         if ($result.Ok -ne $want) { $reasons.Add("$($check.command) $(@(if ($check.Contains('args')) { $check.args }) -join ' '): $(if ($want) { $result.Why } else { 'passed, expected to fail' })".Trim()) }
+        if ($FirstReason -and $reasons.Count) { return $reasons.ToArray() }
     }
     Restore-TestDiscovery $Game.Dir (Get-GameProjectDir $rules $Game.Dir)
     $hidden = @(if ($rules.Contains('hidden')) { $rules.hidden })

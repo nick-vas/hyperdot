@@ -31,8 +31,12 @@
 # then runs no Godot test and only the exit code says so. TempDir, when given, is the test host's TMPDIR (New-DotnetTempDir).
 # FixedFps above 0 adds --fixed-fps to the Godot gdUnit4Net starts: each frame is then 1/FixedFps s of game time, run as fast
 # as the CPU allows, so a test that waits for physics ticks no longer waits for the wall clock (test -FixedFps).
-function New-RunSettings([string]$ResultsDir, [string]$TempDir, [int]$FixedFps = 0) {
+# ConfigDir, when given, is the test host's XDG_CONFIG_HOME (New-TestEditorConfig).
+function New-RunSettings([string]$ResultsDir, [string]$TempDir, [int]$FixedFps = 0, [string]$ConfigDir) {
     $path = Join-Path $ResultsDir 'godot.runsettings'
+    $variables = "<GODOT_BIN>$([System.Security.SecurityElement]::Escape($env:GODOT_BIN))</GODOT_BIN>"
+    if ($TempDir) { $variables += "`n      <TMPDIR>$([System.Security.SecurityElement]::Escape($TempDir))</TMPDIR>" }
+    if ($ConfigDir) { $variables += "`n      <XDG_CONFIG_HOME>$([System.Security.SecurityElement]::Escape($ConfigDir))</XDG_CONFIG_HOME>" }
     Set-Content -LiteralPath $path -Encoding utf8 -Value @"
 <?xml version="1.0" encoding="utf-8"?>
 <RunSettings>
@@ -40,7 +44,7 @@ function New-RunSettings([string]$ResultsDir, [string]$TempDir, [int]$FixedFps =
     <MaxCpuCount>1</MaxCpuCount>
     <TestSessionTimeout>1800000</TestSessionTimeout>
     <EnvironmentVariables>
-      <GODOT_BIN>$([System.Security.SecurityElement]::Escape($env:GODOT_BIN))</GODOT_BIN>$(if ($TempDir) { "`n      <TMPDIR>$([System.Security.SecurityElement]::Escape($TempDir))</TMPDIR>" })
+      $variables
     </EnvironmentVariables>
   </RunConfiguration>
   <GdUnit4>
@@ -70,10 +74,31 @@ function New-DotnetTempDir {
     return $dir
 }
 
-function Invoke-DotnetTest([string]$Target, [string]$ResultsDir, [string]$Filter, [bool]$Coverage, [string]$Prefix, [int]$FixedFps = 0) {
+# Before it runs a test, gdUnit4Net opens the project in a headless Godot editor for 1000 main-loop iterations
+# (`-e --headless --quit-after 1000`), to compile the runner scene it adds. An idle editor sleeps
+# interface/editor/timers/low_processor_mode_sleep_usec (6.9 ms) each iteration, so that wait alone is 7 s of every C#
+# test run. On Linux, where Godot reads its editor settings from XDG_CONFIG_HOME, the test host gets a config folder of its
+# own in the run's temp folder whose settings lower the sleep to 0.1 ms: the editor's work is the same, the wait about 0.1
+# s (11.9 s to 4.9 s for the editor on a C# game). The user's own editor settings are never read or changed. Returns the
+# folder, or nothing where it does not apply (no temp folder, not Linux, no Godot version).
+function New-TestEditorConfig([string]$TempDir, [string]$GodotVersion) {
+    if (-not $TempDir -or -not $IsLinux -or $GodotVersion -notmatch '^(\d+)\.(\d+)') { return $null }
+    $dir = Join-Path $TempDir 'config/godot'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    Set-Content -LiteralPath (Join-Path $dir "editor_settings-$($Matches[1]).$($Matches[2]).tres") -Encoding utf8 -Value @'
+[gd_resource type="EditorSettings" format=3]
+
+[resource]
+interface/editor/timers/low_processor_mode_sleep_usec = 100
+'@
+    return (Join-Path $TempDir 'config')
+}
+
+function Invoke-DotnetTest([string]$Target, [string]$ResultsDir, [string]$Filter, [bool]$Coverage, [string]$Prefix, [int]$FixedFps = 0, [string]$GodotVersion) {
     $temp = New-DotnetTempDir
     try {
-        $arguments = @('test', $Target, '--settings', (New-RunSettings $ResultsDir $temp $FixedFps), '--results-directory', $ResultsDir,
+        $settings = New-RunSettings $ResultsDir $temp $FixedFps (New-TestEditorConfig $temp $GodotVersion)
+        $arguments = @('test', $Target, '--settings', $settings, '--results-directory', $ResultsDir,
             '--logger', "trx;LogFilePrefix=$Prefix")
         if ($Filter) { $arguments += '--filter', $Filter }
         if ($Coverage) { $arguments += '--collect', 'XPlat Code Coverage' }
@@ -258,7 +283,7 @@ function Invoke-TestRunner {
     switch ($Runner) {
         'dotnet' {
             if (-not $Info.Solution) { Stop-GodotCi "dotnet runner: no .sln/.csproj found (pass -Solution)" }
-            $code = Invoke-DotnetTest $Info.Solution $ResultsDir $Filter $Coverage 'dotnet' $FixedFps
+            $code = Invoke-DotnetTest $Info.Solution $ResultsDir $Filter $Coverage 'dotnet' $FixedFps $Info.GodotVersion
         }
         'gdunit4' {
             $csproj = if ($Info.Solution -like '*.csproj') { $Info.Solution } else {
@@ -267,7 +292,7 @@ function Invoke-TestRunner {
             if ((Get-Content -LiteralPath $csproj -Raw) -notmatch 'gdUnit4\.test\.adapter') {
                 Stop-GodotCi "gdunit4 runner: $csproj does not reference gdUnit4.test.adapter"
             }
-            $code = Invoke-DotnetTest $csproj $ResultsDir $Filter $Coverage 'gdunit4' $FixedFps
+            $code = Invoke-DotnetTest $csproj $ResultsDir $Filter $Coverage 'gdunit4' $FixedFps $Info.GodotVersion
         }
         'godottest' {
             $log = Join-Path $ResultsDir 'godottest.log'

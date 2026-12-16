@@ -75,15 +75,16 @@ if ($widest.Count -and -not $TaskOnly) {
     Write-Host "ok     the runner accepts the programme (a dry run of its $($widest[0]) tier)"
 }
 
-# Grades a fresh workspace of the task after laying $Overlay over it; returns the reasons it fails.
-function Test-Variant($TaskSpec, [string]$Overlay) {
+# Grades a fresh workspace of the task after laying $Overlay over it; returns the reasons it fails (-FirstReason: the first
+# only, where a copy must merely fail).
+function Test-Variant($TaskSpec, [string]$Overlay, [switch]$FirstReason) {
     $game = New-GameWorkspace $spec $TaskSpec $root
     try {
         # A background gc in the game once broke the copies made of it (run 44): the workspace must start none.
         $gc = @(& git -C $game.Dir config --get gc.auto) + @(& git -C $game.Dir config --get maintenance.auto)
         if (($gc -join ',') -ne '0,false') { throw "The game workspace lets git start a background gc or maintenance (gc.auto, maintenance.auto: $($gc -join ', '))" }
         if ($Overlay) { Copy-FolderOver $Overlay $game.Dir @('answer.md') }
-        return @(Test-GameResult $TaskSpec $game)
+        return @(Test-GameResult $TaskSpec $game -FirstReason:$FirstReason)
     } finally { Remove-GameWorkspace $game.Dir }
 }
 
@@ -95,7 +96,7 @@ function Get-PartProblems($t, [string]$Part) {
     $problems = [System.Collections.Generic.List[string]]::new()
     $answerOnly = $t.expected.Contains('mustInclude') -or $t.expected.Contains('mustAdd')
     if ($Part -eq 'untouched') {
-        $untouched = @(Test-Variant $t '')
+        $untouched = @(Test-Variant $t '' -FirstReason)
         if (-not $answerOnly -and $untouched.Count -eq 0) { $problems.Add('the untouched game passes: the task does not catch its defect') }
     } elseif ($Part -eq 'reference') {
         if (-not $t.game.Contains('reference')) { $problems.Add('no reference solution') }
@@ -111,7 +112,7 @@ function Get-PartProblems($t, [string]$Part) {
             }
         }
     } else {
-        $decoy = @(Test-Variant $t $t.game.decoy)
+        $decoy = @(Test-Variant $t $t.game.decoy -FirstReason)
         if ($decoy.Count -eq 0) { $problems.Add('the decoy passes: the grading accepts a wrong fix') }
     }
     return $problems.ToArray()
