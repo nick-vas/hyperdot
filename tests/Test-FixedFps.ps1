@@ -1,5 +1,6 @@
 #!/usr/bin/env pwsh
-# Self-test of test -FixedFps beyond smoke: the run settings gdUnit4Net reads give its Godot --fixed-fps only when asked,
+# Self-test of test -FixedFps beyond smoke: the run settings gdUnit4Net reads give its Godot --fixed-fps only when asked (and,
+# on Linux, an editor config of its own for gdUnit4Net's compile step),
 # the game's physics tick rate is read from project.godot (60 when unset), a rate that differs from it (or runs more ticks a frame than the game allows) is a warning, and
 # -FixedFps is refused on other commands and below 0. No Godot is needed. The speed-up itself was measured on the C#
 # example (docs/research.md): gdUnit4 from 36 s to 13 s with the same 33 tests passing and planted bugs still caught.
@@ -20,6 +21,20 @@ try {
     Assert-True ($plain.RunSettings.GdUnit4.Parameters -eq '--headless') "without -FixedFps gdUnit4's Godot runs in real time: '$($plain.RunSettings.GdUnit4.Parameters)'"
     $fixed = [xml](Get-Content -LiteralPath (New-RunSettings $work '' 60) -Raw)
     Assert-True ($fixed.RunSettings.GdUnit4.Parameters -eq '--headless --fixed-fps 60') "with -FixedFps 60 it gets --fixed-fps 60: '$($fixed.RunSettings.GdUnit4.Parameters)'"
+
+    # --- The editor config of gdUnit4's compile step (New-TestEditorConfig) ---
+    Assert-True ($null -eq $plain.RunSettings.RunConfiguration.EnvironmentVariables.SelectSingleNode('XDG_CONFIG_HOME')) 'without a config folder the test host keeps the inherited XDG_CONFIG_HOME'
+    $config = New-TestEditorConfig $work '4.7.2'
+    if ($IsLinux) {
+        $file = Join-Path $config 'godot/editor_settings-4.7.tres'
+        Assert-True ((Test-Path -LiteralPath $file) -and (Get-Content -LiteralPath $file -Raw) -match 'low_processor_mode_sleep_usec = 100\b') "on Linux Godot 4.7.2 gets editor_settings-4.7.tres with a 0.1 ms idle sleep: $file"
+        $withConfig = [xml](Get-Content -LiteralPath (New-RunSettings $work '' 0 $config) -Raw)
+        Assert-True ($withConfig.RunSettings.RunConfiguration.EnvironmentVariables.XDG_CONFIG_HOME -eq $config) "the run settings make it the test host's XDG_CONFIG_HOME: $($withConfig.RunSettings.RunConfiguration.EnvironmentVariables.XDG_CONFIG_HOME)"
+    } else {
+        Assert-True ($null -eq $config) 'off Linux, where Godot does not read XDG_CONFIG_HOME, no config folder is made'
+    }
+    Assert-True ($null -eq (New-TestEditorConfig $work '')) 'without a Godot version no config folder is made'
+    Assert-True ($null -eq (New-TestEditorConfig '' '4.8')) 'without a temp folder (Windows) no config folder is made'
 
     # --- The tick rate ---
     $game = Join-Path $work 'game'
