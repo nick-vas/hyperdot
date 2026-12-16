@@ -1,8 +1,8 @@
 # Shadows, ambient occlusion and reflections
 
 The lighting skill's side file (SKILL.md section 5). The measured rows come from `tests/Test-Shadows.ps1`: a 1 m box on
-a plane at 640x360, under Forward+ and Mobile (Vulkan) and Compatibility (OpenGL), on Mesa's software renderer. Frame
-times there are CPU numbers that only rank one choice against another; profile on the target with `bench`.
+a plane at 640x360, under Forward+ and Mobile (Vulkan) and Compatibility (OpenGL), on Mesa's software renderer
+(versions 25.2 and 26.2 gave the same bias figures). Frame times there are CPU numbers that only rank one choice against another; profile on the target with `bench`.
 
 ## 1. Bias: acne and peter-panning
 
@@ -12,7 +12,7 @@ one for the other. Godot's defaults: `shadow_bias` 0.1 and `shadow_normal_bias` 
 
 | Bias (`shadow_bias` / `shadow_normal_bias`) | Forward+ and Mobile | Compatibility |
 |---|---|---|
-| 0 / 0 | acne on 15% of the open ground with the sun 10 degrees up, 84% at 45 degrees | acne on 8% and 28% |
+| 0 / 0 | acne on 15% of the open ground with the sun 10 degrees up, 84% at 45 degrees | acne on 27% and 42% |
 | 0.1 / 2.0 (default) | no acne, whole shadow | no acne, whole shadow |
 | 2.0 / 2.0 | the shadow leaves the box's foot; at 45 degrees it is gone | no visible change from the default |
 | 0.1 / 15 | no acne, shadow 30% thinner | no acne, shadow 30% thinner |
@@ -68,8 +68,8 @@ Pick from the top down; each step costs more or reaches fewer renderers.
 
 1. **The sky** reflects on everything with `reflected_light_source` Background or Sky.
 2. **ReflectionProbe**, every renderer. `update_mode` Once (default) renders its six views when it appears; Always renders
-   them every frame. Measured: one probe updated Once cost 1.1x the frame with no probe, Always 3.1x under Forward+, 3.0x
-   under Mobile and 2.2x under Compatibility. Godot's reference says to keep at most one Always probe in a scene, and `doctor` warns
+   them every frame. Measured: one probe updated Once cost 1.1x the frame with no probe, Always about 3x under Forward+
+   and Mobile and 2x under Compatibility (Mesa 25.2 and 26.2 agreed within 0.3x). Godot's reference says to keep at most one Always probe in a scene, and `doctor` warns
    past that. Indoors, turn on `box_projection` (reflections line up with the room's walls) and `interior` (no sky
    inside). The project's `reflection_atlas/reflection_size` (256, 128 on Mobile) sets each probe's sharpness.
 3. **SSR** (`Environment.ssr_enabled`): Forward+ only (measured). It reflects only what is on screen: things behind the
