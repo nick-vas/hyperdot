@@ -60,9 +60,15 @@ All three tables keep working without the new columns: a table without a Group c
 | default | Shader:grade.vignette | 0.5 to 0.7 | |
 
 - Setting: `<Godot class>.<property>`, or `Shader:<shader file name>.<uniform>` for a full-screen shader. Besides
-  Environment, camera attributes, lights and CanvasModulate, a row can name `LightmapGI` or `VoxelGI` (the GI nodes),
+  Environment, camera attributes, lights and CanvasModulate, a row can name `LightmapGI`, `VoxelGI` or `ReflectionProbe`,
   `PhysicalSkyMaterial`, `PanoramaSkyMaterial`, `ProceduralSkyMaterial` or `SkyMaterial` (any of them: the sky's
-  material), and `Project.use_physical_light_units` (#407). A DirectionalLight3D also has `elevation` and `azimuth`:
+  material), and `Project.<name>` for the project's rendering settings (#407, #408): `use_physical_light_units`,
+  `contact_shadow`, `contact_shadow_length`, `directional_shadow_size`, `directional_soft_shadow_quality`,
+  `positional_shadow_atlas_size`, `positional_soft_shadow_quality`, `specular_occlusion`, `roughness_limiter`,
+  `roughness_limiter_amount`, `roughness_limiter_limit`, `reflection_atlas_size` and `reflection_atlas_count` (the
+  value under `[rendering]`, not a `.mobile` override). Unwritten values are Godot's defaults, a class's own over its
+  family's: a SpotLight3D's `shadow_bias` is 0.03 where a DirectionalLight3D's is 0.1. Enums go by the name `shot`
+  records, the editor's label in lower case with its note: `pssm 4 splits (slow)`, `once (fast)`, `soft low (fast)`. A DirectionalLight3D also has `elevation` and `azimuth`:
   the angle of the direction its light comes from above the horizon, and its bearing (0 toward -Z, 90 toward +X), in
   degrees, so a row holds the key light's direction across the levels of a group. Both are read through the parents'
   transforms (a sun under a turned rig) up to a parent that is not a Node3D or a `top_level` node, as `shot` reads the

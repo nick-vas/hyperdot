@@ -302,9 +302,17 @@ In the skills:
 - Forward+ and Mobile numbers (particles, LODs, batching, post-processing) and GPU profiling (`--gpu-profile`): no GPU here.
   Since #407 Forward+ runs on Mesa's software Vulkan (lavapipe, `mesa-vulkan-drivers`), which shows that each GI method
   draws and how much it brightens a room (`tests/Test-LightingGI.ps1`), but its frame times are CPU numbers, not a GPU's.
-  The Mobile renderer was not tried. SDFGI's bounce depends on the driver: Mesa 25.2's lavapipe (here) brightens the test
+  Since #408 Mobile runs there too (`tests/Test-Shadows.ps1`). SDFGI's bounce depends on the driver: Mesa 25.2's lavapipe (here) brightens the test
   room 1.67x, Mesa 26.2's (the CI runner) 1.02x even after 200 frames, so the test prints it instead of judging it until a
   GPU or a newer Mesa settles which is right.
+- Contact shadows (#408): with `rendering/lights_and_shadows/contact_shadow/enabled` on, Forward+ on Mesa 25.2's lavapipe
+  logs that its compute pipeline got the wrong push constants and draws nothing new, so the shadows skill's contact-shadow
+  advice comes from Godot's documentation; `tests/Test-Shadows.ps1` leaves them out until a GPU or a newer Mesa draws them.
+- Mobile on Mesa 25.2's lavapipe (#408): a StandardMaterial3D lit by a DirectionalLight3D with shadows on loses that
+  light entirely (the ground drops to its ambient brightness), while Godot's default material does not; Forward+ and
+  Compatibility draw both. Mesa 26.2 (the CI runner) draws it: `tests/Test-Shadows.ps1`'s lit box reflects at 0.48
+  linear red under Mobile there, as under Forward+, and 0.036 on 25.2. So it is Mesa's, fixed by 26.2; the test still
+  measures the bias on the default material so it passes on both.
 - Baking a LightmapGI (#407): Godot bakes only in the editor on a GPU (scripts cannot call a bake), so the lighting skill's
   LightmapGI advice and cost come from Godot's documentation, not from a run here.
 - `audio -Mix` on Windows (tested on Linux under Xvfb).

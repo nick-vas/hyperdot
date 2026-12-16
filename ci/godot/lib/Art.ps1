@@ -32,7 +32,7 @@ $script:ArtRules = [ordered]@{
     'albedo'   = 'A StandardMaterial3D or ORMMaterial3D whose albedo (colour, or texture times colour) is darker or brighter than any real opaque surface: under 30 or over 240 sRGB luminance for a non-metal, under 160 for a metal (materials)'
     'lineup'   = 'A character or prop scene (art.json classes with "lineup": true) not instanced in the lineup scene, so it was never judged beside the others (look)'
 }
-$script:ArtGradingSections = '^(Environment|CameraAttributes(Practical|Physical)?|ShaderMaterial|WorldEnvironment|Camera3D|CanvasModulate|(Directional|Omni|Spot|Area)Light3D|(Directional|Point)Light2D|LightmapGI|VoxelGI|Sky|(Physical|Panorama|Procedural)SkyMaterial)$'
+$script:ArtGradingSections = '^(Environment|CameraAttributes(Practical|Physical)?|ShaderMaterial|WorldEnvironment|Camera3D|CanvasModulate|(Directional|Omni|Spot|Area)Light3D|(Directional|Point)Light2D|LightmapGI|VoxelGI|ReflectionProbe|Sky|(Physical|Panorama|Procedural)SkyMaterial)$'
 $script:ArtScanExclude = '^(tests?|addons)/|/(tests?)/'
 # BaseMaterial3D's texture slots (Godot 4.8) and the flag that must be on for each to be drawn ($null: always drawn).
 $script:ArtMaterialSlots = [ordered]@{
@@ -1010,12 +1010,26 @@ function Get-ArtSourceFindings([string]$ProjectDir, $Config, $Files, [string]$St
 }
 
 # Godot's own defaults for the grading values a scene leaves out (Godot writes only what differs), and the names of the
-# enums the Grading table writes by name (as shot.gd reports them: the property hint, lower case).
+# enums the Grading table writes by name (as shot.gd reports them: the property hint, lower case, with its note: 'pssm 4 splits (slow)').
 $script:ArtGradingDefaults = @{
     Environment = @{ tonemap_mode = 'linear'; tonemap_exposure = 1.0; tonemap_white = 1.0; glow_enabled = $false; fog_enabled = $false; volumetric_fog_enabled = $false
         adjustment_enabled = $false; adjustment_brightness = 1.0; adjustment_contrast = 1.0; adjustment_saturation = 1.0; ssao_enabled = $false; ssil_enabled = $false
-        sdfgi_enabled = $false; ssr_enabled = $false; background_mode = 'clear color' }
-    Light3D = @{ light_color = '#FFFFFF'; light_energy = 1.0; shadow_enabled = $false }
+        sdfgi_enabled = $false; ssr_enabled = $false; background_mode = 'clear color'
+        # Shadows, AO and reflections (#408).
+        ssao_radius = 1.0; ssao_intensity = 2.0; ssao_power = 1.5; ssao_detail = 0.5; ssao_horizon = 0.06; ssao_sharpness = 0.98; ssao_light_affect = 0.0
+        ssao_ao_channel_affect = 0.0; ssil_radius = 5.0; ssil_intensity = 1.0; ssr_max_steps = 64.0; ssr_fade_in = 0.15; ssr_fade_out = 2.0; ssr_depth_tolerance = 0.5 }
+    Light3D = @{ light_color = '#FFFFFF'; light_energy = 1.0; shadow_enabled = $false; shadow_bias = 0.1; shadow_normal_bias = 2.0; shadow_blur = 1.0
+        shadow_opacity = 1.0; shadow_contact_shadows_allow = $true; shadow_contact_shadows_blur = 1.0 }
+    # A class's own defaults over its family's (#408): Godot gives spot and omni lights a smaller bias than the sun.
+    DirectionalLight3D = @{ directional_shadow_mode = 'pssm 4 splits (slow)'; directional_shadow_max_distance = 100.0; directional_shadow_blend_splits = $false
+        directional_shadow_fade_start = 0.8; directional_shadow_pancake_size = 20.0; directional_shadow_split_1 = 0.1; directional_shadow_split_2 = 0.2
+        directional_shadow_split_3 = 0.5 }
+    OmniLight3D = @{ shadow_normal_bias = 1.0; omni_shadow_mode = 'cube' }
+    AreaLight3D = @{ shadow_normal_bias = 1.0 }
+    SpotLight3D = @{ shadow_bias = 0.03; shadow_normal_bias = 1.0 }
+    ReflectionProbe = @{ update_mode = 'once (fast)'; intensity = 1.0; interior = $false; box_projection = $false; enable_shadows = $false
+        ambient_mode = 'environment'; ambient_color = '#000000'; ambient_color_energy = 1.0; max_distance = 0.0; blend_distance = 1.0
+        mesh_lod_threshold = 1.0; cull_mask = 1048575.0; reflection_mask = 1048575.0 }
     Light2D = @{ color = '#FFFFFF'; energy = 1.0; shadow_enabled = $false }
     CanvasModulate = @{ color = '#FFFFFF' }
     CameraAttributes = @{ exposure_multiplier = 1.0; auto_exposure_enabled = $false }
@@ -1026,7 +1040,7 @@ $script:ArtGradingDefaults = @{
 $script:ArtGradingEnums = @{
     'Environment.tonemap_mode' = @('linear', 'reinhard', 'filmic', 'aces', 'agx')
     'Environment.background_mode' = @('clear color', 'custom color', 'sky', 'canvas', 'keep', 'camera feed')
-    'Environment.glow_blend_mode' = @('additive', 'screen', 'softlight', 'replace', 'mix')
+    'Environment.glow_blend_mode' = @('additive', 'screen', 'soft light', 'replace', 'mix')
     'Environment.fog_mode' = @('exponential', 'depth')
     'Environment.ambient_light_source' = @('background', 'disabled', 'color', 'sky')
     'Environment.reflected_light_source' = @('background', 'disabled', 'sky')
@@ -1038,10 +1052,34 @@ $script:ArtGradingEnums = @{
     'LightmapGI.shadowmask_mode' = @('none', 'replace', 'overlay')
     'LightmapGI.generate_probes_subdiv' = @('disabled', '4', '8', '16', '32')
     'VoxelGI.subdiv' = @('64', '128', '256', '512')
-    'DirectionalLight3D.directional_shadow_mode' = @('orthogonal', 'pssm 2 splits', 'pssm 4 splits')
+    'DirectionalLight3D.directional_shadow_mode' = @('orthogonal (fast)', 'pssm 2 splits (average)', 'pssm 4 splits (slow)')
     'OmniLight3D.omni_shadow_mode' = @('dual paraboloid', 'cube')
     'Light2D.blend_mode' = @('add', 'subtract', 'mix')
-    'Light2D.shadow_filter' = @('none', 'pcf5', 'pcf13')
+    'Light2D.shadow_filter' = @('none (fast)', 'pcf5 (average)', 'pcf13 (slow)')
+    'ReflectionProbe.update_mode' = @('once (fast)', 'always (slow)')
+    'ReflectionProbe.ambient_mode' = @('disabled', 'environment', 'constant color')
+    'Project.contact_shadow_length' = @('short (fast)', 'medium (average)', 'long (slow)')
+    'Project.directional_soft_shadow_quality' = @('hard (fastest)', 'soft very low (faster)', 'soft low (fast)', 'soft medium (average)', 'soft high (slow)', 'soft ultra (slowest)')
+    'Project.positional_soft_shadow_quality' = @('hard (fastest)', 'soft very low (faster)', 'soft low (fast)', 'soft medium (average)', 'soft high (slow)', 'soft ultra (slowest)')
+}
+
+# The project settings a look records under "project" (#407, #408), by the name a Grading row gives (Project.<name>): the
+# key under [rendering] in project.godot and Godot's default. shot.gd's PROJECT_SETTINGS is the same list. A feature override
+# (size.mobile) is not read: shot records what the desktop draws with.
+$script:ArtProjectSettings = [ordered]@{
+    use_physical_light_units = @{ Path = 'lights_and_shadows/use_physical_light_units'; Default = $false }
+    contact_shadow = @{ Path = 'lights_and_shadows/contact_shadow/enabled'; Default = $false }
+    contact_shadow_length = @{ Path = 'lights_and_shadows/contact_shadow/shadow_length'; Default = 'medium (average)' }
+    directional_shadow_size = @{ Path = 'lights_and_shadows/directional_shadow/size'; Default = 4096.0 }
+    directional_soft_shadow_quality = @{ Path = 'lights_and_shadows/directional_shadow/soft_shadow_filter_quality'; Default = 'soft low (fast)' }
+    positional_shadow_atlas_size = @{ Path = 'lights_and_shadows/positional_shadow/atlas_size'; Default = 4096.0 }
+    positional_soft_shadow_quality = @{ Path = 'lights_and_shadows/positional_shadow/soft_shadow_filter_quality'; Default = 'soft low (fast)' }
+    specular_occlusion = @{ Path = 'reflections/specular_occlusion/enabled'; Default = $true }
+    roughness_limiter = @{ Path = 'anti_aliasing/screen_space_roughness_limiter/enabled'; Default = $true }
+    roughness_limiter_amount = @{ Path = 'anti_aliasing/screen_space_roughness_limiter/amount'; Default = 0.25 }
+    roughness_limiter_limit = @{ Path = 'anti_aliasing/screen_space_roughness_limiter/limit'; Default = 0.18 }
+    reflection_atlas_size = @{ Path = 'reflections/reflection_atlas/reflection_size'; Default = 256.0 }
+    reflection_atlas_count = @{ Path = 'reflections/reflection_atlas/reflection_count'; Default = 64.0 }
 }
 
 # One value as written in a .tscn or .tres, as shot.gd writes it in a look: a flag, a number, a colour (#RRGGBB, or
@@ -1070,7 +1108,9 @@ function ConvertFrom-ArtGradingValue([string]$Text, [string[]]$Settings) {
 # beside it where each written value is (res://file:line).
 function Get-ArtGradingValues($Props, [string]$Type, [string]$Family) {
     $values = [ordered]@{}
-    if ($script:ArtGradingDefaults.ContainsKey($Family)) { foreach ($k in $script:ArtGradingDefaults[$Family].Keys) { $values[$k] = $script:ArtGradingDefaults[$Family][$k] } }
+    foreach ($source in @($Family, $Type | Select-Object -Unique)) {
+        if ($script:ArtGradingDefaults.ContainsKey($source)) { foreach ($k in $script:ArtGradingDefaults[$source].Keys) { $values[$k] = $script:ArtGradingDefaults[$source][$k] } }
+    }
     foreach ($k in $Props.Keys) {
         $v = ConvertFrom-ArtGradingValue $Props[$k].Value @("$Type.$k", "$Family.$k")
         if ($null -ne $v) { $values[$k] = $v }
@@ -1170,10 +1210,27 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
     $instanced = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($file in $Files) { foreach ($k in $file.Instances.Keys) { if ($k -ne '.') { [void]$instanced.Add($file.Instances[$k]) } } }
     $projectGodot = Get-Content -LiteralPath (Join-Path $ProjectDir 'project.godot') -Raw
-    $unitsOn = $projectGodot -match '(?m)^lights_and_shadows/use_physical_light_units=true\s*$'
-    $unitsLine = 1
+    # The project's rendering settings a Grading row can hold (Project.<name>), with Godot's defaults under them and the line
+    # that writes each (line 1 for a default).
+    $projectValues = [ordered]@{}
+    $projectLines = @{}
+    $inRendering = $false
     $godotLines = @($projectGodot -split '\r?\n')
-    for ($l = 0; $l -lt $godotLines.Count; $l++) { if ($godotLines[$l] -match '^lights_and_shadows/use_physical_light_units=') { $unitsLine = $l + 1; break } }
+    $written = @{}
+    for ($l = 0; $l -lt $godotLines.Count; $l++) {
+        if ($godotLines[$l] -match '^\[(?<s>[^\]]+)\]') { $inRendering = $Matches.s -eq 'rendering'; continue }
+        if ($inRendering -and $godotLines[$l] -match '^(?<k>[^=]+)=(?<v>.*)$') { $written[$Matches.k] = [pscustomobject]@{ Value = $Matches.v.Trim(); Line = $l + 1 } }
+    }
+    foreach ($name in $script:ArtProjectSettings.Keys) {
+        $setting = $script:ArtProjectSettings[$name]
+        $projectValues[$name] = $setting.Default
+        $projectLines[$name] = 1
+        if ($written.ContainsKey($setting.Path)) {
+            $v = ConvertFrom-ArtGradingValue $written[$setting.Path].Value @("Project.$name")
+            if ($null -ne $v) { $projectValues[$name] = $v; $projectLines[$name] = $written[$setting.Path].Line }
+        }
+    }
+    $unitsOn = [bool]$projectValues['use_physical_light_units']
     $defaultEnvironment = if ($projectGodot -match '(?m)^environment/defaults/default_environment="(?<p>[^"]+)"') { ConvertTo-ArtPath $Matches.p } else { $null }
     # A resource a property names, from the file that writes the property: its section and where it is.
     $resolve = {
@@ -1279,8 +1336,8 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
             }
             [pscustomobject]@{ class = $n.Type; path = $path; values = $values }
         })
-        # GI nodes, the sky's material and the project's light units (#407), as shot.gd records them.
-        $look['gi'] = @(foreach ($key in @($visible | Where-Object { $nodes[$_].Type -in 'LightmapGI', 'VoxelGI' })) {
+        # GI nodes and reflection probes (#407, #408), the sky's material and the project's light units, as shot.gd records them.
+        $look['gi'] = @(foreach ($key in @($visible | Where-Object { $nodes[$_].Type -in 'LightmapGI', 'VoxelGI', 'ReflectionProbe' })) {
             $n = $nodes[$key]
             $path = "$(& $at $n.File $n.Line) $($n.Name)"
             & $remember "$path ($($n.Type))" $n.Props
@@ -1297,9 +1354,9 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
                 }
             }
         }
-        $look['project'] = [pscustomobject]@{ values = [pscustomobject]@{ use_physical_light_units = $unitsOn } }
+        $look['project'] = [pscustomobject]@{ values = [pscustomobject]$projectValues }
         # Reported once, at project.godot, not at every scene.
-        $lines['project.godot|use_physical_light_units'] = "project.godot|$unitsLine"
+        foreach ($name in $projectLines.Keys) { $lines["project.godot|$name"] = "project.godot|$($projectLines[$name])" }
         $look.canvasModulate = @(foreach ($key in @($visible | Where-Object { $nodes[$_].Type -eq 'CanvasModulate' })) {
             $n = $nodes[$key]
             $path = "$(& $at $n.File $n.Line) $($n.Name)"

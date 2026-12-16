@@ -306,9 +306,11 @@ function Test-MaxFpsAtTickRate([string]$ProjectDir, [string]$ProjectGodot) {
 #   light_temperature or light_intensity_lux/_lumens written with physical light units off do nothing (Godot 4.8 neither
 #   applies nor saves them then: measured, and their property usage has no storage flag), so someone wrote them by hand;
 #   physical light units on with no CameraAttributes anywhere: lux-scale suns with no exposure, a white screen;
-#   VoxelGI, SDFGI and SSIL under Mobile or Compatibility, and light projectors and area-light shadows under
-#   Compatibility, which those renderers do not draw: the project's renderer, and the one an Android, iOS or Web export
-#   preset draws with (a Forward+ game draws with Mobile on phones and Compatibility on the web unless told otherwise).
+#   VoxelGI, SDFGI, SSIL, SSR and contact shadows (#408) under Mobile or Compatibility, SSAO under Mobile (INFO), and
+#   light projectors and area-light shadows under Compatibility, which those renderers do not draw: the project's
+#   renderer, and the one an Android, iOS or Web export preset draws with (a Forward+ game draws with Mobile on phones
+#   and Compatibility on the web unless told otherwise);
+#   more than one ReflectionProbe updating every frame in one scene file (#408), which Godot's reference advises against.
 function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
     $problems = [System.Collections.Generic.List[object]]::new()
     $physical = $ProjectGodot -match '(?m)^lights_and_shadows/use_physical_light_units=true\s*$'
@@ -329,16 +331,24 @@ function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
     $unitProps = [System.Collections.Generic.List[string]]::new()
     $forwardOnly = [System.Collections.Generic.List[string]]::new()
     $notInCompatibility = [System.Collections.Generic.List[string]]::new()
+    $notInMobile = [System.Collections.Generic.List[string]]::new()
+    $alwaysProbes = [System.Collections.Generic.List[string]]::new()
     $hasAttributes = $false
+    # Contact shadows (#408) are a project setting, drawn by Forward+ only (Godot's docs).
+    if ($ProjectGodot -match '(?m)^lights_and_shadows/contact_shadow/enabled=true\s*$') { $forwardOnly.Add('project.godot contact shadows') }
     $files = @(Find-ProjectFiles $ProjectDir '*.tscn') + @(Find-ProjectFiles $ProjectDir '*.tres')
     foreach ($file in $files) {
         $path = [System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName) -replace '\\', '/'
         if ($path -match '^(addons|tests?)/') { continue }
         $type = ''; $name = ''; $start = 0; $number = 0; $props = @{}; $resourceType = ''
+        $fileAlways = [System.Collections.Generic.List[string]]::new()
         $close = {
             if ($type -eq 'LightmapGI' -and -not $props.ContainsKey('light_data')) { $unbaked.Add("res://${path}:$start $name") }
             if ($type -eq 'VoxelGI') { $forwardOnly.Add("res://${path}:$start VoxelGI $name") }
-            foreach ($p in 'sdfgi_enabled', 'ssil_enabled') { if ($type -eq 'Environment' -and $props[$p] -eq 'true') { $forwardOnly.Add("res://${path}:$start Environment $p") } }
+            foreach ($p in 'sdfgi_enabled', 'ssil_enabled', 'ssr_enabled') { if ($type -eq 'Environment' -and $props[$p] -eq 'true') { $forwardOnly.Add("res://${path}:$start Environment $p") } }
+            # SSAO: Forward+ and Compatibility draw it, Mobile does not (tests/Test-Shadows.ps1).
+            if ($type -eq 'Environment' -and $props['ssao_enabled'] -eq 'true') { $notInMobile.Add("res://${path}:$start Environment ssao_enabled") }
+            if ($type -eq 'ReflectionProbe' -and $props['update_mode'] -eq '1') { $fileAlways.Add("res://${path}:$start $name") }
             if ($type -match 'Light3D$') {
                 if (-not $physical) { foreach ($p in 'light_temperature', 'light_intensity_lux', 'light_intensity_lumens') { if ($props.ContainsKey($p)) { $unitProps.Add("res://${path}:$start $name $p") } } }
                 if ($props.ContainsKey('light_projector')) { $notInCompatibility.Add("res://${path}:$start $name light_projector") }
@@ -364,6 +374,9 @@ function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
             if ($eq -gt 0) { $props[$line.Substring(0, $eq)] = $line.Substring($eq + 3) }
         }
         & $close
+        # One probe that renders its six faces every frame is the most Godot's ReflectionProbe reference advises in a scene.
+        # Counted per scene file: probes a level gets by instancing or inheriting another scene are not added up.
+        if ($fileAlways.Count -gt 1) { $alwaysProbes.AddRange($fileAlways) }
     }
     $list = { param($Items) (@($Items | Select-Object -First 3) -join '; ') + $(if (@($Items).Count -gt 3) { " and $(@($Items).Count - 3) more" } else { '' }) }
     if ($unbaked.Count) {
@@ -379,12 +392,21 @@ function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
                 Fix = 'Give the WorldEnvironment (camera_attributes) or the Camera3D (attributes) a CameraAttributesPhysical or CameraAttributesPractical (lighting skill)' })
     }
     if ($notForward.Count -and $forwardOnly.Count) {
-        $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = "VoxelGI, SDFGI and SSIL are Forward+ only, but $((@($notForward | ForEach-Object { & $describe $_ })) -join ' and '): $(& $list $forwardOnly)"
-                Fix = 'Use LightmapGI and ReflectionProbes, which every renderer draws, or switch to Forward+ (lighting skill)' })
+        $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = "VoxelGI, SDFGI, SSIL, SSR and contact shadows are Forward+ only, but $((@($notForward | ForEach-Object { & $describe $_ })) -join ' and '): $(& $list $forwardOnly)"
+                Fix = 'Use LightmapGI and ReflectionProbes (or the kit''s planar reflection template for a floor or water), which every renderer draws, or switch to Forward+ (lighting skill)' })
     }
     if ($compatibility.Count -and $notInCompatibility.Count) {
         $problems.Add([pscustomobject]@{ Status = 'INFO'; Message = "Compatibility ($((@($compatibility | ForEach-Object Name)) -join ', ')) does not draw light projectors, area-light shadows or area-light textures: $(& $list $notInCompatibility)"
                 Fix = 'Expect them only on Forward+ and Mobile, or fake the pattern with a Decal or an emissive mesh (lighting skill)' })
+    }
+    $mobile = @($targets | Where-Object Renderer -eq 'mobile')
+    if ($mobile.Count -and $notInMobile.Count) {
+        $problems.Add([pscustomobject]@{ Status = 'INFO'; Message = "Mobile ($((@($mobile | ForEach-Object Name)) -join ', ')) does not draw SSAO: $(& $list $notInMobile)"
+                Fix = 'Bake ambient occlusion into a lightmap or the textures for Mobile, or accept the flatter corners there (lighting skill, shadows.md)' })
+    }
+    if ($alwaysProbes.Count) {
+        $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = "More than one ReflectionProbe in a scene file updates every frame (update_mode Always), each rendering six views a frame: $(& $list $alwaysProbes)"
+                Fix = 'Keep Always for the one probe near fast-moving reflective things and set the others to Once (lighting skill, shadows.md)' })
     }
     return @($problems)
 }
