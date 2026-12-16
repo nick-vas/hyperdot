@@ -314,9 +314,9 @@ function Read-ArtResourceFile([string]$FullName, [string]$Path) {
         $property = $line.Substring(0, $eq)
         $value = $line.Substring($eq + 3)
         # The sections the grading check reads (Environment, camera attributes, shader materials, lights, CanvasModulate,
-        # and the nodes that hold them), with their properties as written.
+        # and the nodes that hold them), with their properties as written; every node's transform too, for a sun under a rig.
         if ($section -and ($null -eq $section.NodePath -or -not $section.Type -or $section.Type -match $script:ArtGradingSections -or
-                $property -in 'visible', 'material', 'anchors_preset', 'anchor_right', 'anchor_bottom', 'anchor_left', 'anchor_top')) {
+                $property -in 'visible', 'transform', 'material', 'anchors_preset', 'anchor_right', 'anchor_bottom', 'anchor_left', 'anchor_top')) {
             $section.Props[$property] = [pscustomobject]@{ Value = $value; Line = $number; File = $Path }
         }
         # What a sub_resource loads (an AtlasTexture's atlas, a SpriteFrames' frames, a TileSet's sources), for the textures
@@ -1080,21 +1080,33 @@ function Get-ArtGradingValues($Props, [string]$Type, [string]$Family) {
 
 # A DirectionalLight3D's elevation above the horizon and azimuth (0 toward -Z, 90 toward +X), in degrees, of the direction its
 # light comes from (its basis Z), from the Transform3D a scene writes (row by row: the Z column is the 3rd, 6th and 9th
-# number). $null without a transform; an unrotated light points straight down -Z, elevation 0.
-function Get-ArtSunAngles([string]$Transform) {
+# number). With no transform anywhere the light points down -Z: elevation 0, azimuth 180.
+# $Transforms: the light's own transform first, then each parent's, nearest first ('' for none: no turn).
+function Get-ArtSunAngles([string[]]$Transforms) {
     $inv = [cultureinfo]::InvariantCulture
-    $z = if (-not $Transform) { @(0.0, 0.0, 1.0) } else {
-        $m = [regex]::Match($Transform, '^Transform3D\((?<n>[^)]*)\)$')
-        if (-not $m.Success) { return $null }
-        $n = @($m.Groups['n'].Value -split ',' | ForEach-Object { [double]::Parse($_.Trim(), $inv) })
-        if ($n.Count -ne 12) { return $null }
-        @($n[2], $n[5], $n[8])
+    $z = $null
+    foreach ($transform in @($Transforms)) {
+        $basis = if (-not $transform) { @(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0) } else {
+            $m = [regex]::Match($transform, '^Transform3D\((?<n>[^)]*)\)$')
+            if (-not $m.Success) { return $null }
+            $n = @($m.Groups['n'].Value -split ',' | ForEach-Object { [double]::Parse($_.Trim(), $inv) })
+            if ($n.Count -ne 12) { return $null }
+            # Godot writes the basis row by row.
+            @($n[0..8])
+        }
+        # The light's Z column, then turned by each parent's basis.
+        $z = if ($null -eq $z) { @($basis[2], $basis[5], $basis[8]) } else {
+            @(($basis[0] * $z[0] + $basis[1] * $z[1] + $basis[2] * $z[2]), ($basis[3] * $z[0] + $basis[4] * $z[1] + $basis[5] * $z[2]), ($basis[6] * $z[0] + $basis[7] * $z[1] + $basis[8] * $z[2]))
+        }
     }
+    if ($null -eq $z) { $z = @(0.0, 0.0, 1.0) }
     $length = [math]::Sqrt($z[0] * $z[0] + $z[1] * $z[1] + $z[2] * $z[2])
     if ($length -lt 1e-9) { return $null }
     $elevation = [math]::Asin([math]::Clamp($z[1] / $length, -1.0, 1.0)) * 180 / [math]::PI
     $azimuth = [math]::Atan2($z[0], -$z[2]) * 180 / [math]::PI
     if ($azimuth -lt 0) { $azimuth += 360 }
+    # Straight up or down the azimuth is noise: 0, as shot.gd gives it.
+    if ([math]::Abs($elevation) -ge 89.99) { $azimuth = 0.0 }
     return [pscustomobject]@{ elevation = [math]::Round($elevation, 2); azimuth = [math]::Round($azimuth, 2) }
 }
 
@@ -1156,6 +1168,9 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
     $instanced = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($file in $Files) { foreach ($k in $file.Instances.Keys) { if ($k -ne '.') { [void]$instanced.Add($file.Instances[$k]) } } }
     $projectGodot = Get-Content -LiteralPath (Join-Path $ProjectDir 'project.godot') -Raw
+    $unitsLine = 1
+    $godotLines = @($projectGodot -split '\r?\n')
+    for ($l = 0; $l -lt $godotLines.Count; $l++) { if ($godotLines[$l] -match '^lights_and_shadows/use_physical_light_units=') { $unitsLine = $l + 1; break } }
     $defaultEnvironment = if ($projectGodot -match '(?m)^environment/defaults/default_environment="(?<p>[^"]+)"') { ConvertTo-ArtPath $Matches.p } else { $null }
     # A resource a property names, from the file that writes the property: its section and where it is.
     $resolve = {
@@ -1226,14 +1241,25 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
             $path = "$(& $at $n.File $n.Line) $($n.Name)"
             & $remember "$path ($($n.Type))" $n.Props
             $values = Get-ArtGradingValues $n.Props $n.Type $(if ($n.Type -like '*3D') { 'Light3D' } else { 'Light2D' })
-            # The sun's elevation and azimuth (#407), as shot.gd records them, from the light's own transform (a sun under a
-            # rotated parent is read without the parent's rotation).
+            # The sun's elevation and azimuth (#407), as shot.gd records them from its global transform: the light's own
+            # transform turned by each parent's, up to the scene's root (instanced scenes' overrides included).
             if ($n.Type -eq 'DirectionalLight3D') {
-                $angles = Get-ArtSunAngles $(if ($n.Props.Contains('transform')) { $n.Props['transform'].Value } else { '' })
+                $chain = [System.Collections.Generic.List[string]]::new()
+                $setAt = $null
+                $parts = @(if ($key -ne '.') { $key -split '/' })
+                for ($p = $parts.Count; $p -ge 0; $p--) {
+                    $ancestor = if ($p -eq 0) { '.' } else { $parts[0..($p - 1)] -join '/' }
+                    if (-not $nodes.Contains($ancestor)) { continue }
+                    $props = $nodes[$ancestor].Props
+                    $chain.Add($(if ($props.Contains('transform')) { $props['transform'].Value } else { '' }))
+                    if (-not $setAt -and $props.Contains('transform')) { $setAt = $props['transform'] }
+                    if ($ancestor -eq '.') { break }
+                }
+                $angles = Get-ArtSunAngles @($chain)
                 if ($angles) {
                     $values | Add-Member -NotePropertyName elevation -NotePropertyValue $angles.elevation; $values | Add-Member -NotePropertyName azimuth -NotePropertyValue $angles.azimuth
-                    # Reported at the transform that sets them.
-                    if ($n.Props.Contains('transform')) { foreach ($k in 'elevation', 'azimuth') { $lines["$path ($($n.Type))|$k"] = "$($n.Props['transform'].File)|$($n.Props['transform'].Line)" } }
+                    # Reported at the nearest transform that turns it.
+                    if ($setAt) { foreach ($k in 'elevation', 'azimuth') { $lines["$path ($($n.Type))|$k"] = "$($setAt.File)|$($setAt.Line)" } }
                 }
             }
             [pscustomobject]@{ class = $n.Type; path = $path; values = $values }
@@ -1257,6 +1283,8 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
             }
         }
         $look['project'] = [pscustomobject]@{ values = [pscustomobject]@{ use_physical_light_units = ($projectGodot -match '(?m)^lights_and_shadows/use_physical_light_units=true\s*$') } }
+        # Reported once, at project.godot, not at every scene.
+        $lines['project.godot|use_physical_light_units'] = "project.godot|$unitsLine"
         $look.canvasModulate = @(foreach ($key in @($visible | Where-Object { $nodes[$_].Type -eq 'CanvasModulate' })) {
             $n = $nodes[$key]
             $path = "$(& $at $n.File $n.Line) $($n.Name)"

@@ -346,7 +346,8 @@ func _save_look(file: String) -> void:
 			gi.append({"class": node.get_class(), "path": str(root.get_path_to(node)), "values": _look_values(node)})
 	look["gi"] = gi
 	var sky_material: Material = null
-	if environment != null and environment.sky != null:
+	# The sky material classes art reads from scene files; a ShaderMaterial sky has no Grading row.
+	if environment != null and environment.sky != null and environment.sky.sky_material != null and environment.sky.sky_material.get_class().ends_with("SkyMaterial"):
 		sky_material = environment.sky.sky_material
 	look["sky"] = {"class": sky_material.get_class(), "values": _look_values(sky_material)} if sky_material != null else null
 	look["project"] = {"values": {"use_physical_light_units": bool(ProjectSettings.get_setting("rendering/lights_and_shadows/use_physical_light_units", false))}}
@@ -392,8 +393,12 @@ func _save_look(file: String) -> void:
 
 func _sun_angles(towards: Vector3) -> Dictionary:
 	var from := -towards.normalized()
+	var elevation := rad_to_deg(asin(clampf(from.y, -1.0, 1.0)))
 	var azimuth := fposmod(rad_to_deg(atan2(from.x, -from.z)), 360.0)
-	return {"elevation": snappedf(rad_to_deg(asin(clampf(from.y, -1.0, 1.0))), 0.01), "azimuth": snappedf(azimuth, 0.01)}
+	# Straight up or down the azimuth is noise: 0, as art gives it.
+	if absf(elevation) >= 89.99:
+		azimuth = 0.0
+	return {"elevation": snappedf(elevation, 0.01), "azimuth": snappedf(azimuth, 0.01)}
 
 
 # The stored properties of an object that a Grading row can name: numbers, flags, enums (by name, lower case), colours

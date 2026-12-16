@@ -2,7 +2,7 @@
 # The lighting skill's global-illumination choices drawn, not only described (#407): a closed room lit by the sun through
 # one window, where the far wall gets only bounced light, under Forward+ (Vulkan) with no GI, a ReflectionProbe, VoxelGI
 # baked at run time, SSIL and SDFGI, then under Compatibility with the same nodes. It fails on an engine error, a picture
-# that is black or blown out, VoxelGI or SDFGI not brightening the room under Forward+, or either changing the picture under
+# that is black or blown out, VoxelGI or SDFGI not raising the view's mean brightness under Forward+, or either changing it under
 # Compatibility (which draws neither: doctor's renderer warning). It prints each one's frame time against no GI; on Mesa's
 # software renderer those are CPU numbers, not a GPU's, so only the brightness is checked (the skill quotes Godot's order).
 # LightmapGI is not here: baking needs the editor (docs/roadmap.md).
@@ -159,7 +159,7 @@ func _run() -> void:
         }
         if ($renderer[0] -eq 'forward_plus') {
             foreach ($gi in 'VoxelGI', 'SDFGI') {
-                Assert-True ([double]$byName[$gi].luma -gt 1.3 * $none) "Forward+: $gi bounces the sun onto the far wall ($([math]::Round([double]$byName[$gi].luma / $none, 2))x no GI's brightness)"
+                Assert-True ([double]$byName[$gi].luma -gt 1.3 * $none) "Forward+: $gi bounces the sun into the room: the view is ($([math]::Round([double]$byName[$gi].luma / $none, 2))x as bright as with no GI)"
             }
             Assert-True ([double]$byName['SSIL'].luma -ge 0.98 * $none -and [double]$byName['ReflectionProbe'].luma -ge 0.98 * $none) 'Forward+: SSIL and an interior ReflectionProbe do not darken the room'
         } else {

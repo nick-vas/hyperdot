@@ -22,14 +22,14 @@ lights, the GI node, the sky and the light units into Grading (`${CLAUDE_PLUGIN_
 | SDFGI | Forward+ | everything, large open worlds | nothing baked; cascades follow the camera | open worlds with a moving sun |
 
 Godot's documented cost, cheapest first: ReflectionProbe, LightmapGI, VoxelGI, SSIL, SDFGI. The kit's
-`tests/Test-LightingGI.ps1` draws each in a closed room lit through one window. VoxelGI and SDFGI brighten its far wall
-(5.2x and 1.7x the brightness without GI), and SSIL and the probe change little there. Under Compatibility, VoxelGI, SSIL
-and SDFGI change nothing: Godot ignores them. Its frame times come from Mesa's software Vulkan, so they are CPU numbers;
+`tests/Test-LightingGI.ps1` draws each in a closed room lit through one window. VoxelGI and SDFGI raise the view's mean
+brightness 5.2x and 1.7x over no GI, and SSIL and the probe change it little. Under Compatibility, VoxelGI, SSIL and
+SDFGI change nothing: Godot ignores them. Its frame times come from Mesa's software Vulkan, so they are CPU numbers;
 measure a GPU with `bench`.
 
 - **Mobile and the web:** LightmapGI plus ReflectionProbes. Nothing else bounces there.
 - **Baking needs a GPU in the editor.** Godot's web editor and a headless CI cannot bake. Bake on a desktop, commit the
-  `.lmbake`, and `doctor` notes a LightmapGI with no `light_data`.
+  `.lmbake` and the `.exr` lightmaps beside it, and `doctor` notes a LightmapGI with no `light_data`.
 - **Dynamic objects under LightmapGI** take indirect light from its probes (`generate_probes_subdiv`), never direct light
   from baked lights. Keep a moving character's key light `light_bake_mode` Dynamic (the default), or it goes dark.
 - **Colour bleeding and bounces:** LightmapGI `bounces` (3), VoxelGI's `use_two_bounces`, SDFGI's `sdfgi_bounce_feedback`
@@ -82,8 +82,8 @@ Off by default, `rendering/lights_and_shadows/use_physical_light_units`. With it
 
 - **Area lights** (`AreaLight3D`, Godot 4.7): a rectangle of `area_size` (1 x 1 m), `area_range` 5 m, `area_attenuation`
   1.0, with `area_normalize_energy` on so resizing keeps the total light. `area_texture` paints the light (a window, a
-  TV). Under Compatibility it casts no shadow and takes no texture (doctor notes it). Under Forward+, one area light in
-  view costs every object, so use them for hero lights, not ambience.
+  TV). Under Compatibility it casts no shadow and takes no texture (doctor notes it). Godot's documentation says that
+  under Forward+ one area light in view adds a cost to every object, so use them for hero lights, not ambience.
 - **Projectors (gobos, cookies):** `light_projector` on Omni and Spot lights, a texture that shapes the light (blinds,
   leaves, a stained window). Compatibility ignores it: fake it there with a Decal or a mesh. Godot has no IES profiles;
   a greyscale projector or the light's `*_attenuation` curve stands in.
@@ -119,7 +119,9 @@ Rotate one DirectionalLight3D about X for the sun's elevation and about Y for it
 horizon, 5,500 K at noon, a moon at 0.1 lux and 4,100 K at night. Let PhysicalSkyMaterial follow the sun, or blend
 two sky materials. Only SDFGI, VoxelGI (lights move, geometry baked) and no GI follow a moving sun; LightmapGI is
 baked for one hour. Take a `shot` at each key hour (dawn, noon, dusk, night) with the hour set through `-GameArgs`, and
-set the hours' Grading rows on the shots' group.
+compare each hour's `look.json` with its intent by hand: Grading groups scenes by path, so one level's hours share a
+group, and rows for the sun's angle or temperature there would fail every hour but one. Keep such rows for levels with
+a fixed hour.
 
 ## 8. Not in Godot 4.8
 

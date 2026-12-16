@@ -388,7 +388,7 @@ try {
     Set-Content -LiteralPath (Join-Path $lit 'project.godot') -Value @('config_version=5', '', '[rendering]', '', 'lights_and_shadows/use_physical_light_units=true')
     Set-Content -LiteralPath (Join-Path $lit 'art.json') -Value '{ "groups": { "levels/**": "World a" } }'
     Set-Content -LiteralPath (Join-Path $lit 'docs/STYLE.md') -Value @('## Grading', '', '| Group | Setting | Allowed | Why |', '|---|---|---|---|',
-        '| World a | DirectionalLight3D.elevation | 25 to 40 | |', '| World a | DirectionalLight3D.azimuth | 100 to 200 | |', '| World a | LightmapGI.quality | one of high, ultra | |',
+        '| World a | DirectionalLight3D.elevation | 25 to 40 | |', '| World a | DirectionalLight3D.azimuth | 100 to 170 | |', '| World a | LightmapGI.quality | one of high, ultra | |',
         '| World a | PhysicalSkyMaterial.turbidity | 5 to 15 | |', '| default | Project.use_physical_light_units | on | |')
     # The sun of the experiment in the skill (rotation -40, 30, 0): it comes from 40 degrees up, bearing 150.
     Set-Content -LiteralPath (Join-Path $lit 'levels/dawn.tscn') -Value @('[gd_scene load_steps=4 format=3]', '',
@@ -403,17 +403,20 @@ try {
         '[sub_resource type="Environment" id="Env"]', 'tonemap_mode = 2', '',
         '[node name="Level" type="Node3D"]', '',
         '[node name="WorldEnvironment" type="WorldEnvironment" parent="."]', 'environment = SubResource("Env")', '',
-        '[node name="Sun" type="DirectionalLight3D" parent="."]', 'transform = Transform3D(1, 0, 0, 0, 0.17364818, 0.98480775, 0, -0.98480775, 0.17364818, 0, 10, 0)', '',
+        '[node name="Rig" type="Node3D" parent="."]', 'transform = Transform3D(1, 0, 0, 0, 0.17364818, 0.98480775, 0, -0.98480775, 0.17364818, 0, 10, 0)', '',
+        '[node name="Sun" type="DirectionalLight3D" parent="Rig"]', '',
         '[node name="Bake" type="LightmapGI" parent="."]')
     $litText = @((Get-ArtFindings ([pscustomobject]@{ ProjectDir = $lit }) (Read-ArtConfig $lit).Config).Findings | Where-Object Rule -eq 'environment' | ForEach-Object { "$($_.File):$($_.Line) $($_.Message)" })
     $litAll = $litText -join ' | '
-    Assert-True (@($litText | Where-Object { $_ -match '^res://levels/noon\.tscn:12 DirectionalLight3D\.elevation is 80 ' }).Count -eq 1 -and $litAll -notmatch 'dawn\.tscn:\d+ DirectionalLight3D\.(elevation|azimuth)' -and $litAll -notmatch 'azimuth is') "lighting: the sun's elevation and azimuth from its transform, 40/150 and 80/180 ($litAll)"
+    # Noon's sun is unturned under a rig turned -80 degrees about X: its angles are the rig's, at the rig's transform.
+    Assert-True (@($litText | Where-Object { $_ -match '^res://levels/noon\.tscn:12 DirectionalLight3D\.elevation is 80 ' }).Count -eq 1 -and @($litText | Where-Object { $_ -match '^res://levels/noon\.tscn:12 DirectionalLight3D\.azimuth is 180 ' }).Count -eq 1 -and $litAll -notmatch 'dawn\.tscn:\d+ DirectionalLight3D\.(elevation|azimuth)') "lighting: the sun's elevation and azimuth through its parents' transforms, 40/150 and 80/180 ($litAll)"
     Assert-True (@($litText | Where-Object { $_ -match 'DirectionalLight3D\.elevation differs between levels of World a: res://levels/dawn\.tscn 40; res://levels/noon\.tscn 80' }).Count -eq 1) 'lighting: the key light''s elevation differs between levels'
     Assert-True (@($litText | Where-Object { $_ -match '^res://levels/noon\.tscn:\d+ LightmapGI\.quality is medium ' }).Count -eq 1 -and $litAll -notmatch 'dawn\.tscn:\d+ LightmapGI') 'lighting: a LightmapGI enum by name, with Godot''s default where unwritten'
     Assert-True (@($litText | Where-Object { $_ -match '^res://levels/dawn\.tscn:4 PhysicalSkyMaterial\.turbidity is 20 ' }).Count -eq 1) 'lighting: the sky material through Environment.sky'
     Assert-True ($litAll -notmatch 'use_physical_light_units') 'lighting: the project''s physical light units are read from project.godot'
     Set-Content -LiteralPath (Join-Path $lit 'project.godot') -Value 'config_version=5'
-    Assert-True (@((Get-ArtFindings ([pscustomobject]@{ ProjectDir = $lit }) (Read-ArtConfig $lit).Config).Findings | Where-Object { $_.Message -match 'Project\.use_physical_light_units is False' }).Count -ge 1) 'lighting: physical light units off against a row that wants them'
+    $units = @((Get-ArtFindings ([pscustomobject]@{ ProjectDir = $lit }) (Read-ArtConfig $lit).Config).Findings | Where-Object { $_.Message -match 'Project\.use_physical_light_units is False' })
+    Assert-True ($units.Count -eq 1 -and $units[0].File -match '(^|/)project\.godot$' -and $units[0].Line -eq 1) "lighting: physical light units off against a row that wants them, once, at project.godot ($(@($units | ForEach-Object { "$($_.File):$($_.Line)" }) -join ', '))"
 
     # Checks turned off, and a missing STYLE.md: notes, not findings.
     $off = Read-ArtConfig $project

@@ -307,13 +307,24 @@ function Test-MaxFpsAtTickRate([string]$ProjectDir, [string]$ProjectGodot) {
 #   applies nor saves them then: measured, and their property usage has no storage flag), so someone wrote them by hand;
 #   physical light units on with no CameraAttributes anywhere: lux-scale suns with no exposure, a white screen;
 #   VoxelGI, SDFGI and SSIL under Mobile or Compatibility, and light projectors and area-light shadows under
-#   Compatibility, which those renderers do not draw.
+#   Compatibility, which those renderers do not draw: the project's renderer, and the one an Android, iOS or Web export
+#   preset draws with (a Forward+ game draws with Mobile on phones and Compatibility on the web unless told otherwise).
 function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
     $problems = [System.Collections.Generic.List[object]]::new()
     $physical = $ProjectGodot -match '(?m)^lights_and_shadows/use_physical_light_units=true\s*$'
-    $renderer = if ($ProjectGodot -match '(?m)^renderer/rendering_method="(?<r>[^"]+)"') { $Matches.r } else { 'forward_plus' }
-    $rendererName = @{ forward_plus = 'Forward+'; mobile = 'Mobile'; gl_compatibility = 'Compatibility' }[$renderer]
-    if (-not $rendererName) { $rendererName = $renderer }
+    # The renderer each target draws with: the project's, and for Android and iOS presets rendering_method.mobile (default
+    # Mobile), for a Web preset rendering_method.web (default Compatibility), as Godot 4.8 picks them.
+    $setting = { param([string]$Key, [string]$Default) if ($ProjectGodot -match "(?m)^renderer/$([regex]::Escape($Key))=`"(?<r>[^`"]+)`"") { $Matches.r } else { $Default } }
+    $targets = [System.Collections.Generic.List[object]]::new()
+    $targets.Add([pscustomobject]@{ Name = 'the project'; Renderer = (& $setting 'rendering_method' 'forward_plus') })
+    $presets = Join-Path $ProjectDir 'export_presets.cfg'
+    $presetText = if (Test-Path -LiteralPath $presets) { [System.IO.File]::ReadAllText($presets) } else { '' }
+    foreach ($platform in 'Android', 'iOS') { if ($presetText -match "(?m)^platform=`"$platform`"") { $targets.Add([pscustomobject]@{ Name = "the $platform preset"; Renderer = (& $setting 'rendering_method.mobile' 'mobile') }) } }
+    if ($presetText -match '(?m)^platform="Web"') { $targets.Add([pscustomobject]@{ Name = 'the Web preset'; Renderer = (& $setting 'rendering_method.web' 'gl_compatibility') }) }
+    $rendererNames = @{ forward_plus = 'Forward+'; mobile = 'Mobile'; gl_compatibility = 'Compatibility' }
+    $describe = { param($Target) "$($Target.Name) draws with $(if ($rendererNames.ContainsKey($Target.Renderer)) { $rendererNames[$Target.Renderer] } else { $Target.Renderer })" }
+    $notForward = @($targets | Where-Object Renderer -ne 'forward_plus')
+    $compatibility = @($targets | Where-Object Renderer -eq 'gl_compatibility')
     $unbaked = [System.Collections.Generic.List[string]]::new()
     $unitProps = [System.Collections.Generic.List[string]]::new()
     $forwardOnly = [System.Collections.Generic.List[string]]::new()
@@ -367,12 +378,12 @@ function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
         $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = 'Physical light units are on, but no scene or resource has CameraAttributes: a sun of 100,000 lux with no exposure draws a white screen'
                 Fix = 'Give the WorldEnvironment (camera_attributes) or the Camera3D (attributes) a CameraAttributesPhysical or CameraAttributesPractical (lighting skill)' })
     }
-    if ($renderer -ne 'forward_plus' -and $forwardOnly.Count) {
-        $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = "The renderer is $rendererName, which does not draw VoxelGI, SDFGI or SSIL (Forward+ only): $(& $list $forwardOnly)"
+    if ($notForward.Count -and $forwardOnly.Count) {
+        $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = "VoxelGI, SDFGI and SSIL are Forward+ only, but $((@($notForward | ForEach-Object { & $describe $_ })) -join ' and '): $(& $list $forwardOnly)"
                 Fix = 'Use LightmapGI and ReflectionProbes, which every renderer draws, or switch to Forward+ (lighting skill)' })
     }
-    if ($renderer -eq 'gl_compatibility' -and $notInCompatibility.Count) {
-        $problems.Add([pscustomobject]@{ Status = 'INFO'; Message = "Compatibility does not draw light projectors, area-light shadows or area-light textures: $(& $list $notInCompatibility)"
+    if ($compatibility.Count -and $notInCompatibility.Count) {
+        $problems.Add([pscustomobject]@{ Status = 'INFO'; Message = "Compatibility ($((@($compatibility | ForEach-Object Name)) -join ', ')) does not draw light projectors, area-light shadows or area-light textures: $(& $list $notInCompatibility)"
                 Fix = 'Expect them only on Forward+ and Mobile, or fake the pattern with a Decal or an emissive mesh (lighting skill)' })
     }
     return @($problems)
