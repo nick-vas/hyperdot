@@ -308,10 +308,11 @@ In the skills:
 - Contact shadows (#408): with `rendering/lights_and_shadows/contact_shadow/enabled` on, Forward+ on Mesa 25.2's lavapipe
   logs that its compute pipeline got the wrong push constants and draws nothing new, so the shadows skill's contact-shadow
   advice comes from Godot's documentation; `tests/Test-Shadows.ps1` leaves them out until a GPU or a newer Mesa draws them.
-- Mobile on lavapipe (#408): a StandardMaterial3D lit by a DirectionalLight3D with shadows on loses that light entirely
-  (the ground drops to its ambient brightness), while Godot's default material does not; Forward+ and Compatibility draw
-  both. Not tried on a GPU, so it is not known whether this is Mesa's or Godot's; `tests/Test-Shadows.ps1` measures the
-  bias on the default material.
+- Mobile on Mesa 25.2's lavapipe (#408): a StandardMaterial3D lit by a DirectionalLight3D with shadows on loses that
+  light entirely (the ground drops to its ambient brightness), while Godot's default material does not; Forward+ and
+  Compatibility draw both. Mesa 26.2 (the CI runner) draws it: `tests/Test-Shadows.ps1`'s lit box reflects at 0.48
+  linear red under Mobile there, as under Forward+, and 0.036 on 25.2. So it is Mesa's, fixed by 26.2; the test still
+  measures the bias on the default material so it passes on both.
 - Baking a LightmapGI (#407): Godot bakes only in the editor on a GPU (scripts cannot call a bake), so the lighting skill's
   LightmapGI advice and cost come from Godot's documentation, not from a run here.
 - `audio -Mix` on Windows (tested on Linux under Xvfb).

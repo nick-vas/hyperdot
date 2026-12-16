@@ -155,7 +155,7 @@ func _measure(lit: Image, shaded: Image, to_sun: Vector3) -> Dictionary:
 
 func _acne() -> Array:
 	_new_world(Vector3(4, 3, 4), Vector3.ZERO)
-	# Godot's default material: on Mesa's lavapipe, Mobile loses a shadowed sun's light on a StandardMaterial3D (docs/roadmap.md).
+	# Godot's default material: on Mesa 25.2's lavapipe, Mobile loses a shadowed sun's light on a StandardMaterial3D (docs/roadmap.md).
 	_plane(60, null)
 	_box(Vector3.ONE, Vector3(0, 0.5, 0), Color.WHITE)
 	_environment(Color(0.2, 0.2, 0.2))
