@@ -311,6 +311,9 @@ try {
     # A two-channel normal map: blue 0, Z rebuilt in the shader.
     New-TestPng (Join-Path $mats 'tex/rg.png') 8 8 2 @(for ($y = 0; $y -lt 8; $y++) { , [byte[]]@(for ($x = 0; $x -lt 8; $x++) { (120 + 2 * $x), (120 + 2 * $y), 0 }) })
     New-TestPng (Join-Path $mats 'tex/orm.png') 8 8 2 (& $solid 255 200 0)
+    # An interlaced PNG (the decoder refuses it), and a normal map with transparent black padding round its shape.
+    New-TestPng (Join-Path $mats 'tex/laced.png') 8 8 2 (& $solid 120 120 120) $null $null 1
+    New-TestPng (Join-Path $mats 'tex/leaf_n.png') 8 8 6 @(for ($y = 0; $y -lt 8; $y++) { , [byte[]]@(for ($x = 0; $x -lt 8; $x++) { if ($x -lt 4) { 0, 0, 0, 0 } else { 128, 128, 255, 255 } }) })
     function Set-MaterialImport([string]$Name, [int]$Mode, [int]$Normal, [string]$Mipmaps) {
         Set-Content -LiteralPath (Join-Path $mats "tex/$Name.import") -Value @('[remap]', '', 'importer="texture"', 'type="CompressedTexture2D"', '', '[params]', '',
             "compress/mode=$Mode", "compress/normal_map=$Normal", "mipmaps/generate=$Mipmaps")
@@ -324,7 +327,8 @@ try {
         '[ext_resource type="Texture2D" path="res://tex/height.png" id="3_h"]', '[ext_resource type="Texture2D" path="res://tex/bump.png" id="4_bump"]',
         '[ext_resource type="Texture2D" path="res://tex/coal.png" id="5_coal"]', '[ext_resource type="Texture2D" path="res://tex/tile.png" id="6_tile"]',
         '[ext_resource type="Texture2D" path="res://tex/pixel.png" id="7_pixel"]', '[ext_resource type="Texture2D" path="res://tex/rock_nor_gl_1k.png" id="8_haven"]',
-        '[ext_resource type="Texture2D" path="res://tex/rg.png" id="9_rg"]')
+        '[ext_resource type="Texture2D" path="res://tex/rg.png" id="9_rg"]', '[ext_resource type="Texture2D" path="res://tex/laced.png" id="10_laced"]',
+        '[ext_resource type="Texture2D" path="res://tex/leaf_n.png" id="11_leaf"]')
     $sub = { param([string]$Id, [string[]]$Props) @('', "[sub_resource type=""StandardMaterial3D"" id=""$Id""]") + $Props }
     $lines = @('[gd_scene load_steps=20 format=3]', '') + $ext +
         (& $sub 'Rock' 'albedo_texture = ExtResource("1_rock")', 'normal_texture = ExtResource("2_n")') +
@@ -339,6 +343,9 @@ try {
         (& $sub 'Glow' 'albedo_color = Color(0, 0, 0, 1)', 'emission_enabled = true') +
         (& $sub 'Good' 'albedo_color = Color(0.5, 0.4, 0.3, 1)', 'metallic = 0.0') +
         (& $sub 'Haven' 'albedo_texture = ExtResource("8_haven")') +
+        (& $sub 'Laced' 'albedo_texture = ExtResource("10_laced")') +
+        (& $sub 'Laced2' 'albedo_texture = ExtResource("10_laced")') +
+        (& $sub 'Leaf' 'albedo_texture = ExtResource("1_rock")', 'normal_enabled = true', 'normal_texture = ExtResource("11_leaf")') +
         (& $sub 'TwoChannel' 'albedo_texture = ExtResource("1_rock")', 'normal_enabled = true', 'normal_texture = ExtResource("9_rg")') +
         @('', '[node name="Props" type="Node3D"]')
     Set-Content -LiteralPath (Join-Path $mats 'props.tscn') -Value $lines
@@ -359,6 +366,8 @@ try {
     Assert-True (@($material | Where-Object { $_ -match '^res://tex/tile\.png:0 has no mipmaps' }).Count -eq 1 -and $matText -notmatch 'pixel\.png') 'material: no mipmaps under mipmap filtering; nearest filtering needs none'
     Assert-True (@($material | Where-Object { $_ -match 'Haven uses res://tex/rock_nor_gl_1k\.png as albedo_texture, but its name says it is a normal map' }).Count -eq 1) 'material: a Poly Haven normal map name with its resolution'
     Assert-True ($matText -notmatch 'TwoChannel') 'material: a two-channel normal map (blue 0) is a normal map'
+    Assert-True ($matText -notmatch 'Leaf') 'material: transparent black padding round a normal map is not counted'
+    Assert-True ($matText -notmatch 'Laced' -and @($matResult.Notes | Where-Object { $_ -match '^Material check: res://tex/laced\.png cannot be read \(.*interlaced' }).Count -eq 1) "material: an interlaced albedo used twice gives one note and no finding ($($matResult.Notes -join ' | '))"
     Assert-True ($material.Count -eq 9) "nine material findings ($($material.Count))"
     Assert-True (@($albedoFound | Where-Object { $_ -match "^res://props\.tscn:$(& $lineOf 'albedo_color = Color(0.02, 0.02, 0.02, 1)') StandardMaterial3D Half is a metal \(metallic >= 0\.5\) with an albedo of sRGB luminance 5 \(albedo_color" }).Count -eq 1) 'albedo: a near-black colour (metallic 0.5 counts as metal)'
     Assert-True (@($albedoFound | Where-Object { $_ -match 'Steel is a metal \(metallic >= 0\.5\) with an albedo of sRGB luminance 7\d ' }).Count -eq 1) 'albedo: a dark metal'

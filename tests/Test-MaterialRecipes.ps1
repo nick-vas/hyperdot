@@ -22,7 +22,7 @@ try {
         '[rendering]', '', 'renderer/rendering_method="gl_compatibility"', 'renderer/rendering_method.mobile="gl_compatibility"')
     $text = Get-Content -LiteralPath (Join-Path $root '.agents/skills/materials/recipes.md') -Raw
     $names = [System.Collections.Generic.List[string]]::new()
-    foreach ($m in [regex]::Matches($text, '(?ms)^## (?<name>[^\r\n]+)\r?\n.*?^```glsl\r?\n(?<code>.*?)^```')) {
+    foreach ($m in [regex]::Matches($text, '(?ms)^## (?<name>[^\r\n]+)\r?\n(?:(?!^## ).)*?^```glsl\r?\n(?<code>.*?)^```')) {
         $names.Add($m.Groups['name'].Value)
         Set-Content -LiteralPath (Join-Path $game "recipe_$($names.Count).gdshader") -Value $m.Groups['code'].Value -NoNewline
     }

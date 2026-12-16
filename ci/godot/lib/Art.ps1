@@ -771,6 +771,7 @@ function Get-ArtMaterialFindings([string]$ProjectDir, $Config, $Files, [bool]$Ma
         } catch { $cache = @{} }
     }
     $fresh = @{}
+    $unreadable = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $statsOf = {
         param([string]$Path, [double[]]$Tint, [bool]$Normal)
         if ($Path -notmatch '(?i)\.png$') { return $null }
@@ -780,8 +781,7 @@ function Get-ArtMaterialFindings([string]$ProjectDir, $Config, $Files, [bool]$Ma
         $tintKey = ($Tint | ForEach-Object { $_.ToString('0.####', $inv) }) -join ','
         $slot = "$Path|$tintKey|$(if ($Normal) { 'n' } else { 'c' })"
         $key = "$decoder|$($info.Length)|$($info.LastWriteTimeUtc.Ticks)"
-        if ($fresh.ContainsKey($slot)) { return $fresh[$slot]['result'] }
-        $hit = $cache.ContainsKey($slot) ? $cache[$slot] : $null
+        $hit = $fresh.ContainsKey($slot) ? $fresh[$slot] : ($cache.ContainsKey($slot) ? $cache[$slot] : $null)
         if ($hit -is [System.Collections.IDictionary] -and $hit['key'] -eq $key -and $hit['result'] -is [System.Collections.IDictionary]) { $result = $hit['result'] }
         else {
             Import-PaletteCheck
@@ -794,7 +794,12 @@ function Get-ArtMaterialFindings([string]$ProjectDir, $Config, $Files, [bool]$Ma
             }
         }
         $fresh[$slot] = @{ key = $key; result = $result }
-        if ($result.Contains('error') -or [int]$result['samples'] -eq 0) { return $null }
+        # An image that cannot be decoded (interlaced, cut short) or has no opaque pixel says nothing about the material.
+        if ($result.Contains('error')) {
+            if ($unreadable.Add($Path)) { $Notes.Add("Material check: res://$Path cannot be read ($($result['error'])); its colours and normals were not checked") }
+            return $null
+        }
+        if ([int]$result['samples'] -eq 0) { return $null }
         $result
     }
     $toLinear = { param([double]$c) $c = [math]::Min(1.0, [math]::Max(0.0, $c)); if ($c -le 0.04045) { $c / 12.92 } else { [math]::Pow(($c + 0.055) / 1.055, 2.4) } }

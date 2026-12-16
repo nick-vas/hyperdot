@@ -991,6 +991,8 @@ public static class PaletteCheck
                     int i = (y * image.Width + x) * 4;
                     if (!normalMap && px[i + 3] < 128) continue;
                     int r = px[i], g = px[i + 1], b = px[i + 2];
+                    // Transparent black padding around a normal map's shapes (foliage, decals) is not part of it.
+                    if (normalMap && px[i + 3] == 0 && r == 0 && g == 0 && b == 0) continue;
                     result.Samples++;
                     sumR += r; sumG += g; sumB += b;
                     double luma = 0.2126 * linear[r] * tintR + 0.7152 * linear[g] * tintG + 0.0722 * linear[b] * tintB;
