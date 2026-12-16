@@ -1,9 +1,12 @@
 #!/usr/bin/env pwsh
 # Self-test of bench's per-frame allocations (issue 392) on tests/bench-alloc-fixture-cs, a C# game that registers the
 # monitors hyperdot/allocated_bytes and hyperdot/allocated_bytes_main in an autoload: a scene that allocates nothing
-# reports 0 frames allocating, --alloc (16 characters a frame on the main thread) allocates in every measured frame and
-# fails -MaxAllocBytesPerFrame 0 with bench-over-allocations, though no gen-0 collection need happen, --alloc-worker
-# allocates on another thread only, and a sweep marks the value over the limit instead of failing. bench.csv gains the
+# reports 0 frames allocating on the main thread, --alloc (16 characters a frame on the main thread) allocates in every
+# measured frame and fails -MaxAllocBytesPerFrame 0 with bench-over-allocations, though no gen-0 collection need happen,
+# --alloc-worker allocates on another thread only and passes a 0 limit, and a sweep marks the value over the limit instead
+# of failing. The limit judges the main thread: the count on every thread includes the runtime's own threads (its
+# background JIT compiler), which can allocate a few KB in any frame, so every check that expects 0 bytes reads the
+# main-thread fields; a check on every thread would fail at random (it did on CI, on the sweep's 0-byte row). bench.csv gains the
 # allocation columns, an older file's header with them. A GDScript game has no allocations field, and a limit there is
 # refused (bench-subject-missing); a limit below -1 is refused (invalid-arguments). Headless, so it needs Godot .NET
 # (GODOT_BIN) and the .NET SDK but no display.
@@ -35,14 +38,15 @@ try {
     $d = Invoke-KitBench $fixture $results @('-MaxAllocBytesPerFrame', '0', '-Label', 'idle')
     Assert-True ($d -and $d.ok) "a scene that allocates nothing passes -MaxAllocBytesPerFrame 0: $(Format-Error $d)"
     $a = if ($d -and $d.ok) { $d.bench.allocations } else { $null }
-    Assert-True ($a -and $a.framesAllocating -eq 0 -and $a.bytesPerFrame.max -eq 0 -and $a.totalBytes -eq 0 -and $a.mainFramesAllocating -eq 0 -and
-        $null -eq $a.firstAllocatingSeconds -and @($a.worstFrames).Count -eq 0) "no frame allocated: $($a | ConvertTo-Json -Depth 4 -Compress)"
+    # Main thread only: the runtime's threads may have allocated in some frame, and that must not fail the 0 limit above.
+    Assert-True ($a -and $a.mainFramesAllocating -eq 0 -and $a.mainBytesPerFrame.max -eq 0 -and $a.mainTotalBytes -eq 0 -and
+        $a.framesAllocating -le $d.bench.frames) "no frame allocated on the main thread: $($a | ConvertTo-Json -Depth 4 -Compress)"
     Assert-True ($d -and $d.ok -and $d.bench.maxAllocBytesPerFrame -eq 0) 'the limit is in the result'
     $rows = @(Import-Csv -LiteralPath (Join-Path $results 'bench.csv'))
     $columns = if ($rows.Count -gt 0) { @($rows[0].PSObject.Properties.Name) } else { @() }
     Assert-True ($rows.Count -eq 2 -and $rows[0].label -eq 'old' -and $rows[0].frames -eq '100' -and $rows[1].label -eq 'idle' -and
         @('allocMaxBytes', 'allocFrames', 'allocMainMaxBytes', 'p99Ms' | Where-Object { $_ -notin $columns }).Count -eq 0 -and
-        $rows[1].allocMaxBytes -eq '0' -and $rows[0].allocMaxBytes -eq '') "an older bench.csv keeps its row and gains the columns: $($columns -join ',')"
+        $rows[1].allocMainMaxBytes -eq '0' -and $rows[1].allocMaxBytes -ne '' -and $rows[0].allocMaxBytes -eq '') "an older bench.csv keeps its row and gains the columns: $($columns -join ',')"
 
     # 16 characters a frame on the main thread: every measured frame allocates, and a 0 limit fails naming the worst frames.
     $results = Join-Path $temp 'alloc'
@@ -56,24 +60,27 @@ try {
     # The collection count lags: small steady garbage need not collect in a short run, which is why the bytes are counted.
     $gen0 = if ($b -and $b.customMonitors.PSObject.Properties['game/gc_gen0']) { $b.customMonitors.'game/gc_gen0'.delta } else { $null }
     Write-Host "       game/gc_gen0 rose by $gen0 in the same run"
-    $d = Invoke-KitBench $fixture (Join-Path $temp 'alloc-limit') @('-MaxAllocBytesPerFrame', '65536', '-GameArgs', '--alloc')
+    $d = Invoke-KitBench $fixture (Join-Path $temp 'alloc-limit') @('-MaxAllocBytesPerFrame', '1024', '-GameArgs', '--alloc')
     Assert-True ($d -and $d.ok) "the same scene passes a limit above what it allocates: $(Format-Error $d)"
 
-    # (64 KB: the runtime's own threads, such as its background compiler, can allocate a few KB in one frame.)
 
-    # Another thread allocates, the main thread does not.
+    # Another thread allocates, the main thread does not: counted on every thread, and the limit, which judges the main
+    # thread, passes at 0.
     $results = Join-Path $temp 'worker'
-    $d = Invoke-KitBench $fixture $results @('-GameArgs', '--alloc-worker')
+    $d = Invoke-KitBench $fixture $results @('-GameArgs', '--alloc-worker', '-MaxAllocBytesPerFrame', '0')
     $a = if ($d -and $d.ok) { $d.bench.allocations } else { $null }
-    Assert-True ($a -and $a.framesAllocating -gt 0 -and $a.mainFramesAllocating -eq 0 -and $a.mainBytesPerFrame.max -eq 0 -and $a.mainTotalBytes -eq 0) "a worker thread's allocations are not the main thread's: $(if ($a) { "$($a.framesAllocating) frames, main $($a.mainFramesAllocating)" } else { Format-Error $d })"
+    Assert-True ($a -and $a.framesAllocating -gt 0 -and $a.mainFramesAllocating -eq 0 -and $a.mainBytesPerFrame.max -eq 0 -and $a.mainTotalBytes -eq 0) "a worker thread's allocations are not the main thread's, and pass a 0 limit: $(if ($a) { "$($a.framesAllocating) frames, main $($a.mainFramesAllocating)" } else { Format-Error $d })"
 
-    # A sweep marks the value over the limit and carries the largest frame per row.
+    # A sweep marks the value over the limit and carries the largest frame per row. The 0-byte row's main thread allocates
+    # nothing (exactly 0); its count on every thread may not be 0 (the runtime's threads), and is not what the limit judges.
+    # The 4096-byte row allocates an array of 4096 bytes and its header on the main thread every frame.
     $results = Join-Path $temp 'sweep'
     $d = Invoke-KitBench $fixture $results @('-Sweep', 'bytes=0,4096', '-MaxAllocBytesPerFrame', '1024')
     Assert-True ($d -and $d.ok -and $d.sweep.maxAllocBytesPerFrame -eq 1024) "a sweep over the allocation limit still passes: $(Format-Error $d)"
     if ($d -and $d.ok) {
         $first, $second = @($d.sweep.rows)
-        Assert-True ($first.withinLimits -and $first.allocMaxBytes -eq 0 -and -not $second.withinLimits -and $second.code -eq 'bench-over-allocations' -and $second.allocMaxBytes -ge 4096) "the 4096-byte value is marked over: $($second | Select-Object value, withinLimits, code, allocMaxBytes | ConvertTo-Json -Depth 3 -Compress)"
+        Assert-True ($first.withinLimits -and $first.allocMainMaxBytes -eq 0 -and $null -ne $first.allocMaxBytes) "the 0-byte value is within the limit, 0 B on the main thread: $($first | Select-Object value, withinLimits, code, allocMaxBytes, allocMainMaxBytes | ConvertTo-Json -Depth 3 -Compress)"
+        Assert-True (-not $second.withinLimits -and $second.code -eq 'bench-over-allocations' -and $second.allocMainMaxBytes -ge 4096 -and $second.allocMaxBytes -ge $second.allocMainMaxBytes) "the 4096-byte value is marked over: $($second | Select-Object value, withinLimits, code, allocMaxBytes, allocMainMaxBytes | ConvertTo-Json -Depth 3 -Compress)"
         Assert-True ((@($d.sweep.withinLimits) -join ',') -eq '0') "withinLimits: $(@($d.sweep.withinLimits) -join ',')"
     }
 

@@ -119,7 +119,7 @@ function Invoke-Bench {
         if ($BudgetMs -gt 0 -and $result.frameMs.p99 -gt $BudgetMs) { @{ code = 'bench-over-budget'; text = "p99 frame time $($result.frameMs.p99) ms is over the budget of $BudgetMs ms" } }
         if ($MaxDrawCalls -gt 0 -and $result.drawCalls.avg -gt $MaxDrawCalls) { @{ code = 'bench-over-draw-calls'; text = "$($result.drawCalls.avg) draw calls a frame on average is over -MaxDrawCalls $MaxDrawCalls" } }
         if ($MaxLoadMs -gt 0 -and $result.loadMs -gt $MaxLoadMs) { @{ code = 'bench-over-load-time'; text = "the scene took $($result.loadMs) ms to load, over -MaxLoadMs $MaxLoadMs" } }
-        if ($MaxAllocBytesPerFrame -ge 0 -and $allocations.bytesPerFrame.max -gt $MaxAllocBytesPerFrame) { @{ code = 'bench-over-allocations'; text = Format-BenchAllocations $allocations $result.frames $MaxAllocBytesPerFrame } }
+        if ($MaxAllocBytesPerFrame -ge 0 -and (Get-BenchJudgedAllocBytes $allocations) -gt $MaxAllocBytesPerFrame) { @{ code = 'bench-over-allocations'; text = Format-BenchAllocations $allocations $result.frames $MaxAllocBytesPerFrame } }
     )
     if ($over.Count -gt 0) { Stop-GodotCi (@($over | ForEach-Object { $_.text }) -join '; ') $over[0].code }
 }
@@ -130,14 +130,26 @@ function Assert-MaxAllocBytesPerFrame([double]$Limit) {
     if ($Limit -lt 0 -and $Limit -ne -1) { Stop-GodotCi "-MaxAllocBytesPerFrame must be -1 (off), 0 (no allocation at all) or more, not $Limit" 'invalid-arguments' }
 }
 
-# bench-over-allocations in words: how many frames went over, the worst of them (with the main thread's share) and where
-# to look.
+# The bytes -MaxAllocBytesPerFrame judges: the most one frame allocated on the main thread, where _Process, _PhysicsProcess
+# and signal handlers run, when the game registers hyperdot/allocated_bytes_main; every thread otherwise. The count on every
+# thread includes the runtime's own threads (its background JIT compiler, the thread pool), which can allocate a few KB in
+# a frame of a scene that allocates nothing: judged by it, a 0 limit failed at random. A game's own worker threads run on
+# their own clock and are still in bytesPerFrame and worstFrames.
+function Get-BenchJudgedAllocBytes($Allocations) {
+    if ($null -ne $Allocations.mainBytesPerFrame) { return $Allocations.mainBytesPerFrame.max }
+    return $Allocations.bytesPerFrame.max
+}
+
+# bench-over-allocations in words: how many frames went over on the thread(s) judged, the worst of them (with the main
+# thread's share) and where to look.
 function Format-BenchAllocations($Allocations, [int]$Frames, [double]$Limit) {
     $worst = @($Allocations.worstFrames | Select-Object -First 3 | ForEach-Object {
             "$($_.bytes) B at $($_.t) s$(if ($null -ne $_.mainBytes) { " ($($_.mainBytes) B on the main thread)" })" })
     $allowed = if ($Limit -eq 0) { 'none is allowed' } else { "-MaxAllocBytesPerFrame is $Limit" }
-    return ("$($Allocations.framesAllocating) of $Frames frame(s) allocated, at most $($Allocations.bytesPerFrame.max) B in one ($allowed): " +
-        "$($worst -join ', '). The architecture runner's per-frame-alloc rule names allocations in _Process; a 0 limit may need a longer -Warmup " +
+    $judged = if ($null -ne $Allocations.mainBytesPerFrame) {
+        "$($Allocations.mainFramesAllocating) of $Frames frame(s) allocated on the main thread, at most $($Allocations.mainBytesPerFrame.max) B in one ($allowed); the worst on every thread"
+    } else { "$($Allocations.framesAllocating) of $Frames frame(s) allocated on any thread (hyperdot/allocated_bytes_main is not registered), at most $($Allocations.bytesPerFrame.max) B in one ($allowed); the worst" }
+    return ("${judged}: $($worst -join ', '). The architecture runner's per-frame-alloc rule names allocations in _Process; a 0 limit may need a longer -Warmup " +
         'for first-use allocations')
 }
 
@@ -251,7 +263,7 @@ function Invoke-BenchSweep {
             $runName = ConvertTo-SafeName "$($Sweep.Name)-$value$(if ($Rounds -gt 1) { "-r$round" })"
             $runLabel = (@($Label, "$($Sweep.Name)=$value", $(if ($Rounds -gt 1) { "round $round" })) | Where-Object { $_ }) -join ' '
             $run = [ordered]@{ round = $round; ok = $true; withinLimits = $true; code = $null; message = $null
-                p50Ms = $null; p99Ms = $null; maxMs = $null; fpsAvg = $null; low1 = $null; drawCallsAvg = $null; loadMs = $null; allocMaxBytes = $null
+                p50Ms = $null; p99Ms = $null; maxMs = $null; fpsAvg = $null; low1 = $null; drawCallsAvg = $null; loadMs = $null; allocMaxBytes = $null; allocMainMaxBytes = $null
                 result = (Join-Path $ResultsDir "bench.$runName.json") }
             Write-CiLog "Sweep $($Sweep.Name)=${value}$(if ($Rounds -gt 1) { ", round $round of $Rounds" })"
             # An earlier sweep in this folder left a file of this name: a run that fails must not report its numbers.
@@ -272,6 +284,7 @@ function Invoke-BenchSweep {
                 $run.p50Ms = $r.frameMs.p50; $run.p99Ms = $r.frameMs.p99; $run.maxMs = $r.frameMs.max; $run.fpsAvg = $r.fps.avg
                 $run.low1 = $r.fps.low1; $run.drawCallsAvg = $r.drawCalls.avg; $run.loadMs = $r.loadMs
                 $run.allocMaxBytes = if ($r.allocations) { $r.allocations.bytesPerFrame.max } else { $null }
+                $run.allocMainMaxBytes = if ($r.allocations -and $null -ne $r.allocations.mainBytesPerFrame) { $r.allocations.mainBytesPerFrame.max } else { $null }
             } else { $run.result = $null }
             # An over-limit run that then also printed engine errors is a failed run.
             if (-not $run.ok) { $run.withinLimits = $false }
@@ -289,7 +302,7 @@ function Invoke-BenchSweep {
         $row = [ordered]@{ value = $value; label = (@($Label, "$($Sweep.Name)=$value") | Where-Object { $_ }) -join ' '
             ok = @($done | Where-Object { -not $_.ok }).Count -eq 0; withinLimits = @($done | Where-Object { -not $_.withinLimits }).Count -eq 0
             code = $(if ($first) { $first.code } else { $null }); message = $(if ($first) { $first.message } else { $null }) }
-        foreach ($key in 'p50Ms', 'p99Ms', 'maxMs', 'fpsAvg', 'low1', 'drawCallsAvg', 'loadMs', 'allocMaxBytes') {
+        foreach ($key in 'p50Ms', 'p99Ms', 'maxMs', 'fpsAvg', 'low1', 'drawCallsAvg', 'loadMs', 'allocMaxBytes', 'allocMainMaxBytes') {
             $numbers = @($measured | ForEach-Object { $_[$key] } | Where-Object { $null -ne $_ })
             $row[$key] = if ($numbers.Count -gt 0) { [math]::Round((Get-Median $numbers), 3) } else { $null }
         }

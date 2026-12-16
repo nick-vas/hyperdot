@@ -123,8 +123,8 @@ param(
     # bench: fail when the scene takes longer than this many milliseconds to load, from load() to its first frame drawn
     # (bench-over-load-time). 0: no limit.
     [double]$MaxLoadMs = 0,
-    # bench, deck: fail when any measured frame allocates more managed bytes than this (bench-over-allocations). -1: off;
-    # 0: no allocation at all. Needs the game to register the monitor hyperdot/allocated_bytes (C#; the performance skill).
+    # bench, deck: fail when any measured frame allocates more managed bytes than this on the main thread (every thread
+    # without hyperdot/allocated_bytes_main) (bench-over-allocations). -1: off; 0: no allocation at all. Needs the game to register the monitor hyperdot/allocated_bytes (C#; the performance skill).
     [double]$MaxAllocBytesPerFrame = -1,
     # bench, shot, export -Run: turn on the graphics API's validation layers (Vulkan) and fail on their errors
     # (gpu-validation-errors); a run that could not be validated (OpenGL, headless, no layer installed) fails with

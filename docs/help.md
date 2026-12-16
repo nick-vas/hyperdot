@@ -94,7 +94,7 @@ says whether each value differs from the first by more than its rounds vary (vsF
 a verdict). -Expect <group>=<n> (or monitor:<name>=<n>) fails with bench-subject-missing when fewer than n were drawn in
 95% of samples; =sweep expects exactly each run's value. A C# game that registers hyperdot/allocated_bytes gets
 bench.allocations (bytes per frame, frames allocating); -MaxAllocBytesPerFrame 0 fails with bench-over-allocations
-when any frame allocates.
+when any frame allocates on the main thread.
 
 ### shot
 Save real screenshots of scenes at a resolution, and compare them with earlier ones.

@@ -104,7 +104,8 @@ function Invoke-Deck {
             -ResultsDir (Join-Path $ResultsDir 'bench') -MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
         $result = Get-Content -LiteralPath (Join-Path $ResultsDir 'bench/bench.json') -Raw | ConvertFrom-Json
         [ordered]@{ p99Ms = $result.frameMs.p99; fpsAvg = $result.fps.avg
-            allocMaxBytes = $(if ($result.allocations) { $result.allocations.bytesPerFrame.max } else { $null }) }
+            allocMaxBytes = $(if ($result.allocations) { $result.allocations.bytesPerFrame.max } else { $null })
+            allocMainMaxBytes = $(if ($result.allocations -and $null -ne $result.allocations.mainBytesPerFrame) { $result.allocations.mainBytesPerFrame.max } else { $null }) }
     }))
     $failed = @($parts | Where-Object { -not $_.ok })
     # Not a part and never a failure: how the project's frame cap paces on the Deck's two displays.
