@@ -1057,11 +1057,14 @@ jobs:
       - name: Godot (.NET build), for GODOT_BIN
         shell: pwsh
         run: ./ci/godot/hyperdot.ps1 setup -Project examples/csharp/game
-      # From a folder of its own, as the check exports builds and writes beside where it runs.
+      # From a folder of its own, as the check exports builds and writes beside where it runs. Three tasks at once: a
+      # grading run is mostly one busy core of the runner's four, and a full run is limited by how many jobs GitHub runs
+      # at a time, so the pairs must use less runner time, not more jobs. One at a time for arena, whose games listen on
+      # a fixed port.
       - name: Every ${{ matrix.genre }} task in ${{ matrix.language }} catches its defect, passes its reference and fails its decoy
         shell: pwsh
         working-directory: ${{ runner.temp }}
-        run: '& "$env:GITHUB_WORKSPACE/tests/Test-GameProgramme.ps1" -Genre ${{ matrix.genre }} -Language ${{ matrix.language }}'
+        run: '& "$env:GITHUB_WORKSPACE/tests/Test-GameProgramme.ps1" -Genre ${{ matrix.genre }} -Language ${{ matrix.language }} -Parallel ${{ matrix.genre == ''arena'' && ''1'' || ''3'' }}'
 
   # The private field test (-GameSource) with a stand-in for the model: the mutant planter, and whole runs on copies
   # of both examples, good and bad work, numbers only in the report.
