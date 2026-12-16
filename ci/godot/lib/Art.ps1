@@ -316,7 +316,7 @@ function Read-ArtResourceFile([string]$FullName, [string]$Path) {
         # The sections the grading check reads (Environment, camera attributes, shader materials, lights, CanvasModulate,
         # and the nodes that hold them), with their properties as written; every node's transform too, for a sun under a rig.
         if ($section -and ($null -eq $section.NodePath -or -not $section.Type -or $section.Type -match $script:ArtGradingSections -or
-                $property -in 'visible', 'transform', 'material', 'anchors_preset', 'anchor_right', 'anchor_bottom', 'anchor_left', 'anchor_top')) {
+                $property -in 'visible', 'transform', 'top_level', 'material', 'anchors_preset', 'anchor_right', 'anchor_bottom', 'anchor_left', 'anchor_top')) {
             $section.Props[$property] = [pscustomobject]@{ Value = $value; Line = $number; File = $Path }
         }
         # What a sub_resource loads (an AtlasTexture's atlas, a SpriteFrames' frames, a TileSet's sources), for the textures
@@ -1015,7 +1015,7 @@ $script:ArtGradingDefaults = @{
     Environment = @{ tonemap_mode = 'linear'; tonemap_exposure = 1.0; tonemap_white = 1.0; glow_enabled = $false; fog_enabled = $false; volumetric_fog_enabled = $false
         adjustment_enabled = $false; adjustment_brightness = 1.0; adjustment_contrast = 1.0; adjustment_saturation = 1.0; ssao_enabled = $false; ssil_enabled = $false
         sdfgi_enabled = $false; ssr_enabled = $false; background_mode = 'clear color' }
-    Light3D = @{ light_color = '#FFFFFF'; light_energy = 1.0; light_temperature = 6500.0; shadow_enabled = $false }
+    Light3D = @{ light_color = '#FFFFFF'; light_energy = 1.0; shadow_enabled = $false }
     Light2D = @{ color = '#FFFFFF'; energy = 1.0; shadow_enabled = $false }
     CanvasModulate = @{ color = '#FFFFFF' }
     CameraAttributes = @{ exposure_multiplier = 1.0; auto_exposure_enabled = $false }
@@ -1081,6 +1081,8 @@ function Get-ArtGradingValues($Props, [string]$Type, [string]$Family) {
 # A DirectionalLight3D's elevation above the horizon and azimuth (0 toward -Z, 90 toward +X), in degrees, of the direction its
 # light comes from (its basis Z), from the Transform3D a scene writes (row by row: the Z column is the 3rd, 6th and 9th
 # number). With no transform anywhere the light points down -Z: elevation 0, azimuth 180.
+# Parents whose transform does not reach a 3D child: Godot's global transform stops there.
+$script:ArtNot3DParent = '^(Node|CanvasLayer|WorldEnvironment|Timer|AnimationPlayer|AnimationTree|AudioStreamPlayer|HTTPRequest|ResourcePreloader|SubViewport|Window|CanvasModulate)$|2D$|^(Control|Container|Panel|Label|Button|TextureRect|ColorRect)$|Container$'
 # $Transforms: the light's own transform first, then each parent's, nearest first ('' for none: no turn).
 function Get-ArtSunAngles([string[]]$Transforms) {
     $inv = [cultureinfo]::InvariantCulture
@@ -1168,6 +1170,7 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
     $instanced = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($file in $Files) { foreach ($k in $file.Instances.Keys) { if ($k -ne '.') { [void]$instanced.Add($file.Instances[$k]) } } }
     $projectGodot = Get-Content -LiteralPath (Join-Path $ProjectDir 'project.godot') -Raw
+    $unitsOn = $projectGodot -match '(?m)^lights_and_shadows/use_physical_light_units=true\s*$'
     $unitsLine = 1
     $godotLines = @($projectGodot -split '\r?\n')
     for ($l = 0; $l -lt $godotLines.Count; $l++) { if ($godotLines[$l] -match '^lights_and_shadows/use_physical_light_units=') { $unitsLine = $l + 1; break } }
@@ -1241,6 +1244,14 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
             $path = "$(& $at $n.File $n.Line) $($n.Name)"
             & $remember "$path ($($n.Type))" $n.Props
             $values = Get-ArtGradingValues $n.Props $n.Type $(if ($n.Type -like '*3D') { 'Light3D' } else { 'Light2D' })
+            # Physical-unit values (#407) count only with the units on, as Godot applies and shot records them: then the
+            # temperature defaults to 6500 K; off, a written one does nothing and is left out.
+            if ($n.Type -like '*3D') {
+                foreach ($unitProperty in 'light_temperature', 'light_intensity_lux', 'light_intensity_lumens') {
+                    if (-not $unitsOn -and $values.PSObject.Properties[$unitProperty]) { $values.PSObject.Properties.Remove($unitProperty) }
+                }
+                if ($unitsOn -and -not $values.PSObject.Properties['light_temperature']) { $values | Add-Member -NotePropertyName light_temperature -NotePropertyValue 6500.0 }
+            }
             # The sun's elevation and azimuth (#407), as shot.gd records them from its global transform: the light's own
             # transform turned by each parent's, up to the scene's root (instanced scenes' overrides included).
             if ($n.Type -eq 'DirectionalLight3D') {
@@ -1250,10 +1261,14 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
                 for ($p = $parts.Count; $p -ge 0; $p--) {
                     $ancestor = if ($p -eq 0) { '.' } else { $parts[0..($p - 1)] -join '/' }
                     if (-not $nodes.Contains($ancestor)) { continue }
+                    # Godot's global transform stops at a parent that is not a Node3D (a plain Node as a folder): its own
+                    # type is known only when the scene writes it, so an untyped override is taken as 3D.
+                    if ($p -lt $parts.Count -and $nodes[$ancestor].Type -and $nodes[$ancestor].Type -match $script:ArtNot3DParent) { break }
                     $props = $nodes[$ancestor].Props
                     $chain.Add($(if ($props.Contains('transform')) { $props['transform'].Value } else { '' }))
                     if (-not $setAt -and $props.Contains('transform')) { $setAt = $props['transform'] }
-                    if ($ancestor -eq '.') { break }
+                    # A top_level node ignores its parents' transforms.
+                    if ($ancestor -eq '.' -or ($props.Contains('top_level') -and $props['top_level'].Value -eq 'true')) { break }
                 }
                 $angles = Get-ArtSunAngles @($chain)
                 if ($angles) {
@@ -1282,7 +1297,7 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
                 }
             }
         }
-        $look['project'] = [pscustomobject]@{ values = [pscustomobject]@{ use_physical_light_units = ($projectGodot -match '(?m)^lights_and_shadows/use_physical_light_units=true\s*$') } }
+        $look['project'] = [pscustomobject]@{ values = [pscustomobject]@{ use_physical_light_units = $unitsOn } }
         # Reported once, at project.godot, not at every scene.
         $lines['project.godot|use_physical_light_units'] = "project.godot|$unitsLine"
         $look.canvasModulate = @(foreach ($key in @($visible | Where-Object { $nodes[$_].Type -eq 'CanvasModulate' })) {

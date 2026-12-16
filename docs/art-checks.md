@@ -65,7 +65,9 @@ All three tables keep working without the new columns: a table without a Group c
   material), and `Project.use_physical_light_units` (#407). A DirectionalLight3D also has `elevation` and `azimuth`:
   the angle of the direction its light comes from above the horizon, and its bearing (0 toward -Z, 90 toward +X), in
   degrees, so a row holds the key light's direction across the levels of a group. Both are read through the parents'
-  transforms (a sun under a turned rig), as `shot` reads the global transform; straight up or down the azimuth is 0. An
+  transforms (a sun under a turned rig) up to a parent that is not a Node3D or a `top_level` node, as `shot` reads the
+  global transform; straight up or down the azimuth is 0. `light_temperature` and the lux and lumen values count only
+  with physical light units on (the temperature then defaults to 6500 K), as Godot applies them. An
   azimuth wraps at 360: a sun near bearing 0 cannot be held by one `a to b` row, so turn the scene or leave azimuth out.
   A `Project` row is reported once, at `project.godot`.
 - Allowed: `a to b` (numbers), `one of x, y`, `on` / `off`, a `#RRGGBB`, or `group <name>` (the colour must be in that

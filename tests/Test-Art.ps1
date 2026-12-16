@@ -418,6 +418,27 @@ try {
     $units = @((Get-ArtFindings ([pscustomobject]@{ ProjectDir = $lit }) (Read-ArtConfig $lit).Config).Findings | Where-Object { $_.Message -match 'Project\.use_physical_light_units is False' })
     Assert-True ($units.Count -eq 1 -and $units[0].File -match '(^|/)project\.godot$' -and $units[0].Line -eq 1) "lighting: physical light units off against a row that wants them, once, at project.godot ($(@($units | ForEach-Object { "$($_.File):$($_.Line)" }) -join ', '))"
 
+    # Where Godot's global transform stops (#407): at a parent that is not a Node3D, and at a top_level node. Both suns sit
+    # under a rig turned -80 degrees about X, so both come out at elevation 0, as shot records them. The temperature
+    # counts only with physical light units on (6500 K by default); off, the one written does nothing and is left out.
+    $rig = Join-Path $temp 'rig'
+    foreach ($dir in 'levels', 'docs') { New-Item -ItemType Directory -Force (Join-Path $rig $dir) | Out-Null }
+    Set-Content -LiteralPath (Join-Path $rig 'project.godot') -Value 'config_version=5'
+    Set-Content -LiteralPath (Join-Path $rig 'art.json') -Value '{ "groups": { "levels/**": "World a" } }'
+    Set-Content -LiteralPath (Join-Path $rig 'docs/STYLE.md') -Value @('## Grading', '', '| Group | Setting | Allowed | Why |', '|---|---|---|---|',
+        '| World a | DirectionalLight3D.elevation | 70 to 90 | |', '| World a | DirectionalLight3D.light_temperature | 2000 to 3000 | |')
+    $turned = 'transform = Transform3D(1, 0, 0, 0, 0.17364818, 0.98480775, 0, -0.98480775, 0.17364818, 0, 10, 0)'
+    Set-Content -LiteralPath (Join-Path $rig 'levels/folder.tscn') -Value @('[gd_scene format=3]', '', '[node name="Level" type="Node3D"]', '',
+        '[node name="Rig" type="Node3D" parent="."]', $turned, '', '[node name="Folder" type="Node" parent="Rig"]', '',
+        '[node name="Sun" type="DirectionalLight3D" parent="Rig/Folder"]', 'light_temperature = 2500.0')
+    Set-Content -LiteralPath (Join-Path $rig 'levels/top.tscn') -Value @('[gd_scene format=3]', '', '[node name="Level" type="Node3D"]', '',
+        '[node name="Rig" type="Node3D" parent="."]', $turned, '', '[node name="Sun" type="DirectionalLight3D" parent="Rig"]', 'top_level = true')
+    $rigText = @((Get-ArtFindings ([pscustomobject]@{ ProjectDir = $rig }) (Read-ArtConfig $rig).Config).Findings | Where-Object Rule -eq 'environment' | ForEach-Object { "$($_.File):$($_.Line) $($_.Message)" })
+    Assert-True (@($rigText | Where-Object { $_ -match 'levels/folder\.tscn:\d+ DirectionalLight3D\.elevation is 0 ' }).Count -eq 1 -and @($rigText | Where-Object { $_ -match 'levels/top\.tscn:\d+ DirectionalLight3D\.elevation is 0 ' }).Count -eq 1) "lighting: a plain Node parent and top_level stop the rig's turn ($($rigText -join ' | '))"
+    Assert-True (-not ($rigText -match 'light_temperature')) 'lighting: with physical light units off the temperature is not judged'
+    Set-Content -LiteralPath (Join-Path $rig 'project.godot') -Value @('config_version=5', '', '[rendering]', '', 'lights_and_shadows/use_physical_light_units=true')
+    $rigUnits = @((Get-ArtFindings ([pscustomobject]@{ ProjectDir = $rig }) (Read-ArtConfig $rig).Config).Findings | Where-Object { $_.Message -match 'light_temperature' })
+    Assert-True ($rigUnits.Count -eq 1 -and $rigUnits[0].Message -match 'light_temperature is 6500 ' -and "$($rigUnits[0].File)" -match 'top\.tscn$') "lighting: with the units on, the written 2500 K passes and the default 6500 K does not ($(@($rigUnits | ForEach-Object Message) -join ' | '))"
     # Checks turned off, and a missing STYLE.md: notes, not findings.
     $off = Read-ArtConfig $project
     $off.Config.checks['colours'] = $false; $off.Config.checks['fonts'] = $false; $off.Config.checks['lineup'] = $false

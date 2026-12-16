@@ -73,8 +73,9 @@ Off by default, `rendering/lights_and_shadows/use_physical_light_units`. With it
 - **Physical sky:** `PhysicalSkyMaterial` (`turbidity` 10, `rayleigh_*`, `mie_*`, `sun_disk_scale`) takes its sun from
   the DirectionalLight3D whose `sky_mode` is Light and Sky (the default) or Sky Only. Rotate the light and the sky follows.
 - **HDRI and IBL:** `PanoramaSkyMaterial` with an equirectangular `.hdr` or `.exr` lights the scene from the picture
-  (`energy_multiplier`). Add a DirectionalLight3D for the sun's shadow, with `sky_mode` Light Only, so the sun is not
-  drawn twice.
+  (`energy_multiplier`). Add a DirectionalLight3D for the sun's shadow, and lower its energy or the panorama's so the
+  sun does not light the scene twice (the picture's sun already lights it). `sky_mode` matters only for Physical and
+  Procedural skies, which draw the light's sun disk.
 - **Ambient from the sky:** Environment `ambient_light_source` Sky (or Background, the default) with
   `ambient_light_sky_contribution` 1.0; lower it indoors without GI, and keep it at 1.0 when GI does the work.
 - **Stylised:** `ProceduralSkyMaterial` colours, or a flat background colour with an ambient colour.
@@ -109,7 +110,7 @@ Off by default, `rendering/lights_and_shadows/use_physical_light_units`. With it
 - **Bounce:** without GI, a dim Omni with no shadow at the floor where the key lands fakes the bounce.
 - **Hold the key across a level.** Put the sun's angle and colour in `docs/STYLE.md`'s Grading table:
   `DirectionalLight3D.elevation`, `DirectionalLight3D.azimuth`, `DirectionalLight3D.light_color`,
-  `DirectionalLight3D.light_temperature`, `LightmapGI.quality`, `PhysicalSkyMaterial.turbidity` and
+  `DirectionalLight3D.light_temperature` (with physical light units on only), `LightmapGI.quality`, `PhysicalSkyMaterial.turbidity` and
   `Project.use_physical_light_units` (`look` skill, section 2). `art` reports a value out of range, and one that differs
   between scenes of the same group.
 
@@ -118,7 +119,7 @@ Off by default, `rendering/lights_and_shadows/use_physical_light_units`. With it
 Rotate one DirectionalLight3D about X for the sun's elevation and about Y for its azimuth. Drive `light_temperature`
 (or `light_color`) and `light_energy` (or `light_intensity_lux`) from curves over the day: about 2,000 K low on the
 horizon, 5,500 K at noon, a moon at 0.1 lux and 4,100 K at night. Let PhysicalSkyMaterial follow the sun, or blend
-two sky materials. Only SDFGI, VoxelGI (lights move, geometry baked) and no GI follow a moving sun; LightmapGI is
+two sky materials. Of the GI that bounces the sun, only SDFGI, VoxelGI (lights move, geometry baked) and SSIL (on screen) follow it as it moves; LightmapGI is
 baked for one hour. Take a `shot` at each key hour (dawn, noon, dusk, night) with the hour set through `-GameArgs`, and
 compare each hour's `look.json` with its intent by hand: Grading groups scenes by path, so one level's hours share a
 group, and rows for the sun's angle or temperature there would fail every hour but one. Keep such rows for levels with
