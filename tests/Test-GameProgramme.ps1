@@ -232,13 +232,18 @@ try {
                 [pscustomobject]@{ task = $run.Id; ok = $false; why = "its $($run.Part) grading gave no result (exit $($run.Exit)): $tail" }
             }
         }
+        # A part whose child never started (its slot failed before) has no result: it fails, rather than drop out.
+        $resultOf = { param($Id, $PartName, $Label)
+            if ($found.ContainsKey("$Id $PartName")) { return $found["$Id $PartName"] }
+            [pscustomobject]@{ task = $Label; ok = $false; why = "its $PartName grading did not run" }
+        }
         foreach ($source in $sources) {
             $first = @($tasks | Where-Object { $_.game.source -eq $source })[0]
-            $results.Add($found["$($first.id) stage"])
+            $line = & $resultOf $first.id 'stage' "stage $(Split-Path $source -Leaf)"
+            $results.Add($line); Write-ProgrammeLine $line
         }
-        foreach ($line in @($results)) { Write-ProgrammeLine $line }
         foreach ($t in $tasks) {
-            $parts = @(foreach ($p in Get-TaskParts $t) { $found["$($t.id) $p"] })
+            $parts = @(foreach ($p in Get-TaskParts $t) { & $resultOf $t.id $p $t.id })
             $failedParts = @($parts | Where-Object { -not $_.ok })
             $line = [pscustomobject]@{ task = $t.id; ok = $failedParts.Count -eq 0; why = (@($failedParts | ForEach-Object why) -join '; ') }
             $results.Add($line); Write-ProgrammeLine $line
@@ -247,7 +252,8 @@ try {
         # Every stage must be green on its own before its tasks plant anything.
         foreach ($source in @(if (-not $TaskOnly) { $sources })) {
             $check = Invoke-GameSuite $source @() "$source-results"
-            $results.Add([pscustomobject]@{ task = "stage $(Split-Path $source -Leaf)"; ok = $check.Ok; why = ($check.Failed -join ', ') })
+            $line = [pscustomobject]@{ task = "stage $(Split-Path $source -Leaf)"; ok = $check.Ok; why = ($check.Failed -join ', ') }
+            $results.Add($line); Write-ProgrammeLine $line
         }
         foreach ($t in $tasks) { $line = Test-ProgrammeTask $t; $results.Add($line); Write-ProgrammeLine $line }
     }
