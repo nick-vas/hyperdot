@@ -68,8 +68,8 @@ Pick from the top down; each step costs more or reaches fewer renderers.
 
 1. **The sky** reflects on everything with `reflected_light_source` Background or Sky.
 2. **ReflectionProbe**, every renderer. `update_mode` Once (default) renders its six views when it appears; Always renders
-   them every frame. Measured: one probe updated Once cost 1.1x the frame with no probe, Always 3.1x under Forward+ and
-   2.2x under Compatibility. Godot's reference says to keep at most one Always probe in a scene, and `doctor` warns
+   them every frame. Measured: one probe updated Once cost 1.1x the frame with no probe, Always 3.1x under Forward+, 3.0x
+   under Mobile and 2.2x under Compatibility. Godot's reference says to keep at most one Always probe in a scene, and `doctor` warns
    past that. Indoors, turn on `box_projection` (reflections line up with the room's walls) and `interior` (no sky
    inside). The project's `reflection_atlas/reflection_size` (256, 128 on Mobile) sets each probe's sharpness.
 3. **SSR** (`Environment.ssr_enabled`): Forward+ only (measured). It reflects only what is on screen: things behind the
@@ -77,13 +77,16 @@ Pick from the top down; each step costs more or reaches fewer renderers.
 4. **Planar reflection** (a flat floor, a lake, a mirror), every renderer: the kit's template in
    `ci/godot/templates/reflection/` (`planar_reflection.gd` and its C# twin `PlanarReflection.cs`, with
    `planar_reflection.gdshader`). It renders the scene a second time from a camera mirrored in the plane and draws
-   that picture on the plane. Copy the three files into the game, give the reflecting mesh a ShaderMaterial with the
+   that picture on the plane. Copy the script in the game's language (the `.gd` or the `.cs`, not both: each declares
+   the class `PlanarReflection`) and the shader into the game, give the reflecting mesh a ShaderMaterial with the
    shader, put that mesh on a render layer of its own, and add a PlanarReflection node with `mirror` set to the mesh and
    `reflect_layers` leaving that layer out. `resolution_scale` (0.5) renders a quarter of the pixels; `reflectivity` and
-   `fresnel_strength` on the material set how much is mirror. `tests/Test-Shadows.ps1` checks the mirror image lands
-   under each box, on the correct side, under all three renderers. Limits: one horizontal plane per node, no oblique
-   near plane (keep geometry under the plane out of `reflect_layers`, or it shows in the reflection), and the cost of a
-   second render of everything on `reflect_layers`.
+   `fresnel_strength` on the material set how much is mirror. The mirrored camera copies the main camera's lens
+   (perspective or orthogonal, offsets) and draws with its Environment but linear tonemapping and no glow, since the
+   main camera grades the reflection again. `tests/Test-Shadows.ps1` checks the mirror image lands under each box, on
+   the correct side, under all three renderers. Limits: one horizontal plane per node, no oblique near plane (keep
+   geometry under the plane out of `reflect_layers`, or it shows in the reflection), the main camera's CameraAttributes
+   are not copied, and the cost of a second render of everything on `reflect_layers`.
 - **Screen-space roughness limiter** (`rendering/anti_aliasing/screen_space_roughness_limiter`, on; Forward+ and Mobile, not Compatibility): roughens
   surfaces whose normals change fast across a pixel, which removes specular sparkle on bumpy or distant glossy surfaces.
 

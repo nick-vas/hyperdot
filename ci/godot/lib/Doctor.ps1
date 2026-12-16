@@ -373,6 +373,7 @@ function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
         }
         & $close
         # One probe that renders its six faces every frame is the most Godot's ReflectionProbe reference advises in a scene.
+        # Counted per scene file: probes a level gets by instancing or inheriting another scene are not added up.
         if ($fileAlways.Count -gt 1) { $alwaysProbes.AddRange($fileAlways) }
     }
     $list = { param($Items) (@($Items | Select-Object -First 3) -join '; ') + $(if (@($Items).Count -gt 3) { " and $(@($Items).Count - 3) more" } else { '' }) }
@@ -402,7 +403,7 @@ function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
                 Fix = 'Bake ambient occlusion into a lightmap or the textures for Mobile, or accept the flatter corners there (lighting skill, shadows.md)' })
     }
     if ($alwaysProbes.Count) {
-        $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = "More than one ReflectionProbe in a scene updates every frame (update_mode Always), each rendering six views a frame: $(& $list $alwaysProbes)"
+        $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = "More than one ReflectionProbe in a scene file updates every frame (update_mode Always), each rendering six views a frame: $(& $list $alwaysProbes)"
                 Fix = 'Keep Always for the one probe near fast-moving reflective things and set the others to Once (lighting skill, shadows.md)' })
     }
     return @($problems)

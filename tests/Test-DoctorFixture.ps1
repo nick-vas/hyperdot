@@ -91,7 +91,7 @@ try {
     Set-Content -LiteralPath (Join-Path $probes 'garage.tscn') $probeScene -NoNewline
     Set-Content -LiteralPath (Join-Path $probes 'street.tscn') "[gd_scene format=3]`n`n[node name=`"Street`" type=`"Node3D`"]`n`n[node name=`"Car`" type=`"ReflectionProbe`" parent=`".`"]`nupdate_mode = 1`n" -NoNewline
     $shade = @(Get-DoctorChecks $probes)
-    $always = @($shade -match '^WARN More than one ReflectionProbe in a scene updates every frame')
+    $always = @($shade -match '^WARN More than one ReflectionProbe in a scene file updates every frame')
     Assert-True ($always.Count -eq 1 -and $always[0] -match 'res://garage\.tscn:\d+ Car; res://garage\.tscn:\d+ Hall$') "two Always probes in one scene warn, one in another scene does not: $always"
     Assert-True ([bool]($shade -match '^WARN VoxelGI, SDFGI, SSIL, SSR and contact shadows are Forward\+ only, but the project draws with Mobile: project\.godot contact shadows; res://garage\.tscn:\d+ Environment ssr_enabled$')) "SSR and contact shadows under Mobile warn: $($shade -match 'Forward\+ only')"
     Assert-True ([bool]($shade -match '^INFO Mobile \(the project\) does not draw SSAO: res://garage\.tscn:\d+ Environment ssao_enabled$')) "SSAO under Mobile is noted: $($shade -match 'SSAO')"

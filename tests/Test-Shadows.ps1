@@ -253,7 +253,14 @@ func _planar() -> Dictionary:
 	var twice: Transform3D = script.reflect(mirrored, 0.5)
 	var reflect_ok: bool = mirrored.origin.distance_to(Vector3(2, -1, 4)) < 1e-4 and (-mirrored.basis.z).distance_to(Vector3(forward.x, -forward.y, forward.z)) < 1e-4 \
 		and absf(mirrored.basis.determinant() - 1.0) < 1e-3 and twice.origin.distance_to(view.origin) < 1e-4 and twice.basis.x.distance_to(view.basis.x) < 1e-4
-	return { "reflect": reflect_ok, "red": [red.r, red.g, red.b], "green": [green.r, green.g, green.b], "open": [open.r, open.g, open.b], "ms": { "none": snappedf(none, 0.01), "planar": snappedf(with, 0.01) } }
+	# Under a graded Environment the mirror draws linear and without glow: the main camera grades the reflection once.
+	var graded := _environment(Color(0.2, 0.2, 0.2))
+	graded.tonemap_mode = Environment.TONE_MAPPER_ACES
+	graded.glow_enabled = true
+	await _frames(2)
+	var own: Environment = reflection.mirror_camera.environment
+	var graded_once: bool = own != null and own != graded and own.tonemap_mode == Environment.TONE_MAPPER_LINEAR and not own.glow_enabled
+	return { "reflect": reflect_ok, "graded_once": graded_once, "red": [red.r, red.g, red.b], "green": [green.r, green.g, green.b], "open": [open.r, open.g, open.b], "ms": { "none": snappedf(none, 0.01), "planar": snappedf(with, 0.01) } }
 
 func _run() -> void:
 	Engine.max_fps = 0
@@ -276,8 +283,7 @@ func _run() -> void:
         $name = $renderer[0]
         $out = @(& $godot --path $game --rendering-method $name --rendering-driver $renderer[1] --audio-driver Dummy --resolution 640x360 -s res://shadows.gd 2>&1 | ForEach-Object { "$_" })
         $code = $LASTEXITCODE
-        # The renderers that have no SSR or SSIL say so once; that is what is being checked, not an error.
-        $errors = @($out | Where-Object { $_ -match 'SHADER ERROR|^ERROR:|SCRIPT ERROR' -and $_ -notmatch 'not supported|Compatibility|Mobile' })
+        $errors = @($out | Where-Object { $_ -match 'SHADER ERROR|^ERROR:|SCRIPT ERROR' })
         Assert-True ($code -eq 0 -and $errors.Count -eq 0) "$name draws every scene without errors (exit $code$(if ($errors.Count) { ': ' + (($errors | Select-Object -First 5) -join ' | ') }))"
         $line = @($out | Where-Object { $_.StartsWith('SHADOWS ') })
         if ($line.Count -eq 0) { Assert-True $false "$name reported its pictures ($(($out | Select-Object -Last 8) -join ' | '))"; continue }
@@ -294,10 +300,11 @@ func _run() -> void:
         }
         foreach ($elevation in 10, 45) {
             $rows = @($run.acne | Where-Object { [double]$_.elevation -eq $elevation })
-            $zero = @($rows | Where-Object { [double]$_.bias -eq 0 -and [double]$_.normal -eq 0 })[0]
-            $defaults = @($rows | Where-Object { [double]$_.bias -eq 0.1 -and [double]$_.normal -eq 2 })[0]
-            $high = @($rows | Where-Object { [double]$_.bias -eq 2 })[0]
-            $normal = @($rows | Where-Object { [double]$_.normal -eq 15 })[0]
+            $zero = $rows | Where-Object { [double]$_.bias -eq 0 -and [double]$_.normal -eq 0 } | Select-Object -First 1
+            $defaults = $rows | Where-Object { [double]$_.bias -eq 0.1 -and [double]$_.normal -eq 2 } | Select-Object -First 1
+            $high = $rows | Where-Object { [double]$_.bias -eq 2 } | Select-Object -First 1
+            $normal = $rows | Where-Object { [double]$_.normal -eq 15 } | Select-Object -First 1
+            if ($null -eq $zero -or $null -eq $defaults -or $null -eq $high -or $null -eq $normal) { Assert-True $false "${name}, sun at $elevation deg: every bias was measured ($($rows.Count) of 4 rows)"; continue }
             Assert-True ([double]$zero.acne -gt 0.05) "${name}, sun at $elevation deg: no bias gives shadow acne ($([double]$zero.acne) of the open ground darkened)"
             Assert-True ([double]$defaults.acne -lt 0.01 -and [double]$defaults.cover -gt 0.8) "${name}, sun at $elevation deg: Godot's default bias gives no acne ($([double]$defaults.acne)) and a whole shadow (cover $([double]$defaults.cover))"
             Assert-True ([double]$normal.cover -lt [double]$defaults.cover - 0.1) "${name}, sun at $elevation deg: normal bias 15 thins the shadow (cover $([double]$normal.cover) against $([double]$defaults.cover))"
@@ -325,6 +332,12 @@ func _run() -> void:
                 Assert-True ($change -lt 0.00005) "${name}: $($effect.ToUpperInvariant()) draws nothing ($change)"
             }
         }
+        # Godot names the effects a renderer does not draw, once each, as warnings.
+        foreach ($effect in 'ssao', 'ssr', 'ssil') {
+            $label = @{ ssao = 'SSAO'; ssr = 'SSR'; ssil = 'SSIL' }[$effect]
+            $warned = @($out | Where-Object { $_ -match "^WARNING: .*\($label\) .*only available" }).Count -gt 0
+            Assert-True ($warned -ne $expected[$effect]) "${name}: Godot $(if ($warned) { 'warns' } else { 'does not warn' }) that $label is not drawn"
+        }
         $probe = $fx.probe_ms
         Write-Host ("       {0,-16} ReflectionProbe: none {1:0.00} ms, update once {2:0.00} ms, every frame {3:0.00} ms ({4:0.0}x)" -f $name, [double]$probe.none, [double]$probe.once, [double]$probe.always, ([double]$probe.always / [double]$probe.none))
 
@@ -334,6 +347,7 @@ func _run() -> void:
         $green = @($planar.green | ForEach-Object { [double]$_ })
         Write-Host ("       {0,-16} planar reflection: red image {1}, green image {2}, open floor {3}; {4:0.00} ms a frame against {5:0.00} ms without" -f $name, ($red -join ','), ($green -join ','), (@($planar.open) -join ','), [double]$planar.ms.planar, [double]$planar.ms.none)
         Assert-True ($red[0] -gt 0.6 -and $red[1] -lt 0.3 -and $red[2] -lt 0.3) "${name}: the planar reflection draws the red box's mirror image under it"
+        Assert-True ([bool]$planar.graded_once) "${name}: under a graded Environment the mirrored camera draws linear and without glow (the main camera grades the reflection once)"
         Assert-True ([bool]$planar.reflect) "${name}: reflect() mirrors the camera in the plane as the C# twin's test expects (place, forward, a right-handed basis, twice gives it back)"
         Assert-True ($green[1] -gt 0.6 -and $green[0] -lt 0.3 -and $green[2] -lt 0.3) "${name}: the planar reflection draws the green box on the correct side (not mirrored left to right)"
     }

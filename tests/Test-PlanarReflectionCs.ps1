@@ -21,12 +21,14 @@ try {
     }
     $results = Join-Path $game 'r'
     $stderr = Join-Path $game 'kit.stderr'
-    $json = pwsh -NoProfile -NonInteractive -File $kit test -Json -Quiet -Project $game -Runners gdunit4 -Results $results 2>$stderr | ConvertFrom-Json
-    $run = @($json.runnerResults | Where-Object runner -eq 'gdunit4')
+    $raw = @(pwsh -NoProfile -NonInteractive -File $kit test -Json -Quiet -Project $game -Runners gdunit4 -Results $results 2>$stderr) -join "`n"
+    # A kit that failed before its tests may print an error document, or nothing: the summary below says which.
+    $json = try { $raw | ConvertFrom-Json } catch { $null }
+    $run = @(if ($json -and $json.PSObject.Properties['runnerResults']) { $json.runnerResults | Where-Object runner -eq 'gdunit4' })
     $summary = if ($run.Count) {
         "$($run[0].passed) of $($run[0].total) passed$(if (@($run[0].failures).Count) { ': ' + (@($run[0].failures | ForEach-Object { "$($_.name) $($_.message)" }) -join '; ') })"
-    } else { "no runner result: $(if ($json.PSObject.Properties['error']) { "$($json.error.code) $($json.error.message)" })`n$(@(Get-Content -LiteralPath $stderr -Tail 15) -join "`n")" }
-    Assert-True ([bool]$json.ok -and $run.Count -eq 1 -and $run[0].total -eq 2 -and $run[0].passed -eq 2) "C#: the planar reflection mirrors the camera and follows it ($summary)"
+    } else { "no runner result: $(if ($json -and $json.PSObject.Properties['error']) { "$($json.error.code) $($json.error.message)" })`n$(@(Get-Content -LiteralPath $stderr -Tail 15) -join "`n")" }
+    Assert-True ($null -ne $json -and [bool]$json.ok -and $run.Count -eq 1 -and $run[0].total -eq 2 -and $run[0].passed -eq 2) "C#: the planar reflection mirrors the camera and follows it ($summary)"
 } finally {
     if (Test-Path -LiteralPath $game) { Remove-Item -LiteralPath $game -Recurse -Force }
 }

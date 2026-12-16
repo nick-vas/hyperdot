@@ -1019,15 +1019,17 @@ $script:ArtGradingDefaults = @{
         ssao_radius = 1.0; ssao_intensity = 2.0; ssao_power = 1.5; ssao_detail = 0.5; ssao_horizon = 0.06; ssao_sharpness = 0.98; ssao_light_affect = 0.0
         ssao_ao_channel_affect = 0.0; ssil_radius = 5.0; ssil_intensity = 1.0; ssr_max_steps = 64.0; ssr_fade_in = 0.15; ssr_fade_out = 2.0; ssr_depth_tolerance = 0.5 }
     Light3D = @{ light_color = '#FFFFFF'; light_energy = 1.0; shadow_enabled = $false; shadow_bias = 0.1; shadow_normal_bias = 2.0; shadow_blur = 1.0
-        shadow_opacity = 1.0; shadow_contact_shadows_allow = $true }
+        shadow_opacity = 1.0; shadow_contact_shadows_allow = $true; shadow_contact_shadows_blur = 1.0 }
     # A class's own defaults over its family's (#408): Godot gives spot and omni lights a smaller bias than the sun.
     DirectionalLight3D = @{ directional_shadow_mode = 'pssm 4 splits (slow)'; directional_shadow_max_distance = 100.0; directional_shadow_blend_splits = $false
         directional_shadow_fade_start = 0.8; directional_shadow_pancake_size = 20.0; directional_shadow_split_1 = 0.1; directional_shadow_split_2 = 0.2
         directional_shadow_split_3 = 0.5 }
     OmniLight3D = @{ shadow_normal_bias = 1.0; omni_shadow_mode = 'cube' }
+    AreaLight3D = @{ shadow_normal_bias = 1.0 }
     SpotLight3D = @{ shadow_bias = 0.03; shadow_normal_bias = 1.0 }
     ReflectionProbe = @{ update_mode = 'once (fast)'; intensity = 1.0; interior = $false; box_projection = $false; enable_shadows = $false
-        ambient_mode = 'environment'; max_distance = 0.0; blend_distance = 1.0; mesh_lod_threshold = 1.0 }
+        ambient_mode = 'environment'; ambient_color = '#000000'; ambient_color_energy = 1.0; max_distance = 0.0; blend_distance = 1.0
+        mesh_lod_threshold = 1.0; cull_mask = 1048575.0; reflection_mask = 1048575.0 }
     Light2D = @{ color = '#FFFFFF'; energy = 1.0; shadow_enabled = $false }
     CanvasModulate = @{ color = '#FFFFFF' }
     CameraAttributes = @{ exposure_multiplier = 1.0; auto_exposure_enabled = $false }

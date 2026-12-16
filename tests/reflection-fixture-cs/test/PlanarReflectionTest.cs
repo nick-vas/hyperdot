@@ -46,6 +46,9 @@ public class PlanarReflectionTest
         Tree.Root.AddChild(world);
         try
         {
+            // A graded scene: the mirror must draw linear and without glow, since the main camera grades the reflection.
+            var graded = new Godot.Environment { TonemapMode = Godot.Environment.ToneMapper.Aces, GlowEnabled = true };
+            world.AddChild(new WorldEnvironment { Environment = graded });
             var camera = new Camera3D { Fov = 60, Near = 0.1f, Far = 200 };
             world.AddChild(camera);
             camera.GlobalTransform = Camera;
@@ -58,12 +61,15 @@ public class PlanarReflectionTest
             camera.GlobalTransform = camera.GlobalTransform.Translated(new Vector3(1, 0.5f, 0));
             await Tree.ToSignal(Tree, SceneTree.SignalName.ProcessFrame);
             await Tree.ToSignal(Tree, SceneTree.SignalName.ProcessFrame);
-            AssertNear(reflection.MirrorCamera.GlobalTransform.Origin, PlanarReflection.Reflect(camera.GlobalTransform, 0).Origin, "the mirrored camera after the camera moved");
-            AssertThat(reflection.MirrorCamera.Fov).IsEqual(60f);
-            AssertThat(reflection.MirrorCamera.CullMask).IsEqual(1u);
-            AssertThat(material.GetShaderParameter("reflection").As<Texture2D>()).IsEqual(reflection.Viewport.GetTexture());
+            AssertNear(reflection.MirrorCamera!.GlobalTransform.Origin, PlanarReflection.Reflect(camera.GlobalTransform, 0).Origin, "the mirrored camera after the camera moved");
+            AssertThat(reflection.MirrorCamera!.Fov).IsEqual(60f);
+            AssertThat(reflection.MirrorCamera!.CullMask).IsEqual(1u);
+            Godot.Environment? own = reflection.MirrorCamera!.Environment;
+            AssertThat(own is not null && own != graded && own.TonemapMode == Godot.Environment.ToneMapper.Linear && !own.GlowEnabled)
+                .OverrideFailureMessage($"the mirror's Environment: {own?.TonemapMode} glow {own?.GlowEnabled}").IsTrue();
+            AssertThat(material.GetShaderParameter("reflection").As<Texture2D>()).IsEqual(reflection.Viewport!.GetTexture());
             Vector2 screen = reflection.GetViewport().GetVisibleRect().Size;
-            AssertThat(reflection.Viewport.Size).IsEqual(new Vector2I((int)(screen.X * 0.5f), (int)(screen.Y * 0.5f)));
+            AssertThat(reflection.Viewport!.Size).IsEqual(new Vector2I((int)(screen.X * 0.5f), (int)(screen.Y * 0.5f)));
         }
         finally
         {

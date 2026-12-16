@@ -22,14 +22,25 @@ var viewport: SubViewport
 var mirror_camera: Camera3D
 
 
+func _init() -> void:
+	# After the camera's own controller has moved it this frame (process_priority 0 by default), or the reflection lags
+	# a frame behind.
+	process_priority = 100
+
+
 func _ready() -> void:
 	viewport = SubViewport.new()
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(viewport)
 	mirror_camera = Camera3D.new()
-	mirror_camera.cull_mask = reflect_layers
 	viewport.add_child(mirror_camera)
+	if mirror == null:
+		push_warning("PlanarReflection %s: set mirror to the reflecting MeshInstance3D" % get_path())
+		return
 	var material := mirror.get_active_material(0) as ShaderMaterial
+	if material == null:
+		push_warning("PlanarReflection %s: %s needs a ShaderMaterial with planar_reflection.gdshader" % [get_path(), mirror.name])
+		return
 	material.set_shader_parameter("reflection", viewport.get_texture())
 	sync()
 
@@ -41,16 +52,44 @@ func _process(_delta: float) -> void:
 ## Follows the main camera: the same lens, mirrored in the plane, at the screen's shape.
 func sync() -> void:
 	var camera := main_camera if main_camera else get_viewport().get_camera_3d()
-	if camera == null:
+	if camera == null or mirror == null or mirror_camera == null:
 		return
 	var screen := get_viewport().get_visible_rect().size
 	viewport.size = Vector2i(maxi(1, int(screen.x * resolution_scale)), maxi(1, int(screen.y * resolution_scale)))
+	mirror_camera.cull_mask = reflect_layers
+	mirror_camera.projection = camera.projection
 	mirror_camera.fov = camera.fov
+	mirror_camera.size = camera.size
 	mirror_camera.near = camera.near
 	mirror_camera.far = camera.far
 	mirror_camera.keep_aspect = camera.keep_aspect
+	mirror_camera.h_offset = camera.h_offset
+	mirror_camera.v_offset = camera.v_offset
+	mirror_camera.environment = _mirror_environment(camera)
 	mirror_camera.global_transform = reflect(camera.global_transform, mirror.global_position.y)
 
+
+var _graded: Environment
+var _graded_from: Environment
+
+
+# The picture the floor shows is tonemapped and glows again by the main camera: the mirror draws with the scene's
+# Environment but linear tonemapping and no glow, so the grade applies once.
+func _mirror_environment(camera: Camera3D) -> Environment:
+	var source := camera.environment
+	if source == null and camera.get_world_3d() != null:
+		source = camera.get_world_3d().environment
+	if source == null:
+		return null
+	if source != _graded_from:
+		_graded_from = source
+		_graded = source.duplicate() as Environment
+		_graded.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+		_graded.tonemap_exposure = 1.0
+		_graded.tonemap_white = 1.0
+		_graded.glow_enabled = false
+		_graded.adjustment_enabled = false
+	return _graded
 
 ## A camera transform mirrored in the plane y = height. Mirroring flips the basis to left-handed; negating X makes it
 ## right-handed again, which mirrors the picture left to right (the shader flips it back).

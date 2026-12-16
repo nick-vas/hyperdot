@@ -225,6 +225,8 @@ function Get-LookSettingValues($Look, [string]$Setting) {
         }
         '^Project$' {
             if (-not $Look.PSObject.Properties['project'] -or -not $Look.project) { return $null }
+            # A look recorded before a setting was added (#408) does not have it: unrecorded, not a failed row.
+            if (-not $Look.project.values.PSObject.Properties[$property]) { return $null }
             & $add 'project.godot' $Look.project.values $property
         }
         default { return $null }
