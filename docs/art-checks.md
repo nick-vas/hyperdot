@@ -56,9 +56,15 @@ All three tables keep working without the new columns: a table without a Group c
 | default | Environment.tonemap_exposure | 0.9 to 1.1 | one exposure across levels |
 | default | Environment.glow_enabled | on | the bloom is part of the look |
 | World area 1 | DirectionalLight3D.light_color | group World area 1 | the key light comes from the ramp |
+| World area 1 | DirectionalLight3D.elevation | 25 to 40 | the sun stays low in this area |
 | default | Shader:grade.vignette | 0.5 to 0.7 | |
 
-- Setting: `<Godot class>.<property>`, or `Shader:<shader file name>.<uniform>` for a full-screen shader.
+- Setting: `<Godot class>.<property>`, or `Shader:<shader file name>.<uniform>` for a full-screen shader. Besides
+  Environment, camera attributes, lights and CanvasModulate, a row can name `LightmapGI` or `VoxelGI` (the GI nodes),
+  `PhysicalSkyMaterial`, `PanoramaSkyMaterial`, `ProceduralSkyMaterial` or `SkyMaterial` (any of them: the sky's
+  material), and `Project.use_physical_light_units` (#407). A DirectionalLight3D also has `elevation` and `azimuth`:
+  the angle of the direction its light comes from above the horizon, and its bearing (0 toward -Z, 90 toward +X), in
+  degrees, so a row holds the key light's direction across the levels of a group.
 - Allowed: `a to b` (numbers), `one of x, y`, `on` / `off`, a `#RRGGBB`, or `group <name>` (the colour must be in that
   palette group).
 - #330 checks the values written in scenes and `.tres` files against this table; #342 checks the values in effect when

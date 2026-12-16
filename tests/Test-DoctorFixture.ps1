@@ -63,6 +63,23 @@ try {
     $pad48 = @((Get-DoctorChecks $input48) -match '^WARN Input actions with no gamepad binding')
     Assert-True ($pad48.Count -eq 1 -and $pad48[0] -match 'click_fire' -and $pad48[0] -notmatch 'zoom_in') "in Godot 4.8's multi-line format a click action is asked for a gamepad binding, the wheel is not: $pad48"
 
+    # Lighting (#407): an unbaked LightmapGI, a temperature with physical light units off, VoxelGI under Compatibility and
+    # an area light's shadows there; then units on with and without CameraAttributes, and Forward+ drawing VoxelGI.
+    $litScene = "[gd_scene format=3]`n`n[node name=`"Level`" type=`"Node3D`"]`n`n[node name=`"Lightmap`" type=`"LightmapGI`" parent=`".`"]`nquality = 2`n`n[node name=`"Lamp`" type=`"OmniLight3D`" parent=`".`"]`nlight_temperature = 2700.0`n`n[node name=`"Voxels`" type=`"VoxelGI`" parent=`".`"]`n`n[node name=`"Panel`" type=`"AreaLight3D`" parent=`".`"]`nshadow_enabled = true`n"
+    $compat = New-FixtureCopy 'compat' { param($t) "$t`n[rendering]`n`nrenderer/rendering_method=`"gl_compatibility`"`n" }
+    Set-Content -LiteralPath (Join-Path $compat 'lit.tscn') $litScene -NoNewline
+    $lit = @(Get-DoctorChecks $compat)
+    Assert-True ([bool]($lit -match '^INFO LightmapGI with no baked lightmap.*res://lit\.tscn:5 Lightmap$')) "an unbaked LightmapGI is noted with its line: $($lit -match 'LightmapGI')"
+    Assert-True ([bool]($lit -match '^WARN Physical light units are off, so these do nothing.*res://lit\.tscn:8 Lamp light_temperature$')) "a temperature with physical units off warns: $($lit -match 'units')"
+    Assert-True ([bool]($lit -match '^WARN The renderer is Compatibility, which does not draw VoxelGI.*VoxelGI Voxels$')) "VoxelGI under Compatibility warns: $($lit -match 'renderer')"
+    Assert-True ([bool]($lit -match '^INFO Compatibility does not draw light projectors.*Panel AreaLight3D shadows$')) "an area light's shadows under Compatibility are noted: $($lit -match 'Compatibility does')"
+    $units = New-FixtureCopy 'units' { param($t) "$t`n[rendering]`n`nlights_and_shadows/use_physical_light_units=true`n" }
+    Set-Content -LiteralPath (Join-Path $units 'lit.tscn') $litScene -NoNewline
+    $unitChecks = @(Get-DoctorChecks $units)
+    Assert-True (-not ($unitChecks -match 'Physical light units are off|The renderer is|Compatibility does not') -and [bool]($unitChecks -match '^WARN Physical light units are on, but no scene or resource has CameraAttributes')) "units on under Forward+: no units, renderer or Compatibility finding, but the missing exposure warns: $($unitChecks -match 'light|renderer')"
+    Set-Content -LiteralPath (Join-Path $units 'camera.tres') "[gd_resource type=`"CameraAttributesPhysical`" format=3]`n`n[resource]`nexposure_aperture = 16.0`n" -NoNewline
+    Assert-True (-not ((Get-DoctorChecks $units) -match 'CameraAttributes')) 'a CameraAttributesPhysical resource quiets the exposure warning'
+
     # GODOT_BIN: a project that pins "4.7" (the kit reads it as 4.7.2) accepts Godot 4.7.2, and a 4.6 one is refused (a stand-in that prints its version).
     if (-not $IsWindows) {
         $fake = Join-Path $work 'fake-godot'

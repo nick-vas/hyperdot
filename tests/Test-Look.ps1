@@ -14,7 +14,7 @@ $failures = @()
 function Assert-True([bool]$Condition, [string]$Name) {
     if ($Condition) { Write-Host "ok     $Name" } else { Write-Host "FAIL   $Name"; $script:failures += $Name }
 }
-foreach ($lib in 'Common', 'Assets', 'Palette') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
+foreach ($lib in 'Common', 'Assets', 'Palette', 'Art') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
 $fixture = Join-Path $PSScriptRoot 'look-fixture'
 $style = Join-Path $fixture 'docs/STYLE.md'
 $grading = Read-StyleGrading $style
@@ -92,6 +92,13 @@ if (-not $NoGodot) {
         Assert-True ($vignette.values[0].value -eq 0.9 -and $vignette.values[0].where -match 'Level/Grade') 'the full-screen shader uniform is read from the material'
         $sun = @($a.look.checks | Where-Object setting -eq 'DirectionalLight3D.light_color')[0]
         Assert-True ($sun.ok -and $sun.values[0].value -eq '#FFF4E0') "the sun's colour is in its group's palette"
+        # #407: the sun's angles, the GI nodes, the sky and the light-unit setting are in the look file, and shot's angles
+        # agree with the ones art reads from the scene file.
+        $recorded = Get-Content -LiteralPath $a.look.file -Raw | ConvertFrom-Json
+        $sunValues = @($recorded.lights | Where-Object class -eq 'DirectionalLight3D')[0].values
+        $static = Get-ArtSunAngles 'Transform3D(0.8660254, -0.3213938, 0.38302222, 0, 0.76604444, 0.6427876, -0.5, -0.55667037, 0.66341394, 0, 0, 0)'
+        Assert-True ([math]::Abs($sunValues.elevation - 40) -lt 0.05 -and [math]::Abs($sunValues.azimuth - 150) -lt 0.05 -and $static.elevation -eq $sunValues.elevation -and $static.azimuth -eq $sunValues.azimuth) "shot records the sun at 40/150, as art reads it ($($sunValues.elevation)/$($sunValues.azimuth), art $($static.elevation)/$($static.azimuth))"
+        Assert-True (@($recorded.PSObject.Properties.Name) -contains 'gi' -and @($recorded.gi).Count -eq 0 -and @($recorded.PSObject.Properties.Name) -contains 'sky' -and $null -eq $recorded.sky -and $recorded.project.values.use_physical_light_units -eq $false) 'the look file lists no GI, no sky material, and physical light units off'
         Assert-True (@($a.values.lightness.bins).Count -eq 10 -and @($a.values.chroma.bins).Count -eq 10 -and @($a.values.hue).Count -eq 10 -and $a.values.lightness.median -ge 0 -and $a.values.lightness.median -le 100) 'every shot has ten-bin value, chroma and hue histograms'
         Assert-True (@($doc.values.groups).Count -eq 1 -and $doc.values.groups[0].group -eq 'World a' -and $doc.values.groups[0].screens -eq 2 -and $null -eq $doc.values.groups[0].furthest) 'two screens of one group: histograms only'
         $lookProblems = @($doc.look.problems)

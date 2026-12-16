@@ -746,6 +746,13 @@ jobs:
         if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-MaterialRecipes.ps1
+      - name: The lighting skills GI choices draw under Forward+ (software Vulkan) and are ignored under Compatibility
+        if: matrix.part == screens
+        shell: pwsh
+        run: |
+          # Mesas lavapipe: Forward+ on the CPU, so the test checks what each GI draws, not how fast a GPU draws it.
+          sudo apt-get update -q && sudo apt-get install -y -q mesa-vulkan-drivers
+          ./tests/Test-LightingGI.ps1
       - name: UI flows rotate the window with an action held, and name every bad resize, hold and release
         if: matrix.part == 'screens'
         shell: pwsh

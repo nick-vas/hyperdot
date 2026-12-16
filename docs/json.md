@@ -475,7 +475,9 @@ What moves while paused (shaders using `TIME`, nodes that process always) and gl
 foreground; a game that reacts to pausing may show it in these frames.
 Every shot also has `look` ([art-checks.md](art-checks.md) section 7): `file` (`<name>.look.json`, the values in effect
 when the picture was taken: the Environment that won, from the camera, a WorldEnvironment or, for a 3D view, the project
-default; the camera attributes; the visible lights; CanvasModulate; the uniforms of shaders on Controls covering the
+default; the camera attributes; the visible lights, a DirectionalLight3D also with `elevation` and `azimuth` in degrees
+(the direction its light comes from: 0 toward -Z, 90 toward +X); the visible LightmapGI and VoxelGI nodes (`gi`); the
+sky's material (`sky`); `project.use_physical_light_units`; CanvasModulate; the uniforms of shaders on Controls covering the
 window, named by the shader's file, or by the node for a shader saved inside a scene; the 3D view is the root's, or the first
 SubViewport with a camera), `environment` (where the Environment came from, or `null`) and `checks[]`, one per Grading
 row of `docs/STYLE.md` that applies to the picture's palette group (the group's rows, then `default` rows for other

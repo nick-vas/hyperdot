@@ -331,8 +331,25 @@ func _save_look(file: String) -> void:
 	var lights := []
 	for light in root.find_children("*", "Light3D", true, false) + root.find_children("*", "Light2D", true, false):
 		if light.is_visible_in_tree():
-			lights.append({"class": light.get_class(), "path": str(root.get_path_to(light)), "values": _look_values(light)})
+			var light_values := _look_values(light)
+			if light is DirectionalLight3D:
+				# Where the sun is, so a Grading row can hold the key light's angle (#407): elevation above the horizon and
+				# azimuth (0 toward -Z, 90 toward +X), in degrees, of the direction the light comes from.
+				light_values.merge(_sun_angles(-(light as Node3D).global_transform.basis.z))
+			lights.append({"class": light.get_class(), "path": str(root.get_path_to(light)), "values": light_values})
 	look["lights"] = lights
+	# Global illumination (#407): the GI nodes in the scene (SDFGI and SSIL are Environment values), the sky's material,
+	# and whether the project uses physical light units.
+	var gi := []
+	for node in root.find_children("*", "LightmapGI", true, false) + root.find_children("*", "VoxelGI", true, false):
+		if (node as Node3D).is_visible_in_tree():
+			gi.append({"class": node.get_class(), "path": str(root.get_path_to(node)), "values": _look_values(node)})
+	look["gi"] = gi
+	var sky_material: Material = null
+	if environment != null and environment.sky != null:
+		sky_material = environment.sky.sky_material
+	look["sky"] = {"class": sky_material.get_class(), "values": _look_values(sky_material)} if sky_material != null else null
+	look["project"] = {"values": {"use_physical_light_units": bool(ProjectSettings.get_setting("rendering/lights_and_shadows/use_physical_light_units", false))}}
 	var modulates := []
 	for modulate in root.find_children("*", "CanvasModulate", true, false):
 		if modulate.is_visible_in_tree():
@@ -371,6 +388,12 @@ func _save_look(file: String) -> void:
 	handle.store_string(JSON.stringify(look))
 	handle.close()
 	print("@@shot look %s|%s" % [file, out])
+
+
+func _sun_angles(towards: Vector3) -> Dictionary:
+	var from := -towards.normalized()
+	var azimuth := fposmod(rad_to_deg(atan2(from.x, -from.z)), 360.0)
+	return {"elevation": snappedf(rad_to_deg(asin(clampf(from.y, -1.0, 1.0))), 0.01), "azimuth": snappedf(azimuth, 0.01)}
 
 
 # The stored properties of an object that a Grading row can name: numbers, flags, enums (by name, lower case), colours
