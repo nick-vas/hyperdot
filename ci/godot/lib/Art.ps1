@@ -6,12 +6,15 @@
 #   override  theme colours and fonts set on a node instead of in the shared Theme
 #   font      fonts (FontFile resources, the project's custom font) that are not in STYLE.md's Type table
 #   lineup    every scene or model of a "lineup": true class instanced in the game's lineup scene (art.json "lineup")
+#   material  StandardMaterial3D and ORMMaterial3D textures: feature flags, normal maps and their imports, mipmaps, metallic
+#   albedo    the albedo of those materials against real surfaces (sRGB luminance 30-240, metals 160 and up)
+#   (and import, filter, source, wholeScale, environment, budget, density and scale: docs/art-checks.md)
 # Findings are warnings until the art lock: once plan.json's beta.artlock gate is done (or, without a plan, art.json says
 # "strict": true) they fail the run. Every scan skips addons/ and tests/. Besides findings.json it writes
 # art-inventory.json: every colour the scenes and resources set, with the files and lines that set it.
 
 $script:ArtKeys = 'style', 'tolerance', 'groups', 'classes', 'lineup', 'reference', 'checks', 'exceptions', 'strict', 'foreground'
-$script:ArtChecks = 'colours', 'fonts', 'lineup', 'imports', 'sources', 'environment', 'budgets'
+$script:ArtChecks = 'colours', 'fonts', 'lineup', 'imports', 'sources', 'environment', 'budgets', 'materials', 'albedo'
 $script:ArtClassRules = 'glob', 'lineup', 'grid', 'palette', 'import', 'texelDensity', 'maxTriangles', 'height'
 $script:ArtRules = [ordered]@{
     'palette'  = 'A colour set in a Theme, a node override, a ColorRect or a StyleBoxFlat that is not in the palette group of the scenes using it (look)'
@@ -25,10 +28,25 @@ $script:ArtRules = [ordered]@{
     'budget'   = 'A 3D scene or model of a class with "maxTriangles" over its triangle budget (performance)'
     'density'  = 'A 3D scene or model of a class with "texelDensity" whose textured surfaces fall outside its range of texture pixels per metre, so it looks sharper or blurrier than its neighbours (asset-pipeline)'
     'scale'    = 'A 3D scene or model of a class with "height" outside its range once scaled by the reference object, or a reference object whose measured height is not the one art.json gives (an import scale is off)'
+    'material' = 'A StandardMaterial3D or ORMMaterial3D with a texture whose feature is off, a normal map imported or used as colour (or a colour image as a normal map), a texture sampled with mipmaps but imported without them, or a metallic value between metal and not (materials)'
+    'albedo'   = 'A StandardMaterial3D or ORMMaterial3D whose albedo (colour, or texture times colour) is darker or brighter than any real opaque surface: under 30 or over 240 sRGB luminance for a non-metal, under 160 for a metal (materials)'
     'lineup'   = 'A character or prop scene (art.json classes with "lineup": true) not instanced in the lineup scene, so it was never judged beside the others (look)'
 }
 $script:ArtGradingSections = '^(Environment|CameraAttributes(Practical|Physical)?|ShaderMaterial|WorldEnvironment|Camera3D|CanvasModulate|(Directional|Omni|Spot)Light3D|(Directional|Point)Light2D)$'
 $script:ArtScanExclude = '^(tests?|addons)/|/(tests?)/'
+# BaseMaterial3D's texture slots (Godot 4.8) and the flag that must be on for each to be drawn ($null: always drawn).
+$script:ArtMaterialSlots = [ordered]@{
+    albedo_texture = $null; orm_texture = $null; metallic_texture = $null; roughness_texture = $null; normal_texture = 'normal_enabled'
+    emission_texture = 'emission_enabled'; rim_texture = 'rim_enabled'; clearcoat_texture = 'clearcoat_enabled'; anisotropy_flowmap = 'anisotropy_enabled'
+    ao_texture = 'ao_enabled'; heightmap_texture = 'heightmap_enabled'; subsurf_scatter_texture = 'subsurf_scatter_enabled'
+    subsurf_scatter_transmittance_texture = 'subsurf_scatter_transmittance_enabled'; backlight_texture = 'backlight_enabled'
+    refraction_texture = 'refraction_enabled'; bent_normal_texture = 'bent_normal_enabled'; detail_mask = 'detail_enabled'
+    detail_albedo = 'detail_enabled'; detail_normal = 'detail_enabled'
+}
+$script:ArtNormalSlots = 'normal_texture', 'detail_normal', 'bent_normal_texture'
+$script:ArtColourSlots = 'albedo_texture', 'detail_albedo', 'emission_texture'
+$script:ArtNormalName = '(?i)[_\-.](n|nrm|nor|norm|normal|normals|normalmap|normal_?(gl|dx|opengl|directx))$'
+$script:ArtColourName = '(?i)[_\-.](albedo|basecolou?r|base_colou?r|diffuse|diff|col|colou?r)$'
 
 # art.json, read and checked: Config (every key, with defaults) and Problems (messages; the runner fails on them, doctor
 # warns). A missing file is an empty config.
@@ -228,7 +246,7 @@ function Read-ArtResourceFile([string]$FullName, [string]$Path) {
         Fonts = [System.Collections.Generic.List[object]]::new(); Untyped = [System.Collections.Generic.List[object]]::new()
         NodeTypes = @{}; Instances = @{}; Base = $null; Filters = @{}; TopLevel = @{}; ViewportFilters = @{}; SubRefs = @{}
         Textures = [System.Collections.Generic.List[object]]::new(); Scales = [System.Collections.Generic.List[object]]::new()
-        Ids = @{}; Sections = [System.Collections.Generic.List[object]]::new() }
+        Ids = @{}; Sections = [System.Collections.Generic.List[object]]::new(); Materials = [System.Collections.Generic.List[object]]::new() }
     $ids = $entry.Ids
     $sectionType = ''; $resourceType = ''; $node = ''; $nodePath = $null; $number = 0; $subId = $null; $section = $null
     foreach ($line in [System.IO.File]::ReadLines($FullName)) {
@@ -247,6 +265,9 @@ function Read-ArtResourceFile([string]$FullName, [string]$Path) {
                 if ($sectionType -match $script:ArtGradingSections) {
                     $section = [pscustomobject]@{ Type = $sectionType; Id = '.'; NodePath = $null; Node = ''; Line = $number; Props = [ordered]@{} }
                     $entry.Sections.Add($section)
+                } elseif ($sectionType -match '^(Standard|ORM)Material3D$') {
+                    $section = [pscustomobject]@{ Type = $sectionType; Id = '.'; NodePath = $null; Node = ''; Line = $number; Props = [ordered]@{} }
+                    $entry.Materials.Add($section)
                 }
             }
             elseif ($line.StartsWith('[sub_resource ')) {
@@ -255,6 +276,9 @@ function Read-ArtResourceFile([string]$FullName, [string]$Path) {
                 if ($sectionType -match $script:ArtGradingSections) {
                     $section = [pscustomobject]@{ Type = $sectionType; Id = $subId; NodePath = $null; Node = ''; Line = $number; Props = [ordered]@{} }
                     $entry.Sections.Add($section)
+                } elseif ($sectionType -match '^(Standard|ORM)Material3D$') {
+                    $section = [pscustomobject]@{ Type = $sectionType; Id = $subId; NodePath = $null; Node = ''; Line = $number; Props = [ordered]@{} }
+                    $entry.Materials.Add($section)
                 }
             }
             elseif ($line.StartsWith('[node ')) {
@@ -532,6 +556,9 @@ function Get-ArtFindings($Info, $Config, [string]$ResultsDir = '') {
     if (& $checkOn 'environment') { foreach ($f in @(Get-ArtGradingFindings $projectDir $Config $files $styleGuide $groupOf $notes)) { & $add $f.Rule $f.File $f.Line $f.Message } }
     if (& $checkOn 'budgets') { foreach ($f in @(Get-ArtMeshFindings $projectDir $Config $ResultsDir $notes)) { & $add $f.Rule $f.File $f.Line $f.Message } }
     if (& $checkOn 'sources') { foreach ($f in @(Get-ArtSourceFindings $projectDir $Config $files $styleGuide)) { & $add $f.Rule $f.File $f.Line $f.Message } }
+    if ((& $checkOn 'materials') -or (& $checkOn 'albedo')) {
+        foreach ($f in @(Get-ArtMaterialFindings $projectDir $Config $files (& $checkOn 'materials') (& $checkOn 'albedo') $notes)) { & $add $f.Rule $f.File $f.Line $f.Message }
+    }
 
     $lineupClasses = @($Config.classes.Keys | Where-Object { $Config.classes[$_].Contains('lineup') -and $Config.classes[$_]['lineup'] -eq $true })
     if ((& $checkOn 'lineup') -and $lineupClasses.Count) {
@@ -700,6 +727,176 @@ function Get-ArtImportFindings([string]$ProjectDir, $Config, $Files, [string]$Pr
         if ($wrong.Count) {
             $found.Add([pscustomobject]@{ Rule = 'import'; File = 'project.godot'; Line = 0; Message = "new texture imports default to $($wrong -join ', '): set the Texture importer's defaults (Import dock > Preset > Set as Default for Texture) to the pixel-art settings" })
         }
+    }
+    return @($found)
+}
+
+# Materials (#409): every StandardMaterial3D and ORMMaterial3D written in a scene or resource (not ShaderMaterials, not the
+# materials inside a .glb). The material rule: a texture in a slot whose feature flag is off (Godot draws nothing); a normal
+# map imported for VRAM as colour, or imported as a normal map but used as colour; a texture in a normal slot that does not
+# decode to tangent-space normals, or a normal map in a colour slot (by name, or by its pixels for a PNG); a texture sampled
+# with mipmap filtering but imported without mipmaps (Godot's Detect 3D only fires for a material edited in the editor);
+# metallic between 0.1 and 0.9 without a texture. The albedo rule: albedo outside the range of real opaque surfaces
+# (physicallybased.info): sRGB luminance 30-240 for a non-metal, 160 and up for a metal. PNG results are cached in
+# .godot/hyperdot-material-cache.json.
+function Get-ArtMaterialFindings([string]$ProjectDir, $Config, $Files, [bool]$Materials, [bool]$Albedo, $Notes) {
+    $found = [System.Collections.Generic.List[object]]::new()
+    $inv = [cultureinfo]::InvariantCulture
+    $add = { param([string]$Rule, [string]$File, [int]$Line, [string]$Message) $found.Add([pscustomobject]@{ Rule = $Rule; File = $File; Line = $Line; Message = $Message }) }
+    $all = @(foreach ($file in $Files) { if ($file.Path -notmatch $script:ArtScanExclude) { foreach ($m in $file.Materials) { [pscustomobject]@{ File = $file; Section = $m } } } })
+    if ($all.Count -eq 0) { return @() }
+    $imageExt = '(?i)\.(png|webp|jpe?g|svg|tga|bmp|exr|hdr|ktx|dds)$'
+    $classRegex = @(foreach ($class in $Config.classes.Keys) { [pscustomobject]@{ Class = $class; Regex = [regex]::new((ConvertTo-AssetPathRegex $Config.classes[$class].glob), 'IgnoreCase') } })
+    $classOf = { param([string]$Path) foreach ($c in $classRegex) { if ($c.Regex.IsMatch($Path)) { return $c.Class } }; return $null }
+    $imports = @{}
+    $importOf = {
+        param([string]$Path)
+        if (-not $imports.ContainsKey($Path)) {
+            $file = Join-Path $ProjectDir "$Path.import"
+            $imports[$Path] = if (Test-Path -LiteralPath $file) { Read-TextureImport $file } else { $null }
+        }
+        $imports[$Path]
+    }
+    $number = { param($Prop, [double]$Default) if ($null -eq $Prop) { $Default } else { $v = 0.0; if ([double]::TryParse($Prop.Value, [System.Globalization.NumberStyles]::Float, $inv, [ref]$v)) { $v } else { $Default } } }
+    $isTrue = { param($Props, [string]$Name) $Props.Contains($Name) -and $Props[$Name].Value -eq 'true' }
+    # Decoded PNGs: cached by the decoder, the file's size and time, and the tint.
+    $decoder = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot '../tools/Palette.cs') -Algorithm SHA256).Hash.Substring(0, 12)
+    $cacheFile = Join-Path $ProjectDir '.godot/hyperdot-material-cache.json'
+    $cache = @{}
+    if (Test-Path -LiteralPath $cacheFile) {
+        try {
+            $read = Get-Content -LiteralPath $cacheFile -Raw | ConvertFrom-Json -AsHashtable
+            if ($read -is [System.Collections.IDictionary] -and $read['version'] -eq 1 -and $read['files'] -is [System.Collections.IDictionary]) { $cache = $read['files'] }
+        } catch { $cache = @{} }
+    }
+    $fresh = @{}
+    $statsOf = {
+        param([string]$Path, [double[]]$Tint)
+        if ($Path -notmatch '(?i)\.png$') { return $null }
+        $full = Join-Path $ProjectDir $Path
+        if (-not (Test-Path -LiteralPath $full)) { return $null }
+        $info = Get-Item -LiteralPath $full
+        $tintKey = ($Tint | ForEach-Object { $_.ToString('0.####', $inv) }) -join ','
+        $slot = "$Path|$tintKey"
+        $key = "$decoder|$($info.Length)|$($info.LastWriteTimeUtc.Ticks)"
+        if ($fresh.ContainsKey($slot)) { return $fresh[$slot]['result'] }
+        $hit = $cache.ContainsKey($slot) ? $cache[$slot] : $null
+        if ($hit -is [System.Collections.IDictionary] -and $hit['key'] -eq $key -and $hit['result'] -is [System.Collections.IDictionary]) { $result = $hit['result'] }
+        else {
+            Import-PaletteCheck
+            try {
+                $s = [GodotCi.TextureStats]::Measure([GodotCi.PngImage]::Read($info.FullName), $Tint[0], $Tint[1], $Tint[2])
+                $result = @{ samples = $s.Samples; luma = $s.MedianLuma; r = $s.MeanR; g = $s.MeanG; b = $s.MeanB; normalLike = $s.NormalLike }
+            } catch {
+                if ($_.Exception.GetBaseException() -isnot [System.IO.InvalidDataException]) { return $null }
+                $result = @{ error = $_.Exception.GetBaseException().Message.Replace($info.FullName, "res://$Path") }
+            }
+        }
+        $fresh[$slot] = @{ key = $key; result = $result }
+        if ($result.Contains('error') -or [int]$result['samples'] -eq 0) { return $null }
+        $result
+    }
+    $toLinear = { param([double]$c) $c = [math]::Min(1.0, [math]::Max(0.0, $c)); if ($c -le 0.04045) { $c / 12.92 } else { [math]::Pow(($c + 0.055) / 1.055, 2.4) } }
+    $toSrgb255 = { param([double]$c) $c = [math]::Min(1.0, [math]::Max(0.0, $c)); [int][math]::Round(255 * $(if ($c -le 0.0031308) { $c * 12.92 } else { 1.055 * [math]::Pow($c, 1 / 2.4) - 0.055 })) }
+    $importDone = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+
+    foreach ($item in $all) {
+        $file = $item.File; $mat = $item.Section; $props = $mat.Props
+        $what = if ($mat.Id -eq '.') { $mat.Type } else { "$($mat.Type) $($mat.Id)" }
+        $slots = [ordered]@{}
+        foreach ($slot in $script:ArtMaterialSlots.Keys) {
+            if (-not $props.Contains($slot)) { continue }
+            $m = [regex]::Match($props[$slot].Value, '^ExtResource\("(?<id>[^"]+)"\)$')
+            $path = if ($m.Success -and $file.Ids.ContainsKey($m.Groups['id'].Value)) { $file.Ids[$m.Groups['id'].Value] } else { $null }
+            $slots[$slot] = [pscustomobject]@{ Path = $path; Line = $props[$slot].Line; Image = ($null -ne $path -and $path -match $imageExt) }
+        }
+        $suspectNormal = @{}
+        if ($Materials) {
+            # A texture whose feature is off is never sampled: the agent thinks it added a normal map, Godot draws a flat surface.
+            foreach ($slot in $slots.Keys) {
+                $flag = $script:ArtMaterialSlots[$slot]
+                if ($flag -and -not (& $isTrue $props $flag)) {
+                    & $add 'material' $file.Path $slots[$slot].Line "$what sets $slot but not $flag = true, so Godot never samples it"
+                }
+            }
+            $filter = [int](& $number $(if ($props.Contains('texture_filter')) { $props['texture_filter'] } else { $null }) 3)
+            foreach ($slot in $slots.Keys) {
+                $t = $slots[$slot]
+                if (-not $t.Image) { continue }
+                $stem = [System.IO.Path]::GetFileNameWithoutExtension($t.Path)
+                $isNormalSlot = $slot -in $script:ArtNormalSlots
+                $params = & $importOf $t.Path
+                if ($isNormalSlot -and $stem -match $script:ArtColourName) {
+                    & $add 'material' $file.Path $t.Line "$what uses res://$($t.Path) as $slot, but its name says it is a colour (albedo) image, not a normal map"
+                } elseif ($slot -in $script:ArtColourSlots -and $stem -match $script:ArtNormalName) {
+                    & $add 'material' $file.Path $t.Line "$what uses res://$($t.Path) as $slot, but its name says it is a normal map"
+                    $suspectNormal[$t.Path] = $true
+                } elseif ($slot -in $script:ArtNormalSlots + $script:ArtColourSlots) {
+                    $s = & $statsOf $t.Path @(1.0, 1.0, 1.0)
+                    if ($s -and $isNormalSlot -and [double]$s['normalLike'] -lt 0.8) {
+                        & $add 'material' $file.Path $t.Line "$what uses res://$($t.Path) as $slot, but only $([math]::Round(100 * [double]$s['normalLike']))% of its pixels decode to unit normals facing out (mean RGB $($s['r']), $($s['g']), $($s['b']); a tangent-space normal map is near 128, 128, 255): a colour image or a height map? A height map goes in heightmap_texture"
+                    } elseif ($s -and -not $isNormalSlot -and [double]$s['normalLike'] -ge 0.95 -and [double]$s['b'] -ge 200 -and [math]::Abs([double]$s['r'] - 128) -le 24 -and [math]::Abs([double]$s['g'] - 128) -le 24) {
+                        & $add 'material' $file.Path $t.Line "$what uses res://$($t.Path) as $slot, but its pixels are a tangent-space normal map (mean RGB $($s['r']), $($s['g']), $($s['b'])); it belongs in normal_texture"
+                        $suspectNormal[$t.Path] = $true
+                    }
+                }
+                if ($null -eq $params) { continue }
+                # The import settings belong to the image: reported once, on the image.
+                $mode = if ($params.ContainsKey('compress/mode') -and $params['compress/mode'] -match '^\d+$') { [int]$params['compress/mode'] } else { 0 }
+                $normalFlag = $params.ContainsKey('compress/normal_map') ? $params['compress/normal_map'] : '0'
+                if ($isNormalSlot -and $mode -in 2, 4 -and $normalFlag -ne '1' -and $importDone.Add("$($t.Path)|normal")) {
+                    & $add 'material' $t.Path 0 "is a normal map ($slot of $what in res://$($file.Path)) compressed for VRAM as colour (compress/normal_map=$normalFlag): blocky, banded shading. Set Normal Map to Enable in the Import dock (compress/normal_map=1) and reimport; Detect only works when the editor sees the material change"
+                }
+                if ($slot -in $script:ArtColourSlots -and $normalFlag -eq '1' -and $importDone.Add("$($t.Path)|colour")) {
+                    & $add 'material' $t.Path 0 "is imported as a normal map (compress/normal_map=1) but $what in res://$($file.Path) uses it as ${slot}: VRAM compression keeps only two channels"
+                }
+                $class = & $classOf $t.Path
+                $rules = if ($class) { Get-ArtImportRules $Config $class } else { $null }
+                $classSaysNo = $rules -and $rules.Contains('mipmaps') -and $rules['mipmaps'] -eq $false
+                if ($filter -notin 0, 1 -and -not $classSaysNo -and $params.ContainsKey('mipmaps/generate') -and $params['mipmaps/generate'] -eq 'false' -and $importDone.Add("$($t.Path)|mipmaps")) {
+                    & $add 'material' $t.Path 0 "has no mipmaps (mipmaps/generate=false) but $what in res://$($file.Path) samples it with mipmap filtering ($slot): it shimmers and aliases at a distance. Godot turns them on (Detect 3D) only when the editor sees the texture used in 3D, which a material written as text never triggers; set Mipmaps > Generate in the Import dock and reimport"
+                }
+            }
+            $metallic = & $number $(if ($props.Contains('metallic')) { $props['metallic'] } else { $null }) 0
+            if ($metallic -gt 0.1 -and $metallic -lt 0.9 -and -not $slots.Contains('metallic_texture') -and -not $slots.Contains('orm_texture')) {
+                & $add 'material' $file.Path $props['metallic'].Line "$what has metallic = $($props['metallic'].Value): a surface is metal (1) or not (0); in-between values are for a metallic texture's blended pixels (rust on steel), and as a constant they look like neither"
+            }
+        }
+        if (-not $Albedo) { continue }
+        # Albedo: not for unshaded or glowing materials, vertex-coloured ones, translucent ones, or a mixed metallic texture.
+        if ($props.Contains('shading_mode') -and $props['shading_mode'].Value -eq '0') { continue }
+        if ((& $isTrue $props 'emission_enabled') -or (& $isTrue $props 'refraction_enabled') -or (& $isTrue $props 'vertex_color_use_as_albedo') -or $slots.Contains('metallic_texture') -or $slots.Contains('orm_texture')) { continue }
+        $tint = @(1.0, 1.0, 1.0); $alpha = 1.0
+        if ($props.Contains('albedo_color')) {
+            $c = [regex]::Match($props['albedo_color'].Value, '^Color\((?<r>[-\d.eE+]+), (?<g>[-\d.eE+]+), (?<b>[-\d.eE+]+)(, (?<a>[-\d.eE+]+))?\)$')
+            if (-not $c.Success) { continue }
+            $tint = @((& $toLinear ([double]::Parse($c.Groups['r'].Value, $inv))), (& $toLinear ([double]::Parse($c.Groups['g'].Value, $inv))), (& $toLinear ([double]::Parse($c.Groups['b'].Value, $inv))))
+            if ($c.Groups['a'].Success) { $alpha = [double]::Parse($c.Groups['a'].Value, $inv) }
+        }
+        if ($alpha -lt 0.9) { continue }
+        $metal = (& $number $(if ($props.Contains('metallic')) { $props['metallic'] } else { $null }) 0) -ge 0.5
+        $luma = $null; $source = $null; $line = $mat.Line
+        if ($slots.Contains('albedo_texture')) {
+            $t = $slots['albedo_texture']
+            if (-not $t.Image -or $suspectNormal.ContainsKey("$($t.Path)")) { continue }
+            $s = & $statsOf $t.Path $tint
+            if (-not $s) { continue }
+            $luma = [int]$s['luma']; $source = "res://$($t.Path)$(if ($props.Contains('albedo_color')) { " times albedo_color $($props['albedo_color'].Value)" })"; $line = $t.Line
+        } elseif ($props.Contains('albedo_color')) {
+            $luma = & $toSrgb255 (0.2126 * $tint[0] + 0.7152 * $tint[1] + 0.0722 * $tint[2])
+            $source = "albedo_color $($props['albedo_color'].Value)"; $line = $props['albedo_color'].Line
+        } else { continue }
+        if ($metal -and $luma -lt 160) {
+            & $add 'albedo' $file.Path $line "$what is a metal (metallic >= 0.5) with an albedo of sRGB luminance $luma ($source): real metals reflect 160 (silicon) to 253 (silver); a dark metal is a darker reflection, not a darker albedo"
+        } elseif (-not $metal -and ($luma -lt 30 -or $luma -gt 240)) {
+            & $add 'albedo' $file.Path $line "$what has an albedo of sRGB luminance $luma ($source): real opaque surfaces run from about 39 (charcoal) to 239 (whiteboard), so it $(if ($luma -lt 30) { 'goes black and loses its shading' } else { 'glows under bright light and clips' }); keep it within 30-240"
+        }
+    }
+    if ($fresh.Count -or $cache.Count) {
+        try {
+            New-Item -ItemType Directory -Force (Split-Path $cacheFile) | Out-Null
+            ConvertTo-Json -InputObject ([ordered]@{ version = 1; files = $fresh }) -Depth 8 -Compress | Set-Content -LiteralPath $cacheFile -Encoding utf8
+        } catch { $Notes.Add("The material cache could not be written: $($_.Exception.Message)") }
     }
     return @($found)
 }

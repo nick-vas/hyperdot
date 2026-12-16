@@ -742,6 +742,10 @@ jobs:
         if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-Deck.ps1
+      - name: The materials skill's shader recipes draw under Compatibility, and their cost against a StandardMaterial3D
+        if: matrix.part == 'screens'
+        shell: pwsh
+        run: ./tests/Test-MaterialRecipes.ps1
       - name: UI flows rotate the window with an action held, and name every bad resize, hold and release
         if: matrix.part == 'screens'
         shell: pwsh

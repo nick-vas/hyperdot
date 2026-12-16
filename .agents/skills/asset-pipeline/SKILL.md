@@ -18,8 +18,9 @@ Commit every `.import` file (it holds the import settings and the asset's UID); 
 | 4 Basis Universal | about 3 times less | smallest | 3D textures shipped to several platforms |
 
 - Mipmaps (`mipmaps/generate`) cost a third more memory; 3D textures need them, 2D rarely does.
-- "Detect 3D" (`detect_3d/compress_to`) switches a texture to VRAM compression with mipmaps the first time it is used in
-  3D, and writes that into its `.import` for good. In a 2D game, set it to Disabled in the import defaults.
+- "Detect 3D" (`detect_3d/compress_to`) switches a texture to VRAM compression with mipmaps the first time the editor sees
+  it assigned to a 3D material, and writes that into its `.import` for good. A material written as text never triggers it:
+  set 3D textures, and normal maps, as the `materials` skill says. In a 2D game, set it to Disabled in the import defaults.
 - VRAM formats: S3TC/BPTC on desktop, ETC2/ASTC on mobile and web; tick `rendering/textures/vram_compression/import_etc2_astc`
   before exporting to phones or the web from a desktop.
 - Measure, do not guess: `bench` reports `textureMemoryMB` and `videoMemoryMB`; compare the same scene with each setting.

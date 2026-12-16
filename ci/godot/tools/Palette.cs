@@ -951,4 +951,61 @@ public static class PaletteCheck
             return counts;
         }
     }
+
+    /// <summary>What the art runner's material check (lib/Art.ps1, docs/art-checks.md) reads from a texture a material uses:
+    /// the median luminance of its opaque pixels times a tint (albedo plausibility), and whether its pixels decode to unit
+    /// vectors facing out of the surface (a tangent-space normal map). At most about 65,536 pixels are read, on a grid.</summary>
+    public sealed class TextureStats
+    {
+        public int Width;
+        public int Height;
+        public int Samples;
+        /// <summary>The median of the luminance (Rec. 709, in linear light) of texture x tint, encoded back to sRGB, 0-255.</summary>
+        public int MedianLuma;
+        public double MeanR;
+        public double MeanG;
+        public double MeanB;
+        /// <summary>The share (0-1) of opaque samples whose RGB, read as a normal (2c - 1), has a length of 0.8 to 1.2 and a
+        /// positive Z: close to 1 for a tangent-space normal map, low for a colour image or a height map.</summary>
+        public double NormalLike;
+
+        public static double ToLinear(double c) { return c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4); }
+        public static double ToSrgb(double c) { return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.Pow(c, 1 / 2.4) - 0.055; }
+
+        public static TextureStats Measure(PngImage image, double tintR, double tintG, double tintB)
+        {
+            var linear = new double[256];
+            for (int i = 0; i < 256; i++) linear[i] = ToLinear(i / 255.0);
+            var result = new TextureStats { Width = image.Width, Height = image.Height };
+            int step = (int)Math.Max(1, Math.Ceiling(Math.Sqrt((double)image.Width * image.Height / 65536.0)));
+            var histogram = new long[256];
+            double sumR = 0, sumG = 0, sumB = 0;
+            long unit = 0;
+            byte[] px = image.Rgba;
+            for (int y = 0; y < image.Height; y += step)
+            {
+                for (int x = 0; x < image.Width; x += step)
+                {
+                    int i = (y * image.Width + x) * 4;
+                    if (px[i + 3] < 128) continue;
+                    int r = px[i], g = px[i + 1], b = px[i + 2];
+                    result.Samples++;
+                    sumR += r; sumG += g; sumB += b;
+                    double luma = 0.2126 * linear[r] * tintR + 0.7152 * linear[g] * tintG + 0.0722 * linear[b] * tintB;
+                    histogram[(int)Math.Round(255 * ToSrgb(Math.Min(1, Math.Max(0, luma))))]++;
+                    double nx = r / 127.5 - 1, ny = g / 127.5 - 1, nz = b / 127.5 - 1;
+                    double length = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+                    if (nz > 0 && length >= 0.8 && length <= 1.2) unit++;
+                }
+            }
+            if (result.Samples == 0) return result;
+            result.MeanR = Math.Round(sumR / result.Samples, 1);
+            result.MeanG = Math.Round(sumG / result.Samples, 1);
+            result.MeanB = Math.Round(sumB / result.Samples, 1);
+            result.NormalLike = Math.Round((double)unit / result.Samples, 3);
+            long half = (result.Samples + 1) / 2, seen = 0;
+            for (int v = 0; v < 256; v++) { seen += histogram[v]; if (seen >= half) { result.MedianLuma = v; break; } }
+            return result;
+        }
+    }
 }

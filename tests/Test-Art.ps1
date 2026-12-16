@@ -292,6 +292,76 @@ try {
     $gradeOff.checks['environment'] = $false
     Assert-True (@((Get-ArtFindings ([pscustomobject]@{ ProjectDir = $grade }) $gradeOff).Findings | Where-Object Rule -eq 'environment').Count -eq 0) '"checks": { "environment": false } turns it off'
 
+    # Materials (#409): StandardMaterial3D and ORMMaterial3D sections, the import of the textures they use, and their albedo.
+    $mats = Join-Path $temp 'materials'
+    New-Item -ItemType Directory -Force (Join-Path $mats 'tex') | Out-Null
+    Set-Content -LiteralPath (Join-Path $mats 'project.godot') -Value 'config_version=5'
+    Set-Content -LiteralPath (Join-Path $mats 'art.json') -Value '{}'
+    $solid = { param([int]$R, [int]$G, [int]$B) @(for ($y = 0; $y -lt 8; $y++) { , [byte[]]@(for ($x = 0; $x -lt 8; $x++) { $R, $G, $B }) }) }
+    # A tangent-space normal map: unit normals tilted a little each way, around 128, 128, 255.
+    $bumpRows = @(for ($y = 0; $y -lt 8; $y++) { , [byte[]]@(for ($x = 0; $x -lt 8; $x++) { (118 + 3 * $x), (118 + 3 * $y), 249 }) })
+    New-TestPng (Join-Path $mats 'tex/rock_n.png') 8 8 2 $bumpRows
+    New-TestPng (Join-Path $mats 'tex/bump.png') 8 8 2 $bumpRows
+    New-TestPng (Join-Path $mats 'tex/rock.png') 8 8 2 (& $solid 120 90 60)
+    New-TestPng (Join-Path $mats 'tex/height.png') 8 8 2 (& $solid 128 128 128)
+    New-TestPng (Join-Path $mats 'tex/coal.png') 8 8 2 (& $solid 8 8 8)
+    New-TestPng (Join-Path $mats 'tex/tile.png') 8 8 2 (& $solid 120 120 120)
+    New-TestPng (Join-Path $mats 'tex/pixel.png') 8 8 2 (& $solid 120 120 120)
+    function Set-MaterialImport([string]$Name, [int]$Mode, [int]$Normal, [string]$Mipmaps) {
+        Set-Content -LiteralPath (Join-Path $mats "tex/$Name.import") -Value @('[remap]', '', 'importer="texture"', 'type="CompressedTexture2D"', '', '[params]', '',
+            "compress/mode=$Mode", "compress/normal_map=$Normal", "mipmaps/generate=$Mipmaps")
+    }
+    Set-MaterialImport 'rock_n.png' 2 0 'true'
+    Set-MaterialImport 'bump.png' 2 1 'true'
+    Set-MaterialImport 'rock.png' 2 0 'true'
+    Set-MaterialImport 'tile.png' 0 0 'false'
+    Set-MaterialImport 'pixel.png' 0 0 'false'
+    $ext = @('[ext_resource type="Texture2D" path="res://tex/rock.png" id="1_rock"]', '[ext_resource type="Texture2D" path="res://tex/rock_n.png" id="2_n"]',
+        '[ext_resource type="Texture2D" path="res://tex/height.png" id="3_h"]', '[ext_resource type="Texture2D" path="res://tex/bump.png" id="4_bump"]',
+        '[ext_resource type="Texture2D" path="res://tex/coal.png" id="5_coal"]', '[ext_resource type="Texture2D" path="res://tex/tile.png" id="6_tile"]',
+        '[ext_resource type="Texture2D" path="res://tex/pixel.png" id="7_pixel"]')
+    $sub = { param([string]$Id, [string[]]$Props) @('', "[sub_resource type=""StandardMaterial3D"" id=""$Id""]") + $Props }
+    $lines = @('[gd_scene load_steps=20 format=3]', '') + $ext +
+        (& $sub 'Rock' 'albedo_texture = ExtResource("1_rock")', 'normal_texture = ExtResource("2_n")') +
+        (& $sub 'Height' 'albedo_texture = ExtResource("1_rock")', 'normal_enabled = true', 'normal_texture = ExtResource("3_h")') +
+        (& $sub 'Swap' 'albedo_texture = ExtResource("4_bump")') +
+        (& $sub 'Named' 'albedo_texture = ExtResource("2_n")') +
+        (& $sub 'Half' 'albedo_color = Color(0.02, 0.02, 0.02, 1)', 'metallic = 0.5') +
+        (& $sub 'Steel' 'albedo_color = Color(0.3, 0.3, 0.3, 1)', 'metallic = 1.0') +
+        (& $sub 'Coal' 'albedo_texture = ExtResource("5_coal")') +
+        (& $sub 'Tile' 'albedo_texture = ExtResource("6_tile")') +
+        (& $sub 'Pixel' 'texture_filter = 0', 'albedo_texture = ExtResource("7_pixel")') +
+        (& $sub 'Glow' 'albedo_color = Color(0, 0, 0, 1)', 'emission_enabled = true') +
+        (& $sub 'Good' 'albedo_color = Color(0.5, 0.4, 0.3, 1)', 'metallic = 0.0') +
+        @('', '[node name="Props" type="Node3D"]')
+    Set-Content -LiteralPath (Join-Path $mats 'props.tscn') -Value $lines
+    Set-Content -LiteralPath (Join-Path $mats 'chalk.tres') -Value @('[gd_resource type="ORMMaterial3D" format=3]', '', '[resource]', 'albedo_color = Color(1, 1, 1, 1)')
+    $lineOf = { param([string]$Text) $i = [array]::IndexOf($lines, $Text); if ($i -lt 0) { -1 } else { $i + 1 } }
+    $matResult = Get-ArtFindings ([pscustomobject]@{ ProjectDir = $mats }) (Read-ArtConfig $mats).Config
+    $material = @($matResult.Findings | Where-Object Rule -eq 'material' | ForEach-Object { "$($_.File):$($_.Line) $($_.Message)" })
+    $albedoFound = @($matResult.Findings | Where-Object Rule -eq 'albedo' | ForEach-Object { "$($_.File):$($_.Line) $($_.Message)" })
+    $matText = ($material + $albedoFound) -join ' | '
+    $rockLine = & $lineOf 'normal_texture = ExtResource("2_n")'
+    Assert-True (@($material | Where-Object { $_ -match "^res://props\.tscn:$rockLine StandardMaterial3D Rock sets normal_texture but not normal_enabled = true" }).Count -eq 1) "material: a texture whose feature flag is off ($matText)"
+    Assert-True (@($material | Where-Object { $_ -match '^res://tex/rock_n\.png:0 is a normal map .*compressed for VRAM as colour \(compress/normal_map=0\)' }).Count -eq 1) 'material: a normal map compressed for VRAM as colour, once, on the image'
+    Assert-True (@($material | Where-Object { $_ -match 'Height uses res://tex/height\.png as normal_texture, but only 0% of its pixels decode to unit normals' }).Count -eq 1) 'material: a height map in the normal slot, by its pixels'
+    Assert-True (@($material | Where-Object { $_ -match 'Swap uses res://tex/bump\.png as albedo_texture, but its pixels are a tangent-space normal map' }).Count -eq 1 -and @($material | Where-Object { $_ -match '^res://tex/bump\.png:0 is imported as a normal map .* uses it as albedo_texture' }).Count -eq 1) 'material: a normal map in the albedo slot, by its pixels and its import'
+    Assert-True (@($material | Where-Object { $_ -match 'Named uses res://tex/rock_n\.png as albedo_texture, but its name says it is a normal map' }).Count -eq 1) 'material: a normal map in the albedo slot, by its name'
+    Assert-True (@($material | Where-Object { $_ -match "^res://props\.tscn:$(& $lineOf 'metallic = 0.5') .*Half has metallic = 0\.5" }).Count -eq 1) 'material: metallic between metal and not'
+    Assert-True (@($material | Where-Object { $_ -match '^res://tex/tile\.png:0 has no mipmaps' }).Count -eq 1 -and $matText -notmatch 'pixel\.png') 'material: no mipmaps under mipmap filtering; nearest filtering needs none'
+    Assert-True ($material.Count -eq 8) "eight material findings ($($material.Count))"
+    Assert-True (@($albedoFound | Where-Object { $_ -match "^res://props\.tscn:$(& $lineOf 'albedo_color = Color(0.02, 0.02, 0.02, 1)') StandardMaterial3D Half is a metal \(metallic >= 0\.5\) with an albedo of sRGB luminance 5 \(albedo_color" }).Count -eq 1) 'albedo: a near-black colour (metallic 0.5 counts as metal)'
+    Assert-True (@($albedoFound | Where-Object { $_ -match 'Steel is a metal \(metallic >= 0\.5\) with an albedo of sRGB luminance 7\d ' }).Count -eq 1) 'albedo: a dark metal'
+    Assert-True (@($albedoFound | Where-Object { $_ -match "Coal has an albedo of sRGB luminance 8 \(res://tex/coal\.png\)" }).Count -eq 1) 'albedo: a near-black texture, by its median'
+    Assert-True (@($albedoFound | Where-Object { $_ -match '^res://chalk\.tres:4 ORMMaterial3D has an albedo of sRGB luminance 255 ' }).Count -eq 1) 'albedo: pure white in a resource file'
+    Assert-True ($albedoFound.Count -eq 4 -and $matText -notmatch '(Glow|Good|Swap|Named) (has an|is a metal)') "four albedo findings: not a glowing material, a plausible one or a normal map in the albedo slot ($($albedoFound.Count))"
+    Assert-True (Test-Path -LiteralPath (Join-Path $mats '.godot/hyperdot-material-cache.json')) 'material: decoded textures are cached'
+    $again = Get-ArtFindings ([pscustomobject]@{ ProjectDir = $mats }) (Read-ArtConfig $mats).Config
+    Assert-True (@($again.Findings).Count -eq @($matResult.Findings).Count) 'material: the same findings from the cache'
+    Set-Content -LiteralPath (Join-Path $mats 'art.json') -Value '{ "checks": { "albedo": false }, "exceptions": { "material": ["tex/**"] } }'
+    $quiet = Get-ArtFindings ([pscustomobject]@{ ProjectDir = $mats }) (Read-ArtConfig $mats).Config
+    Assert-True (@($quiet.Findings | Where-Object Rule -eq 'albedo').Count -eq 0 -and @($quiet.Findings | Where-Object Rule -eq 'material').Count -eq 5) "checks.albedo false turns the albedo rule off; an exception on tex/** drops the import findings ($(@($quiet.Findings).Count))"
+
     # Checks turned off, and a missing STYLE.md: notes, not findings.
     $off = Read-ArtConfig $project
     $off.Config.checks['colours'] = $false; $off.Config.checks['fonts'] = $false; $off.Config.checks['lineup'] = $false
@@ -362,7 +432,9 @@ try {
         Set-Content -LiteralPath (Join-Path $meshes 'project.godot') -Value @('config_version=5', '', '[rendering]', '', 'renderer/rendering_method="gl_compatibility"')
         Import-PaletteCheck
         $checker = [GodotCi.PngImage]::new(256, 256)
-        $checker.FillRect(0, 0, 128, 128, 0xFFFFFF)
+        # Mid greys, so the albedo rule (#409) has nothing to say about the boxes.
+        $checker.FillRect(0, 0, 256, 256, 0x606060)
+        $checker.FillRect(0, 0, 128, 128, 0xC0C0C0)
         $checker.Write((Join-Path $meshes 'checker.png'))
         foreach ($spec in @(@('props/box', '2, 2, 2', 0, ''), @('props/big', '1, 1, 1', 10, ''), @('props/tall', '1, 6, 1', 0, 'transform = Transform3D(2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0)'), @('ref/door', '1, 4, 0.2', 0, ''))) {
             Set-Content -LiteralPath (Join-Path $meshes "$($spec[0]).tscn") -Value @('[gd_scene load_steps=4 format=3]', '', '[ext_resource type="Texture2D" path="res://checker.png" id="1_tex"]', '',
