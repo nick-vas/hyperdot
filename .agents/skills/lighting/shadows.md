@@ -30,15 +30,15 @@ one for the other. Godot's defaults: `shadow_bias` 0.1 and `shadow_normal_bias` 
 - `directional_shadow_mode`: PSSM 4 splits by default; 2 splits or Orthogonal render fewer views.
   `directional_shadow_split_1` to `_3` (0.1, 0.2, 0.5 of the distance) place the splits; `directional_shadow_blend_splits`
   hides the seam between them at some cost; `directional_shadow_fade_start` (0.8) fades the far end.
-- The map is `rendering/lights_and_shadows/directional_shadow/size`, 4096 (2048 on Mobile). Omni and Spot shadows share
-  `positional_shadow/atlas_size`, 4096 (2048 on Mobile).
+- The map is `rendering/lights_and_shadows/directional_shadow/size`, 4096 (2048 on Android and iOS, through the `.mobile`
+  feature override). Omni and Spot shadows share `positional_shadow/atlas_size`, 4096 (2048 on Android and iOS).
 - Turn shadows off on fill lights and on small lights far from the player; each shadowed Omni light renders its
   surroundings into the atlas.
 
 ## 3. Soft shadows
 
 - `soft_shadow_filter_quality` (directional and positional, in the project settings): Soft Low by default, Hard on
-  Mobile. Each step up samples more.
+  Android and iOS (the `.mobile` override, whatever the renderer). Each step up samples more.
 - `light_angular_distance` (sun) and `light_size` (Omni, Spot) widen the penumbra with distance from the caster (PCSS);
   SKILL.md section 5 says where each renderer draws them. `shadow_blur` softens all of a light's shadows evenly.
 - `shadow_opacity` below 1 lets light through a shadow: a cheap stand-in for translucent leaves or cloth.
@@ -71,7 +71,7 @@ Pick from the top down; each step costs more or reaches fewer renderers.
    them every frame. Measured: one probe updated Once cost 1.1x the frame with no probe, Always about 3x under Forward+
    and Mobile and 2x under Compatibility (Mesa 25.2 and 26.2 agreed within 0.3x). Godot's reference says to keep at most one Always probe in a scene, and `doctor` warns
    past that. Indoors, turn on `box_projection` (reflections line up with the room's walls) and `interior` (no sky
-   inside). The project's `reflection_atlas/reflection_size` (256, 128 on Mobile) sets each probe's sharpness.
+   inside). The project's `reflection_atlas/reflection_size` (256, 128 on Android and iOS) sets each probe's sharpness.
 3. **SSR** (`Environment.ssr_enabled`): Forward+ only (measured). It reflects only what is on screen: things behind the
    camera or off the edge are missing, and the reflection fades out at the screen's border (`ssr_fade_in`, `ssr_fade_out`).
 4. **Planar reflection** (a flat floor, a lake, a mirror), every renderer: the kit's template in
@@ -82,11 +82,12 @@ Pick from the top down; each step costs more or reaches fewer renderers.
    shader, put that mesh on a render layer of its own, and add a PlanarReflection node with `mirror` set to the mesh and
    `reflect_layers` leaving that layer out. `resolution_scale` (0.5) renders a quarter of the pixels; `reflectivity` and
    `fresnel_strength` on the material set how much is mirror. The mirrored camera copies the main camera's lens
-   (perspective or orthogonal, offsets) and draws with its Environment but linear tonemapping and no glow, since the
-   main camera grades the reflection again. `tests/Test-Shadows.ps1` checks the mirror image lands under each box, on
-   the correct side, under all three renderers. Limits: one horizontal plane per node, no oblique near plane (keep
-   geometry under the plane out of `reflect_layers`, or it shows in the reflection), the main camera's CameraAttributes
-   are not copied, and the cost of a second render of everything on `reflect_layers`.
+   (perspective or orthogonal, offsets) and draws with a copy of its Environment, refreshed every frame so a time of
+   day reaches it, but with linear tonemapping, no glow and (Forward+, Mobile) no exposure, since the main camera grades
+   and exposes the reflection again. `tests/Test-Shadows.ps1` checks the mirror image lands under each box, on the
+   correct side, and is exposed once, under all three renderers. Limits: one horizontal plane per node, no oblique near
+   plane (keep geometry under the plane out of `reflect_layers`, or it shows in the reflection), depth of field is not
+   copied, and the cost of a second render of everything on `reflect_layers`.
 - **Screen-space roughness limiter** (`rendering/anti_aliasing/screen_space_roughness_limiter`, on; Forward+ and Mobile, not Compatibility): roughens
   surfaces whose normals change fast across a pixel, which removes specular sparkle on bumpy or distant glossy surfaces.
 

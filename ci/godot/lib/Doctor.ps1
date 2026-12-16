@@ -306,9 +306,11 @@ function Test-MaxFpsAtTickRate([string]$ProjectDir, [string]$ProjectGodot) {
 #   light_temperature or light_intensity_lux/_lumens written with physical light units off do nothing (Godot 4.8 neither
 #   applies nor saves them then: measured, and their property usage has no storage flag), so someone wrote them by hand;
 #   physical light units on with no CameraAttributes anywhere: lux-scale suns with no exposure, a white screen;
-#   VoxelGI, SDFGI and SSIL under Mobile or Compatibility, and light projectors and area-light shadows under
-#   Compatibility, which those renderers do not draw: the project's renderer, and the one an Android, iOS or Web export
-#   preset draws with (a Forward+ game draws with Mobile on phones and Compatibility on the web unless told otherwise).
+#   VoxelGI, SDFGI, SSIL, SSR and contact shadows (#408) under Mobile or Compatibility, SSAO under Mobile (INFO), and
+#   light projectors and area-light shadows under Compatibility, which those renderers do not draw: the project's
+#   renderer, and the one an Android, iOS or Web export preset draws with (a Forward+ game draws with Mobile on phones
+#   and Compatibility on the web unless told otherwise);
+#   more than one ReflectionProbe updating every frame in one scene file (#408), which Godot's reference advises against.
 function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
     $problems = [System.Collections.Generic.List[object]]::new()
     $physical = $ProjectGodot -match '(?m)^lights_and_shadows/use_physical_light_units=true\s*$'

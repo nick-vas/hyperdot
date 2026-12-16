@@ -230,7 +230,7 @@ func _planar() -> Dictionary:
 	material.set_shader_parameter("fresnel_strength", 0.0)
 	var floor := _plane(20, material)
 	floor.layers = 2
-	_box(Vector3.ONE, Vector3(-1, 1.5, 0), Color(0.9, 0.1, 0.1), true)
+	var red_box := _box(Vector3.ONE, Vector3(-1, 1.5, 0), Color(0.9, 0.1, 0.1), true)
 	_box(Vector3(0.6, 0.6, 0.6), Vector3(-3, 1.2, 0), Color(0.1, 0.9, 0.1), true)
 	var sun := DirectionalLight3D.new()
 	world.add_child(sun)
@@ -260,7 +260,28 @@ func _planar() -> Dictionary:
 	await _frames(2)
 	var own: Environment = reflection.mirror_camera.environment
 	var graded_once: bool = own != null and own != graded and own.tonemap_mode == Environment.TONE_MAPPER_LINEAR and not own.glow_enabled
-	return { "reflect": reflect_ok, "graded_once": graded_once, "red": [red.r, red.g, red.b], "green": [green.r, green.g, green.b], "open": [open.r, open.g, open.b], "ms": { "none": snappedf(none, 0.01), "planar": snappedf(with, 0.01) } }
+	# Exposure on the WorldEnvironment (as the lighting skill advises) applies once too. Exposure scales lighting, so the
+	# box is lit for this: halving the exposure halves its mirror image in linear light. Exposed in the mirror and again
+	# on the floor, it fell to 0.27x under Forward+ and 0.38x under Mobile; Compatibility does not expose the floor's
+	# emission, and with a mirror drawn unexposed it stayed at 1x.
+	graded.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	graded.glow_enabled = false
+	(red_box.mesh.material as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	var at := Vector2i(camera.unproject_position(Vector3(-1, -1.5, 0)))
+	var full := (await _picture()).get_pixelv(at).srgb_to_linear()
+	var holder: WorldEnvironment = world.find_children("*", "WorldEnvironment", true, false)[0]
+	var attributes := CameraAttributesPractical.new()
+	attributes.exposure_multiplier = 0.5
+	holder.camera_attributes = attributes
+	var half := (await _picture()).get_pixelv(at).srgb_to_linear()
+	# A change to the Environment at run time (a time of day) reaches the mirror's copy of it.
+	graded.background_color = Color(0.0, 0.9, 0.0)
+	graded.ambient_light_energy = 0.25
+	await _frames(2)
+	var copy: Environment = reflection.mirror_camera.environment
+	var follows: bool = copy != null and copy.background_color.is_equal_approx(Color(0.0, 0.9, 0.0)) and is_equal_approx(copy.ambient_light_energy, 0.25) \
+		and copy.tonemap_mode == Environment.TONE_MAPPER_LINEAR
+	return { "reflect": reflect_ok, "graded_once": graded_once, "exposure": [full.r, half.r], "follows": follows, "red": [red.r, red.g, red.b], "green": [green.r, green.g, green.b], "open": [open.r, open.g, open.b], "ms": { "none": snappedf(none, 0.01), "planar": snappedf(with, 0.01) } }
 
 func _run() -> void:
 	Engine.max_fps = 0
@@ -348,6 +369,10 @@ func _run() -> void:
         Write-Host ("       {0,-16} planar reflection: red image {1}, green image {2}, open floor {3}; {4:0.00} ms a frame against {5:0.00} ms without" -f $name, ($red -join ','), ($green -join ','), (@($planar.open) -join ','), [double]$planar.ms.planar, [double]$planar.ms.none)
         Assert-True ($red[0] -gt 0.6 -and $red[1] -lt 0.3 -and $red[2] -lt 0.3) "${name}: the planar reflection draws the red box's mirror image under it"
         Assert-True ([bool]$planar.graded_once) "${name}: under a graded Environment the mirrored camera draws linear and without glow (the main camera grades the reflection once)"
+        $exposure = @($planar.exposure | ForEach-Object { [double]$_ })
+        $ratio = if ($exposure[0] -gt 0.005) { $exposure[1] / $exposure[0] } else { 0 }
+        Assert-True ($exposure[0] -gt 0.005 -and $exposure[0] -lt 0.95 -and [math]::Abs($ratio - 0.5) -lt 0.08) "${name}: exposure 0.5 on the WorldEnvironment halves the lit box's mirror image, not quarters it (linear red $([math]::Round($exposure[0], 4)) then $([math]::Round($exposure[1], 4)): $([math]::Round($ratio, 2))x)"
+        Assert-True ([bool]$planar.follows) "${name}: a change to the Environment at run time reaches the mirror's copy of it, still without the grade"
         Assert-True ([bool]$planar.reflect) "${name}: reflect() mirrors the camera in the plane as the C# twin's test expects (place, forward, a right-handed basis, twice gives it back)"
         Assert-True ($green[1] -gt 0.6 -and $green[0] -lt 0.3 -and $green[2] -lt 0.3) "${name}: the planar reflection draws the green box on the correct side (not mirrored left to right)"
     }

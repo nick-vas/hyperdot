@@ -354,7 +354,7 @@ Shaders, particles, post-processing and graphics quality settings.
 StandardMaterial3D values that look real, textures imported for their slot, decals, and shader recipes for wet, worn, snowy and layered surfaces.
 
 ### lighting
-Global illumination chosen by renderer, a sun and sky, light units and colour temperature, area lights, a shot lit on purpose, time of day, and what to use where Godot has no ray tracing.
+Global illumination by renderer, sun and sky, light units, area lights, time of day, shadows, ambient occlusion and reflections, and what to use where Godot has no ray tracing.
 
 ### asset-pipeline
 Bringing in textures, pixel art, models and fonts, and crediting others' assets.

@@ -36,10 +36,12 @@ func _ready() -> void:
 	viewport.add_child(mirror_camera)
 	if mirror == null:
 		push_warning("PlanarReflection %s: set mirror to the reflecting MeshInstance3D" % get_path())
+		set_process(false)
 		return
 	var material := mirror.get_active_material(0) as ShaderMaterial
 	if material == null:
 		push_warning("PlanarReflection %s: %s needs a ShaderMaterial with planar_reflection.gdshader" % [get_path(), mirror.name])
+		set_process(false)
 		return
 	material.set_shader_parameter("reflection", viewport.get_texture())
 	sync()
@@ -66,15 +68,26 @@ func sync() -> void:
 	mirror_camera.h_offset = camera.h_offset
 	mirror_camera.v_offset = camera.v_offset
 	mirror_camera.environment = _mirror_environment(camera)
+	# The SubViewport shares the scene's World3D, so without attributes of its own the mirror takes the WorldEnvironment's
+	# exposure. Forward+ and Mobile expose the floor's emission again, so the mirror draws unexposed there; Compatibility
+	# does not, so there it keeps the scene's (tests/Test-Shadows.ps1 measures both).
+	mirror_camera.attributes = null if _compatibility else _neutral_exposure
 	mirror_camera.global_transform = reflect(camera.global_transform, mirror.global_position.y)
 
 
+# The grade the main camera applies to the whole frame, the reflection included: the mirror leaves it out.
+const GRADE := [&"tonemap_mode", &"tonemap_exposure", &"tonemap_white", &"glow_enabled", &"adjustment_enabled"]
+
 var _graded: Environment
 var _graded_from: Environment
+var _copied: Array[StringName] = []
+var _neutral_exposure := CameraAttributesPractical.new()
+var _compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
 
 # The picture the floor shows is tonemapped and glows again by the main camera: the mirror draws with the scene's
-# Environment but linear tonemapping and no glow, so the grade applies once.
+# Environment but linear tonemapping and no glow, so the grade applies once. Copied every frame, so a change made at run
+# time (a time of day moving the sky, the fog or the ambient light) reaches the reflection.
 func _mirror_environment(camera: Camera3D) -> Environment:
 	var source := camera.environment
 	if source == null and camera.get_world_3d() != null:
@@ -83,12 +96,14 @@ func _mirror_environment(camera: Camera3D) -> Environment:
 		return null
 	if source != _graded_from:
 		_graded_from = source
-		_graded = source.duplicate() as Environment
-		_graded.tonemap_mode = Environment.TONE_MAPPER_LINEAR
-		_graded.tonemap_exposure = 1.0
-		_graded.tonemap_white = 1.0
-		_graded.glow_enabled = false
-		_graded.adjustment_enabled = false
+		_graded = Environment.new()
+		_copied.clear()
+		for property in source.get_property_list():
+			var key: StringName = property["name"]
+			if int(property["usage"]) & PROPERTY_USAGE_STORAGE and key not in GRADE and key != &"script" and not String(key).begins_with("resource_"):
+				_copied.append(key)
+	for key in _copied:
+		_graded.set(key, source.get(key))
 	return _graded
 
 ## A camera transform mirrored in the plane y = height. Mirroring flips the basis to left-handed; negating X makes it

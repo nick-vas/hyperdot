@@ -6,6 +6,7 @@
 // Put the reflecting plane on a render layer of its own and leave that layer out of ReflectLayers, or the mirrored
 // camera draws the plane over everything. Godot's Camera3D has no oblique near plane, so what is under the plane can
 // show in the reflection: keep the plane's underside empty, or the scene's floor above it.
+#nullable enable
 using Godot;
 
 [GlobalClass]
@@ -26,8 +27,14 @@ public partial class PlanarReflection : Node3D
     public SubViewport? Viewport { get; private set; }
     public Camera3D? MirrorCamera { get; private set; }
 
+    // The grade the main camera applies to the whole frame, the reflection included: the mirror leaves it out.
+    static readonly StringName[] Grade = ["tonemap_mode", "tonemap_exposure", "tonemap_white", "glow_enabled", "adjustment_enabled"];
+
     Environment? _graded;
     Environment? _gradedFrom;
+    readonly System.Collections.Generic.List<StringName> _copied = [];
+    readonly CameraAttributesPractical _neutralExposure = new();
+    readonly bool _compatibility = RenderingServer.GetCurrentRenderingMethod() == "gl_compatibility";
 
     // After the camera's own controller has moved it this frame (process priority 0 by default), or the reflection lags
     // a frame behind.
@@ -42,11 +49,13 @@ public partial class PlanarReflection : Node3D
         if (Mirror is null)
         {
             GD.PushWarning($"PlanarReflection {GetPath()}: set Mirror to the reflecting MeshInstance3D");
+            SetProcess(false);
             return;
         }
         if (Mirror.GetActiveMaterial(0) is not ShaderMaterial material)
         {
             GD.PushWarning($"PlanarReflection {GetPath()}: {Mirror.Name} needs a ShaderMaterial with planar_reflection.gdshader");
+            SetProcess(false);
             return;
         }
         material.SetShaderParameter("reflection", Viewport.GetTexture());
@@ -75,11 +84,16 @@ public partial class PlanarReflection : Node3D
         MirrorCamera.HOffset = camera.HOffset;
         MirrorCamera.VOffset = camera.VOffset;
         MirrorCamera.Environment = MirrorEnvironment(camera);
+        // The SubViewport shares the scene's World3D, so without attributes of its own the mirror takes the
+        // WorldEnvironment's exposure. Forward+ and Mobile expose the floor's emission again, so the mirror draws
+        // unexposed there; Compatibility does not, so there it keeps the scene's (tests/Test-Shadows.ps1 measures both).
+        MirrorCamera.Attributes = _compatibility ? null : _neutralExposure;
         MirrorCamera.GlobalTransform = Reflect(camera.GlobalTransform, Mirror.GlobalPosition.Y);
     }
 
     // The picture the floor shows is tonemapped and glows again by the main camera: the mirror draws with the scene's
-    // Environment but linear tonemapping and no glow, so the grade applies once.
+    // Environment but linear tonemapping and no glow, so the grade applies once. Copied every frame, so a change made at
+    // run time (a time of day moving the sky, the fog or the ambient light) reaches the reflection.
     Environment? MirrorEnvironment(Camera3D camera)
     {
         Environment? source = camera.Environment ?? camera.GetWorld3D()?.Environment;
@@ -87,15 +101,25 @@ public partial class PlanarReflection : Node3D
         {
             return null;
         }
-        if (source != _gradedFrom)
+        if (_graded is null || source != _gradedFrom)
         {
             _gradedFrom = source;
-            _graded = (Environment)source.Duplicate();
-            _graded.TonemapMode = Environment.ToneMapper.Linear;
-            _graded.TonemapExposure = 1f;
-            _graded.TonemapWhite = 1f;
-            _graded.GlowEnabled = false;
-            _graded.AdjustmentEnabled = false;
+            _graded = new Environment();
+            _copied.Clear();
+            foreach (Godot.Collections.Dictionary property in source.GetPropertyList())
+            {
+                StringName name = property["name"].AsStringName();
+                string text = name.ToString();
+                bool stored = (property["usage"].AsInt64() & (long)PropertyUsageFlags.Storage) != 0;
+                if (stored && System.Array.IndexOf(Grade, name) < 0 && text != "script" && !text.StartsWith("resource_", System.StringComparison.Ordinal))
+                {
+                    _copied.Add(name);
+                }
+            }
+        }
+        foreach (StringName name in _copied)
+        {
+            _graded.Set(name, source.Get(name));
         }
         return _graded;
     }
