@@ -22,8 +22,9 @@ lights, the GI node, the sky and the light units into Grading (`${CLAUDE_PLUGIN_
 | SDFGI | Forward+ | everything, large open worlds | nothing baked; cascades follow the camera | open worlds with a moving sun |
 
 Godot's documented cost, cheapest first: ReflectionProbe, LightmapGI, VoxelGI, SSIL, SDFGI. The kit's
-`tests/Test-LightingGI.ps1` draws each in a closed room lit through one window. VoxelGI and SDFGI raise the view's mean
-brightness 5.2x and 1.7x over no GI, and SSIL and the probe change it little. Under Compatibility, VoxelGI, SSIL and
+`tests/Test-LightingGI.ps1` draws each in a closed room lit through one window. VoxelGI raises the view's mean
+brightness 5.2x over no GI. SDFGI raised it 1.7x on one software driver and almost not at all on a newer one, so check
+it on the target GPU. SSIL and the probe change it little. Under Compatibility, VoxelGI, SSIL and
 SDFGI change nothing: Godot ignores them. Its frame times come from Mesa's software Vulkan, so they are CPU numbers;
 measure a GPU with `bench`.
 
