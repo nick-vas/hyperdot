@@ -50,7 +50,7 @@ void fragment() {
 
 Cost: 1.6x. A large ground plane without a visible repeat: a low-frequency noise picks one of eight offsets per
 area and blends two of them (Inigo Quilez, "Texture repetition", technique 3). Give `variation` a NoiseTexture2D
-(seamless, frequency about 0.01); without one it draws the plain texture. `textureGrad` keeps the mipmaps of the
+(seamless, frequency about 0.01); without one it draws nearly the plain texture. `textureGrad` keeps the mipmaps of the
 unshifted UV, so the seams between offsets do not sparkle.
 
 ```glsl
@@ -136,7 +136,7 @@ void fragment() {
 	vec2 uv = UV * uv_scale;
 	vec3 world_normal = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	float facing_up = smoothstep(0.7, 0.95, world_normal.y);
-	float low = smoothstep(puddle_level + 0.05, puddle_level - 0.05, texture(height_tex, uv).r);
+	float low = 1.0 - smoothstep(puddle_level - 0.05, puddle_level + 0.05, texture(height_tex, uv).r);
 	float puddle = facing_up * low * smoothstep(0.3, 1.0, wetness);
 	float damp = max(wetness, puddle);
 	ALBEDO = texture(albedo_tex, uv).rgb * mix(1.0, 1.0 - 0.5 * porosity, damp);
@@ -200,7 +200,7 @@ void fragment() {
 
 ## Procedural tiles
 
-Cost: 0.8x. Bricks or floor tiles with no texture: a running bond, a little colour per tile, bevelled edges and
+Cost: 0.7x. Bricks or floor tiles with no texture: a running bond, a little colour per tile, bevelled edges and
 rough grout. The normal comes from the bevel's slope, so light catches the edges.
 
 ```glsl
@@ -219,7 +219,8 @@ float hash(vec2 p) {
 float tile_height(vec2 p) {
 	p.x += 0.5 * mod(floor(p.y), 2.0);
 	vec2 f = fract(p);
-	float edge = min(min(f.x, 1.0 - f.x) / tiles.y * tiles.x, min(f.y, 1.0 - f.y));
+	// In units of a tile's height, so the joints are as wide across as along.
+	float edge = min(min(f.x, 1.0 - f.x) * tiles.y / tiles.x, min(f.y, 1.0 - f.y));
 	return smoothstep(grout_width, grout_width + bevel, edge);
 }
 
@@ -231,9 +232,10 @@ void fragment() {
 	float shade = 0.85 + 0.3 * hash(floor(row));
 	ALBEDO = mix(grout_colour, tile_colour * shade, h);
 	ROUGHNESS = mix(0.95, 0.7, h);
-	float e = 0.002;
-	float dx = tile_height(p + vec2(e, 0.0)) - h;
-	float dy = tile_height(p + vec2(0.0, e)) - h;
-	NORMAL_MAP = normalize(vec3(-dx, dy, e * 4.0)) * 0.5 + 0.5;
+	// Slopes over equal steps in UV, so both directions catch the light alike.
+	float e = 0.0005;
+	float dx = tile_height(p + vec2(e * tiles.x, 0.0)) - h;
+	float dy = tile_height(p + vec2(0.0, e * tiles.y)) - h;
+	NORMAL_MAP = normalize(vec3(-dx, dy, e * 8.0 * tiles.y)) * 0.5 + 0.5;
 }
 ```

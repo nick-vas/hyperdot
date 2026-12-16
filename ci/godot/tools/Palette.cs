@@ -972,7 +972,9 @@ public static class PaletteCheck
         public static double ToLinear(double c) { return c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4); }
         public static double ToSrgb(double c) { return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.Pow(c, 1 / 2.4) - 0.055; }
 
-        public static TextureStats Measure(PngImage image, double tintR, double tintG, double tintB)
+        /// <param name="normalMap">Read every pixel whatever its alpha (a height packed in alpha), and count a two-channel
+        /// normal (blue 0, Z rebuilt in the shader, RG within the unit disc) as a normal.</param>
+        public static TextureStats Measure(PngImage image, double tintR, double tintG, double tintB, bool normalMap)
         {
             var linear = new double[256];
             for (int i = 0; i < 256; i++) linear[i] = ToLinear(i / 255.0);
@@ -987,7 +989,7 @@ public static class PaletteCheck
                 for (int x = 0; x < image.Width; x += step)
                 {
                     int i = (y * image.Width + x) * 4;
-                    if (px[i + 3] < 128) continue;
+                    if (!normalMap && px[i + 3] < 128) continue;
                     int r = px[i], g = px[i + 1], b = px[i + 2];
                     result.Samples++;
                     sumR += r; sumG += g; sumB += b;
@@ -995,7 +997,7 @@ public static class PaletteCheck
                     histogram[(int)Math.Round(255 * ToSrgb(Math.Min(1, Math.Max(0, luma))))]++;
                     double nx = r / 127.5 - 1, ny = g / 127.5 - 1, nz = b / 127.5 - 1;
                     double length = Math.Sqrt(nx * nx + ny * ny + nz * nz);
-                    if (nz > 0 && length >= 0.8 && length <= 1.2) unit++;
+                    if ((nz > 0 && length >= 0.8 && length <= 1.2) || (normalMap && b < 8 && nx * nx + ny * ny <= 1.1)) unit++;
                 }
             }
             if (result.Samples == 0) return result;

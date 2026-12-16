@@ -54,7 +54,8 @@ bug, and the `material` rule's first check.
 | Skin, wax, leaves | `subsurf_scatter_enabled` (Forward+ only), `subsurf_scatter_transmittance_enabled`, `backlight_enabled` |
 | Cloth sheen | `rim_enabled`, `rim`, `rim_tint` |
 | Glass, water behind | `refraction_enabled`, `refraction_scale`, transparency |
-| Soft contact with water or fog | `proximity_fade_enabled`, `distance_fade_mode` |
+| Soft edge where it meets other geometry (water, fog cards) | `proximity_fade_enabled`, `proximity_fade_distance` |
+| Fade near or far from the camera | `distance_fade_mode`, `distance_fade_min_distance`, `distance_fade_max_distance` |
 | Outline, see-through-walls | `stencil_mode` outline or x-ray |
 | Cel shading | `diffuse_mode` toon, `specular_mode` toon |
 

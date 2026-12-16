@@ -205,8 +205,9 @@ STYLE.md, which turns on the checks the tables allow, and `doctor` says once whe
   a texture in a slot whose feature flag is off (`normal_texture` without `normal_enabled = true`, and the same for
   emission, rim, clearcoat, anisotropy, ambient occlusion, height, subsurface scattering and transmittance, backlight,
   refraction, bent normals and the detail textures), which Godot never samples; a texture in a normal slot (`normal_texture`,
-  `detail_normal`, `bent_normal_texture`) whose name says colour (`_albedo`, `_basecolor`, `_diffuse`, `_col`...) or whose
-  pixels are not tangent-space normals (under 80% decode to unit vectors facing out: a colour image or a height map), and
+  `detail_normal`, `bent_normal_texture`) whose name says colour (`_albedo`, `_basecolor`, `_diffuse`, `_col`...; a
+  resolution suffix such as `_2k` is allowed) or whose pixels are not tangent-space normals (under 80% decode to unit vectors
+  facing out, every pixel whatever its alpha, with a two-channel map's blue 0 accepted: a colour image or a height map), and
   a normal map in a colour slot (`albedo_texture`, `detail_albedo`, `emission_texture`) by its name (`_n`, `_nrm`,
   `_normal`...) or its pixels; on the image, once, a normal map compressed for VRAM (`vram`, `basis`) without
   `compress/normal_map=1`, a colour texture imported as a normal map, and a texture imported without mipmaps that a material
@@ -219,7 +220,8 @@ STYLE.md, which turns on the checks the tables allow, and `doctor` says once whe
   pixels times it) to real opaque surfaces from [Physically Based](https://physicallybased.info/), measured as the sRGB
   encoding of Rec. 709 luminance: 39 (charcoal) to 239 (whiteboard) for non-metals, so under 30 or over 240 is a finding,
   and 163 (silicon) to 253 (silver) for metals (`metallic` 0.5 or more), so under 160 is one. It skips unshaded,
-  emissive, refracting, vertex-coloured and translucent (alpha under 0.9) materials, those with a metallic or ORM texture, and an
+  emissive, refracting, vertex-coloured and translucent (alpha under 0.9) materials, those with a metallic or ORM texture and
+  a `metallic` above 0 (with 0 the texture cannot make it metal, so it is judged as a non-metal), and an
   `albedo_color` left at Godot's default. A stylised game whose albedos are a choice turns it off with
   `"checks": { "albedo": false }`. Only PNGs are decoded (`Palette.cs`, at most 65,536 pixels each on a grid), cached in
   `.godot/hyperdot-material-cache.json`. Not read: ShaderMaterials, materials inside `.glb`/`.gltf` files, and whether a

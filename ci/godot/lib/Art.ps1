@@ -45,8 +45,9 @@ $script:ArtMaterialSlots = [ordered]@{
 }
 $script:ArtNormalSlots = 'normal_texture', 'detail_normal', 'bent_normal_texture'
 $script:ArtColourSlots = 'albedo_texture', 'detail_albedo', 'emission_texture'
-$script:ArtNormalName = '(?i)[_\-.](n|nrm|nor|norm|normal|normals|normalmap|normal_?(gl|dx|opengl|directx))$'
-$script:ArtColourName = '(?i)[_\-.](albedo|basecolou?r|base_colou?r|diffuse|diff|col|colou?r)$'
+# Poly Haven and ambientCG names end in a resolution (rock_nor_gl_1k, Rock_Color_2K).
+$script:ArtNormalName = '(?i)[_\-.](n|nrm|nor|norm|normal|normals|normalmap)([_\-.]?(gl|dx|opengl|directx))?([_\-.]\d+k)?$'
+$script:ArtColourName = '(?i)[_\-.](albedo|basecolou?r|base_colou?r|diffuse|diff|col|colou?r)([_\-.]\d+k)?$'
 
 # art.json, read and checked: Config (every key, with defaults) and Problems (messages; the runner fails on them, doctor
 # warns). A missing file is an empty config.
@@ -771,13 +772,13 @@ function Get-ArtMaterialFindings([string]$ProjectDir, $Config, $Files, [bool]$Ma
     }
     $fresh = @{}
     $statsOf = {
-        param([string]$Path, [double[]]$Tint)
+        param([string]$Path, [double[]]$Tint, [bool]$Normal)
         if ($Path -notmatch '(?i)\.png$') { return $null }
         $full = Join-Path $ProjectDir $Path
         if (-not (Test-Path -LiteralPath $full)) { return $null }
         $info = Get-Item -LiteralPath $full
         $tintKey = ($Tint | ForEach-Object { $_.ToString('0.####', $inv) }) -join ','
-        $slot = "$Path|$tintKey"
+        $slot = "$Path|$tintKey|$(if ($Normal) { 'n' } else { 'c' })"
         $key = "$decoder|$($info.Length)|$($info.LastWriteTimeUtc.Ticks)"
         if ($fresh.ContainsKey($slot)) { return $fresh[$slot]['result'] }
         $hit = $cache.ContainsKey($slot) ? $cache[$slot] : $null
@@ -785,7 +786,7 @@ function Get-ArtMaterialFindings([string]$ProjectDir, $Config, $Files, [bool]$Ma
         else {
             Import-PaletteCheck
             try {
-                $s = [GodotCi.TextureStats]::Measure([GodotCi.PngImage]::Read($info.FullName), $Tint[0], $Tint[1], $Tint[2])
+                $s = [GodotCi.TextureStats]::Measure([GodotCi.PngImage]::Read($info.FullName), $Tint[0], $Tint[1], $Tint[2], $Normal)
                 $result = @{ samples = $s.Samples; luma = $s.MedianLuma; r = $s.MeanR; g = $s.MeanG; b = $s.MeanB; normalLike = $s.NormalLike }
             } catch {
                 if ($_.Exception.GetBaseException() -isnot [System.IO.InvalidDataException]) { return $null }
@@ -832,7 +833,7 @@ function Get-ArtMaterialFindings([string]$ProjectDir, $Config, $Files, [bool]$Ma
                     & $add 'material' $file.Path $t.Line "$what uses res://$($t.Path) as $slot, but its name says it is a normal map"
                     $suspectNormal[$t.Path] = $true
                 } elseif ($slot -in $script:ArtNormalSlots + $script:ArtColourSlots) {
-                    $s = & $statsOf $t.Path @(1.0, 1.0, 1.0)
+                    $s = & $statsOf $t.Path @(1.0, 1.0, 1.0) $isNormalSlot
                     if ($s -and $isNormalSlot -and [double]$s['normalLike'] -lt 0.8) {
                         & $add 'material' $file.Path $t.Line "$what uses res://$($t.Path) as $slot, but only $([math]::Round(100 * [double]$s['normalLike']))% of its pixels decode to unit normals facing out (mean RGB $($s['r']), $($s['g']), $($s['b']); a tangent-space normal map is near 128, 128, 255): a colour image or a height map? A height map goes in heightmap_texture"
                     } elseif ($s -and -not $isNormalSlot -and [double]$s['normalLike'] -ge 0.95 -and [double]$s['b'] -ge 200 -and [math]::Abs([double]$s['r'] - 128) -le 24 -and [math]::Abs([double]$s['g'] - 128) -le 24) {
@@ -840,8 +841,8 @@ function Get-ArtMaterialFindings([string]$ProjectDir, $Config, $Files, [bool]$Ma
                         $suspectNormal[$t.Path] = $true
                     }
                 }
-                if ($null -eq $params) { continue }
-                # The import settings belong to the image: reported once, on the image.
+                # The import settings belong to the image: reported once, on the image, unless it is an add-on's or a test's.
+                if ($null -eq $params -or $t.Path -match $script:ArtScanExclude) { continue }
                 $mode = if ($params.ContainsKey('compress/mode') -and $params['compress/mode'] -match '^\d+$') { [int]$params['compress/mode'] } else { 0 }
                 $normalFlag = $params.ContainsKey('compress/normal_map') ? $params['compress/normal_map'] : '0'
                 if ($isNormalSlot -and $mode -in 2, 4 -and $normalFlag -ne '1' -and $importDone.Add("$($t.Path)|normal")) {
@@ -865,7 +866,11 @@ function Get-ArtMaterialFindings([string]$ProjectDir, $Config, $Files, [bool]$Ma
         if (-not $Albedo) { continue }
         # Albedo: not for unshaded or glowing materials, vertex-coloured ones, translucent ones, or a mixed metallic texture.
         if ($props.Contains('shading_mode') -and $props['shading_mode'].Value -eq '0') { continue }
-        if ((& $isTrue $props 'emission_enabled') -or (& $isTrue $props 'refraction_enabled') -or (& $isTrue $props 'vertex_color_use_as_albedo') -or $slots.Contains('metallic_texture') -or $slots.Contains('orm_texture')) { continue }
+        if ((& $isTrue $props 'emission_enabled') -or (& $isTrue $props 'refraction_enabled') -or (& $isTrue $props 'vertex_color_use_as_albedo')) { continue }
+        # A metallic or ORM texture is multiplied by metallic: with metallic 0 (the default) the surface is a non-metal, else
+        # it may be either, pixel by pixel.
+        $metallicScalar = & $number $(if ($props.Contains('metallic')) { $props['metallic'] } else { $null }) 0
+        if (($slots.Contains('metallic_texture') -or $slots.Contains('orm_texture')) -and $metallicScalar -gt 0) { continue }
         $tint = @(1.0, 1.0, 1.0); $alpha = 1.0
         if ($props.Contains('albedo_color')) {
             $c = [regex]::Match($props['albedo_color'].Value, '^Color\((?<r>[-\d.eE+]+), (?<g>[-\d.eE+]+), (?<b>[-\d.eE+]+)(, (?<a>[-\d.eE+]+))?\)$')
@@ -874,12 +879,12 @@ function Get-ArtMaterialFindings([string]$ProjectDir, $Config, $Files, [bool]$Ma
             if ($c.Groups['a'].Success) { $alpha = [double]::Parse($c.Groups['a'].Value, $inv) }
         }
         if ($alpha -lt 0.9) { continue }
-        $metal = (& $number $(if ($props.Contains('metallic')) { $props['metallic'] } else { $null }) 0) -ge 0.5
+        $metal = $metallicScalar -ge 0.5
         $luma = $null; $source = $null; $line = $mat.Line
         if ($slots.Contains('albedo_texture')) {
             $t = $slots['albedo_texture']
             if (-not $t.Image -or $suspectNormal.ContainsKey("$($t.Path)")) { continue }
-            $s = & $statsOf $t.Path $tint
+            $s = & $statsOf $t.Path $tint $false
             if (-not $s) { continue }
             $luma = [int]$s['luma']; $source = "res://$($t.Path)$(if ($props.Contains('albedo_color')) { " times albedo_color $($props['albedo_color'].Value)" })"; $line = $t.Line
         } elseif ($props.Contains('albedo_color')) {
