@@ -17,7 +17,8 @@ The rules also live where they are used: `look` (the style guide), `asset-pipeli
 
 A game has few text roles: title or logo, heading, body or dialogue, label or button, HUD numbers, caption or subtitle. Write
 the list, give each role one font, size and weight in the theme (a theme type variation per role, `godot.md`), and let no
-scene override it.
+scene override it. Each role is a row of the Type table in `docs/STYLE.md`, its font by file: the `art` runner names a font
+the table does not list (`font`) and a font set on one node (`override`).
 
 - **Few families.** "Most documents can tolerate a second font. Few can tolerate a third. Almost none can tolerate four or
   more." Take one family with several weights, plus at most one more for a title, a diegetic sign or numbers.

@@ -47,7 +47,9 @@ direction, or one named change to one of them. Log the pick under Choices exactl
     - 2026-12-01, style target: direction B (warm rim light, flat shading); A was too busy at 1280x800.
 
 with today's date: the plan's `slice.style` gate reads that line. Then write the pick's rules into STYLE.md: its colours
-into the Palette table, any lighting or grade values into Grading (the `lighting` skill names the sun, GI and sky rows; `shot` then compares the values that win in each
+into the Palette table, its boxes into Shapes (corner radius, border, shadow, anti-aliasing, or a nine-patch's textures;
+Godot's default theme rounds every control no Theme styles), each icon's one meaning into Icons, any lighting or grade
+values into Grading (the `lighting` skill names the sun, GI and sky rows; `shot` then compares the values that win in each
 picture with it: `look.problems`, a value outside its row or one that differs inside an area). A later Choice that applies to the whole game (one font
 for numbers, one exposure) is promoted the same way: its value into a STYLE.md table, its scope into `art.json`. Keep one
 finished example of each kind of asset in `docs/style/golden/` and compare new work with it, not with memory. The style is
@@ -61,7 +63,7 @@ scene or a `-GameArgs` flag. Mark those folders in `art.json` (`"classes": { "ch
 `shot -Scene res://style/lineup.tscn -Baseline docs/style/lineup`, and keep the approved pictures in `docs/style/lineup`.
 
 When `status` suggests `/look` (the art runner warned), read `runnerResults[].warnings` of the art runner and, for each, ask
-whether to fix the file or promote the choice into STYLE.md (a palette row, a Type row) or an `art.json` exception.
+whether to fix the file or promote the choice into STYLE.md (a palette, Type, Shapes or Icons row) or an `art.json` exception.
 
 ## 3. Critique
 

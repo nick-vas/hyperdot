@@ -94,6 +94,8 @@ Rules from God of War Ragnarok's UI (`${CLAUDE_PLUGIN_ROOT}/docs/gdc/building-th
   Hold a prompt back a moment and drop it if the player does the action first.
 - An in-menu tutorial takes over input: only the action it teaches moves it on, with an arrow to where to look. At most
   seven steps; past that, players mash buttons to get back to the game.
+- Once the tutorial is over, no text lectures the player ("Tap a letter below") or spells out what an icon already says
+  ("+8 HP +1 ATK" beside the heart and the sword); the icon's meaning is in the Icons table of `docs/STYLE.md`.
 - Notices (pickups, quest updates) never share one global queue that shows one at a time: Ragnarok's made players wait.
   Give each screen region its own queue, and hold the others back only for a message that must stand alone (an area name).
 

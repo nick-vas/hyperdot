@@ -58,6 +58,51 @@ function New-TestPng([string]$Path, [int]$W, [int]$H, [int]$Type, [byte[][]]$Row
     & $chunk 'IEND' ([byte[]]@())
     [System.IO.File]::WriteAllBytes($Path, $out.ToArray())
 }
+# The shapes and icons project (#423): a project Theme with a rounded Panel, a square Button and a nine-patch PanelContainer;
+# a menu whose Play button keeps Godot's default hover, pressed, disabled and focus boxes (radius 3), a Quit button with a
+# shadow and a PanelContainer with a flat box set on the nodes; icons from a sheet, a file and code, against Shapes and Icons
+# tables with one mistake of each kind.
+function New-ShapesProject([string]$Dir) {
+    New-Item -ItemType Directory -Force (Join-Path $Dir 'ui/icons'), (Join-Path $Dir 'ui/frames'), (Join-Path $Dir 'docs'), (Join-Path $Dir 'scripts') | Out-Null
+    Set-Content -LiteralPath (Join-Path $Dir 'project.godot') -Value @('config_version=5', '', '[gui]', '', 'theme/custom="res://ui/theme.tres"', '', '[rendering]', '', 'renderer/rendering_method="gl_compatibility"')
+    Set-Content -LiteralPath (Join-Path $Dir 'art.json') -Value '{ "classes": { "icons": { "glob": "ui/icons/**", "icons": true } } }'
+    Import-PaletteCheck
+    foreach ($png in @(@('ui/icons/heart.png', 16, 16), @('ui/icons/heart_empty.png', 16, 16), @('ui/icons/sheet.png', 32, 16), @('ui/icons/star.png', 16, 16), @('ui/icons/bolt.png', 16, 16), @('ui/frames/wood.png', 12, 12))) {
+        $image = [GodotCi.PngImage]::new($png[1], $png[2]); $image.FillRect(0, 0, $png[1], $png[2], 0x806040); $image.Write((Join-Path $Dir $png[0]))
+    }
+    Set-Content -LiteralPath (Join-Path $Dir 'docs/STYLE.md') -Value @('# Shapes fixture', '', '## Shapes', '',
+        '| Style | Box | Corner radius | Border | Shadow | Anti-aliasing | Textures | Why |', '|---|---|---|---|---|---|---|---|',
+        '| * | StyleBoxFlat | 0 | 0 to 2 | 0 | off | | pixel-ruled boxes |',
+        '| PanelContainer/panel | StyleBoxTexture | | | | | res://ui/frames/*.png | nine-patch frames |', '',
+        '## Icons', '', '| Meaning | Icon | Use |', '|---|---|---|',
+        '| Health | res://ui/icons/heart.png, res://ui/icons/heart_empty.png | full and empty |',
+        '| Armour | res://ui/icons/sheet.png [0, 0, 16, 16] | |',
+        '| Block chance | res://ui/icons/sheet.png [0, 0, 16, 16] | |',
+        '| Gold | res://ui/icons/sheet.png [32, 0, 16, 16] | |',
+        '| health | res://ui/icons/heart.png | |',
+        '| Speed | res://ui/icons/missing.png | |')
+    Set-Content -LiteralPath (Join-Path $Dir 'ui/theme.tres') -Value @('[gd_resource type="Theme" load_steps=5 format=3]', '',
+        '[ext_resource type="Texture2D" path="res://ui/frames/wood.png" id="1_wood"]', '',
+        '[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_round"]', 'bg_color = Color(0.2, 0.2, 0.2, 1)', 'corner_radius_top_left = 4', 'corner_radius_top_right = 4', 'corner_radius_bottom_right = 4', 'corner_radius_bottom_left = 4', '',
+        '[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_square"]', 'border_width_left = 2', 'border_width_top = 2', 'border_width_right = 2', 'border_width_bottom = 2', '',
+        '[sub_resource type="StyleBoxTexture" id="StyleBoxTexture_frame"]', 'texture = ExtResource("1_wood")', '',
+        '[resource]', 'Button/styles/normal = SubResource("StyleBoxFlat_square")', 'Panel/styles/panel = SubResource("StyleBoxFlat_round")', 'PanelContainer/styles/panel = SubResource("StyleBoxTexture_frame")')
+    Set-Content -LiteralPath (Join-Path $Dir 'ui/menu.tscn') -Value @('[gd_scene load_steps=8 format=3]', '',
+        '[ext_resource type="Texture2D" path="res://ui/icons/heart.png" id="1_heart"]', '[ext_resource type="Texture2D" path="res://ui/icons/sheet.png" id="2_sheet"]', '[ext_resource type="Texture2D" path="res://ui/icons/star.png" id="3_star"]', '',
+        '[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_shadow"]', 'shadow_size = 4', '',
+        '[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_odd"]', '',
+        '[sub_resource type="AtlasTexture" id="AtlasTexture_shield"]', 'atlas = ExtResource("2_sheet")', 'region = Rect2(0, 0, 16, 16)', '',
+        '[sub_resource type="AtlasTexture" id="AtlasTexture_coin"]', 'atlas = ExtResource("2_sheet")', 'region = Rect2(16, 0, 16, 16)', '',
+        '[node name="Menu" type="Control"]', '',
+        '[node name="Play" type="Button" parent="."]', 'icon = ExtResource("3_star")', '',
+        '[node name="Quit" type="Button" parent="."]', 'theme_override_styles/normal = SubResource("StyleBoxFlat_shadow")', '',
+        '[node name="Frame" type="PanelContainer" parent="."]', '',
+        '[node name="Odd" type="PanelContainer" parent="."]', 'theme_override_styles/panel = SubResource("StyleBoxFlat_odd")', '',
+        '[node name="Hp" type="TextureRect" parent="Frame"]', 'texture = ExtResource("1_heart")', '',
+        '[node name="Shield" type="TextureRect" parent="Frame"]', 'texture = SubResource("AtlasTexture_shield")', '',
+        '[node name="Coin" type="TextureRect" parent="Frame"]', 'texture = SubResource("AtlasTexture_coin")')
+    Set-Content -LiteralPath (Join-Path $Dir 'scripts/hud.gd') -Value @('extends Control', '', 'const HEART := preload("res://ui/icons/heart.png")', '', 'func _ready() -> void:', "`t`$Icon.texture = load(""res://ui/icons/bolt.png"")")
+}
 function Get-Lines($Result, [string]$Rule) { return @($Result.Findings | Where-Object Rule -eq $Rule | ForEach-Object { "$($_.File):$($_.Line)" } | Sort-Object) }
 
 try {
@@ -504,6 +549,40 @@ try {
     Assert-True ($s.Strict -and $s.Source -match 'art lock') "once beta.artlock is done the findings are failures ($($s.Source))"
     Remove-Item -LiteralPath (Join-Path $project 'plan') -Recurse -Force
 
+    # --- shapes and icons (#423) ----------------------------------------------------------------------------------------------
+    $shapes = Join-Path $temp 'shapes'
+    New-ShapesProject $shapes
+    $savedGodot = $env:GODOT_BIN
+    $env:GODOT_BIN = ''
+    try { $shapeResult = Get-ArtFindings ([pscustomobject]@{ ProjectDir = $shapes }) (Read-ArtConfig $shapes).Config }
+    finally { $env:GODOT_BIN = $savedGodot }
+    $shapeText = @($shapeResult.Findings | Where-Object Rule -eq 'shape' | ForEach-Object { "$($_.File):$($_.Line) $($_.Message)" })
+    $shapeAll = $shapeText -join ' | '
+    Assert-True ($shapeText.Count -eq 3) "without Godot, the shape rule judges the three boxes written in files ($shapeAll)"
+    Assert-True (@($shapeText | Where-Object { $_ -match '^res://ui/theme\.tres:5 StyleBoxFlat used as Panel/panel: corner radius 4, anti-aliasing on; the Shapes row \* allows StyleBoxFlat, corner radius 0, border 0 to 2, shadow 0, anti-aliasing off \(docs/STYLE\.md line 7\)$' }).Count -eq 1) 'a rounded StyleBoxFlat in the project Theme, its anti-aliasing drawn on the rounded corners'
+    Assert-True (@($shapeText | Where-Object { $_ -match '^res://ui/menu\.tscn:7 StyleBoxFlat used as Button/normal: shadow 4;' }).Count -eq 1) 'a shadow where the row says 0, on a box a scene sets on a node'
+    Assert-True (@($shapeText | Where-Object { $_ -match '^res://ui/menu\.tscn:10 StyleBoxFlat used as PanelContainer/panel: a StyleBoxFlat; the Shapes row PanelContainer/panel allows StyleBoxTexture, textures res://ui/frames/\*\.png \(docs/STYLE\.md line 8\)$' }).Count -eq 1) 'a flat box among nine-patches: the most specific row wins'
+    Assert-True ($shapeAll -notmatch 'StyleBoxFlat_square|Button/normal: border|StyleBoxTexture used') 'a square box with a 2 px border and the listed nine-patch pass; anti-aliasing on a square box draws nothing, so it is not judged'
+    Assert-True ((@(Get-Lines $shapeResult 'override') -join ' ') -eq 'res://ui/menu.tscn:26 res://ui/menu.tscn:31') 'override covers theme_override_styles: both StyleBoxes set on nodes'
+    Assert-True (@($shapeResult.Notes | Where-Object { $_ -match '^Shapes judged from the files only: Godot is not set up here' }).Count -eq 1) 'without Godot, a note says the default theme was not judged'
+    $iconText = @($shapeResult.Findings | Where-Object Rule -eq 'icons' | ForEach-Object { "$($_.File):$($_.Line) $($_.Message)" })
+    $iconAll = $iconText -join ' | '
+    Assert-True ($iconText.Count -eq 7) "the icons rule finds seven problems ($iconAll)"
+    Assert-True (@($iconText | Where-Object { $_ -match "^docs/STYLE\.md:16 res://ui/icons/sheet\.png \[0, 0, 16, 16\] is the icon of both 'Armour' \(line 15\) and 'Block chance'" }).Count -eq 1) 'one region of a sheet under two meanings'
+    Assert-True (@($iconText | Where-Object { $_ -match "^docs/STYLE\.md:18 'health' already has a row \(line 14\)" }).Count -eq 1 -and $iconAll -notmatch 'heart_empty') 'one meaning in two rows; two variants in one row are not a finding'
+    Assert-True (@($iconText | Where-Object { $_ -match "^docs/STYLE\.md:17 the region of 'Gold' \[32, 0, 16, 16\] lies outside res://ui/icons/sheet\.png \(32x16\)$" }).Count -eq 1 -and @($iconText | Where-Object { $_ -match "^docs/STYLE\.md:19 the Icons table names res://ui/icons/missing\.png for 'Speed', which does not exist$" }).Count -eq 1) 'a region outside its sheet and a missing file'
+    Assert-True (@($iconText | Where-Object { $_ -match '^res://ui/menu\.tscn:40 Coin texture draws res://ui/icons/sheet\.png \[16, 0, 16, 16\], an icon \(class icons\) the Icons table does not list$' }).Count -eq 1 -and @($iconText | Where-Object { $_ -match '^res://ui/menu\.tscn:23 Play icon draws res://ui/icons/star\.png' }).Count -eq 1) 'an unlisted region and an unlisted file used in a scene'
+    Assert-True (@($iconText | Where-Object { $_ -match '^res://scripts/hud\.gd:6 loads res://ui/icons/bolt\.png, an icon \(class icons\) the Icons table does not list$' }).Count -eq 1 -and $iconAll -notmatch 'hud\.gd:3|Shield|Hp ') 'an unlisted icon loaded in code; listed ones (a file, a region, a preload) pass'
+    Set-Content -LiteralPath (Join-Path $shapes 'art.json') -Value '{ "checks": { "shapes": false, "icons": false } }'
+    $off = Get-ArtFindings ([pscustomobject]@{ ProjectDir = $shapes }) (Read-ArtConfig $shapes).Config
+    Assert-True (@($off.Findings | Where-Object { $_.Rule -in 'shape', 'icons' -or ($_.Rule -eq 'override' -and $_.Message -match 'styles') }).Count -eq 0) 'checks.shapes and checks.icons turn the rules off, and the StyleBox overrides with them'
+    Set-Content -LiteralPath (Join-Path $shapes 'art.json') -Value '{ "classes": { "icons": { "glob": "ui/icons/**", "icons": "yes" } } }'
+    Assert-True (@(@((Read-ArtConfig $shapes).Problems) -match 'classes\.icons\.icons is true or false').Count -eq 1) 'art.json: a class''s "icons" is true or false'
+    $rowsFile = Join-Path $temp 'shape-rows.md'
+    Set-Content -LiteralPath $rowsFile -Value @('## Shapes', '', '| Style | Box | Corner radius | Border | Shadow | Anti-aliasing |', '|---|---|---|---|---|---|', '| Button/normal | StyleBoxFlat | 2 px | 1 to 3 | | |', '| Button | | 4 to 2 | | | maybe |', '| a/b/c | | | | | |')
+    $shapeRows = Read-ArtShapeRows $rowsFile
+    Assert-True ($shapeRows.Rows.Count -eq 1 -and $shapeRows.Rows[0].Rank -eq 3 -and $shapeRows.Rows[0].Radius[0] -eq 2 -and $shapeRows.Rows[0].Border[1] -eq 3 -and $null -eq $shapeRows.Rows[0].Shadow -and @($shapeRows.Problems).Count -eq 3) "Shapes rows: '2 px' and 'a to b' read, a reversed range, a wrong anti-aliasing and a bad style name are problems ($(@($shapeRows.Problems | ForEach-Object Message) -join ' | '))"
+
     # --- workflow: runner-warnings sends status to /look ---------------------------------------------------------------------
     $table = Read-WorkflowTable
     $now = [datetime]'2026-10-20T12:00:00Z'
@@ -565,6 +644,14 @@ try {
         Assert-True (Test-Path -LiteralPath (Join-Path $meshRun.resultsDir 'art/art-meshes.json')) 'the measurements are kept in art-meshes.json'
         Assert-True (@($meshFindings | Where-Object { $_ -match '^budget res://props/marker\.tscn could not be measured: the scene freed or removed itself' }).Count -eq 1) 'a scene that frees itself is named, and the rest are still measured'
         Assert-True (@($meshFindings | Where-Object { $_ -match 'models/tri\.obj' }).Count -eq 0) 'an .obj (a mesh, not a scene) is measured: one triangle, 1.5 m by the reference'
+        # Shapes in Godot (#423, tools/styles.gd): the boxes Godot's default theme gives the Play button, merged into one warning.
+        $shapesGodot = Join-Path $temp 'shapes-godot'
+        New-ShapesProject $shapesGodot
+        $shapeRun = pwsh -NoProfile -NonInteractive -File $kit test -Json -Project $shapesGodot -Runners art 2>$null | ConvertFrom-Json
+        $shapeArt = if ($shapeRun) { @($shapeRun.runnerResults | Where-Object runner -eq 'art')[0] } else { $null }
+        $shapeWarnings = @(if ($shapeArt) { $shapeArt.warnings | Where-Object rule -eq 'shape' | ForEach-Object { "$($_.file):$($_.line) $($_.message)" } })
+        Assert-True ($shapeRun.ok -and $shapeWarnings.Count -eq 4) "with Godot, the shape rule adds the default theme's boxes to the three in files ($(if ($shapeRun -and -not $shapeRun.ok) { $shapeRun.error.message } else { $shapeWarnings -join ' | ' }))"
+        Assert-True (@($shapeWarnings | Where-Object { $_ -match "^res://ui/menu\.tscn:22 Button/hover, pressed, disabled, focus come from Godot's default theme, as no Theme sets them: corner radius 3, anti-aliasing on; the Shapes row \* allows" }).Count -eq 1) 'a Button left on the default theme: radius 3 and anti-aliasing, at the button that draws them'
         $doctor = pwsh -NoProfile -NonInteractive -File $kit doctor -Json -Project $bare 2>$null | ConvertFrom-Json
         Assert-True ($null -ne $doctor -and @($doctor.checks | Where-Object { $_.message -match 'art\.json|art runner' }).Count -eq 0) 'doctor says nothing about art on a project with {} and no STYLE.md'
         # doctor: a palette without art.json, art.json problems, and a "strict" the plan overrides.

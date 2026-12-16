@@ -12,7 +12,7 @@ gives the percentages and the floors CI holds them to.
 | [Commands](#commands) | 24 | 24 |
 | [Error codes](#error-codes) | 84 | 81 |
 | [Library files](#library-files) | 47 | 45 |
-| [Tools](#tools) | 25 | 25 |
+| [Tools](#tools) | 26 | 26 |
 | [Skills](#skills) | 59 | 59 |
 | [Subagents](#subagents) | 2 | 2 |
 | [Workflow jobs, actions and hooks](#workflow-jobs-actions-and-hooks) | 37 | 33 |
@@ -147,7 +147,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 |---|---|---|
 | `Addons.ps1` | 11/21 | `Test-Addons.ps1`, `Test-Steam.ps1`, `Test-SelectJobs.ps1`, `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-Workflow.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1` and 7 more |
 | `Architecture.ps1` | 4/9 | `Test-ArchitectureFixtures.ps1`, `Test-Detect.ps1`, `Test-ResultsDir.ps1` |
-| `Art.ps1` | 0/29 | `Test-Art.ps1`, `Test-Look.ps1` |
+| `Art.ps1` | 0/40 | `Test-Art.ps1`, `Test-Look.ps1` |
 | `Assets.ps1` | 12/16 | `Test-Plan.ps1`, `Test-Art.ps1`, `Test-Look.ps1`, `Test-Palette.ps1`, `Test-Sfx.ps1`, `Test-AssetManifest.ps1`, `Test-Addons.ps1`, `Test-Audio.ps1` and 12 more |
 | `Audio.ps1` | 9/21 | `Test-Localization.ps1`, `Test-SelectJobs.ps1`, `Test-Audio.ps1`, `Test-ErrorCodes.ps1`, `Test-AssetManifest.ps1`, `Test-Addons.ps1`, `Test-Clip.ps1`, `Test-Context.ps1` and 9 more |
 | `Brief.ps1` | 16/18 | `Test-Brief.ps1` |
@@ -216,6 +216,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Publish-Release.ps1` | self-test.yml csharp (through godot.yml release) |
 | `Sfxr.cs` | `Test-Sfx.ps1` |
 | `shot.gd` | `Test-Capture.ps1`, `Test-ColorVision.ps1`, `Test-Deck.ps1`, `Test-ErrorCodes.ps1`, `Test-GpuValidation.ps1`, `Test-Palette.ps1`, `Test-ShotChanged.ps1` |
+| `styles.gd` | `Test-Art.ps1` |
 | `Test-Skills.ps1` | `Test-SkillFixtures.ps1`, `Test-UpdatePins.ps1`, self-test.yml lint |
 | `textsize.gd` | `Test-Deck.ps1`, `Test-TextSize.ps1` |
 | `Update-AddonStatus.ps1` | `Test-Addons.ps1` |
