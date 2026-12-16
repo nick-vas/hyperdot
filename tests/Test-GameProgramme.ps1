@@ -16,8 +16,10 @@ A task without a reference fails. Needs Godot (GODOT_BIN), as the grading runs t
 
 -Parallel N grades N tasks at once, each in a child process of this script (-TaskOnly) with its own XDG_DATA_HOME,
 XDG_CONFIG_HOME and XDG_CACHE_HOME, so copies of one game never share Godot's user:// folder (saves) or its editor
-settings; HOME, and with it the NuGet cache, stays shared. Linux only (elsewhere Godot keeps user:// under other
-folders). A grading run of the kit is mostly one busy core, so a 4-core runner grades about three tasks in the time of one.
+settings; HOME, and with it the NuGet cache, stays shared. So do Godot's export templates, which the kit installs under
+XDG_DATA_HOME: each child's folder links to this process's, installed once beforehand for every game a task exports.
+Linux only (elsewhere Godot keeps user:// under other folders). A grading run of the kit is mostly one busy core, so a
+4-core runner grades about three tasks in the time of one.
 
 .EXAMPLE
 pwsh tests/Test-GameProgramme.ps1
@@ -132,6 +134,19 @@ try {
         $childArgs = @('-NoProfile', '-NonInteractive', '-File', $PSCommandPath, '-SpecPath', $SpecPath, '-TaskOnly', '-Json')
         foreach ($pair in @(@('-Genre', $Genre), @('-Stage', $Stage), @('-Language', $Language))) { if ($pair[1]) { $childArgs += @($pair[0], ($pair[1] -join ',')) } }
         $slots = @(for ($i = 0; $i -lt $tasks.Count; $i++) { [pscustomobject]@{ Index = $i; Id = $tasks[$i].id; Dir = (Join-Path $work "task$i") } })
+        # Godot's export templates (about 1 GB) live under XDG_DATA_HOME too, and the kit installs them there for an export
+        # that lacks them. They stay shared: each child's godot/export_templates links to this process's, installed here
+        # once for every game whose task exports, so the children neither download them again nor race on one download.
+        $dataHome = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $HOME '.local/share' }
+        $sharedTemplates = Join-Path $dataHome 'godot/export_templates'
+        [void][System.IO.Directory]::CreateDirectory($sharedTemplates)
+        $exporting = @(foreach ($t in $tasks) {
+            if (@(foreach ($check in @(if ($t.game.Contains('kit')) { $t.game.kit })) { if ($check.command -eq 'export') { $check } }).Count) { Get-GameProjectDir $t.game $t.game.source }
+        })
+        foreach ($dir in @($exporting | Sort-Object -Unique)) {
+            $setupOut = & $pwshPath -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') setup -Templates -Json -Project $dir 2>&1
+            if ($LASTEXITCODE -ne 0) { throw "Installing the export templates for $dir failed:`n$(($setupOut | Out-String).Trim())" }
+        }
         try {
             $runs = @($slots | ForEach-Object -ThrottleLimit $Parallel -Parallel {
                 $slot = $_
@@ -142,6 +157,9 @@ try {
                     [void][System.IO.Directory]::CreateDirectory($folder)
                     $start.Environment[$name] = $folder
                 }
+                $godotData = Join-Path $slot.Dir 'XDG_DATA_HOME/godot'
+                [void][System.IO.Directory]::CreateDirectory($godotData)
+                [void][System.IO.Directory]::CreateSymbolicLink((Join-Path $godotData 'export_templates'), $using:sharedTemplates)
                 $start.UseShellExecute = $false; $start.RedirectStandardOutput = $true; $start.RedirectStandardError = $true
                 $process = [System.Diagnostics.Process]::Start($start)
                 $errors = $process.StandardError.ReadToEndAsync()
