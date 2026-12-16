@@ -280,7 +280,7 @@ function Test-GameResult($TaskSpec, $Game, [switch]$FirstReason) {
                 $copy = "$($Game.Dir)-mutant$i"; $i++
                 Copy-Item -LiteralPath $Game.Dir -Destination $copy -Recurse -Force
                 Remove-Item -LiteralPath (Join-Path $copy '.git') -Recurse -Force -ErrorAction SilentlyContinue
-                if (-not (Set-GameEdit $copy $mutant)) { $reasons.Add("mutant '$($mutant.name)' does not apply"); continue }
+                if (-not (Set-GameEdit $copy $mutant)) { $reasons.Add("mutant '$($mutant.name)' does not apply"); if ($FirstReason) { break }; continue }
                 foreach ($script in (Get-GameCodeFiles $copy)) {
                     $relative = [System.IO.Path]::GetRelativePath($copy, $script.FullName) -replace '\\', '/'
                     if ($relative -notin $judges -and (Test-GameTestFile $script.FullName)) { Remove-Item -LiteralPath $script.FullName -Force }

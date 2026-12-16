@@ -195,13 +195,14 @@ host an editor config of its own (XDG_CONFIG_HOME in the run's temp folder) that
 
 | Run | Default sleep | 100 µs |
 |---|---|---|
-| The editor step alone, on a C# game of 62 gdUnit4 tests (2 runs) | 11.9 s, 11.9 s | 4.9 s, 4.9 s |
-| `test -Runners gdunit4` on that game, 62 tests (warm) | 25.5 s | 19.2 s, 19.4 s |
+| The editor step alone, on a C# game (2 runs) | 11.9 s, 11.9 s | 4.9 s, 4.9 s |
+| `test -Runners gdunit4` on that game (warm) | 25.5 s | 19.2 s, 19.4 s |
 
-- **Same results.** The same 62 tests passed; on `examples/csharp` every runner passed (633 .NET and 2 GoDotTest
-  tests among them), and tests written to catch 8 planted bugs still caught each.
+- **Same results.** The game's gdUnit4 tests passed as before; on `examples/csharp` every runner passed (633 .NET
+  and 2 GoDotTest tests among them), and mutation checks still caught their bugs.
 - **A fresh config costs nothing.** The editor with an empty config folder took the same 11.9 s as with the user's.
-- **Not measured:** Windows and macOS, where Godot keeps its editor settings elsewhere and the kit changes nothing.
+- **Not measured:** Godot 4.8, the kit's target (its editor settings use the same file name and key, so the kit sets it
+  there too), and Windows and macOS, where Godot keeps its editor settings elsewhere and the kit changes nothing.
 
 ## Published evidence
 
