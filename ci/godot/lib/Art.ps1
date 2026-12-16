@@ -1654,11 +1654,22 @@ function Get-ArtBoxValues($File, $Box) {
         Shadow = $shadow; AA = -not ($Box.Props.Contains('anti_aliasing') -and $Box.Props['anti_aliasing'].Value -eq 'false'); Skewed = $skewed; Texture = $texture }
 }
 
-# The most specific Shapes row for one use of a box (Types: its theme type variation and class; Name: the style), or $null.
+# The most specific Shapes row for one use of a box (Types: its theme type variation, then its class; Name: the style), or
+# $null. A row naming the variation beats one naming the base class, as the variation's own entries do in a Theme; then a
+# row with the style name beats one without.
 function Select-ArtShapeRow($Rows, $Use) {
-    $best = $null
+    $best = $null; $bestScore = -1
+    $types = @($Use.Types)
     foreach ($row in $Rows) {
-        if (($row.Class -eq '*' -or $row.Class -cin $Use.Types) -and ($row.Style -eq '*' -or $row.Style -ceq $Use.Name) -and ($null -eq $best -or $row.Rank -gt $best.Rank)) { $best = $row }
+        if (-not ($row.Style -eq '*' -or $row.Style -ceq $Use.Name)) { continue }
+        $classScore = 0
+        if ($row.Class -ne '*') {
+            $index = [array]::IndexOf([string[]]$types, $row.Class)
+            if ($index -lt 0) { continue }
+            $classScore = $types.Count - $index
+        }
+        $score = 2 * $classScore + $(if ($row.Style -ne '*') { 1 } else { 0 })
+        if ($score -gt $bestScore) { $best = $row; $bestScore = $score }
     }
     return $best
 }
@@ -1796,7 +1807,7 @@ function Get-ArtShapeFindings([string]$ProjectDir, $Files, [string]$StyleGuide, 
                 $found.Add([pscustomobject]@{ Rule = 'shape'; File = $box.File; Line = $box.Line; Message = "$($box.Values.Kind) $(if ($labels) { "used as $labels" } else { 'used by no scene or Theme found' }): $($wrong -join ', '); $rule" })
                 continue
             }
-            $mergeKey = "$($box.Source)|$($box.File)|$($box.Line)|$($entry.Row.Line)|$($wrong -join ', ')"
+            $mergeKey = "$($box.Source)|$($box.File)|$($box.Line)|$(@($entry.Labels | ForEach-Object { $_ -replace '/.*$', '' } | Sort-Object -Unique) -join ',')|$($entry.Row.Line)|$($wrong -join ', ')"
             if (-not $merged.Contains($mergeKey)) {
                 $merged[$mergeKey] = [pscustomobject]@{ Box = $box; Wrong = $wrong; Rule = $rule; Labels = [System.Collections.Generic.List[string]]::new()
                     Scenes = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal) }
@@ -1964,7 +1975,8 @@ function Get-ArtIconFindings([string]$ProjectDir, $Config, $Files, [string]$Styl
             $number = 0
             foreach ($line in [System.IO.File]::ReadLines($source.FullName)) {
                 $number++
-                foreach ($m in [regex]::Matches($line, '"res://(?<p>[^"]+)"')) {
+                # A file's path, in double or single quotes; a folder ("res://ui/icons/", joined to a name later) is not one.
+                foreach ($m in [regex]::Matches($line, '(?<q>["''])res://(?<p>[^"'']+\.\w+)\k<q>')) {
                     $target = ConvertTo-ArtPath $m.Groups['p'].Value
                     $class = & $classOf $target
                     if (-not $class) { continue }

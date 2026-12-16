@@ -95,7 +95,8 @@ did not style.
 
 - Style: the Control class and style name as the theme names them (`Button/normal`, `TabContainer/tab_selected`), a class
   for all its styles (`Button`), `*/<name>`, or `*`. A theme type variation counts as its own name and as its base type.
-  The most specific row applies to each use of a box: class and name, then class, then name, then `*`.
+  The most specific row applies to each use of a box: a row naming the variation over one naming its base class (as the
+  variation's own entries win in a Theme), then one naming the class, then the one with the style name, then `*`.
 - Box: the kinds allowed (`StyleBoxFlat`, `StyleBoxTexture`). `StyleBoxEmpty` draws nothing and `StyleBoxLine` is a
   separator's line, so neither is judged.
 - Corner radius, Border (each corner and side) and Shadow (`shadow_size`, 0 when its colour is transparent): pixels, `2`
@@ -106,11 +107,15 @@ did not style.
   ways the files use it (a Theme's `Button/styles/normal`, a node's `theme_override_styles/normal`), and judges it with
   Godot's defaults where a value is unwritten. With Godot, `tools/styles.gd` also loads each scene that has a Control (read
   from its SceneState, without instantiating the others), adds it to the tree so themes propagate, and records the box each
-  Control draws for each style name of its class, parent classes and type variation, with where it came from: a file (its
-  resource path, `res://ui/theme.tres::StyleBoxFlat_x` for an embedded one), Godot's default theme, or code. A box from a
-  file is reported at its section; one from the default theme at the first node that draws it, once per class, row and
-  problem (`Button/hover, pressed, disabled, focus come from Godot's default theme…`). Without Godot a note says the
-  default theme was not judged. A box only code puts on a node made in code is not seen.
+  Control and Window the scene owns draws for each style name of its class, parent classes and type variation, with where
+  it came from: a file (its resource path, `res://ui/theme.tres::StyleBoxFlat_x` for an embedded one), Godot's default
+  theme, or code. A PopupPanel or dialog is judged by its own class (`PopupPanel/panel`), not by the internal Panel it
+  makes; a Control with a tooltip adds `TooltipPanel/panel` as the project Theme or the default theme gives it. A box local
+  to the scene (`resource_local_to_scene`) is a copy without a path, so only its section is judged. A box from a file is
+  reported at its section; one from the default theme at the first node that draws it (scenes in path order), once per
+  class, row and problem (`Button/hover, pressed, disabled, focus come from Godot's default theme…; also in 3 other
+  scene(s)`). Without Godot a note says the default theme was not judged. A box that code puts on a node made in code is
+  not seen.
 - `override` covers `theme_override_styles/*` too: a box set on one node is the same drift as a local colour or font.
 
 **Icons** (#423). One meaning per icon and one icon per meaning:
@@ -127,7 +132,8 @@ did not style.
 - The `icons` rule reports an icon under two meanings, a meaning in two rows, a listed file that does not exist or a region
   outside its PNG; and an icon of the class used but not listed: `texture` and `icon` on a node (TextureRect, Sprite2D,
   Button), `texture_*` (TextureButton), `theme_override_icons/*`, a Theme's `Type/icons/name`, and `res://` path literals in
-  `.gd` and `.cs` files, as the colour check finds `Color(…)`. Whether each use carries the right meaning still needs a
+  `.gd` and `.cs` files (a file's path in double or single quotes; a folder path joined to a name later is not seen), as
+  the colour check finds `Color(…)`. Whether each use carries the right meaning still needs a
   person; the table makes the meaning written down so a review can compare against it.
 
 **Choices** (#328, #336). Dated lines, newest first. The style pick is written as

@@ -2,9 +2,12 @@
 # `hyperdot.ps1 test` when docs/STYLE.md has a Shapes table:
 #   godot --headless --path <project> -s <this file> -- --art-list=<abs file with one res:// scene per line>
 # A scene with no Control in it, its base scenes or the scenes it instances is skipped without being instantiated (read
-# from its SceneState). Each other scene is added to the tree, so themes propagate, and every Control in it (hidden ones
-# too: a menu shown later is still drawn) reports each StyleBox it can draw: the names its class, its parent classes and its
-# theme type variation have in Godot's default theme, the project Theme and the Themes of its parents. Prints
+# from its SceneState). Each other scene is added to the tree, so themes propagate, and every Control and Window the scene
+# owns (hidden ones too: a menu shown later is still drawn; not the internal children a PopupPanel or a dialog makes for
+# itself, which draw the Window's own box) reports each StyleBox it can draw: the names its class, its parent classes and
+# its theme type variation have in Godot's default theme, the project Theme and the Themes of its parents. A Control with a
+# tooltip also reports TooltipPanel/panel as the project Theme or the default theme gives it (a tooltip is only made when
+# shown). A box local to the scene is a copy without a path: its file's own section is judged instead. Prints
 #   @@style <scene>|<class>|<variation>|<name>|<box class>|<source>|<4 corner radii>|<4 border widths>|<shadow>|<aa>|<skew>|<texture>|<node>
 # where source is the box's resource path (res://ui/theme.tres::StyleBoxFlat_x for one embedded in a file), "default" for
 # a box of Godot's default theme, or "code" for one made in code; the radii, widths and shadow are pixels (the shadow 0
@@ -70,11 +73,11 @@ func _has_control(state: SceneState, depth: int) -> bool:
 func _report(path: String, scene: Node) -> void:
 	var default_theme := ThemeDB.get_default_theme()
 	var seen := {}
-	var nodes: Array = scene.find_children("*", "Control", true, false)
-	if scene is Control:
-		nodes.push_front(scene)
-	for node in nodes:
-		var control := node as Control
+	var nodes: Array = scene.find_children("*", "", true, true)
+	nodes.push_front(scene)
+	for control in nodes:
+		if not (control is Control or control is Window):
+			continue
 		var types: Array[StringName] = []
 		if control.theme_type_variation != StringName():
 			types.append(control.theme_type_variation)
@@ -86,6 +89,14 @@ func _report(path: String, scene: Node) -> void:
 			cls = ClassDB.get_parent_class(cls)
 		var themes: Array[Theme] = [default_theme, ThemeDB.get_project_theme()]
 		var up: Node = control
+		if control is Control and (control as Control).tooltip_text != "":
+			var project := ThemeDB.get_project_theme()
+			var tip: StyleBox = project.get_stylebox(&"panel", &"TooltipPanel") if project != null and project.has_stylebox(&"panel", &"TooltipPanel") else default_theme.get_stylebox(&"panel", &"TooltipPanel")
+			var tip_source := tip.resource_path if tip.resource_path != "" else ("default" if tip == default_theme.get_stylebox(&"panel", &"TooltipPanel") else "code")
+			var tip_key := "TooltipPanel||panel|%s|%d" % [tip_source, tip.get_instance_id()]
+			if not seen.has(tip_key):
+				seen[tip_key] = true
+				print("@@style %s|TooltipPanel||panel|%s|%s|%s|%s" % [path, tip.get_class(), tip_source, _values(tip), scene.get_path_to(control)])
 		while up != null:
 			if up is Control and (up as Control).theme != null:
 				themes.append((up as Control).theme)
@@ -102,10 +113,12 @@ func _report(path: String, scene: Node) -> void:
 		for name in names:
 			if not control.has_theme_stylebox(name):
 				continue
-			var box := control.get_theme_stylebox(name)
+			var box: StyleBox = control.get_theme_stylebox(name)
 			if box == null:
 				continue
-			var source := box.resource_path
+			var source: String = box.resource_path
+			if source == "" and box.resource_local_to_scene:
+				continue
 			if source == "":
 				source = "code"
 				for type in types:
