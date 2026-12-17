@@ -467,6 +467,55 @@ function Get-WorldCallbackProblem([string]$ProjectDir, [string]$GodotVersion) {
     return [pscustomobject]@{ Status = 'WARN'; Message = "_enter_world/_exit_world in $list stop running on Godot 4.8, which removed these Node3D callbacks"; Fix = $fix }
 }
 
+# The deprecated animation APIs older material teaches (#415), which all still run on 4.8, so warnings: SkeletonIK3D
+# (deprecated since 4.0; SkeletonModifier3D's IK solvers replace it, TwoBoneIK3D for limbs since 4.6) in a scene, GDScript
+# or C#; Skeleton3D's global pose override (deprecated since 4.3, when modifiers took over: a SkeletonModifier3D sets
+# poses now); and the _process_modification override a custom SkeletonModifier3D had before 4.5
+# (_process_modification_with_delta since). The game's own files only, not addons/ or tests/. A comment or a string is
+# not a use: in scripts, string literals are emptied and then comments cut, line by line (a multi-line string is not).
+function Get-DeprecatedAnimationProblems([string]$ProjectDir) {
+    $found = @{ Ik = [System.Collections.Generic.List[string]]::new(); Override = [System.Collections.Generic.List[string]]::new()
+        Modification = [System.Collections.Generic.List[string]]::new() }
+    $patterns = @{
+        '*.tscn' = @{ Strip = @('^\s*;.*$'); Ik = '(?m)^\[node [^\]]*type="SkeletonIK3D"' }
+        '*.gd'   = @{ Strip = @('"(?:[^"\\]|\\.)*"|''(?:[^''\\]|\\.)*''', '#.*$'); Ik = '\bSkeletonIK3D\b'
+            Modification = '(?m)^\s*func\s+_process_modification\s*\('
+            Override = '\b(set_bone_global_pose_override|get_bone_global_pose_override|clear_bones_global_pose_override|get_bone_global_pose_no_override)\s*\(' }
+        '*.cs'   = @{ Strip = @('@?"(?:[^"\\]|\\.)*"', '//.*$'); Ik = '\bSkeletonIK3D\b'; Modification = '\boverride\s+void\s+_ProcessModification\s*\('
+            Override = '\b(SetBoneGlobalPoseOverride|GetBoneGlobalPoseOverride|ClearBonesGlobalPoseOverride|GetBoneGlobalPoseNoOverride)\s*\(' }
+    }
+    foreach ($filter in @($patterns.Keys | Sort-Object)) {
+        $rule = $patterns[$filter]
+        foreach ($file in @(Find-ProjectFiles $ProjectDir $filter)) {
+            $path = [System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName) -replace '\\', '/'
+            if ($path -match '^(addons|tests?)/') { continue }
+            $lines = foreach ($line in [System.IO.File]::ReadAllLines($file.FullName)) {
+                foreach ($strip in $rule.Strip) { $line = $line -replace $strip, '' }
+                $line
+            }
+            $text = @($lines) -join "`n"
+            foreach ($kind in 'Ik', 'Override', 'Modification') {
+                if ($rule.ContainsKey($kind) -and $text -match $rule[$kind]) { $found[$kind].Add($path) }
+            }
+        }
+    }
+    $list = { param($Paths) "$(@($Paths | Select-Object -First 3) -join ', ')$(if ($Paths.Count -gt 3) { " and $($Paths.Count - 3) more" })" }
+    $problems = [System.Collections.Generic.List[object]]::new()
+    if ($found.Ik.Count) {
+        $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = "SkeletonIK3D is deprecated since Godot 4.0: $(& $list $found.Ik)"
+                Fix = 'Use a SkeletonModifier3D IK solver under the Skeleton3D: TwoBoneIK3D for arms and legs, FABRIK3D or CCDIK3D for chains, LookAtModifier3D for heads (animation skill, rigging.md)' })
+    }
+    if ($found.Override.Count) {
+        $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = "Skeleton3D's global pose override is deprecated since Godot 4.3: $(& $list $found.Override)"
+                Fix = 'Set the pose from a SkeletonModifier3D under the Skeleton3D (set_bone_global_pose in _process_modification_with_delta), which blends with influence and runs in order after the animation (animation skill, rigging.md)' })
+    }
+    if ($found.Modification.Count) {
+        $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = "_process_modification is deprecated since Godot 4.5: $(& $list $found.Modification)"
+                Fix = 'Override _process_modification_with_delta(delta) (C#: _ProcessModificationWithDelta) instead, which also gives the frame time' })
+    }
+    return @($problems)
+}
+
 # The files `init` and the kit's skills write into a game, as git pathspecs from the project folder. Never
 # .claude/settings.local.json: that file is the machine's own.
 $script:KitManagedFiles = @('AGENTS.md', 'CLAUDE.md', 'docs/kit-notes.md', 'docs/kit-help.md', '.claude/settings.json', '.mcp.json',
@@ -697,6 +746,7 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     foreach ($problem in @(Get-LightingProblems $project $projectGodot)) { Add-Check $problem.Status $problem.Message $problem.Fix }
     $worldCallbacks = Get-WorldCallbackProblem $project $Info.GodotVersion
     if ($worldCallbacks) { Add-Check $worldCallbacks.Status $worldCallbacks.Message $worldCallbacks.Fix }
+    foreach ($problem in @(Get-DeprecatedAnimationProblems $project)) { Add-Check $problem.Status $problem.Message $problem.Fix }
     $staticSuites = Get-StaticTestSuiteProblem $project
     if ($staticSuites) { Add-Check $staticSuites.Status $staticSuites.Message $staticSuites.Fix }
     if ($isCSharp) {

@@ -555,6 +555,12 @@ jobs:
       - name: The planar reflection template's C# twin mirrors the camera as the GDScript one does
         shell: pwsh
         run: ./tests/Test-PlanarReflectionCs.ps1
+      - name: Foot placement keeps both feet on slopes and steps, and the animation skill's rigging numbers are what Godot does
+        shell: pwsh
+        run: ./tests/Test-Rigging.ps1
+      - name: The foot placement templates' C# twins place the feet as the GDScript ones do
+        shell: pwsh
+        run: ./tests/Test-FootIKCs.ps1
       - name: The xr skill's engine names exist, and its XR rig and numbers hold with no headset
         shell: pwsh
         run: ./tests/Test-Xr.ps1

@@ -96,6 +96,34 @@ try {
     Assert-True ([bool]($shade -match '^WARN VoxelGI, SDFGI, SSIL, SSR and contact shadows are Forward\+ only, but the project draws with Mobile: project\.godot contact shadows; res://garage\.tscn:\d+ Environment ssr_enabled$')) "SSR and contact shadows under Mobile warn: $($shade -match 'Forward\+ only')"
     Assert-True ([bool]($shade -match '^INFO Mobile \(the project\) does not draw SSAO: res://garage\.tscn:\d+ Environment ssao_enabled$')) "SSAO under Mobile is noted: $($shade -match 'SSAO')"
 
+    # Deprecated animation APIs (#415): SkeletonIK3D in a scene, a GDScript and a C# file, and Skeleton3D's pose override
+    # and a _process_modification override in each language. A comment that names them, and an add-on's or a test's use,
+    # are not reported.
+    $before = @(Get-DoctorChecks $fixture)
+    Assert-True (-not ($before -match 'SkeletonIK3D|_process_modification|pose override')) "the fixture has no deprecated animation API: $($before -match 'SkeletonIK3D|_process_modification|pose override')"
+    $rig = New-FixtureCopy 'rig' { param($t) $t }
+    Set-Content -LiteralPath (Join-Path $rig 'hero.tscn') "[gd_scene format=3]`n`n[node name=`"Hero`" type=`"Node3D`"]`n`n[node name=`"Skeleton3D`" type=`"Skeleton3D`" parent=`".`"]`n`n[node name=`"ArmIK`" type=`"SkeletonIK3D`" parent=`"Skeleton3D`"]`n" -NoNewline
+    Set-Content -LiteralPath (Join-Path $rig 'reach.gd') "extends Node3D`n`nvar ik: SkeletonIK3D`n" -NoNewline
+    Set-Content -LiteralPath (Join-Path $rig 'Grab.cs') "using Godot;`npublic partial class Grab : Node3D { SkeletonIK3D? _ik; }`n" -NoNewline
+    Set-Content -LiteralPath (Join-Path $rig 'sway.gd') "extends SkeletonModifier3D`n`nfunc _process_modification() -> void:`n`tpass`n" -NoNewline
+    Set-Content -LiteralPath (Join-Path $rig 'Sway.cs') "using Godot;`npublic partial class Sway : SkeletonModifier3D { public override void _ProcessModification() { } }`n" -NoNewline
+    Set-Content -LiteralPath (Join-Path $rig 'lean.gd') "extends Node3D`n`nfunc _process(_delta: float) -> void:`n`t`$Skeleton3D.set_bone_global_pose_override(0, Transform3D(), 1.0, true)`n" -NoNewline
+    Set-Content -LiteralPath (Join-Path $rig 'Lean.cs') "using Godot;`npublic partial class Lean : Node3D { public override void _Process(double d) => GetNode<Skeleton3D>(`"S`").ClearBonesGlobalPoseOverride(); }`n" -NoNewline
+    Set-Content -LiteralPath (Join-Path $rig 'note.gd') "extends Node`n# Not SkeletonIK3D: it is deprecated.`n# func _process_modification():`n# skeleton.set_bone_global_pose_override(0, pose, 1.0)`nvar ik_name := `"SkeletonIK3D`"  # was SkeletonIK3D`nvar hint := 'call set_bone_global_pose_override(0)' # 'quoted'`n" -NoNewline
+    Set-Content -LiteralPath (Join-Path $rig 'Note.cs') "using Godot;`npublic partial class Note : Node { string _old = `"SkeletonIK3D`"; } // was SkeletonIK3D, SetBoneGlobalPoseOverride(`n" -NoNewline
+    New-Item -ItemType Directory (Join-Path $rig 'addons/old_ik') | Out-Null
+    Set-Content -LiteralPath (Join-Path $rig 'addons/old_ik/ik.gd') "extends SkeletonIK3D`n" -NoNewline
+    $deprecated = @(Get-DoctorChecks $rig)
+    $ikWarn = @($deprecated -match '^WARN SkeletonIK3D is deprecated since Godot 4\.0: ')
+    Assert-True ($ikWarn.Count -eq 1 -and $ikWarn[0] -match 'Grab\.cs' -and $ikWarn[0] -match 'hero\.tscn' -and $ikWarn[0] -match 'reach\.gd' -and $ikWarn[0] -notmatch 'note\.gd|Note\.cs|addons') "SkeletonIK3D in a scene, GDScript and C# warns, a comment, a string and an add-on do not: $ikWarn"
+    $modWarn = @($deprecated -match '^WARN _process_modification is deprecated since Godot 4\.5: ')
+    Assert-True ($modWarn.Count -eq 1 -and $modWarn[0] -match 'Sway\.cs' -and $modWarn[0] -match 'sway\.gd' -and $modWarn[0] -notmatch 'note\.gd') "a _process_modification override in GDScript and C# warns: $modWarn"
+    $overrideWarn = @($deprecated -match "^WARN Skeleton3D's global pose override is deprecated since Godot 4\.3: ")
+    Assert-True ($overrideWarn.Count -eq 1 -and $overrideWarn[0] -match 'Lean\.cs' -and $overrideWarn[0] -match 'lean\.gd' -and $overrideWarn[0] -notmatch 'note\.gd|Note\.cs') "the pose override in GDScript and C# warns, a comment and a string do not: $overrideWarn"
+    Set-Content -LiteralPath (Join-Path $rig 'sway.gd') "extends SkeletonModifier3D`n`nfunc _process_modification_with_delta(delta: float) -> void:`n`tpass`n" -NoNewline
+    Remove-Item -LiteralPath (Join-Path $rig 'Sway.cs')
+    Assert-True (-not ((Get-DoctorChecks $rig) -match '_process_modification is deprecated')) '_process_modification_with_delta quiets the warning'
+
     # GODOT_BIN: a project that pins "4.7" (the kit reads it as 4.7.2) accepts Godot 4.7.2, and a 4.6 one is refused (a stand-in that prints its version).
     if (-not $IsWindows) {
         $fake = Join-Path $work 'fake-godot'

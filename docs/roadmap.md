@@ -315,6 +315,11 @@ In the skills:
   measures the bias on the default material so it passes on both.
 - Baking a LightmapGI (#407): Godot bakes only in the editor on a GPU (scripts cannot call a bake), so the lighting skill's
   LightmapGI advice and cost come from Godot's documentation, not from a run here.
+- Rigging (#415), from Godot's documentation only: retargeting (`BoneMap` and `SkeletonProfileHumanoid` on import need a
+  rigged model to import; `RetargetModifier3D` at runtime), `SoftBody3D` cloth and its cost, and the patterns rigging.md
+  describes (motion warping, pose search, procedural stepping and recoil). Foot placement, ragdolls, spring bones,
+  look-at and blend shapes are measured headless (`tests/Test-Rigging.ps1`); none of it is drawn, so how they look is
+  unjudged until a `shot` of a rigged character.
 - `audio -Mix` on Windows (tested on Linux under Xvfb).
 - aseprite-mcp against a real Aseprite on Windows (checked with a stand-in; it writes its Lua scripts in the system's
   code page).

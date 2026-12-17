@@ -339,13 +339,13 @@ Choose, install, update or remove add-ons and GDExtensions, and call them from C
 A language model inside the game: NPC dialogue, narrators, generated content, free text.
 
 ### game-juice
-Feedback for every action within 100 ms, checked by the juice runner.
+Feedback for every action within 100 ms, checked by the juice runner; attack cancel windows as data, and which tween easing reads as what.
 
 ### camera
 Follow, orbit and side-scrolling cameras that do not clip, jerk or make players sick.
 
 ### animation
-Animation states, blending, uninterruptible attacks, root motion, and reward screens and callouts that read at a glance.
+Animation states, blending, root motion, IK and feet on slopes, ragdolls, spring-bone hair, blend shapes, and reward callouts that read at a glance.
 
 ### godot-shaders-vfx
 Shaders, particles, post-processing and graphics quality settings.
