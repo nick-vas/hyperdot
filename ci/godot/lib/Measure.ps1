@@ -67,6 +67,7 @@ function Invoke-Bench {
     $result['maxDrawCalls'] = $MaxDrawCalls
     $result['maxLoadMs'] = $MaxLoadMs
     $result['maxAllocBytesPerFrame'] = $MaxAllocBytesPerFrame
+    if ($result['allocations']) { $result.allocations['otherThreadsWarning'] = Get-BenchOtherThreadsWarning $result.allocations $result.frames $MaxAllocBytesPerFrame }
     $subjects = @(Complete-BenchSubjects @($result['subjects']) @($Expect))
     $result['subjects'] = $subjects
     $short = @($subjects | Where-Object { -not $_.ok })
@@ -97,6 +98,7 @@ function Invoke-Bench {
         Write-CiLog ("Allocated: {0} of {1} frame(s), at most {2} B a frame (p99 {3}, avg {4}), {5} B in all{6}" -f
             $allocations.framesAllocating, $result.frames, $allocations.bytesPerFrame.max, $allocations.bytesPerFrame.p99, $allocations.bytesPerFrame.avg, $allocations.totalBytes, $main)
     }
+    if ($allocations -and $allocations.otherThreadsWarning) { Write-CiLog "Warning: $($allocations.otherThreadsWarning)" }
     foreach ($subject in $subjects) { Write-CiLog "Subject $(Format-BenchSubject $subject)" }
     # After the numbers are saved and reported: GPU validation errors, then errors the game printed while measured, still
     # fail the run.
@@ -133,11 +135,23 @@ function Assert-MaxAllocBytesPerFrame([double]$Limit) {
 # The bytes -MaxAllocBytesPerFrame judges: the most one frame allocated on the main thread, where _Process, _PhysicsProcess
 # and signal handlers run, when the game registers hyperdot/allocated_bytes_main; every thread otherwise. The count on every
 # thread includes the runtime's own threads (its background JIT compiler, the thread pool), which can allocate a few KB in
-# a frame of a scene that allocates nothing: judged by it, a 0 limit failed at random. A game's own worker threads run on
-# their own clock and are still in bytesPerFrame and worstFrames.
+# a frame of a scene that allocates nothing: judged by it, a 0 limit failed at random. The price: the main thread does not
+# see the game's own worker threads, so garbage a frame hands to them (Parallel.For, Task.Run, WorkerThreadPool from
+# _Process) passes the limit: Get-BenchOtherThreadsWarning says so without failing the run.
 function Get-BenchJudgedAllocBytes($Allocations) {
     if ($null -ne $Allocations.mainBytesPerFrame) { return $Allocations.mainBytesPerFrame.max }
     return $Allocations.bytesPerFrame.max
+}
+
+# With a limit that judged the main thread: a warning (never a failure) when the other threads allocated more than the
+# limit in some frame and allocated in over half the frames, the pattern of work handed out every frame. The runtime's
+# own threads allocate in a few frames, not most, so they alone do not raise it. $null otherwise.
+function Get-BenchOtherThreadsWarning($Allocations, [int]$Frames, [double]$Limit) {
+    if ($Limit -lt 0 -or $null -eq $Allocations.otherBytesPerFrame) { return $null }
+    if ($Allocations.otherBytesPerFrame.max -le $Limit -or 2 * $Allocations.otherFramesAllocating -le $Frames) { return $null }
+    return ("other threads allocated in $($Allocations.otherFramesAllocating) of $Frames frame(s), at most " +
+        "$($Allocations.otherBytesPerFrame.max) B in one: -MaxAllocBytesPerFrame judges the main thread only, so work a frame hands to " +
+        'worker threads (Parallel.For, Task.Run, WorkerThreadPool) passes it while its garbage still costs collections')
 }
 
 # bench-over-allocations in words: how many frames went over on the thread(s) judged, the worst of them (with the main

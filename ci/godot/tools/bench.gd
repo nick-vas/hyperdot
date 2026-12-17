@@ -712,11 +712,12 @@ func _avg_max(values: PackedFloat64Array, step: float) -> Dictionary:
 
 
 # Bytes allocated per measured frame, every thread and (when "hyperdot/allocated_bytes_main" is registered) the main
-# thread: avg, p99 and max a frame, the frames that allocated anything, the total, when the first one came (seconds into
+# thread and the other threads: avg, p99 and max a frame, the frames that allocated anything, the total, when the first one came (seconds into
 # the measured window) and the frames that allocated most.
 func _allocations(bytes: PackedInt64Array, main_bytes: PackedInt64Array, stamps: PackedFloat64Array) -> Dictionary:
 	var result := {"bytesPerFrame": _bytes_per_frame(bytes), "framesAllocating": 0, "totalBytes": 0, "firstAllocatingSeconds": null,
-		"mainBytesPerFrame": null, "mainFramesAllocating": null, "mainTotalBytes": null, "worstFrames": []}
+		"mainBytesPerFrame": null, "mainFramesAllocating": null, "mainTotalBytes": null, "otherBytesPerFrame": null,
+		"otherFramesAllocating": null, "worstFrames": []}
 	var order := []
 	for i in bytes.size():
 		result.totalBytes += bytes[i]
@@ -733,6 +734,15 @@ func _allocations(bytes: PackedInt64Array, main_bytes: PackedInt64Array, stamps:
 			result.mainTotalBytes += b
 			if b > 0:
 				result.mainFramesAllocating += 1
+		# Every other thread's share of each frame: the game's workers and the runtime's own threads alike.
+		var other := PackedInt64Array()
+		result.otherFramesAllocating = 0
+		for i in bytes.size():
+			var o := maxi(bytes[i] - main_bytes[i], 0)
+			other.append(o)
+			if o > 0:
+				result.otherFramesAllocating += 1
+		result.otherBytesPerFrame = _bytes_per_frame(other)
 	order.sort_custom(func(a: int, b: int) -> bool: return bytes[a] > bytes[b] or (bytes[a] == bytes[b] and a < b))
 	for i: int in order.slice(0, MAX_ALLOCATING_FRAMES):
 		result.worstFrames.append({"t": snappedf(stamps[i], 0.001), "bytes": bytes[i],

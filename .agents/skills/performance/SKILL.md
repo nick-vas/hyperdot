@@ -105,7 +105,7 @@ before and after; `doctor` lists the referenced libraries that do not (INFO).
 
 A GC collection mid-fight is a hitch, and the collection count lags: a little garbage every frame can last a whole run
 without one. Register these in an autoload and `bench` counts each frame's bytes (`allocations`); `-MaxAllocBytesPerFrame 0`
-fails on any on the main thread (`bench-over-allocations`):
+fails on any on the main thread (`bench-over-allocations`; workers get `otherThreadsWarning`):
 
 ```csharp
 static readonly StringName All = "hyperdot/allocated_bytes", Main = "hyperdot/allocated_bytes_main";

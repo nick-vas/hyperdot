@@ -3,7 +3,7 @@
 # monitors hyperdot/allocated_bytes and hyperdot/allocated_bytes_main in an autoload: a scene that allocates nothing
 # reports 0 frames allocating on the main thread, --alloc (16 characters a frame on the main thread) allocates in every
 # measured frame and fails -MaxAllocBytesPerFrame 0 with bench-over-allocations, though no gen-0 collection need happen,
-# --alloc-worker allocates on another thread only and passes a 0 limit, and a sweep marks the value over the limit instead
+# --alloc-worker allocates on another thread only and passes a 0 limit with a warning (allocations.otherThreadsWarning), and a sweep marks the value over the limit instead
 # of failing. The limit judges the main thread: the count on every thread includes the runtime's own threads (its
 # background JIT compiler), which can allocate a few KB in any frame, so every check that expects 0 bytes reads the
 # main-thread fields; a check on every thread would fail at random (it did on CI, on the sweep's 0-byte row). bench.csv gains the
@@ -70,6 +70,9 @@ try {
     $d = Invoke-KitBench $fixture $results @('-GameArgs', '--alloc-worker', '-MaxAllocBytesPerFrame', '0')
     $a = if ($d -and $d.ok) { $d.bench.allocations } else { $null }
     Assert-True ($a -and $a.framesAllocating -gt 0 -and $a.mainFramesAllocating -eq 0 -and $a.mainBytesPerFrame.max -eq 0 -and $a.mainTotalBytes -eq 0) "a worker thread's allocations are not the main thread's, and pass a 0 limit: $(if ($a) { "$($a.framesAllocating) frames, main $($a.mainFramesAllocating)" } else { Format-Error $d })"
+    # The worker allocates every millisecond, so in every frame: the limit does not judge it, and the warning says so.
+    Assert-True ($a -and 2 * $a.otherFramesAllocating -gt $d.bench.frames -and $a.otherBytesPerFrame.max -gt 0 -and
+        $a.otherThreadsWarning -match 'judges the main thread only') "the worker's garbage is named in a warning: $(if ($a) { $a.otherThreadsWarning })"
 
     # A sweep marks the value over the limit and carries the largest frame per row. The 0-byte row's main thread allocates
     # nothing (exactly 0); its count on every thread may not be 0 (the runtime's threads), and is not what the limit judges.
