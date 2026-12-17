@@ -19,14 +19,17 @@ all but the physical-bone calls (their names are also `PhysicalBoneSimulator3D`'
 | `Skeleton3D.animate_physical_bones` | 4.3 | that simulator's `active` |
 | `_process_modification()` | 4.5 | `_process_modification_with_delta(delta)` |
 
-Traps (tested):
+Traps:
 
-- **A modifier's result is not kept.** Outside `Skeleton3D.skeleton_updated` (or a modifier's `modification_processed`),
-  `get_bone_global_pose` returns the pose *without* the modifiers. A test or a gameplay read of where the hand is must
-  happen in that signal.
+- **A modifier's result is not kept** (tested). Outside `Skeleton3D.skeleton_updated` (or a modifier's
+  `modification_processed`), `get_bone_global_pose` returns the pose *without* the modifiers. A test or a gameplay read of
+  where the hand is must happen in that signal.
 - Set the skeleton's `modifier_callback_mode_process` to Physics when a modifier casts rays (foot placement): physics
   queries belong in the physics step.
-- A typed exported array (`Array[StringName]`) refuses an untyped literal assigned from code; build a typed local first.
+- A typed exported array (`Array[StringName]`) refuses an untyped literal assigned from code (met writing the test); build
+  a typed local first.
+- An imported rig often carries a scale (0.01 on a Mixamo armature). Bone rests are in the skeleton's units: turn them
+  into world units through the skeleton's `global_transform` before comparing them with rays or targets.
 
 A custom modifier is a script on a `SkeletonModifier3D` child, placed in the order it should run:
 
@@ -96,10 +99,11 @@ Copy `${CLAUDE_PLUGIN_ROOT}/ci/godot/templates/animation/foot_placement.gd` and 
 
 Each physics step it casts a ray under each animated foot, puts the target `ankle_height` above the hit along the ground's
 normal, lowers the hips until every target is within 99.5% of its leg's length (so the knee never locks), lets the IK
-bend the legs, and tilts each foot's animated rotation onto the slope. Tested on a 1.0 m hip height: flat ground, a 20
-degree slope across the legs, a 25 degree slope along them with a 25 degree stride, and a 0.2 m step under one foot.
-Every ankle ends within 0.1 mm of its place and every sole within 0.1 degrees of the slope; with the modifiers off the
-feet miss by 20 to 248 mm.
+bend the legs, and tilts each foot's animated rotation onto the slope, keeping its turn (a toed-out foot stays toed out).
+Tested on a 1.0 m hip height: flat ground, a 20 degree slope across the legs with the feet turned out 15 degrees, a 25
+degree slope along them with a 25 degree stride, a 0.2 m step under one foot, and the step on a rig scaled 0.01. Every
+ankle ends within 0.1 mm of its place, every sole within 0.1 degrees of the slope and every foot within 0.1 degrees of
+its animated turn; with the modifiers off the feet miss by 20 to 248 mm.
 
 - Turn the three off together (`active`, or `influence` to 0 over 0.1 s) while the character is airborne, and back on
   when it lands; otherwise the legs reach for the ground in mid-jump.
@@ -113,9 +117,9 @@ collision shape and joint; the editor's Skeleton3D menu builds them ("Create Phy
 
 - `physical_bones_start_simulation()` (on the simulator, not the skeleton) to go limp; `apply_central_impulse` on a
   bone for the hit that caused it.
-- Blend with the simulator's `influence` (tested): 1 is the ragdoll, 0 gives back the animated pose exactly. In between
-  it blends rotations, not positions, so 0.5 is not halfway in height: on a falling pole the top was at 1.10 m standing,
-  0.41 m fallen and 0.91 m at 0.5. Ramp it, do not jump it.
+- Blend with the simulator's `influence` (tested): 1 is the ragdoll, 0 gives back the animated pose to under 1 mm. In between
+  it blends rotations, not positions, so 0.5 is not halfway in height: on a falling pole the top was at 1.1 m standing,
+  about 0.4 m fallen and about 0.9 m at 0.5. Ramp it, do not jump it.
 - Getting up: play the get-up clip from the pose the body landed in (face up or face down), ramp `influence` from 1 to 0
   over 0.2 to 0.4 s, then `physical_bones_stop_simulation()`.
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env pwsh
 # Self-test of the foot placement templates' C# twins (ci/godot/templates/animation/FootPlacement.cs and FootAlign.cs, #415) on
-# tests/foot-ik-fixture-cs, through gdUnit4: the scenes of tests/Test-Rigging.ps1 (flat, a slope across, a slope along with
-# one foot forward, a step), each ankle within 5 mm of its place above the ground, the sole on the slope, the knee bent
-# forward. tests/Test-Rigging.ps1 runs the GDScript twins on the same scenes.
+# tests/foot-ik-fixture-cs, through gdUnit4: the scenes of tests/Test-Rigging.ps1 (flat, a slope across with the feet turned
+# out, a slope along with one foot forward, a step, the step on a rig scaled 0.01), each ankle within 0.1 mm of its place,
+# the sole on the slope, the foot keeping its turn, the knee bent forward, and the feet off without the modifiers.
 # Needs Godot mono (the kit installs it) and .NET.
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
@@ -28,7 +28,7 @@ try {
     $summary = if ($run.Count) {
         "$($run[0].passed) of $($run[0].total) passed$(if (@($run[0].failures).Count) { ': ' + (@($run[0].failures | ForEach-Object { "$($_.name) $($_.message)" }) -join '; ') })"
     } else { "no runner result: $(if ($json -and $json.PSObject.Properties['error']) { "$($json.error.code) $($json.error.message)" })`n$(@(Get-Content -LiteralPath $stderr -Tail 15) -join "`n")" }
-    Assert-True ($null -ne $json -and [bool]$json.ok -and $run.Count -eq 1 -and $run[0].total -eq 4 -and $run[0].passed -eq 4) "C#: both feet on the ground on all four scenes ($summary)"
+    Assert-True ($null -ne $json -and [bool]$json.ok -and $run.Count -eq 1 -and $run[0].total -eq 5 -and $run[0].passed -eq 5) "C#: both feet on the ground on all five scenes ($summary)"
 } finally {
     if (Test-Path -LiteralPath $game) { Remove-Item -LiteralPath $game -Recurse -Force }
 }

@@ -4,7 +4,7 @@
 # skeleton built in code, its legs bent by TwoBoneIK3D, stands on flat ground, a slope across its legs, a slope along them
 # with one foot forward, and a step under one foot. Each ankle must end within 5 mm of ankle_height above the ground, the
 # sole within 2 degrees of the ground's slope, and each knee bent forward. The same scenes with the three modifiers off
-# must miss by more than 2 cm on the slopes and the step, so a template that did nothing would fail.
+# must miss by more than 1.5 cm on the slopes and the steps, so a template that did nothing would fail.
 # tests/Test-FootIKCs.ps1 runs the C# twins on the same scenes.
 # What rigging.md and game-juice say Godot does (tests/rigging/rigging.gd): every engine class rigging.md names exists;
 # spring bones lag a teleport and settle, and reset() stops the lag; LookAtModifier3D's limit is the whole range; a
@@ -53,16 +53,19 @@ try {
     & $godot --headless --path $game --import 2>&1 | Out-Null
 
     $rows = @(Invoke-Scene $game 'stand.gd' | Where-Object { $_.StartsWith('@@foot ') } | ForEach-Object { $_.Substring(7) | ConvertFrom-Json })
-    Assert-True ($rows.Count -eq 8) "four foot scenes, two feet each ($($rows.Count) rows)"
+    Assert-True ($rows.Count -eq 10) "five foot scenes, two feet each ($($rows.Count) rows)"
     foreach ($row in $rows) {
         $what = "$($row.scene), $($row.foot) foot"
-        Write-Host ("       $what`: ankle {0:0.0} mm off, sole {1:0.0} deg off, knee {2:0.0} cm forward; without the modifiers {3:0.0} mm off" -f `
-            ($row.error * 1000), $row.tilt, ($row.knee * 100), ($row.baseline * 1000))
-        Assert-True ([math]::Abs($row.error) -le 0.005) "$what`: the ankle is within 5 mm of its place above the ground"
-        Assert-True ($row.tilt -le 2.0) "$what`: the sole lies on the slope (within 2 degrees)"
+        Write-Host ("       $what`: ankle {0:0.000} mm off, sole {1:0.000} deg off, turned {2:0.00} deg (animated {3:0}), knee {4:0.0} cm forward; between frames {5:0.0} mm off; without the modifiers {6:0.0} mm off" -f `
+            ($row.error * 1000), $row.tilt, $row.yaw, $row.toe, ($row.knee * 100), ($row.between * 1000), ($row.baseline * 1000))
+        # The numbers rigging.md quotes: within 0.1 mm and 0.1 degrees.
+        Assert-True ([math]::Abs($row.error) -le 0.0001) "$what`: the ankle is within 0.1 mm of its place above the ground"
+        Assert-True ($row.tilt -le 0.1) "$what`: the sole lies on the slope (within 0.1 degrees)"
+        Assert-True ([math]::Abs($row.yaw - $row.toe) -le 0.1) "$what`: the foot keeps its animated turn about the ground's normal"
         Assert-True ($row.knee -ge 0.01) "$what`: the knee bends forward, towards its pole, and never locks straight"
         if ($row.scene -ne 'flat') {
-            Assert-True ([math]::Abs($row.baseline) -gt 0.02) "$what`: without the modifiers the foot misses by more than 2 cm (the test can fail)"
+            Assert-True ([math]::Abs($row.baseline) -gt 0.015) "$what`: without the modifiers the foot misses by more than 1.5 cm (the test can fail)"
+            Assert-True ([math]::Abs($row.between) -gt 0.015) "$what`: read between frames, the pose is the animated one, not the placed one"
         }
     }
 
@@ -81,7 +84,9 @@ try {
         $s = $measured.spring
         Write-Host ("       spring bones (stiffness {0}, drag {1:0.0}): a 1 m jump leaves the tip {2:0.00} m behind, under 5 mm after {3} frames; with reset() {4:0.0} mm" -f `
             $s.stiffness, $s.drag, $s.lag, $s.settled, ($measured.spring_reset.lag * 1000))
-        Assert-True ($s.lag -gt 0.5 -and $s.settled -gt 0 -and $s.settled -le 60) 'spring bones lag a teleport, then settle within a second'
+        # rigging.md and godot-pitfalls quote 0.96 m and 40 frames (0.67 s) for Godot's defaults.
+        Assert-True ($s.stiffness -eq 1 -and [math]::Abs($s.drag - 0.4) -lt 0.001) "the spring defaults are still stiffness 1 and drag 0.4"
+        Assert-True ([math]::Abs($s.lag - 0.96) -le 0.02 -and $s.settled -ge 38 -and $s.settled -le 42) 'spring bones lag a 1 m teleport by 0.96 m and stay within 5 mm from frame 40'
         Assert-True ($measured.spring_reset.lag -lt 0.001) 'reset() after a teleport stops the lag'
     }
     if ($measured.ContainsKey('look')) {
@@ -93,9 +98,10 @@ try {
     if ($measured.ContainsKey('ragdoll')) {
         $r = $measured.ragdoll
         Write-Host ("       ragdoll: the top of the pole at {0:0.00} m standing, {1:0.00} m fallen, {2:0.00} m at influence 0.5, {3:0.00} m at influence 0" -f $r.standing, $r.fallen, $r.half, $r.back)
-        Assert-True ($r.standing - $r.fallen -gt 0.3) 'a ragdoll pushed over falls'
-        Assert-True ($r.half -gt $r.fallen -and $r.half -lt $r.standing) 'influence 0.5 is between the animated and the simulated pose'
-        Assert-True ([math]::Abs($r.back - $r.standing) -lt 0.001) 'influence 0 gives the animated pose back exactly'
+        # rigging.md quotes about 1.1, 0.4 and 0.9 m: physics settles a little differently from run to run of the solver.
+        Assert-True ([math]::Abs($r.standing - 1.1) -lt 0.001 -and $r.fallen -lt 0.6) 'a ragdoll pushed over falls from 1.1 m to under 0.6 m'
+        Assert-True ($r.half -gt ($r.fallen + $r.standing) / 2 -and $r.half -lt $r.standing) 'influence 0.5 blends rotations: the top is above halfway between the two poses'
+        Assert-True ([math]::Abs($r.back - $r.standing) -lt 0.001) 'influence 0 gives the animated pose back to under 1 mm'
     }
     if ($measured.ContainsKey('blend_shape')) {
         Assert-True ([math]::Abs($measured.blend_shape - 0.25) -lt 0.001) "a blend-shape track keyed 0 to 1 over 1 s reads 0.25 at 0.25 s ($($measured.blend_shape))"

@@ -55,13 +55,14 @@ func _spring(reset: bool) -> Dictionary:
 	if reset:
 		spring.reset()
 	var worst := 0.0
-	var settled := -1
+	# Settled: the first frame after the last one more than 5 mm off, so a spring swinging through its place does not count.
+	var settled := 0
 	for i in 240:
 		await process_frame
 		var lag: float = (tip.p - Vector3(1, 0, -0.6)).length()
 		worst = maxf(worst, lag)
-		if settled < 0 and i > 2 and lag < 0.005:
-			settled = i
+		if lag >= 0.005:
+			settled = i + 1
 	var result := { "lag": worst, "settled": settled, "stiffness": spring.get_stiffness(0), "drag": spring.get_drag(0) }
 	world.queue_free()
 	await process_frame

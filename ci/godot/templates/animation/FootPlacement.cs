@@ -75,7 +75,9 @@ public partial class FootPlacement : SkeletonModifier3D
             // Lower the hips by d until the place is within reach of the hip: the smaller root of
             // d^2 + 2 d (v.up) + |v|^2 - length^2 = 0 with v = place - hip (see foot_placement.gd).
             Vector3 hip = toWorld * skeleton.GetBoneGlobalPose(thighBone).Origin;
-            float length = Reach * (skeleton.GetBoneRest(shinBone).Origin.Length() + skeleton.GetBoneRest(footBone).Origin.Length());
+            // In world units, like v: an imported rig often carries a scale (0.01 on a Mixamo armature).
+            float length = Reach * ((toWorld.Basis * skeleton.GetBoneRest(shinBone).Origin).Length()
+                + (toWorld.Basis * skeleton.GetBoneRest(footBone).Origin).Length());
             Vector3 v = place - hip;
             float b = v.Dot(up);
             float c = v.LengthSquared() - length * length;

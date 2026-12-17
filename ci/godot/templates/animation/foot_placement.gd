@@ -74,14 +74,16 @@ func _process_modification_with_delta(delta: float) -> void:
 		# smaller root of d^2 + 2 d (v.up) + |v|^2 - length^2 = 0 with v = place - hip. Measured from the hip, not as
 		# the foot's own drop, because on a slope the ankle also moves sideways along the ground's normal.
 		var hip := to_world * skeleton.get_bone_global_pose(thigh_bone).origin
-		var length := reach * (skeleton.get_bone_rest(shin_bone).origin.length() + skeleton.get_bone_rest(foot_bone).origin.length())
+		# In world units, like v: an imported rig often carries a scale (0.01 on a Mixamo armature).
+		var length := reach * ((to_world.basis * skeleton.get_bone_rest(shin_bone).origin).length()
+			+ (to_world.basis * skeleton.get_bone_rest(foot_bone).origin).length())
 		var v := place - hip
 		var b := v.dot(up)
 		var c := v.length_squared() - length * length
 		if c > 0.0 and b * b - c >= 0.0:
 			drop = minf(drop, b + sqrt(b * b - c))
 	# Only ever down: a foot placed higher than animated is reached by bending the knee more.
-	_drop =drop if hips_speed <= 0.0 else lerpf(_drop, drop, 1.0 - exp(-hips_speed * delta))
+	_drop = drop if hips_speed <= 0.0 else lerpf(_drop, drop, 1.0 - exp(-hips_speed * delta))
 	var hips_bone := skeleton.find_bone(hips)
 	if hips_bone >= 0:
 		var hips_pose := skeleton.get_bone_global_pose(hips_bone)

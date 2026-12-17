@@ -471,15 +471,17 @@ function Get-WorldCallbackProblem([string]$ProjectDir, [string]$GodotVersion) {
 # (deprecated since 4.0; SkeletonModifier3D's IK solvers replace it, TwoBoneIK3D for limbs since 4.6) in a scene, GDScript
 # or C#; Skeleton3D's global pose override (deprecated since 4.3, when modifiers took over: a SkeletonModifier3D sets
 # poses now); and the _process_modification override a custom SkeletonModifier3D had before 4.5
-# (_process_modification_with_delta since). The game's own files only, not addons/ or tests/; a comment line is not a use.
+# (_process_modification_with_delta since). The game's own files only, not addons/ or tests/. A comment or a string is
+# not a use: in scripts, string literals are emptied and then comments cut, line by line (a multi-line string is not).
 function Get-DeprecatedAnimationProblems([string]$ProjectDir) {
     $found = @{ Ik = [System.Collections.Generic.List[string]]::new(); Override = [System.Collections.Generic.List[string]]::new()
         Modification = [System.Collections.Generic.List[string]]::new() }
     $patterns = @{
-        '*.tscn' = @{ Comment = '^\s*;'; Ik = '(?m)^\[node [^\]]*type="SkeletonIK3D"' }
-        '*.gd'   = @{ Comment = '^\s*#'; Ik = '\bSkeletonIK3D\b'; Modification = '(?m)^\s*func\s+_process_modification\s*\('
+        '*.tscn' = @{ Strip = @('^\s*;.*$'); Ik = '(?m)^\[node [^\]]*type="SkeletonIK3D"' }
+        '*.gd'   = @{ Strip = @('"(?:[^"\\]|\\.)*"|''(?:[^''\\]|\\.)*''', '#.*$'); Ik = '\bSkeletonIK3D\b'
+            Modification = '(?m)^\s*func\s+_process_modification\s*\('
             Override = '\b(set_bone_global_pose_override|get_bone_global_pose_override|clear_bones_global_pose_override|get_bone_global_pose_no_override)\s*\(' }
-        '*.cs'   = @{ Comment = '^\s*//'; Ik = '\bSkeletonIK3D\b'; Modification = '\boverride\s+void\s+_ProcessModification\s*\('
+        '*.cs'   = @{ Strip = @('@?"(?:[^"\\]|\\.)*"', '//.*$'); Ik = '\bSkeletonIK3D\b'; Modification = '\boverride\s+void\s+_ProcessModification\s*\('
             Override = '\b(SetBoneGlobalPoseOverride|GetBoneGlobalPoseOverride|ClearBonesGlobalPoseOverride|GetBoneGlobalPoseNoOverride)\s*\(' }
     }
     foreach ($filter in @($patterns.Keys | Sort-Object)) {
@@ -487,8 +489,11 @@ function Get-DeprecatedAnimationProblems([string]$ProjectDir) {
         foreach ($file in @(Find-ProjectFiles $ProjectDir $filter)) {
             $path = [System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName) -replace '\\', '/'
             if ($path -match '^(addons|tests?)/') { continue }
-            # Comment lines out, so a note that says "not SkeletonIK3D" is not a use.
-            $text = (@([System.IO.File]::ReadAllLines($file.FullName) | Where-Object { $_ -notmatch $rule.Comment }) -join "`n")
+            $lines = foreach ($line in [System.IO.File]::ReadAllLines($file.FullName)) {
+                foreach ($strip in $rule.Strip) { $line = $line -replace $strip, '' }
+                $line
+            }
+            $text = @($lines) -join "`n"
             foreach ($kind in 'Ik', 'Override', 'Modification') {
                 if ($rule.ContainsKey($kind) -and $text -match $rule[$kind]) { $found[$kind].Add($path) }
             }

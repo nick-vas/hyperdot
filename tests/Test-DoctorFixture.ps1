@@ -109,16 +109,17 @@ try {
     Set-Content -LiteralPath (Join-Path $rig 'Sway.cs') "using Godot;`npublic partial class Sway : SkeletonModifier3D { public override void _ProcessModification() { } }`n" -NoNewline
     Set-Content -LiteralPath (Join-Path $rig 'lean.gd') "extends Node3D`n`nfunc _process(_delta: float) -> void:`n`t`$Skeleton3D.set_bone_global_pose_override(0, Transform3D(), 1.0, true)`n" -NoNewline
     Set-Content -LiteralPath (Join-Path $rig 'Lean.cs') "using Godot;`npublic partial class Lean : Node3D { public override void _Process(double d) => GetNode<Skeleton3D>(`"S`").ClearBonesGlobalPoseOverride(); }`n" -NoNewline
-    Set-Content -LiteralPath (Join-Path $rig 'note.gd') "extends Node`n# Not SkeletonIK3D: it is deprecated.`n# func _process_modification():`n# skeleton.set_bone_global_pose_override(0, pose, 1.0)`n" -NoNewline
+    Set-Content -LiteralPath (Join-Path $rig 'note.gd') "extends Node`n# Not SkeletonIK3D: it is deprecated.`n# func _process_modification():`n# skeleton.set_bone_global_pose_override(0, pose, 1.0)`nvar ik_name := `"SkeletonIK3D`"  # was SkeletonIK3D`nvar hint := 'call set_bone_global_pose_override(0)' # 'quoted'`n" -NoNewline
+    Set-Content -LiteralPath (Join-Path $rig 'Note.cs') "using Godot;`npublic partial class Note : Node { string _old = `"SkeletonIK3D`"; } // was SkeletonIK3D, SetBoneGlobalPoseOverride(`n" -NoNewline
     New-Item -ItemType Directory (Join-Path $rig 'addons/old_ik') | Out-Null
     Set-Content -LiteralPath (Join-Path $rig 'addons/old_ik/ik.gd') "extends SkeletonIK3D`n" -NoNewline
     $deprecated = @(Get-DoctorChecks $rig)
     $ikWarn = @($deprecated -match '^WARN SkeletonIK3D is deprecated since Godot 4\.0: ')
-    Assert-True ($ikWarn.Count -eq 1 -and $ikWarn[0] -match 'Grab\.cs' -and $ikWarn[0] -match 'hero\.tscn' -and $ikWarn[0] -match 'reach\.gd' -and $ikWarn[0] -notmatch 'note\.gd|addons') "SkeletonIK3D in a scene, GDScript and C# warns, a comment and an add-on do not: $ikWarn"
+    Assert-True ($ikWarn.Count -eq 1 -and $ikWarn[0] -match 'Grab\.cs' -and $ikWarn[0] -match 'hero\.tscn' -and $ikWarn[0] -match 'reach\.gd' -and $ikWarn[0] -notmatch 'note\.gd|Note\.cs|addons') "SkeletonIK3D in a scene, GDScript and C# warns, a comment, a string and an add-on do not: $ikWarn"
     $modWarn = @($deprecated -match '^WARN _process_modification is deprecated since Godot 4\.5: ')
     Assert-True ($modWarn.Count -eq 1 -and $modWarn[0] -match 'Sway\.cs' -and $modWarn[0] -match 'sway\.gd' -and $modWarn[0] -notmatch 'note\.gd') "a _process_modification override in GDScript and C# warns: $modWarn"
     $overrideWarn = @($deprecated -match "^WARN Skeleton3D's global pose override is deprecated since Godot 4\.3: ")
-    Assert-True ($overrideWarn.Count -eq 1 -and $overrideWarn[0] -match 'Lean\.cs' -and $overrideWarn[0] -match 'lean\.gd' -and $overrideWarn[0] -notmatch 'note\.gd') "the pose override in GDScript and C# warns, a comment does not: $overrideWarn"
+    Assert-True ($overrideWarn.Count -eq 1 -and $overrideWarn[0] -match 'Lean\.cs' -and $overrideWarn[0] -match 'lean\.gd' -and $overrideWarn[0] -notmatch 'note\.gd|Note\.cs') "the pose override in GDScript and C# warns, a comment and a string do not: $overrideWarn"
     Set-Content -LiteralPath (Join-Path $rig 'sway.gd') "extends SkeletonModifier3D`n`nfunc _process_modification_with_delta(delta: float) -> void:`n`tpass`n" -NoNewline
     Remove-Item -LiteralPath (Join-Path $rig 'Sway.cs')
     Assert-True (-not ((Get-DoctorChecks $rig) -match '_process_modification is deprecated')) '_process_modification_with_delta quiets the warning'

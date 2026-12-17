@@ -83,7 +83,7 @@ order and blended by its `influence`. `SkeletonIK3D`, the pose override and `_pr
 | Spine, tail, tentacle | `FABRIK3D`, `CCDIK3D` (joint limits), `JacobianIK3D` (soft), `SplineIK3D` (along a path) |
 | Head and eyes | `LookAtModifier3D`: its `primary_limit_angle` is the whole range, 120 is 60 either way |
 | Feet on slopes and steps | the kit's foot placement templates, before and after a `TwoBoneIK3D` (rigging.md, section 3) |
-| Ragdoll | `PhysicalBoneSimulator3D`; blend with its `influence`, 0 gives the animation back exactly |
+| Ragdoll | `PhysicalBoneSimulator3D`; blend with its `influence`; 0 gives the animation back |
 | Hair, tails, capes | `SpringBoneSimulator3D`; call `reset()` after any teleport or the hair whips 1 m |
 | Faces | blend shapes, driven by `TYPE_BLEND_SHAPE` tracks on `Mesh:shape` |
 | Clips from another rig | `BoneMap` and `SkeletonProfileHumanoid` on import; `RetargetModifier3D` at runtime |
