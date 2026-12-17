@@ -310,7 +310,10 @@ function Test-MaxFpsAtTickRate([string]$ProjectDir, [string]$ProjectGodot) {
 #   light projectors and area-light shadows under Compatibility, which those renderers do not draw: the project's
 #   renderer, and the one an Android, iOS or Web export preset draws with (a Forward+ game draws with Mobile on phones
 #   and Compatibility on the web unless told otherwise);
-#   more than one ReflectionProbe updating every frame in one scene file (#408), which Godot's reference advises against.
+#   more than one ReflectionProbe updating every frame in one scene file (#408), which Godot's reference advises against;
+#   post-processing a target's renderer skips (#414, tests/Test-PostProcessing.ps1): TAA and FSR 1.0/2.2 upscaling under
+#   Mobile or Compatibility (both draw without them, bilinear for FSR), and under Compatibility FXAA, SMAA and depth of
+#   field (not drawn) and glow (lit surfaces brighter than its threshold do not glow there, emissive ones do) (INFO).
 function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
     $problems = [System.Collections.Generic.List[object]]::new()
     $physical = $ProjectGodot -match '(?m)^lights_and_shadows/use_physical_light_units=true\s*$'
@@ -336,7 +339,16 @@ function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
     $hasAttributes = $false
     # Contact shadows (#408) are a project setting, drawn by Forward+ only (Godot's docs).
     if ($ProjectGodot -match '(?m)^lights_and_shadows/contact_shadow/enabled=true\s*$') { $forwardOnly.Add('project.godot contact shadows') }
-    $files = @(Find-ProjectFiles $ProjectDir '*.tscn') + @(Find-ProjectFiles $ProjectDir '*.tres')
+    # Post-processing (#414): TAA and FSR are Forward+ only; Compatibility has no screen-space AA, depth of field or glow
+    # from lit surfaces. Godot warns once at run time and draws without them.
+    $forwardOnlyPost = [System.Collections.Generic.List[string]]::new()
+    $notInCompatibilityPost = [System.Collections.Generic.List[string]]::new()
+    if ($ProjectGodot -match '(?m)^anti_aliasing/quality/use_taa=true\s*$') { $forwardOnlyPost.Add('project.godot TAA (anti_aliasing/quality/use_taa)') }
+    $scalingMode = [regex]::Match($ProjectGodot, '(?m)^scaling_3d/mode=(?<m>[12])\s*$')
+    if ($scalingMode.Success) { $forwardOnlyPost.Add("project.godot $(if ($scalingMode.Groups['m'].Value -eq '1') { 'FSR 1.0' } else { 'FSR 2.2' }) (scaling_3d/mode)") }
+    $screenAa = [regex]::Match($ProjectGodot, '(?m)^anti_aliasing/quality/screen_space_aa=(?<m>[12])\s*$')
+    if ($screenAa.Success) { $notInCompatibilityPost.Add("project.godot $(if ($screenAa.Groups['m'].Value -eq '1') { 'FXAA' } else { 'SMAA' }) (anti_aliasing/quality/screen_space_aa)") }
+    $files =@(Find-ProjectFiles $ProjectDir '*.tscn') + @(Find-ProjectFiles $ProjectDir '*.tres')
     foreach ($file in $files) {
         $path = [System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName) -replace '\\', '/'
         if ($path -match '^(addons|tests?)/') { continue }
@@ -349,6 +361,10 @@ function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
             # SSAO: Forward+ and Compatibility draw it, Mobile does not (tests/Test-Shadows.ps1).
             if ($type -eq 'Environment' -and $props['ssao_enabled'] -eq 'true') { $notInMobile.Add("res://${path}:$start Environment ssao_enabled") }
             if ($type -eq 'ReflectionProbe' -and $props['update_mode'] -eq '1') { $fileAlways.Add("res://${path}:$start $name") }
+            if ($type -eq 'CameraAttributesPractical') {
+                foreach ($p in 'dof_blur_far_enabled', 'dof_blur_near_enabled') { if ($props[$p] -eq 'true') { $notInCompatibilityPost.Add("res://${path}:$start CameraAttributesPractical $p") } }
+            }
+            if ($type -eq 'Environment' -and $props['glow_enabled'] -eq 'true') { $notInCompatibilityPost.Add("res://${path}:$start Environment glow_enabled (emissive surfaces only)") }
             if ($type -match 'Light3D$') {
                 if (-not $physical) { foreach ($p in 'light_temperature', 'light_intensity_lux', 'light_intensity_lumens') { if ($props.ContainsKey($p)) { $unitProps.Add("res://${path}:$start $name $p") } } }
                 if ($props.ContainsKey('light_projector')) { $notInCompatibility.Add("res://${path}:$start $name light_projector") }
@@ -398,6 +414,14 @@ function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
     if ($compatibility.Count -and $notInCompatibility.Count) {
         $problems.Add([pscustomobject]@{ Status = 'INFO'; Message = "Compatibility ($((@($compatibility | ForEach-Object Name)) -join ', ')) does not draw light projectors, area-light shadows or area-light textures: $(& $list $notInCompatibility)"
                 Fix = 'Expect them only on Forward+ and Mobile, or fake the pattern with a Decal or an emissive mesh (lighting skill)' })
+    }
+    if ($notForward.Count -and $forwardOnlyPost.Count) {
+        $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = "TAA and FSR upscaling are Forward+ only, but $((@($notForward | ForEach-Object { & $describe $_ })) -join ' and '), which draws without them (FSR as bilinear): $(& $list $forwardOnlyPost)"
+                Fix = 'Use MSAA there, with FXAA or SMAA on Mobile, and set the quality tier per renderer (godot-shaders-vfx, post-processing.md)' })
+    }
+    if ($compatibility.Count -and $notInCompatibilityPost.Count) {
+        $problems.Add([pscustomobject]@{ Status = 'INFO'; Message = "Compatibility ($((@($compatibility | ForEach-Object Name)) -join ', ')) draws no FXAA, SMAA or depth of field, and its glow takes only emissive surfaces, not lit ones: $(& $list $notInCompatibilityPost)"
+                Fix = 'Use MSAA for edges; for bloom there, make what should glow emissive (godot-shaders-vfx, post-processing.md)' })
     }
     $mobile = @($targets | Where-Object Renderer -eq 'mobile')
     if ($mobile.Count -and $notInMobile.Count) {

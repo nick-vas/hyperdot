@@ -68,7 +68,13 @@ The Palette, Grading and Type tables keep working without the new columns: a tab
   `contact_shadow`, `contact_shadow_length`, `directional_shadow_size`, `directional_soft_shadow_quality`,
   `positional_shadow_atlas_size`, `positional_soft_shadow_quality`, `specular_occlusion`, `roughness_limiter`,
   `roughness_limiter_amount`, `roughness_limiter_limit`, `reflection_atlas_size` and `reflection_atlas_count` (the
-  value under `[rendering]`, not a `.mobile` override). Unwritten values are Godot's defaults, a class's own over its
+  value under `[rendering]`, not a `.mobile` override), and for anti-aliasing and resolution (#414) `msaa_3d`,
+  `msaa_2d`, `screen_space_aa`, `use_taa`, `use_debanding`, `scaling_3d_mode`, `scaling_3d_scale` and `fsr_sharpness`,
+  which `shot` records as the 3D view has them (a settings menu or the dynamic resolution template changes the
+  viewport's own). Camera attributes (#414) cover `CameraAttributesPractical`'s depth of field and auto exposure and
+  `CameraAttributesPhysical`'s aperture, shutter, focal length and focus; the Environment's AgX white and contrast and its
+  glow values; and `Environment.adjustment_color_correction`, the LUT, by its `res://` path (`one of
+  res://grade/warm.png`). Unwritten values are Godot's defaults, a class's own over its
   family's: a SpotLight3D's `shadow_bias` is 0.03 where a DirectionalLight3D's is 0.1. Enums go by the name `shot`
   records, the editor's label in lower case with its note: `pssm 4 splits (slow)`, `once (fast)`, `soft low (fast)`. A DirectionalLight3D also has `elevation` and `azimuth`:
   the angle of the direction its light comes from above the horizon, and its bearing (0 toward -Z, 90 toward +X), in

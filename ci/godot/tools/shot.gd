@@ -312,6 +312,26 @@ const PROJECT_SETTINGS := {
 	"roughness_limiter_limit": "anti_aliasing/screen_space_roughness_limiter/limit",
 	"reflection_atlas_size": "reflections/reflection_atlas/reflection_size",
 	"reflection_atlas_count": "reflections/reflection_atlas/reflection_count",
+	"msaa_3d": "anti_aliasing/quality/msaa_3d",
+	"msaa_2d": "anti_aliasing/quality/msaa_2d",
+	"screen_space_aa": "anti_aliasing/quality/screen_space_aa",
+	"use_taa": "anti_aliasing/quality/use_taa",
+	"use_debanding": "anti_aliasing/quality/use_debanding",
+	"scaling_3d_mode": "scaling_3d/mode",
+	"scaling_3d_scale": "scaling_3d/scale",
+	"fsr_sharpness": "scaling_3d/fsr_sharpness",
+}
+# The anti-aliasing and 3D scaling settings (#414) are recorded as the 3D view has them, not as the project sets them:
+# a settings menu or a dynamic resolution node changes the viewport's own. The viewport property of each.
+const VIEW_SETTINGS := {
+	"msaa_3d": "msaa_3d",
+	"msaa_2d": "msaa_2d",
+	"screen_space_aa": "screen_space_aa",
+	"use_taa": "use_taa",
+	"use_debanding": "use_debanding",
+	"scaling_3d_mode": "scaling_3d_mode",
+	"scaling_3d_scale": "scaling_3d_scale",
+	"fsr_sharpness": "fsr_sharpness",
 }
 
 
@@ -377,6 +397,12 @@ func _save_look(file: String) -> void:
 		var setting: String = "rendering/" + PROJECT_SETTINGS[name]
 		var property: Dictionary = hints.get(setting, {})
 		project[name] = _look_value(ProjectSettings.get_setting(setting), int(property.get("hint", 0)), str(property.get("hint_string", "")))
+	var view_hints := {}
+	for property in view.get_property_list():
+		view_hints[property["name"]] = property
+	for name in VIEW_SETTINGS:
+		var property: Dictionary = view_hints.get(VIEW_SETTINGS[name], {})
+		project[name] = _look_value(view.get(VIEW_SETTINGS[name]), int(property.get("hint", 0)), str(property.get("hint_string", "")))
 	look["project"] = {"values": project}
 	var modulates := []
 	for modulate in root.find_children("*", "CanvasModulate", true, false):

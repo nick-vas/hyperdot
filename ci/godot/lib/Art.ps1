@@ -1055,7 +1055,10 @@ $script:ArtGradingDefaults = @{
         sdfgi_enabled = $false; ssr_enabled = $false; background_mode = 'clear color'
         # Shadows, AO and reflections (#408).
         ssao_radius = 1.0; ssao_intensity = 2.0; ssao_power = 1.5; ssao_detail = 0.5; ssao_horizon = 0.06; ssao_sharpness = 0.98; ssao_light_affect = 0.0
-        ssao_ao_channel_affect = 0.0; ssil_radius = 5.0; ssil_intensity = 1.0; ssr_max_steps = 64.0; ssr_fade_in = 0.15; ssr_fade_out = 2.0; ssr_depth_tolerance = 0.5 }
+        ssao_ao_channel_affect = 0.0; ssil_radius = 5.0; ssil_intensity = 1.0; ssr_max_steps = 64.0; ssr_fade_in = 0.15; ssr_fade_out = 2.0; ssr_depth_tolerance = 0.5
+        # Tonemapping and glow (#414).
+        tonemap_agx_white = 16.29; tonemap_agx_contrast = 1.25; glow_intensity = 0.3; glow_strength = 1.0; glow_bloom = 0.0; glow_blend_mode = 'screen'
+        glow_hdr_threshold = 1.0; glow_hdr_scale = 2.0 }
     Light3D = @{ light_color = '#FFFFFF'; light_energy = 1.0; shadow_enabled = $false; shadow_bias = 0.1; shadow_normal_bias = 2.0; shadow_blur = 1.0
         shadow_opacity = 1.0; shadow_contact_shadows_allow = $true; shadow_contact_shadows_blur = 1.0 }
     # A class's own defaults over its family's (#408): Godot gives spot and omni lights a smaller bias than the sun.
@@ -1070,7 +1073,12 @@ $script:ArtGradingDefaults = @{
         mesh_lod_threshold = 1.0; cull_mask = 1048575.0; reflection_mask = 1048575.0 }
     Light2D = @{ color = '#FFFFFF'; energy = 1.0; shadow_enabled = $false }
     CanvasModulate = @{ color = '#FFFFFF' }
-    CameraAttributes = @{ exposure_multiplier = 1.0; auto_exposure_enabled = $false }
+    CameraAttributes = @{ exposure_multiplier = 1.0; exposure_sensitivity = 100.0; auto_exposure_enabled = $false; auto_exposure_scale = 0.4; auto_exposure_speed = 0.5 }
+    # The camera's depth of field and the physical camera (#414).
+    CameraAttributesPractical = @{ dof_blur_far_enabled = $false; dof_blur_far_distance = 10.0; dof_blur_far_transition = 5.0; dof_blur_near_enabled = $false
+        dof_blur_near_distance = 2.0; dof_blur_near_transition = 1.0; dof_blur_amount = 0.1; auto_exposure_min_sensitivity = 0.0; auto_exposure_max_sensitivity = 800.0 }
+    CameraAttributesPhysical = @{ exposure_aperture = 16.0; exposure_shutter_speed = 100.0; frustum_focal_length = 35.0; frustum_focus_distance = 10.0
+        frustum_near = 0.05; frustum_far = 4000.0; auto_exposure_min_exposure_value = -8.0; auto_exposure_max_exposure_value = 10.0 }
     LightmapGI = @{ quality = 'medium'; bounces = 3.0; interior = $false; directional = $false; environment_mode = 'scene'; texel_scale = 1.0; use_denoiser = $true }
     VoxelGI = @{ subdiv = '128' }
     SkyMaterial = @{ energy_multiplier = 1.0 }
@@ -1099,6 +1107,12 @@ $script:ArtGradingEnums = @{
     'Project.contact_shadow_length' = @('short (fast)', 'medium (average)', 'long (slow)')
     'Project.directional_soft_shadow_quality' = @('hard (fastest)', 'soft very low (faster)', 'soft low (fast)', 'soft medium (average)', 'soft high (slow)', 'soft ultra (slowest)')
     'Project.positional_soft_shadow_quality' = @('hard (fastest)', 'soft very low (faster)', 'soft low (fast)', 'soft medium (average)', 'soft high (slow)', 'soft ultra (slowest)')
+    # Anti-aliasing and 3D scaling (#414), as Godot 4.8 names them (MSAA with a multiplication sign); scaling_3d_mode by
+    # number, Nearest being 5.
+    'Project.msaa_3d' = @('disabled (fastest)', "2$([char]0x00D7) (average)", "4$([char]0x00D7) (slow)", "8$([char]0x00D7) (slowest)")
+    'Project.msaa_2d' = @('disabled (fastest)', "2$([char]0x00D7) (average)", "4$([char]0x00D7) (slow)", "8$([char]0x00D7) (slowest)")
+    'Project.screen_space_aa' = @('disabled (fastest)', 'fxaa (fast)', 'smaa (average)')
+    'Project.scaling_3d_mode' = @('bilinear (fastest)', 'fsr 1.0 (fast)', 'fsr 2.2 (slow)', 'metalfx (spatial - fast)', 'metalfx (temporal - slow)', 'nearest (fastest)')
 }
 
 # The project settings a look records under "project" (#407, #408), by the name a Grading row gives (Project.<name>): the
@@ -1118,6 +1132,15 @@ $script:ArtProjectSettings = [ordered]@{
     roughness_limiter_limit = @{ Path = 'anti_aliasing/screen_space_roughness_limiter/limit'; Default = 0.18 }
     reflection_atlas_size = @{ Path = 'reflections/reflection_atlas/reflection_size'; Default = 256.0 }
     reflection_atlas_count = @{ Path = 'reflections/reflection_atlas/reflection_count'; Default = 64.0 }
+    # Anti-aliasing and 3D scaling (#414). shot records the 3D view's own values (a settings menu may change them).
+    msaa_3d = @{ Path = 'anti_aliasing/quality/msaa_3d'; Default = 'disabled (fastest)' }
+    msaa_2d = @{ Path = 'anti_aliasing/quality/msaa_2d'; Default = 'disabled (fastest)' }
+    screen_space_aa = @{ Path = 'anti_aliasing/quality/screen_space_aa'; Default = 'disabled (fastest)' }
+    use_taa = @{ Path = 'anti_aliasing/quality/use_taa'; Default = $false }
+    use_debanding = @{ Path = 'anti_aliasing/quality/use_debanding'; Default = $false }
+    scaling_3d_mode = @{ Path = 'scaling_3d/mode'; Default = 'bilinear (fastest)' }
+    scaling_3d_scale = @{ Path = 'scaling_3d/scale'; Default = 1.0 }
+    fsr_sharpness = @{ Path = 'scaling_3d/fsr_sharpness'; Default = 0.2 }
 }
 
 # One value as written in a .tscn or .tres, as shot.gd writes it in a look: a flag, a number, a colour (#RRGGBB, or
@@ -1143,14 +1166,16 @@ function ConvertFrom-ArtGradingValue([string]$Text, [string[]]$Settings) {
 }
 
 # A node's or resource's values with Godot's defaults under them, as a look's "values": an object of name = value, and
-# beside it where each written value is (res://file:line).
-function Get-ArtGradingValues($Props, [string]$Type, [string]$Family) {
+# beside it where each written value is (res://file:line). $File, the scene or resource the props are in: a texture it
+# loads (an ExtResource) becomes its res:// path, as shot records a resource (the colour-correction LUT, #414).
+function Get-ArtGradingValues($Props, [string]$Type, [string]$Family, $File = $null) {
     $values = [ordered]@{}
     foreach ($source in @($Family, $Type | Select-Object -Unique)) {
         if ($script:ArtGradingDefaults.ContainsKey($source)) { foreach ($k in $script:ArtGradingDefaults[$source].Keys) { $values[$k] = $script:ArtGradingDefaults[$source][$k] } }
     }
     foreach ($k in $Props.Keys) {
         $v = ConvertFrom-ArtGradingValue $Props[$k].Value @("$Type.$k", "$Family.$k")
+        if ($null -eq $v -and $null -ne $File -and $Props[$k].Value -match '^ExtResource\("(?<id>[^"]+)"\)$' -and $File.Ids.ContainsKey($Matches.id)) { $v = "res://$($File.Ids[$Matches.id])" }
         if ($null -ne $v) { $values[$k] = $v }
     }
     return [pscustomobject]$values
@@ -1309,7 +1334,7 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
                 $env = & $resolve $holder.Props['environment']
                 if ($env -and $env.Section.Type -eq 'Environment') {
                     $envSection = $env.Section
-                    $look.environment = [pscustomobject]@{ source = "$(& $at $env.File.Path $env.Section.Line)$(if ($env.Embedded) { ' (embedded)' })"; values = (Get-ArtGradingValues $env.Section.Props 'Environment' 'Environment') }
+                    $look.environment = [pscustomobject]@{ source = "$(& $at $env.File.Path $env.Section.Line)$(if ($env.Embedded) { ' (embedded)' })"; values = (Get-ArtGradingValues $env.Section.Props 'Environment' 'Environment' $env.File) }
                     & $remember $look.environment.source $env.Section.Props
                     # Embedded in this level's own file; one embedded in a shared scene the levels instance is the shared place.
                     if ($env.Embedded -and $env.File.Path -eq $file.Path) { $embeddedAt = [pscustomobject]@{ Name = $holder.Name; File = $holder.Props['environment'].File; Line = $holder.Props['environment'].Line } }
@@ -1330,7 +1355,7 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
             $sec = @($byPath[$defaultEnvironment].Sections | Where-Object { $_.Id -eq '.' -and $_.Type -eq 'Environment' })
             if ($sec.Count) {
                 $envSection = $sec[0]
-                $look.environment = [pscustomobject]@{ source = "$(& $at $defaultEnvironment $sec[0].Line) (the project default)"; values = (Get-ArtGradingValues $sec[0].Props 'Environment' 'Environment') }
+                $look.environment = [pscustomobject]@{ source = "$(& $at $defaultEnvironment $sec[0].Line) (the project default)"; values = (Get-ArtGradingValues $sec[0].Props 'Environment' 'Environment' $byPath[$defaultEnvironment]) }
                 & $remember $look.environment.source $sec[0].Props
             }
         }

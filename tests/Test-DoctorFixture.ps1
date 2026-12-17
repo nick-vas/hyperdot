@@ -96,6 +96,18 @@ try {
     Assert-True ([bool]($shade -match '^WARN VoxelGI, SDFGI, SSIL, SSR and contact shadows are Forward\+ only, but the project draws with Mobile: project\.godot contact shadows; res://garage\.tscn:\d+ Environment ssr_enabled$')) "SSR and contact shadows under Mobile warn: $($shade -match 'Forward\+ only')"
     Assert-True ([bool]($shade -match '^INFO Mobile \(the project\) does not draw SSAO: res://garage\.tscn:\d+ Environment ssao_enabled$')) "SSAO under Mobile is noted: $($shade -match 'SSAO')"
 
+    # Post-processing (#414): TAA and FSR 2.2 in a Forward+ project are fine, and warn once it exports to Android and the
+    # Web; FXAA, a CameraAttributesPractical with far blur and glow are noted for the Web (Compatibility) only.
+    $post = New-FixtureCopy 'post' { param($t) "$t`n[rendering]`n`nanti_aliasing/quality/use_taa=true`nanti_aliasing/quality/screen_space_aa=1`nscaling_3d/mode=2`n" }
+    Set-Content -LiteralPath (Join-Path $post 'view.tscn') "[gd_scene load_steps=3 format=3]`n`n[sub_resource type=`"Environment`" id=`"Env`"]`nglow_enabled = true`n`n[sub_resource type=`"CameraAttributesPractical`" id=`"Lens`"]`ndof_blur_far_enabled = true`n`n[node name=`"View`" type=`"Node3D`"]`n`n[node name=`"Sky`" type=`"WorldEnvironment`" parent=`".`"]`nenvironment = SubResource(`"Env`")`ncamera_attributes = SubResource(`"Lens`")`n" -NoNewline
+    $forwardPost = @(Get-DoctorChecks $post)
+    Assert-True (-not ($forwardPost -match 'TAA and FSR|draws no FXAA')) "TAA, FSR, FXAA, depth of field and glow under Forward+ alone are fine: $($forwardPost -match 'TAA|FXAA')"
+    Set-Content -LiteralPath (Join-Path $post 'export_presets.cfg') "[preset.0]`n`nname=`"Android`"`nplatform=`"Android`"`n`n[preset.1]`n`nname=`"Web`"`nplatform=`"Web`"`n" -NoNewline
+    $exportedPost = @(Get-DoctorChecks $post)
+    Assert-True ([bool]($exportedPost -match '^WARN TAA and FSR upscaling are Forward\+ only, but the Android preset draws with Mobile and the Web preset draws with Compatibility, which draws without them \(FSR as bilinear\): project\.godot TAA \(anti_aliasing/quality/use_taa\); project\.godot FSR 2\.2 \(scaling_3d/mode\)$')) "TAA and FSR 2.2 warn for the Android and Web presets: $($exportedPost -match 'TAA')"
+    $compatPost = @($exportedPost -match '^INFO Compatibility \(the Web preset\) draws no FXAA, SMAA or depth of field')
+    Assert-True ($compatPost.Count -eq 1 -and $compatPost[0] -match 'project\.godot FXAA' -and $compatPost[0] -match 'res://view\.tscn:\d+ Environment glow_enabled \(emissive surfaces only\)' -and $compatPost[0] -match 'res://view\.tscn:\d+ CameraAttributesPractical dof_blur_far_enabled') "FXAA, far blur and glow are noted for the Web preset: $compatPost"
+
     # Deprecated animation APIs (#415): SkeletonIK3D in a scene, a GDScript and a C# file, and Skeleton3D's pose override
     # and a _process_modification override in each language. A comment that names them, and an add-on's or a test's use,
     # are not reported.

@@ -116,6 +116,36 @@ The class names, the version each arrived in and the deprecations were read from
 - **Not run here:** retargeting (`BoneMap`, `RetargetModifier3D`), `SoftBody3D` cloth, motion warping, pose search and
   procedural stepping; rigging.md says so beside each.
 
+## Post-processing, tested in 4.8 (#414)
+
+`godot-shaders-vfx`'s [post-processing.md](../.agents/skills/godot-shaders-vfx/post-processing.md), drawn under
+Forward+, Mobile (Mesa's lavapipe) and Compatibility (llvmpipe) by `tests/Test-PostProcessing.ps1`, with the dynamic
+resolution template's C# twin in `tests/Test-PostProcessingCs.ps1`. Every `Class.property` and project setting the
+section names is checked to exist in 4.8, and its tonemapping and glow tables are read from the skill and compared.
+
+- **Tonemapping:** grey at seven scene values under each tonemapper, the same within 3 of 255 on Forward+ and
+  Compatibility. Godot's default `tonemap_white` of 1 makes Reinhard linear and filmic and ACES clip at 1; AgX keeps an
+  18% card at 118 as linear does. Mobile keeps scene values only up to 2.
+- **Exposure:** `tonemap_exposure` and `exposure_multiplier` 2 take the grey card from 118 to 162 on every renderer;
+  ISO and the physical camera do nothing with physical light units off. With them on, the card at f/16 1/100 ISO 100
+  reads 255, 91 and 26 in suns of 100,000, 10,000 and 1,000 lux, and each of f/8, 1/25 s and ISO 400 gives four times
+  the light. The physical camera's focal length implies a 24 mm tall sensor.
+- **Glow:** Compatibility glows from emissive surfaces only; a lit card brighter than the threshold does not glow there,
+  and Godot does not warn.
+- **Grading:** brightness, saturation, a 1D LUT, a 3D LUT built in code, and the kit's neutral LUT
+  (`templates/post/neutral_lut_32.png`) imported as a Texture3D, which moves each channel by (v - 0.5) / 31: Godot
+  samples a LUT without a half-texel offset.
+- **Anti-aliasing:** MSAA on all three; FXAA, SMAA and depth of field on Forward+ and Mobile; TAA and FSR 1.0 and 2.2 on
+  Forward+ only (bilinear elsewhere), each missing one with one Godot warning. A Compositor effect's callback runs on
+  Forward+ and Mobile and silently never on Compatibility. A custom unshaded shader's `ALBEDO` 0.5 shows 188 on Forward+
+  and Mobile and 128 on Compatibility.
+- **Templates** (`templates/post`): the vignette, film grain, chromatic aberration and sharpening screen shaders match
+  their parameters to within a pixel value or a fraction of a pixel; dynamic resolution against a model GPU settles
+  without swinging, and live drops to its floor over budget and climbs back under it on every renderer. Removing its
+  headroom makes it swing between 0.8 and 0.85, which the test catches.
+- **Not run here:** costs on a GPU (Mesa gives CPU times, printed but not checked), auto exposure over time, and
+  Compositor-built motion blur, lens flare and local exposure (`docs/roadmap.md`).
+
 ## Palette check (`shot`)
 
 `shot` checks every screenshot against the palette table in `docs/STYLE.md` (every `#RRGGBB` in the table rows under

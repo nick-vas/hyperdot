@@ -1,6 +1,6 @@
 ---
 name: godot-shaders-vfx
-description: Use when writing or reviewing a Godot shader, particle effect, full-screen grade or post-processing setup, when an effect costs too many frames, or when a game needs graphics quality settings.
+description: Use when writing or reviewing a Godot shader, particle effect, full-screen grade or post-processing setup, when choosing a tonemapper, exposure, anti-aliasing or upscaling, when an effect costs too many frames, or when a game needs graphics quality settings or dynamic resolution.
 ---
 
 # Shaders, particles and post-processing in Godot 4
@@ -147,14 +147,19 @@ void fragment() {
 
 ## 5. Post-processing and quality tiers
 
-What each renderer has (4.7):
+Tonemapping, exposure, the physical camera, glow, LUTs, anti-aliasing, dynamic resolution, Compositor effects, and
+screen shaders for a vignette, film grain, chromatic aberration and sharpening, all measured on the three renderers:
+`post-processing.md` in this skill.
+
+What each renderer has (4.8, measured by the kit's tests):
 
 | Effect | Compatibility | Mobile | Forward+ |
 |---|---|---|---|
-| Glow (bloom), tonemap, adjustments, LUT, fog, MSAA | yes (simpler glow) | yes | yes |
+| Tonemap, exposure, adjustments, LUT, fog, MSAA | yes | yes | yes |
+| Glow (bloom) | emissive surfaces only | yes | yes |
 | SSAO | yes (radius, intensity) | no | yes |
 | SSR, SSIL, SDFGI, volumetric fog, TAA, FSR | no | no | yes |
-| Depth of field, FXAA | no | yes | yes |
+| Depth of field, FXAA, SMAA, Compositor effects | no | yes | yes |
 
 Switching on an unsupported effect only prints a warning; check `RenderingServer.GetCurrentRenderingMethod()`
 (`forward_plus`, `mobile`, `gl_compatibility`) first. A starting point for the settings menu:
@@ -186,6 +191,8 @@ and licence text, which `credits` writes (`asset-pipeline`).
 ## 7. Prove it
 
 - [ ] the `validate` runner compiles every `.gdshader` in the project, used or not (a broken one fails the run)
+- [ ] exposure set on a grey card, and `tonemap_white` raised from Godot's 1 for Reinhard, filmic or ACES
+  (`post-processing.md` §2 and §3); both recorded in the STYLE.md Grading table
 - [ ] `bench` with and without each costly effect, and once per quality tier, at the target resolution; `gpuMs` recorded
 - [ ] screenshots of each effect at its peak (`shot`), judged with `look`
 - [ ] every imported shader has its entry in `assets.json`
