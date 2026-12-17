@@ -4,6 +4,8 @@
 function Save-Download([string]$Url, [string]$Destination) {
     Write-CiLog "Downloading $Url"
     $ProgressPreference = 'SilentlyContinue'   # the progress bar slows Invoke-WebRequest down a lot
+    # On a fresh machine ~/.hyperdot does not exist yet, and .NET's installer is the first thing fetched into it.
+    New-Item -ItemType Directory -Force (Split-Path -Parent $Destination) | Out-Null
     for ($attempt = 1; ; $attempt++) {
         try {
             # One partial file per process: two runs fetching the same file never write into each other.
