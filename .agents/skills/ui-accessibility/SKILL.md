@@ -52,6 +52,8 @@ Guidelines (XAG) are stricter, plus what the Game Accessibility Guidelines add. 
   }
   ```
 - Never colour alone: selected, locked, disabled, error, rarity and team states also get an icon, shape, pattern or word.
+  An icon means one thing across the game: the Icons table in `docs/STYLE.md` gives each meaning its icons, and the `art`
+  runner names an icon listed twice or used without a row. Boxes keep one shape language: its Shapes table.
 - Colours that mean something (friendly, enemy, danger, faction A) are defined once, in the theme or one static class, and
   scenes and code use the names; then a colour that fails a test is fixed everywhere at once.
 - Two things that must never be confused are blue and orange: they stay apart for protanopes, deuteranopes and tritanopes.

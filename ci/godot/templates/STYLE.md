@@ -5,7 +5,7 @@
      #RRGGBB in its rows is a palette colour (put a ramp's shades in one cell, space-separated, each after its name:
      "Dark #1A1410 Mid #6E5A4A"), and each screenshot reports the share of its pixels in colours off the palette. The Group
      column sorts colours by where they are used: UI applies to every screen, any other group to the scenes art.json maps
-     to it (docs/art-checks.md in the kit). The Grading and Type tables are read by tools too. -->
+     to it (docs/art-checks.md in the kit). The Grading, Type, Shapes and Icons tables are read by tools too. -->
 
 Resolutions: 1920x1080, 1280x720, 3840x2160
 
@@ -53,6 +53,30 @@ size at 1080p, line spacing (120-145% of the size) and, for body text, the line 
 families, each with a role; HUD numbers in equal-width (tabular) figures; capitals only under one line, with 5-12%
 letter-spacing (`typography`). Marks in the text: curly quotes, `…`, `–` and `—`, never `...` or `--`. A sans-serif option. Smallest text at 1080p, measured as body height (ascender to
 descender): 18 px on PC, 26 px on console and TV (XAG 101); a UI scale setting up to 200%. HUD numbers 32 px or more.
+
+## Shapes
+
+One shape language for every box the UI draws. Style is the Control class and style name as the theme names them
+(`Button/normal`, `PanelContainer/panel`, `TooltipPanel/panel`), a class for all its styles and its subclasses' (`Button`), `*/<name>`, or `*`
+for all; the most specific row applies. Box is `StyleBoxFlat`, `StyleBoxTexture` (a nine-patch) or `StyleBoxEmpty`; Corner
+radius, Border and Shadow are pixels (`2`, or `0 to 4`); Anti-aliasing is on or off (Godot draws it only on rounded or skewed
+boxes); Textures are the files a `StyleBoxTexture` may use (globs). An empty cell is not judged. Godot's default theme rounds
+most boxes no Theme styles (radius 3 for buttons, panels, line edits, lists and popups, more for sliders, progress and
+scroll bars, anti-aliasing on), so a `*` row holds those too.
+A pixel game: `| * | StyleBoxFlat | 0 | 0 to 2 | 0 | off | | pixel-ruled boxes |`.
+
+| Style | Box | Corner radius | Border | Shadow | Anti-aliasing | Textures | Why |
+|---|---|---|---|---|---|---|---|
+
+## Icons
+
+One meaning per icon and one icon per meaning. Icon lists the meaning's files: an image, an `AtlasTexture` `.tres`, or a sheet
+and its region, `res://ui/icons.png [16, 0, 16, 16]` (x, y, width, height). A meaning's variants (full and empty, 16 and 32
+px) go in its one row. `art.json` marks the icon folder (`"icons": true` on its class); portraits and backgrounds are not
+icons.
+
+| Meaning | Icon | Use |
+|---|---|---|
 
 ## Readability
 
@@ -118,6 +142,9 @@ least Takes files, and the most a randomizer may vary Pitch (x) and Volume (dB).
 |---|---|---|---|---|
 
 ## Choices
+
+Writing: once the tutorial is over, no text that lectures the player ("Tap a letter below"), and no text that spells out
+what an icon already says ("+8 HP +1 ATK" beside the heart and the sword).
 
 Decisions made with /look, newest first, so later critiques respect them:
 

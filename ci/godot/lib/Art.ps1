@@ -3,8 +3,11 @@
 #   palette   colours in Themes, theme_override_colors, ColorRect colours and StyleBoxFlat fills against the palette group of
 #             each scene that uses them (art.json "groups"; a resource counts against every scene that loads it, the
 #             project Theme against all), within art.json "tolerance" (CIEDE2000, default 3), RGB only
-#   override  theme colours and fonts set on a node instead of in the shared Theme
+#   override  theme colours, fonts and StyleBoxes set on a node instead of in the shared Theme
 #   font      fonts (FontFile resources, the project's custom font) that are not in STYLE.md's Type table
+#   shape     StyleBoxes against STYLE.md's Shapes table: those in files, and with Godot (tools/styles.gd) the ones each
+#             Control of a UI scene draws, Godot's default theme's included
+#   icons     the icons of a class with "icons": true used in scenes, Themes and code against STYLE.md's Icons table
 #   lineup    every scene or model of a "lineup": true class instanced in the game's lineup scene (art.json "lineup")
 #   material  StandardMaterial3D and ORMMaterial3D textures: feature flags, normal maps and their imports, mipmaps, metallic
 #   albedo    the albedo of those materials against real surfaces (sRGB luminance 30-240, metals 160 and up)
@@ -14,11 +17,11 @@
 # art-inventory.json: every colour the scenes and resources set, with the files and lines that set it.
 
 $script:ArtKeys = 'style', 'tolerance', 'groups', 'classes', 'lineup', 'reference', 'checks', 'exceptions', 'strict', 'foreground'
-$script:ArtChecks = 'colours', 'fonts', 'lineup', 'imports', 'sources', 'environment', 'budgets', 'materials', 'albedo'
-$script:ArtClassRules = 'glob', 'lineup', 'grid', 'palette', 'import', 'texelDensity', 'maxTriangles', 'height'
+$script:ArtChecks = 'colours', 'fonts', 'lineup', 'imports', 'sources', 'environment', 'budgets', 'materials', 'albedo', 'shapes', 'icons'
+$script:ArtClassRules = 'glob', 'lineup', 'grid', 'palette', 'import', 'texelDensity', 'maxTriangles', 'height', 'icons'
 $script:ArtRules = [ordered]@{
     'palette'  = 'A colour set in a Theme, a node override, a ColorRect or a StyleBoxFlat that is not in the palette group of the scenes using it (look)'
-    'override' = 'A theme colour or font set on one node; put it in the shared Theme, as a type variation if it differs, so every screen changes together (look)'
+    'override' = 'A theme colour, font or StyleBox set on one node; put it in the shared Theme, as a type variation if it differs, so every screen changes together (look)'
     'font'     = 'A font that is not in the Type table of docs/STYLE.md, or a font the table names that does not exist (typography)'
     'import'   = 'A texture imported against its class''s "import" rules in art.json (mipmaps, compress, detect3d, maxSize), or new imports defaulting against the pixel-art rules (asset-pipeline)'
     'filter'   = 'A node drawing a texture of a class with an "import" "filter" rule, with another texture filter (its own, a parent''s, or the project default) (asset-pipeline)'
@@ -30,6 +33,8 @@ $script:ArtRules = [ordered]@{
     'scale'    = 'A 3D scene or model of a class with "height" outside its range once scaled by the reference object, or a reference object whose measured height is not the one art.json gives (an import scale is off)'
     'material' = 'A StandardMaterial3D or ORMMaterial3D with a texture whose feature is off, a normal map imported or used as colour (or a colour image as a normal map), a texture sampled with mipmaps but imported without them, or a metallic value between metal and not (materials)'
     'albedo'   = 'A StandardMaterial3D or ORMMaterial3D whose albedo (colour, or texture times colour) is darker or brighter than any real opaque surface: under 30 or over 240 sRGB luminance for a non-metal, under 160 for a metal (materials)'
+    'shape'    = 'A StyleBox outside its row of the Shapes table in docs/STYLE.md: another kind of box, or a corner radius, border, shadow, anti-aliasing or texture the row does not allow, set in a file or left to Godot''s default theme (look)'
+    'icons'    = 'An icon (art.json classes with "icons": true) used in a scene, Theme or script but not in the Icons table of docs/STYLE.md, one icon listed under two meanings, one meaning in two rows, or a listed icon or region that does not exist (look)'
     'lineup'   = 'A character or prop scene (art.json classes with "lineup": true) not instanced in the lineup scene, so it was never judged beside the others (look)'
 }
 $script:ArtGradingSections = '^(Environment|CameraAttributes(Practical|Physical)?|ShaderMaterial|WorldEnvironment|Camera3D|CanvasModulate|(Directional|Omni|Spot|Area)Light3D|(Directional|Point)Light2D|LightmapGI|VoxelGI|ReflectionProbe|Sky|(Physical|Panorama|Procedural)SkyMaterial)$'
@@ -113,6 +118,7 @@ function Read-ArtConfig([string]$ProjectDir) {
             $unknown = @($class.Keys | Where-Object { $_ -cnotin $script:ArtClassRules })
             if ($unknown.Count) { $problems.Add("art.json: class '$name' has unknown rule(s) $($unknown -join ', ') (rules: $($script:ArtClassRules -join ', '))") }
             if ($class.Contains('lineup') -and $class['lineup'] -isnot [bool]) { $problems.Add("art.json: classes.$name.lineup is true or false") }
+            if ($class.Contains('icons') -and $class['icons'] -isnot [bool]) { $problems.Add("art.json: classes.$name.icons is true or false") }
             if ($class.Contains('import')) { foreach ($p in @(Test-ArtImportRules $name $class['import'])) { $problems.Add($p) } }
             if ($class.Contains('palette') -and -not ($class['palette'] -is [bool] -or ($class['palette'] -is [string] -and $class['palette']))) { $problems.Add("art.json: classes.$name.palette is true (the image's own group, by art.json ""groups"") or a palette group's name") }
             if ($class.Contains('grid') -and -not (($class['grid'] -is [int] -or $class['grid'] -is [long]) -and $class['grid'] -ge 1)) { $problems.Add("art.json: classes.$name.grid is a whole number of pixels") }
@@ -247,7 +253,9 @@ function Read-ArtResourceFile([string]$FullName, [string]$Path) {
         Fonts = [System.Collections.Generic.List[object]]::new(); Untyped = [System.Collections.Generic.List[object]]::new()
         NodeTypes = @{}; Instances = @{}; Base = $null; Filters = @{}; TopLevel = @{}; ViewportFilters = @{}; SubRefs = @{}
         Textures = [System.Collections.Generic.List[object]]::new(); Scales = [System.Collections.Generic.List[object]]::new()
-        Ids = @{}; Sections = [System.Collections.Generic.List[object]]::new(); Materials = [System.Collections.Generic.List[object]]::new() }
+        Ids = @{}; Sections = [System.Collections.Generic.List[object]]::new(); Materials = [System.Collections.Generic.List[object]]::new()
+        Boxes = [System.Collections.Generic.List[object]]::new(); StyleUses = [System.Collections.Generic.List[object]]::new(); BaseTypes = @{}
+        Atlases = @{}; IconUses = [System.Collections.Generic.List[object]]::new(); Type = '' }
     $ids = $entry.Ids
     $sectionType = ''; $resourceType = ''; $node = ''; $nodePath = $null; $number = 0; $subId = $null; $section = $null
     foreach ($line in [System.IO.File]::ReadLines($FullName)) {
@@ -258,6 +266,7 @@ function Read-ArtResourceFile([string]$FullName, [string]$Path) {
             $sectionType = if ($type.Success) { $type.Groups['t'].Value } else { '' }
             if ($line.StartsWith('[gd_resource') -or $line.StartsWith('[gd_scene')) {
                 $resourceType = $sectionType
+                $entry.Type = $sectionType
                 $uid = [regex]::Match($line, '\buid="(?<u>uid://[^"]+)"')
                 if ($uid.Success) { $entry.Uid = $uid.Groups['u'].Value }
             }
@@ -269,6 +278,9 @@ function Read-ArtResourceFile([string]$FullName, [string]$Path) {
                 } elseif ($sectionType -match '^(Standard|ORM)Material3D$') {
                     $section = [pscustomobject]@{ Type = $sectionType; Id = '.'; NodePath = $null; Node = ''; Line = $number; Props = [ordered]@{} }
                     $entry.Materials.Add($section)
+                } elseif ($sectionType -match '^StyleBox|^AtlasTexture$') {
+                    $section = [pscustomobject]@{ Type = $sectionType; Id = '.'; NodePath = $null; Node = ''; Line = $number; Props = [ordered]@{} }
+                    if ($sectionType -eq 'AtlasTexture') { $entry.Atlases['.'] = $section } else { $entry.Boxes.Add($section) }
                 }
             }
             elseif ($line.StartsWith('[sub_resource ')) {
@@ -280,6 +292,10 @@ function Read-ArtResourceFile([string]$FullName, [string]$Path) {
                 } elseif ($sectionType -match '^(Standard|ORM)Material3D$') {
                     $section = [pscustomobject]@{ Type = $sectionType; Id = $subId; NodePath = $null; Node = ''; Line = $number; Props = [ordered]@{} }
                     $entry.Materials.Add($section)
+                } elseif ($sectionType -match '^StyleBox|^AtlasTexture$') {
+                    # StyleBoxes for the shape check, AtlasTextures (an icon cut from a sheet) for the icon check.
+                    $section = [pscustomobject]@{ Type = $sectionType; Id = $subId; NodePath = $null; Node = ''; Line = $number; Props = [ordered]@{} }
+                    if ($sectionType -eq 'AtlasTexture') { $entry.Atlases[$subId] = $section } else { $entry.Boxes.Add($section) }
                 }
             }
             elseif ($line.StartsWith('[node ')) {
@@ -342,8 +358,26 @@ function Read-ArtResourceFile([string]$FullName, [string]$Path) {
                 if ($ref) { $entry.Textures.Add([pscustomobject]@{ Node = $node; NodePath = $nodePath; Ref = $ref; Property = $property; Line = $number }) }
             }
         }
-        if ($property -like 'theme_override_colors/*' -or $property -like 'theme_override_fonts/*') {
+        if ($property -like 'theme_override_colors/*' -or $property -like 'theme_override_fonts/*' -or $property -like 'theme_override_styles/*') {
             $entry.Overrides.Add([pscustomobject]@{ Node = $node; Property = $property; Line = $number })
+        }
+        # Where StyleBoxes and icons are used: a Theme's Type/styles/name and Type/icons/name (in a Theme file or one embedded
+        # in a scene), a type variation's base type, and on a node theme_override_styles/name, an icon or a texture.
+        $themed = [regex]::Match($property, '^(?<type>[A-Za-z_]\w*)/(?<kind>styles|icons|base_type)(/(?<name>\w+))?$')
+        $resRef = [regex]::Match($value, '^(?<kind>Ext|Sub)Resource\("(?<id>[^"]+)"\)$')
+        $refText = if (-not $resRef.Success) { $null } elseif ($resRef.Groups['kind'].Value -eq 'Sub') { "sub:$($resRef.Groups['id'].Value)" } elseif ($ids.ContainsKey($resRef.Groups['id'].Value)) { "ext:$($ids[$resRef.Groups['id'].Value])" } else { $null }
+        if ($null -eq $nodePath -and $themed.Success) {
+            switch ($themed.Groups['kind'].Value) {
+                'base_type' { if ($value -match '^&?"(?<b>\w+)"$') { $entry.BaseTypes[$themed.Groups['type'].Value] = $Matches.b } }
+                'styles' { if ($refText -and $themed.Groups['name'].Success) { $entry.StyleUses.Add([pscustomobject]@{ Type = $themed.Groups['type'].Value; Name = $themed.Groups['name'].Value; NodePath = $null; Ref = $refText; Line = $number }) } }
+                'icons' { if ($refText) { $entry.IconUses.Add([pscustomobject]@{ Node = ''; Property = $property; Ref = $refText; Line = $number }) } }
+            }
+        } elseif ($null -ne $nodePath -and $refText) {
+            if ($property -match '^theme_override_styles/(?<name>\w+)$') {
+                $entry.StyleUses.Add([pscustomobject]@{ Type = $sectionType; Name = $Matches.name; NodePath = $nodePath; Ref = $refText; Line = $number })
+            } elseif ($property -match '^(texture|icon|texture_\w+|theme_override_icons/\w+)$') {
+                $entry.IconUses.Add([pscustomobject]@{ Node = $node; Property = $property; Ref = $refText; Line = $number })
+            }
         }
         if (-not $value.StartsWith('Color(')) { continue }
         $rgb = ConvertFrom-GodotColor $value
@@ -514,10 +548,10 @@ function Get-ArtFindings($Info, $Config, [string]$ResultsDir = '') {
             }
         }
     }
-    # Theme colours set on a node go with the colour checks, theme fonts set on a node with the font checks.
+    # Theme colours set on a node go with the colour checks, theme fonts with the font checks, StyleBoxes with the shapes.
     foreach ($file in $files) {
         foreach ($o in $file.Overrides) {
-            $kind = if ($o.Property -like 'theme_override_colors/*') { 'colours' } else { 'fonts' }
+            $kind = if ($o.Property -like 'theme_override_colors/*') { 'colours' } elseif ($o.Property -like 'theme_override_styles/*') { 'shapes' } else { 'fonts' }
             if (& $checkOn $kind) { & $add 'override' $file.Path $o.Line "$($o.Node) sets $($o.Property) on the node" }
         }
     }
@@ -553,6 +587,10 @@ function Get-ArtFindings($Info, $Config, [string]$ResultsDir = '') {
         }
     }
 
+    # Findings about a STYLE.md row point at the style guide as it is named, not as res://.
+    $report = { param($f) if ($f.File -eq $styleName) { $findings.Add($f) } else { & $add $f.Rule $f.File $f.Line $f.Message } }
+    if (& $checkOn 'shapes') { foreach ($f in @(Get-ArtShapeFindings $projectDir $files $styleGuide $styleName $ResultsDir $notes)) { & $report $f } }
+    if (& $checkOn 'icons') { foreach ($f in @(Get-ArtIconFindings $projectDir $Config $files $styleGuide $styleName $notes)) { & $report $f } }
     if (& $checkOn 'imports') { foreach ($f in @(Get-ArtImportFindings $projectDir $Config $files $projectGodot)) { & $add $f.Rule $f.File $f.Line $f.Message } }
     if (& $checkOn 'environment') { foreach ($f in @(Get-ArtGradingFindings $projectDir $Config $files $styleGuide $groupOf $notes)) { & $add $f.Rule $f.File $f.Line $f.Message } }
     if (& $checkOn 'budgets') { foreach ($f in @(Get-ArtMeshFindings $projectDir $Config $ResultsDir $notes)) { & $add $f.Rule $f.File $f.Line $f.Message } }
@@ -1521,6 +1559,438 @@ function Get-ArtMeshFindings([string]$ProjectDir, $Config, [string]$ResultsDir, 
         }
     }
     if ($ResultsDir) { ConvertTo-Json -InputObject $measured -Depth 4 | Set-Content -LiteralPath (Join-Path $ResultsDir 'art-meshes.json') -Encoding utf8 }
+    return @($found)
+}
+
+# --- Shapes and icons (#423) ------------------------------------------------------------------------------------------
+
+# A Shapes cell as [low, high] in pixels: "2", "2 px" or "0 to 4"; $null when empty, a message when it cannot be read.
+function ConvertFrom-ArtShapeRange([string]$Cell) {
+    $text = ($Cell -replace '`', '').Trim()
+    if (-not $text) { return $null }
+    $inv = [cultureinfo]::InvariantCulture
+    if ($text -match '^(?<a>\d+(\.\d+)?)\s*(px)?$') { $a = [double]::Parse($Matches.a, $inv); return , @($a, $a) }
+    if ($text -match '^(?<a>\d+(\.\d+)?)\s*(px)?\s+to\s+(?<b>\d+(\.\d+)?)\s*(px)?$') {
+        $a = [double]::Parse($Matches.a, $inv); $b = [double]::Parse($Matches.b, $inv)
+        if ($a -le $b) { return , @($a, $b) }
+    }
+    return "'$Cell' is a number of pixels or 'a to b'"
+}
+
+function Format-ArtNumber([double]$Value) { return ([math]::Round($Value, 2)).ToString([cultureinfo]::InvariantCulture) }
+
+# The Shapes table (docs/art-checks.md section 2): one row per Style (Control class and style name as the theme names them:
+# Button/normal, Button for all of a class's styles, */panel, or *), with the allowed Box kinds, Corner radius, Border and
+# Shadow in pixels, Anti-aliasing and, for StyleBoxTexture, Textures. An empty cell is not judged. Returns Rows and
+# Problems (line, message).
+function Read-ArtShapeRows([string]$StyleGuide) {
+    $rows = [System.Collections.Generic.List[object]]::new()
+    $problems = [System.Collections.Generic.List[object]]::new()
+    foreach ($row in (Read-StyleTable $StyleGuide 'Shapes')) {
+        $cell = { param([string[]]$Names) foreach ($n in $Names) { if ($row.Contains($n)) { return "$($row[$n])".Trim() } }; return '' }
+        $target = (& $cell 'Style', 'Styles', 'Control') -replace '`', ''
+        if (-not $target) { continue }
+        $m = [regex]::Match($target, '^(?<c>\*|[A-Za-z_]\w*)(/(?<n>\*|\w+))?$')
+        if (-not $m.Success) { $problems.Add([pscustomobject]@{ Line = $row.line; Message = "the Shapes row '$target' names a style as Class/name (Button/normal), Class, */name or *" }); continue }
+        $class = $m.Groups['c'].Value
+        $style = if ($m.Groups['n'].Success) { $m.Groups['n'].Value } else { '*' }
+        $entry = [pscustomobject]@{ Target = $target; Class = $class; Style = $style; Rank = $(if ($class -ne '*') { 2 } else { 0 }) + $(if ($style -ne '*') { 1 } else { 0 })
+            Kinds = @(); Radius = $null; Border = $null; Shadow = $null; AA = $null; Textures = @(); Line = $row.line; Allows = '' }
+        $box = & $cell 'Box', 'Kind'
+        $entry.Kinds = @([regex]::Matches($box, 'StyleBox\w*') | ForEach-Object Value)
+        if ($box -and $entry.Kinds.Count -eq 0) { $problems.Add([pscustomobject]@{ Line = $row.line; Message = "the Shapes row $target`: Box is StyleBoxFlat, StyleBoxTexture or StyleBoxEmpty, not '$box'" }) }
+        $bad = $false
+        foreach ($pair in @(@('Radius', 'Corner radius'), @('Border', 'Border'), @('Shadow', 'Shadow'))) {
+            $range = ConvertFrom-ArtShapeRange (& $cell $pair[1])
+            if ($range -is [string]) { $problems.Add([pscustomobject]@{ Line = $row.line; Message = "the Shapes row $target`: $($pair[1]) $range" }); $bad = $true }
+            else { $entry.($pair[0]) = $range }
+        }
+        $aa = & $cell 'Anti-aliasing', 'Antialiasing', 'AA'
+        if ($aa -match '^(on|yes|true)$') { $entry.AA = $true }
+        elseif ($aa -match '^(off|no|false)$') { $entry.AA = $false }
+        elseif ($aa) { $problems.Add([pscustomobject]@{ Line = $row.line; Message = "the Shapes row $target`: Anti-aliasing is on or off, not '$aa'" }); $bad = $true }
+        $entry.Textures = @([regex]::Matches((& $cell 'Textures', 'Texture'), 'res://[^\s,`|]+') | ForEach-Object { ConvertTo-ArtPath $_.Value })
+        if ($bad) { continue }
+        $range = { param($r) if ($r[0] -eq $r[1]) { Format-ArtNumber $r[0] } else { "$(Format-ArtNumber $r[0]) to $(Format-ArtNumber $r[1])" } }
+        $entry.Allows = @(
+            if ($entry.Kinds.Count) { $entry.Kinds -join ' or ' }
+            if ($entry.Radius) { "corner radius $(& $range $entry.Radius)" }
+            if ($entry.Border) { "border $(& $range $entry.Border)" }
+            if ($entry.Shadow) { "shadow $(& $range $entry.Shadow)" }
+            if ($null -ne $entry.AA) { "anti-aliasing $(if ($entry.AA) { 'on' } else { 'off' })" }
+            if ($entry.Textures.Count) { "textures $(@($entry.Textures | ForEach-Object { "res://$_" }) -join ', ')" }
+        ) -join ', '
+        $rows.Add($entry)
+    }
+    return [pscustomobject]@{ Rows = @($rows); Problems = @($problems) }
+}
+
+# A StyleBox section's values as Godot draws them, with Godot's defaults where unwritten: corners and borders (4 each, in
+# pixels), the shadow (0 when its colour is transparent), anti-aliasing, skew, and a StyleBoxTexture's texture (an
+# AtlasTexture as its sheet).
+function Get-ArtBoxValues($File, $Box) {
+    $inv = [cultureinfo]::InvariantCulture
+    $num = {
+        param([string]$Key)
+        $v = 0.0
+        if ($Box.Props.Contains($Key) -and [double]::TryParse($Box.Props[$Key].Value, [System.Globalization.NumberStyles]::Float, $inv, [ref]$v)) { return $v }
+        return 0.0
+    }
+    $shadow = & $num 'shadow_size'
+    if ($Box.Props.Contains('shadow_color') -and $null -eq (ConvertFrom-GodotColor $Box.Props['shadow_color'].Value)) { $shadow = 0.0 }
+    $skewed = $Box.Props.Contains('skew') -and $Box.Props['skew'].Value -match '^Vector2\((?<x>[-\d.eE+]+), (?<y>[-\d.eE+]+)\)$' -and
+        ([math]::Abs([double]::Parse($Matches.x, $inv)) -gt 1e-5 -or [math]::Abs([double]::Parse($Matches.y, $inv)) -gt 1e-5)
+    $texture = ''
+    if ($Box.Props.Contains('texture') -and $Box.Props['texture'].Value -match '^(?<kind>Ext|Sub)Resource\("(?<id>[^"]+)"\)$') {
+        if ($Matches.kind -eq 'Ext' -and $File.Ids.ContainsKey($Matches.id)) { $texture = $File.Ids[$Matches.id] }
+        elseif ($Matches.kind -eq 'Sub' -and $File.Atlases.ContainsKey($Matches.id)) {
+            $atlas = Get-ArtAtlasKey $File $File.Atlases[$Matches.id]
+            if ($atlas) { $texture = $atlas.Image }
+        }
+    }
+    return [pscustomobject]@{ Kind = $Box.Type
+        Radius = @(foreach ($c in 'top_left', 'top_right', 'bottom_right', 'bottom_left') { & $num "corner_radius_$c" })
+        Border = @(foreach ($s in 'left', 'top', 'right', 'bottom') { & $num "border_width_$s" })
+        Shadow = $shadow; AA = -not ($Box.Props.Contains('anti_aliasing') -and $Box.Props['anti_aliasing'].Value -eq 'false'); Skewed = $skewed; Texture = $texture }
+}
+
+# The most specific Shapes row for one use of a box (Types: its theme type variation, then its class and parent classes,
+# as Godot looks a style up; Name: the style), or $null. A row naming an earlier type beats one naming a later one (a
+# variation over its base, Button over BaseButton), as the earlier type's entries win in a Theme; then a row with the style
+# name beats one without.
+function Select-ArtShapeRow($Rows, $Use) {
+    $best = $null; $bestScore = -1
+    $types = @($Use.Types)
+    foreach ($row in $Rows) {
+        if (-not ($row.Style -eq '*' -or $row.Style -ceq $Use.Name)) { continue }
+        $classScore = 0
+        if ($row.Class -ne '*') {
+            $index = [array]::IndexOf([string[]]$types, $row.Class)
+            if ($index -lt 0) { continue }
+            $classScore = $types.Count - $index
+        }
+        $score = 2 * $classScore + $(if ($row.Style -ne '*') { 1 } else { 0 })
+        if ($score -gt $bestScore) { $best = $row; $bestScore = $score }
+    }
+    return $best
+}
+
+# What a box does that its row does not allow, as phrases ("corner radius 3", "anti-aliasing on"). StyleBoxEmpty draws
+# nothing and StyleBoxLine is a separator's line, so neither is judged. Anti-aliasing counts only where Godot applies it,
+# on a box with a rounded corner or a skew.
+function Get-ArtShapeViolations($Values, $Row) {
+    if ($Values.Kind -in 'StyleBoxEmpty', 'StyleBoxLine') { return @() }
+    $out = [System.Collections.Generic.List[string]]::new()
+    if ($Row.Kinds.Count -and $Values.Kind -cnotin $Row.Kinds) { $out.Add("a $($Values.Kind)") }
+    $outside = { param($Range, [double[]]$Values) $Range -and @($Values | Where-Object { $_ -lt $Range[0] -or $_ -gt $Range[1] }).Count -gt 0 }
+    $list = { param([double[]]$Values) @($Values | Sort-Object -Unique | ForEach-Object { Format-ArtNumber $_ }) -join '/' }
+    if ($Values.Kind -eq 'StyleBoxFlat') {
+        if (& $outside $Row.Radius $Values.Radius) { $out.Add("corner radius $(& $list $Values.Radius)") }
+        if (& $outside $Row.Border $Values.Border) { $out.Add("border $(& $list $Values.Border)") }
+        if (& $outside $Row.Shadow @($Values.Shadow)) { $out.Add("shadow $(Format-ArtNumber $Values.Shadow)") }
+        $drawn = @($Values.Radius | Where-Object { $_ -gt 0 }).Count -gt 0 -or $Values.Skewed
+        if ($null -ne $Row.AA -and $drawn -and $Values.AA -ne $Row.AA) { $out.Add("anti-aliasing $(if ($Values.AA) { 'on' } else { 'off' })") }
+    }
+    if ($Values.Kind -eq 'StyleBoxTexture' -and $Row.Textures.Count -and -not ($Values.Texture -and (Test-ArtPathMatch $Values.Texture $Row.Textures))) {
+        $out.Add($(if ($Values.Texture) { "the texture res://$($Values.Texture)" } else { 'no texture' }))
+    }
+    return @($out)
+}
+
+# The StyleBoxes each Control of the project's UI scenes draws with, resolved by Godot (tools/styles.gd): the node's
+# override, a parent's or the project Theme, or Godot's default theme. $null when Godot is not set up.
+function Invoke-ArtStyleTool([string]$ProjectDir, [string[]]$Scenes, [string]$ResultsDir, $Notes) {
+    if (-not $env:GODOT_BIN -or -not (Test-Path -LiteralPath $env:GODOT_BIN)) { return $null }
+    $dir = if ($ResultsDir) { $ResultsDir } else { [System.IO.Path]::GetTempPath() }
+    $list = Join-Path $dir 'art-styles.txt'
+    Set-Content -LiteralPath $list -Value @($Scenes | ForEach-Object { "res://$_" }) -Encoding utf8
+    $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/styles.gd')).Path -replace '\\', '/'
+    $log = Join-Path $dir 'art-styles.log'
+    $code = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $ProjectDir, '--quit-after', "$([math]::Max(600, $Scenes.Count * 30))", '-s', $tool, '--', "--art-list=$list") $log
+    $inv = [cultureinfo]::InvariantCulture
+    $records = [System.Collections.Generic.List[object]]::new()
+    $done = $false
+    foreach ($line in @(Get-Content -LiteralPath $log)) {
+        if ($line -match '^@@style error (?<p>res://[^|]+)\|(?<why>.+)$') { $Notes.Add("Shapes: $($Matches.p) was not measured: $($Matches.why)"); continue }
+        if ($line -eq '@@style done') { $done = $true; continue }
+        if (-not $line.StartsWith('@@style ')) { continue }
+        $f = $line.Substring(8).Split('|', 13)
+        if ($f.Count -lt 13) { continue }
+        $numbers = { param([string]$Text) @($Text.Split(',') | ForEach-Object { [double]::Parse($_, $inv) }) }
+        $records.Add([pscustomobject]@{ Scene = (ConvertTo-ArtPath $f[0]); Class = $f[1]; Types = @($f[2].Split(',', [System.StringSplitOptions]::RemoveEmptyEntries)); Name = $f[3]; Source = $f[5]; NodePath = $f[12]
+            Values = [pscustomobject]@{ Kind = $f[4]; Radius = (& $numbers $f[6]); Border = (& $numbers $f[7]); Shadow = [double]::Parse($f[8], $inv)
+                AA = $f[9] -eq '1'; Skewed = $f[10] -eq '1'; Texture = $(if ($f[11]) { ConvertTo-ArtPath $f[11] } else { '' }) } })
+    }
+    if (-not $done) { $Notes.Add("Shapes: Godot stopped before measuring every scene (exit $code; see $log)") }
+    return , $records
+}
+
+# The shape check: each StyleBox in a scene, a Theme or its own file, and each one Godot's default theme or code gives a
+# Control of a UI scene, against the most specific Shapes row for every way it is used.
+function Get-ArtShapeFindings([string]$ProjectDir, $Files, [string]$StyleGuide, [string]$StyleName, [string]$ResultsDir, $Notes) {
+    $found = [System.Collections.Generic.List[object]]::new()
+    if (-not $StyleGuide) { return @() }
+    $read = Read-ArtShapeRows $StyleGuide
+    foreach ($p in $read.Problems) { $found.Add([pscustomobject]@{ Rule = 'shape'; File = $StyleName; Line = $p.Line; Message = $p.Message }) }
+    if ($read.Rows.Count -eq 0) {
+        if ($read.Problems.Count -eq 0) { $Notes.Add('No shape check: docs/STYLE.md has no Shapes rows (Style | Box | Corner radius | Border | Shadow | Anti-aliasing | Textures | Why)') }
+        return @($found)
+    }
+    $byPath = @{}
+    foreach ($file in $Files) { $byPath[$file.Path] = $file }
+    $boxes = [ordered]@{}
+    $newBox = { param([string]$File, [int]$Line, $Values, [string]$Source) [pscustomobject]@{ File = $File; Line = $Line; Values = $Values; Source = $Source; Uses = [System.Collections.Generic.List[object]]::new(); Labels = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal); Scenes = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal) } }
+    $addUse = {
+        param($Box, [string[]]$Types, [string]$Name)
+        $types = @($Types | Where-Object { $_ } | Select-Object -Unique)
+        $label = "$(if ($types.Count) { $types[0] } else { '?' })/$Name"
+        if ($Box.Labels.Add($label)) { $Box.Uses.Add([pscustomobject]@{ Types = $types; Name = $Name; Label = $label }) }
+    }
+    foreach ($file in $Files) {
+        foreach ($box in $file.Boxes) {
+            $key = if ($box.Id -eq '.') { $file.Path } else { "$($file.Path)::$($box.Id)" }
+            $boxes[$key] = & $newBox $file.Path $box.Line (Get-ArtBoxValues $file $box) 'file'
+        }
+    }
+    foreach ($file in $Files) {
+        foreach ($use in $file.StyleUses) {
+            $key = if ($use.Ref.StartsWith('sub:')) { "$($file.Path)::$($use.Ref.Substring(4))" } else { $use.Ref.Substring(4) }
+            if (-not $boxes.Contains($key)) { continue }
+            if ($null -eq $use.NodePath) {
+                $base = if ($file.BaseTypes.ContainsKey($use.Type)) { $file.BaseTypes[$use.Type] } else { $null }
+                & $addUse $boxes[$key] @($use.Type, $base) $use.Name
+            } else {
+                $type = if ($use.Type) { $use.Type } else { Get-ArtNodeType $byPath $file $use.NodePath 0 }
+                & $addUse $boxes[$key] @($type) $use.Name
+            }
+        }
+    }
+    $scenes = @($Files | Where-Object Scene | ForEach-Object Path)
+    $records = if ($scenes.Count) { Invoke-ArtStyleTool $ProjectDir $scenes $ResultsDir $Notes } else { @() }
+    if ($null -eq $records) {
+        $Notes.Add('Shapes judged from the files only: Godot is not set up here, so the boxes Godot''s default theme draws were not judged (the test command sets it up)')
+        $records = @()
+    }
+    foreach ($r in $records) {
+        if ($r.Source.StartsWith('res://')) {
+            $key = ConvertTo-ArtPath $r.Source
+            # A box from an add-on's or a test's Theme is theirs, like the rest of the files the scans skip.
+            if ($key -match $script:ArtScanExclude) { continue }
+            if (-not $boxes.Contains($key)) { $boxes[$key] = & $newBox ($key -replace '::.*$', '') 0 $r.Values 'file' }
+        } else {
+            $v = $r.Values
+            $key = "$($r.Source)|$($r.Types -join ',')|$($v.Kind)|$($v.Radius -join ',')|$($v.Border -join ',')|$($v.Shadow)|$($v.AA)|$($v.Skewed)|$($v.Texture)"
+            if (-not $boxes.Contains($key)) {
+                $line = 0
+                if ($byPath.ContainsKey($r.Scene)) { foreach ($s in $byPath[$r.Scene].Sections) { if ($s.NodePath -eq $r.NodePath) { $line = $s.Line; break } } }
+                $boxes[$key] = & $newBox $r.Scene $line $v $r.Source
+            }
+            [void]$boxes[$key].Scenes.Add($r.Scene)
+        }
+        & $addUse $boxes[$key] $r.Types $r.Name
+    }
+    # Boxes of Godot's default theme or of code are reported once per scene, class, row and problem, whichever styles.
+    $merged = [ordered]@{}
+    foreach ($key in $boxes.Keys) {
+        $box = $boxes[$key]
+        $uses = if ($box.Uses.Count) { @($box.Uses) } else { @([pscustomobject]@{ Types = @(); Name = ''; Label = '' }) }
+        $byRow = [ordered]@{}
+        foreach ($use in $uses) {
+            $row = Select-ArtShapeRow $read.Rows $use
+            if ($null -eq $row) { continue }
+            if (-not $byRow.Contains("$($row.Line)")) { $byRow["$($row.Line)"] = [pscustomobject]@{ Row = $row; Labels = [System.Collections.Generic.List[string]]::new() } }
+            if ($use.Label) { $byRow["$($row.Line)"].Labels.Add($use.Label) }
+        }
+        foreach ($entry in $byRow.Values) {
+            $wrong = @(Get-ArtShapeViolations $box.Values $entry.Row)
+            if ($wrong.Count -eq 0) { continue }
+            $rule = "the Shapes row $($entry.Row.Target) allows $($entry.Row.Allows) ($StyleName line $($entry.Row.Line))"
+            if ($box.Source -eq 'file') {
+                $labels = @($entry.Labels) -join ', '
+                $found.Add([pscustomobject]@{ Rule = 'shape'; File = $box.File; Line = $box.Line; Message = "$($box.Values.Kind) $(if ($labels) { "used as $labels" } else { 'used by no scene or Theme found' }): $($wrong -join ', '); $rule" })
+                continue
+            }
+            $mergeKey = "$($box.Source)|$($box.File)|$($box.Line)|$(@($entry.Labels | ForEach-Object { $_ -replace '/.*$', '' } | Sort-Object -Unique) -join ',')|$($entry.Row.Line)|$($wrong -join ', ')"
+            if (-not $merged.Contains($mergeKey)) {
+                $merged[$mergeKey] = [pscustomobject]@{ Box = $box; Wrong = $wrong; Rule = $rule; Labels = [System.Collections.Generic.List[string]]::new()
+                    Scenes = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal) }
+            }
+            foreach ($l in $entry.Labels) { if (-not $merged[$mergeKey].Labels.Contains($l)) { $merged[$mergeKey].Labels.Add($l) } }
+            $merged[$mergeKey].Scenes.UnionWith($box.Scenes)
+        }
+    }
+    foreach ($m in $merged.Values) {
+        # Button/hover, pressed, disabled: the styles of one class after its name.
+        $parts = [ordered]@{}
+        foreach ($l in $m.Labels) {
+            $type = $l -replace '/.*$', ''
+            if (-not $parts.Contains($type)) { $parts[$type] = [System.Collections.Generic.List[string]]::new() }
+            $parts[$type].Add(($l -replace '^[^/]*/', ''))
+        }
+        $labels = @(foreach ($type in $parts.Keys) { "$type/$($parts[$type] -join ', ')" }) -join '; '
+        $one = $m.Labels.Count -eq 1
+        $message = if ($m.Box.Source -eq 'default') {
+            "$labels $(if ($one) { 'comes' } else { 'come' }) from Godot's default theme, as no Theme sets $(if ($one) { 'it' } else { 'them' }): $($m.Wrong -join ', '); $($m.Rule). Set $(if ($one) { 'it' } else { 'them' }) in the project Theme (gui/theme/custom)$(if ($m.Scenes.Count -gt 1) { "; also in $($m.Scenes.Count - 1) other scene(s)" })"
+        } else { "$labels $(if ($one) { 'is a StyleBox' } else { 'are StyleBoxes' }) made in code: $($m.Wrong -join ', '); $($m.Rule)" }
+        $found.Add([pscustomobject]@{ Rule = 'shape'; File = $m.Box.File; Line = $m.Box.Line; Message = $message })
+    }
+    return @($found)
+}
+
+# An AtlasTexture section as its sheet (Image), region (x,y,w,h in whole pixels, or '' for the whole sheet) and Key
+# ("path#x,y,w,h"); $null without an atlas from a file.
+function Get-ArtAtlasKey($File, $Section) {
+    if (-not $Section.Props.Contains('atlas') -or $Section.Props['atlas'].Value -notmatch '^ExtResource\("(?<id>[^"]+)"\)$' -or -not $File.Ids.ContainsKey($Matches.id)) { return $null }
+    $image = $File.Ids[$Matches.id]
+    $region = ''
+    if ($Section.Props.Contains('region') -and $Section.Props['region'].Value -match '^Rect2\((?<r>[^)]*)\)$') {
+        $parts = @($Matches.r.Split(',') | ForEach-Object { [int][math]::Round([double]::Parse($_.Trim(), [cultureinfo]::InvariantCulture)) })
+        if ($parts.Count -eq 4 -and ($parts[2] -gt 0 -or $parts[3] -gt 0)) { $region = $parts -join ',' }
+    }
+    return [pscustomobject]@{ Image = $image; Region = $region; Key = $(if ($region) { "$image#$region" } else { $image }) }
+}
+
+function Format-ArtIconKey([string]$Key) {
+    $at = $Key.IndexOf('#')
+    if ($at -lt 0) { return "res://$Key" }
+    return "res://$($Key.Substring(0, $at)) [$($Key.Substring($at + 1) -replace ',', ', ')]"
+}
+
+# The icon check: the Icons table (Meaning | Icon | Use) gives each meaning its icons (files, AtlasTexture .tres files, or a
+# sheet with a region: res://ui/icons.png [16, 0, 16, 16]); every icon of a class with "icons": true that a scene, Theme or
+# script uses must be in it, once.
+function Get-ArtIconFindings([string]$ProjectDir, $Config, $Files, [string]$StyleGuide, [string]$StyleName, $Notes) {
+    $found = [System.Collections.Generic.List[object]]::new()
+    if (-not $StyleGuide) { return @() }
+    $rows = Read-StyleTable $StyleGuide 'Icons'
+    $iconColumn = if ($rows.Count) { foreach ($n in 'Icon', 'Icons', 'File', 'Files') { if ($rows[0].Contains($n)) { $n; break } } } else { $null }
+    if ($rows.Count -eq 0 -or -not $rows[0].Contains('Meaning') -or -not $iconColumn) {
+        $Notes.Add('No icon check: docs/STYLE.md has no Icons rows (Meaning | Icon | Use)')
+        return @()
+    }
+    $byPath = @{}
+    foreach ($file in $Files) { $byPath[$file.Path] = $file }
+    # A path's keys: itself and, for an AtlasTexture .tres, its sheet and region.
+    $keysOf = {
+        param([string]$Path)
+        $keys = @($Path)
+        if ($byPath.ContainsKey($Path) -and $byPath[$Path].Atlases.ContainsKey('.')) {
+            $atlas = Get-ArtAtlasKey $byPath[$Path] $byPath[$Path].Atlases['.']
+            if ($atlas) { $keys += $atlas.Key }
+        }
+        , $keys
+    }
+    $checkRegion = {
+        param([string]$Image, [string]$Region, [int]$Line, [string]$What)
+        $full = Join-Path $ProjectDir $Image
+        if (-not $Region -or -not (Test-Path -LiteralPath $full)) { return }
+        $size = Get-PngSize $full
+        if ($null -eq $size) { return }
+        $r = @($Region.Split(',') | ForEach-Object { [int]$_ })
+        if ($r[0] -lt 0 -or $r[1] -lt 0 -or $r[0] + $r[2] -gt $size.Width -or $r[1] + $r[3] -gt $size.Height) {
+            $found.Add([pscustomobject]@{ Rule = 'icons'; File = $StyleName; Line = $Line; Message = "$What [$($Region -replace ',', ', ')] lies outside res://$Image ($($size.Width)x$($size.Height))" })
+        }
+    }
+    $listed = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $keyRows = @{}
+    $meaningRows = [ordered]@{}
+    foreach ($row in $rows) {
+        $meaning = ("$($row['Meaning'])" -replace '`', '').Trim()
+        $entries = @([regex]::Matches("$($row[$iconColumn])", 'res://[^\s,|`\[\]]+(\s*\[\s*(?<x>\d+)\s*,\s*(?<y>\d+)\s*,\s*(?<w>\d+)\s*,\s*(?<h>\d+)\s*\])?'))
+        if (-not $meaning -or $entries.Count -eq 0) { continue }
+        $low = $meaning.ToLowerInvariant()
+        if (-not $meaningRows.Contains($low)) { $meaningRows[$low] = [System.Collections.Generic.List[object]]::new() }
+        $meaningRows[$low].Add($row)
+        $rowKeys = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach ($e in $entries) {
+            $path = ConvertTo-ArtPath ($e.Value -replace '\s*\[.*$', '')
+            if (-not (Test-Path -LiteralPath (Join-Path $ProjectDir $path))) {
+                $found.Add([pscustomobject]@{ Rule = 'icons'; File = $StyleName; Line = $row.line; Message = "the Icons table names res://$path for '$meaning', which does not exist" })
+            }
+            if ($e.Groups['x'].Success) {
+                $region = "$($e.Groups['x'].Value),$($e.Groups['y'].Value),$($e.Groups['w'].Value),$($e.Groups['h'].Value)"
+                [void]$rowKeys.Add("$path#$region")
+                & $checkRegion $path $region $row.line "the region of '$meaning'"
+            } else {
+                foreach ($k in (& $keysOf $path)) { [void]$rowKeys.Add($k) }
+                if ($byPath.ContainsKey($path) -and $byPath[$path].Atlases.ContainsKey('.')) {
+                    $atlas = Get-ArtAtlasKey $byPath[$path] $byPath[$path].Atlases['.']
+                    if ($atlas) { & $checkRegion $atlas.Image $atlas.Region $row.line "the region of res://$path ('$meaning')" }
+                }
+            }
+        }
+        foreach ($k in $rowKeys) {
+            [void]$listed.Add($k)
+            if (-not $keyRows.ContainsKey($k)) { $keyRows[$k] = [System.Collections.Generic.List[object]]::new() }
+            $keyRows[$k].Add([pscustomobject]@{ Meaning = $meaning; Line = $row.line })
+        }
+    }
+    $pairs = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($k in @($keyRows.Keys | Sort-Object)) {
+        $seen = @($keyRows[$k])
+        for ($i = 1; $i -lt $seen.Count; $i++) {
+            $first = $seen[0]
+            if ($seen[$i].Meaning -eq $first.Meaning -or -not $pairs.Add("$($first.Line)-$($seen[$i].Line)")) { continue }
+            $found.Add([pscustomobject]@{ Rule = 'icons'; File = $StyleName; Line = $seen[$i].Line; Message = "$(Format-ArtIconKey $k) is the icon of both '$($first.Meaning)' (line $($first.Line)) and '$($seen[$i].Meaning)': one icon, one meaning" })
+        }
+    }
+    foreach ($low in $meaningRows.Keys) {
+        $same = @($meaningRows[$low])
+        for ($i = 1; $i -lt $same.Count; $i++) {
+            $found.Add([pscustomobject]@{ Rule = 'icons'; File = $StyleName; Line = $same[$i].line; Message = "'$("$($same[$i]['Meaning'])".Trim())' already has a row (line $($same[0].line)): put one meaning's icons (sizes, states) in one row, so it is one meaning with variants" })
+        }
+    }
+    $classes = @($Config.classes.Keys | Where-Object { $Config.classes[$_].Contains('icons') -and $Config.classes[$_]['icons'] -eq $true })
+    if ($classes.Count -eq 0) {
+        $Notes.Add('No unlisted-icon check: no art.json class has "icons": true, so the check does not know which images are icons')
+        return @($found)
+    }
+    $classOf = {
+        param([string]$Path)
+        foreach ($c in $classes) { if (Test-ArtPathMatch $Path @($Config.classes[$c].glob)) { return $c } }
+        return $null
+    }
+    foreach ($file in $Files) {
+        foreach ($use in $file.IconUses) {
+            $keys = @(); $image = $null
+            if ($use.Ref.StartsWith('ext:')) {
+                $path = $use.Ref.Substring(4)
+                $keys = & $keysOf $path
+                $image = $path
+                if ($keys.Count -gt 1) { $image = ($keys[1] -replace '#.*$', '') }
+                $class = (& $classOf $path) ?? (& $classOf $image)
+            } elseif ($file.Atlases.ContainsKey($use.Ref.Substring(4))) {
+                $atlas = Get-ArtAtlasKey $file $file.Atlases[$use.Ref.Substring(4)]
+                if (-not $atlas) { continue }
+                $keys = @($atlas.Key)
+                $class = & $classOf $atlas.Image
+            } else { continue }
+            if (-not $class -or @($keys | Where-Object { $listed.Contains($_) }).Count) { continue }
+            $who = if ($use.Node) { "$($use.Node) $($use.Property)" } else { "the Theme's $($use.Property)" }
+            $found.Add([pscustomobject]@{ Rule = 'icons'; File = $file.Path; Line = $use.Line; Message = "$who draws $(Format-ArtIconKey $keys[-1]), an icon (class $class) the Icons table does not list" })
+        }
+    }
+    # Icons set from code are found by their path literals, as the colour check finds Color(...).
+    foreach ($filter in '*.gd', '*.cs') {
+        foreach ($source in @(Find-ProjectFiles -Root $ProjectDir -Filter $filter)) {
+            $path = [System.IO.Path]::GetRelativePath($ProjectDir, $source.FullName) -replace '\\', '/'
+            if ($path -match $script:ArtScanExclude) { continue }
+            $number = 0
+            foreach ($line in [System.IO.File]::ReadLines($source.FullName)) {
+                $number++
+                # A file's path, in double or single quotes; a folder ("res://ui/icons/", joined to a name later) or a
+                # format string ("res://ui/icons/%s.png", $"res://ui/icons/{name}.png") is not one.
+                foreach ($m in [regex]::Matches($line, '(?<q>["''])res://(?<p>[^"''%{}$]+\.\w+)\k<q>')) {
+                    $target = ConvertTo-ArtPath $m.Groups['p'].Value
+                    $class = & $classOf $target
+                    if (-not $class) { continue }
+                    $keys = & $keysOf $target
+                    if (@($keys | Where-Object { $listed.Contains($_) }).Count) { continue }
+                    $found.Add([pscustomobject]@{ Rule = 'icons'; File = $path; Line = $number; Message = "loads res://$target, an icon (class $class) the Icons table does not list" })
+                }
+            }
+        }
+    }
     return @($found)
 }
 

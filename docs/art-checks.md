@@ -22,6 +22,8 @@ are, where they live and when they bite.
 | Grading: allowed values of the look's settings (section 2) | The palette tolerance |
 | Value, saturation and light rules, in prose | Exceptions, and checks turned off |
 | Choices: every decision, dated (#328) | The lineup scene and the reference object |
+| Shapes: the boxes the UI may draw (#423) | Which folder holds icons (`"icons": true`) |
+| Icons: one meaning per icon (#423) | |
 
 `architecture.json` already carries lists as well as rule severities (`maxAutoloads`, the `simulation` folders), so the
 files allowed to hold colour literals go there, beside `simulation`: `"colourOwner": ["style/colours.gd"]` (section 5).
@@ -31,7 +33,7 @@ scope, if it needs one, into `art.json`. The user reviews one document; tools re
 
 ## 2. The STYLE.md tables
 
-All three tables keep working without the new columns: a table without a Group column is one group, `default`.
+The Palette, Grading and Type tables keep working without the new columns: a table without a Group column is one group, `default`.
 
 **Palette** (#343). A Group column, and ramps as rows whose Role is `ramp`, with each shade named in its cell:
 
@@ -81,6 +83,66 @@ All three tables keep working without the new columns: a table without a Group c
 - #330 checks the values written in scenes and `.tres` files against this table; #342 checks the values in effect when
   `shot` takes a picture. Both read the same rows.
 
+**Shapes** (#423). One shape language for the UI's boxes, because the largest source of mixed shapes is a box nobody wrote:
+Godot 4.8's default theme rounds most of its boxes, with anti-aliasing on (measured with `ThemeDB.get_default_theme()`):
+radius 3 for Button, Panel, PanelContainer, LineEdit, TextEdit, ItemList, Tree, TabContainer, PopupMenu, PopupPanel and
+TooltipPanel and their focus boxes, 4 for the sliders, 6 for ProgressBar and 10 for the scroll bars. So a game without a
+project Theme rounds every one of those it did not style.
+
+| Style | Box | Corner radius | Border | Shadow | Anti-aliasing | Textures | Why |
+|---|---|---|---|---|---|---|---|
+| * | StyleBoxFlat | 0 | 0 to 2 | 0 | off | | pixel-ruled boxes |
+| PanelContainer/panel | StyleBoxTexture | | | | | res://ui/frames/*.png | nine-patch frames |
+
+- Style: the Control class and style name as the theme names them (`Button/normal`, `TabContainer/tab_selected`), a class
+  for all its styles (`Button`), `*/<name>`, or `*`. A row naming a class also covers its subclasses (a `Button` row holds
+  OptionButton and CheckBox where no row names them), as a Theme's entries do; a theme type variation counts as its own
+  name and as its base type.
+  The most specific row applies to each use of a box: the row naming the type Godot looks at first (the variation, then
+  the class, then its parent classes), and between two rows for one type the one with the style name; then `*`.
+- Box: the kinds allowed (`StyleBoxFlat`, `StyleBoxTexture`). `StyleBoxEmpty` draws nothing and `StyleBoxLine` is a
+  separator's line, so neither is judged.
+- Corner radius, Border (each corner and side) and Shadow (`shadow_size`, 0 when its colour is transparent): pixels, `2`
+  or `0 to 4`. Anti-aliasing: `on` or `off`, judged only on a box with a rounded corner or a skew, the only boxes Godot
+  draws it on (`style_box_flat.cpp`: `aa_on = (rounded_corners || !skew.is_zero_approx()) && anti_aliased`). Textures:
+  globs a `StyleBoxTexture`'s texture must match (an embedded `AtlasTexture` as its sheet). An empty cell is not judged.
+- The art runner reads every `StyleBoxFlat`, `StyleBoxTexture` and other StyleBox in the scenes and resources, with the
+  ways the files use it (a Theme's `Button/styles/normal`, a node's `theme_override_styles/normal`), and judges it with
+  Godot's defaults where a value is unwritten. With Godot, `tools/styles.gd` also loads each scene that has a Control (read
+  from its SceneState, without instantiating the others), adds it to the tree so themes propagate, and records the box each
+  Control and Window the scene owns draws for each style name of its class, parent classes and type variation, with where
+  it came from: a file (its resource path, `res://ui/theme.tres::StyleBoxFlat_x` for an embedded one), Godot's default
+  theme, or code. A PopupPanel or dialog is judged by its own class (`PopupPanel/panel`), not by the internal Panel it
+  makes; a Control with a tooltip adds the panel of a PopupPanel of variation `TooltipPanel` put under it, as Godot does
+  when the tooltip shows, so its parents' Themes count. Styles a node never draws are left out: a focus box on a Control
+  that cannot take focus (every Label, by default), a ScrollContainer's focus without `draw_focus_border`, and the window
+  border of a borderless Window (every popup). A box from a Theme under `addons/` or `tests/` is skipped. A box local
+  to the scene (`resource_local_to_scene`) is a copy without a path, so only its section is judged. A box from a file is
+  reported at its section; one from the default theme at the first node that draws it (scenes in path order), once per
+  class, row and problem (`Button/hover, pressed, disabled, focus come from Godot's default theme…; also in 3 other
+  scene(s)`). Without Godot a note says the default theme was not judged. A box that code puts on a node made in code is
+  not seen.
+- `override` covers `theme_override_styles/*` too: a box set on one node is the same drift as a local colour or font.
+
+**Icons** (#423). One meaning per icon and one icon per meaning:
+
+| Meaning | Icon | Use |
+|---|---|---|
+| Health | res://ui/icons/heart.png, res://ui/icons/heart_empty.png | full and empty |
+| Armour | res://ui/icons/sheet.png [0, 0, 16, 16] | |
+
+- Icon: the meaning's files, each an image, an `AtlasTexture` `.tres` (the same as its sheet and region), or a sheet and its
+  region in pixels `[x, y, width, height]`. Variants of one meaning go in its one row and are not two icons.
+- Icons are the files of a class with `"icons": true` in `art.json`; portraits and backgrounds in a TextureRect are other
+  classes and are not judged. Without such a class only the table itself is checked.
+- The `icons` rule reports an icon under two meanings, a meaning in two rows, a listed file that does not exist or a region
+  outside its PNG; and an icon of the class used but not listed: `texture` and `icon` on a node (TextureRect, Sprite2D,
+  Button), `texture_*` (TextureButton), `theme_override_icons/*`, a Theme's `Type/icons/name`, and `res://` path literals in
+  `.gd` and `.cs` files (a file's path in double or single quotes; a folder path joined to a name later and a format string such as
+  `"res://ui/icons/%s.png"` or `$"res://ui/icons/{name}.png"` are not seen), as
+  the colour check finds `Color(…)`. Whether each use carries the right meaning still needs a
+  person; the table makes the meaning written down so a review can compare against it.
+
 **Choices** (#328, #336). Dated lines, newest first. The style pick is written as
 
     - 2026-12-01, style target: direction B (warm rim light, flat shading); A was too busy at 1280x800.
@@ -118,14 +180,16 @@ in `architecture.json`.
 - **`classes`**: a glob and the rules for its files. Each rule applies to the files it can judge, so one class can hold
   sprites and scenes: `grid`, `palette` and `import` judge images (`palette` and `grid` PNGs only); `lineup`,
   `texelDensity`, `maxTriangles` and `height` judge scenes and models (`.tscn`, `.scn`, `.glb`, `.gltf`, `.blend`, `.fbx`,
-  and `.obj`, which Godot imports as a mesh). A rule a class does not name is off for it.
+  and `.obj`, which Godot imports as a mesh); `icons` marks the class whose files are icons (section 2). A rule a class
+  does not name is off for it.
 - **`lineup`**: the game's own lineup scene (#337). Every scene or model of a `"lineup": true` class must be instanced in it.
 - **`reference`**: the object other 3D scales are compared with (#339).
-- **`checks`**: a check runs when what it needs exists (a Palette table for colours, a Type table for fonts, a `lineup`
-  key for the lineup, classes with the rule for the rest). `checks` only turns one off: `colours`, `fonts`, `lineup`,
-  `imports`, `sources`, `environment`, `budgets`, `materials`, `albedo`.
+- **`checks`**: a check runs when what it needs exists (a Palette table for colours, a Type table for fonts, a Shapes
+  table for shapes, an Icons table for icons, a `lineup` key for the lineup, classes with the rule for the rest). `checks`
+  only turns one off: `colours`, `fonts`, `lineup`, `imports`, `sources`, `environment`, `budgets`, `materials`, `albedo`,
+  `shapes`, `icons`. A node's theme override goes with its kind: colours, fonts or shapes.
 - **`exceptions`**: globs a rule skips, by rule name (`palette` for colours in scenes and resources, `source` for source
-  images, `wholeScale`, `import`, `filter`, `font`, `override`, `environment`, `budget`, `density`, `scale`, `material`, `albedo`, `lineup`).
+  images, `wholeScale`, `import`, `filter`, `font`, `override`, `shape`, `icons`, `environment`, `budget`, `density`, `scale`, `material`, `albedo`, `lineup`).
 - **`strict`**: only for a game without `plan.json` (section 5).
 - **`foreground`**: the node group `shot` measures against its surround (#333; default `hyperdot_foreground`).
 
@@ -307,7 +371,9 @@ key; nodes carry `texture_filter`, the project `default_texture_filter`; #331); 
 property, recorded from the camera or the world by `shot` (#342) and read from scenes by the art runner (#330); the
 Environment, light and enum names and defaults the checks use (from Godot's own property lists, by `tools/shot.gd`);
 the generated `palette.gd` loads and `Palette.cs` compiles (#332); and texel density and heights measured from meshes of
-known size (#339). Not checked here: how colour correction, glow and tonemapping differ between Forward+, Mobile and
+known size (#339). In Godot 4.8 (#423): the default theme's Button boxes (radius 3, anti-aliasing on; focus with a 2 px
+border), an embedded box's resource path (`res://<file>::<id>`), and the anti-aliasing condition in the 4.8 source. Not
+checked here: how colour correction, glow and tonemapping differ between Forward+, Mobile and
 Compatibility (section 6; the checks warn when pictures come from the fallback), and that Aseprite opens `.hex` palettes
 (#332; `.gpl` is the safe format).
 
