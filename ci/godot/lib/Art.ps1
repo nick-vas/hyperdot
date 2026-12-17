@@ -1654,9 +1654,10 @@ function Get-ArtBoxValues($File, $Box) {
         Shadow = $shadow; AA = -not ($Box.Props.Contains('anti_aliasing') -and $Box.Props['anti_aliasing'].Value -eq 'false'); Skewed = $skewed; Texture = $texture }
 }
 
-# The most specific Shapes row for one use of a box (Types: its theme type variation, then its class; Name: the style), or
-# $null. A row naming the variation beats one naming the base class, as the variation's own entries do in a Theme; then a
-# row with the style name beats one without.
+# The most specific Shapes row for one use of a box (Types: its theme type variation, then its class and parent classes,
+# as Godot looks a style up; Name: the style), or $null. A row naming an earlier type beats one naming a later one (a
+# variation over its base, Button over BaseButton), as the earlier type's entries win in a Theme; then a row with the style
+# name beats one without.
 function Select-ArtShapeRow($Rows, $Use) {
     $best = $null; $bestScore = -1
     $types = @($Use.Types)
@@ -1716,7 +1717,7 @@ function Invoke-ArtStyleTool([string]$ProjectDir, [string[]]$Scenes, [string]$Re
         $f = $line.Substring(8).Split('|', 13)
         if ($f.Count -lt 13) { continue }
         $numbers = { param([string]$Text) @($Text.Split(',') | ForEach-Object { [double]::Parse($_, $inv) }) }
-        $records.Add([pscustomobject]@{ Scene = (ConvertTo-ArtPath $f[0]); Class = $f[1]; Variation = $f[2]; Name = $f[3]; Source = $f[5]; NodePath = $f[12]
+        $records.Add([pscustomobject]@{ Scene = (ConvertTo-ArtPath $f[0]); Class = $f[1]; Types = @($f[2].Split(',', [System.StringSplitOptions]::RemoveEmptyEntries)); Name = $f[3]; Source = $f[5]; NodePath = $f[12]
             Values = [pscustomobject]@{ Kind = $f[4]; Radius = (& $numbers $f[6]); Border = (& $numbers $f[7]); Shadow = [double]::Parse($f[8], $inv)
                 AA = $f[9] -eq '1'; Skewed = $f[10] -eq '1'; Texture = $(if ($f[11]) { ConvertTo-ArtPath $f[11] } else { '' }) } })
     }
@@ -1773,10 +1774,12 @@ function Get-ArtShapeFindings([string]$ProjectDir, $Files, [string]$StyleGuide, 
     foreach ($r in $records) {
         if ($r.Source.StartsWith('res://')) {
             $key = ConvertTo-ArtPath $r.Source
+            # A box from an add-on's or a test's Theme is theirs, like the rest of the files the scans skip.
+            if ($key -match $script:ArtScanExclude) { continue }
             if (-not $boxes.Contains($key)) { $boxes[$key] = & $newBox ($key -replace '::.*$', '') 0 $r.Values 'file' }
         } else {
             $v = $r.Values
-            $key = "$($r.Source)|$($r.Class)|$($r.Variation)|$($v.Kind)|$($v.Radius -join ',')|$($v.Border -join ',')|$($v.Shadow)|$($v.AA)|$($v.Skewed)|$($v.Texture)"
+            $key = "$($r.Source)|$($r.Types -join ',')|$($v.Kind)|$($v.Radius -join ',')|$($v.Border -join ',')|$($v.Shadow)|$($v.AA)|$($v.Skewed)|$($v.Texture)"
             if (-not $boxes.Contains($key)) {
                 $line = 0
                 if ($byPath.ContainsKey($r.Scene)) { foreach ($s in $byPath[$r.Scene].Sections) { if ($s.NodePath -eq $r.NodePath) { $line = $s.Line; break } } }
@@ -1784,7 +1787,7 @@ function Get-ArtShapeFindings([string]$ProjectDir, $Files, [string]$StyleGuide, 
             }
             [void]$boxes[$key].Scenes.Add($r.Scene)
         }
-        & $addUse $boxes[$key] @($r.Variation, $r.Class) $r.Name
+        & $addUse $boxes[$key] $r.Types $r.Name
     }
     # Boxes of Godot's default theme or of code are reported once per scene, class, row and problem, whichever styles.
     $merged = [ordered]@{}
@@ -1975,8 +1978,9 @@ function Get-ArtIconFindings([string]$ProjectDir, $Config, $Files, [string]$Styl
             $number = 0
             foreach ($line in [System.IO.File]::ReadLines($source.FullName)) {
                 $number++
-                # A file's path, in double or single quotes; a folder ("res://ui/icons/", joined to a name later) is not one.
-                foreach ($m in [regex]::Matches($line, '(?<q>["''])res://(?<p>[^"'']+\.\w+)\k<q>')) {
+                # A file's path, in double or single quotes; a folder ("res://ui/icons/", joined to a name later) or a
+                # format string ("res://ui/icons/%s.png", $"res://ui/icons/{name}.png") is not one.
+                foreach ($m in [regex]::Matches($line, '(?<q>["''])res://(?<p>[^"''%{}$]+\.\w+)\k<q>')) {
                     $target = ConvertTo-ArtPath $m.Groups['p'].Value
                     $class = & $classOf $target
                     if (-not $class) { continue }

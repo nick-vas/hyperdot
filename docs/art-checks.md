@@ -84,9 +84,10 @@ The Palette, Grading and Type tables keep working without the new columns: a tab
   `shot` takes a picture. Both read the same rows.
 
 **Shapes** (#423). One shape language for the UI's boxes, because the largest source of mixed shapes is a box nobody wrote:
-Godot 4.8's default theme draws Button, Panel, PanelContainer, TooltipPanel and PopupPanel with corner radius 3 and
-anti-aliasing on (measured with `ThemeDB.get_default_theme()`), so a game without a project Theme rounds every control it
-did not style.
+Godot 4.8's default theme rounds most of its boxes, with anti-aliasing on (measured with `ThemeDB.get_default_theme()`):
+radius 3 for Button, Panel, PanelContainer, LineEdit, TextEdit, ItemList, Tree, TabContainer, PopupMenu, PopupPanel and
+TooltipPanel and their focus boxes, 4 for the sliders, 6 for ProgressBar and 10 for the scroll bars. So a game without a
+project Theme rounds every one of those it did not style.
 
 | Style | Box | Corner radius | Border | Shadow | Anti-aliasing | Textures | Why |
 |---|---|---|---|---|---|---|---|
@@ -94,9 +95,11 @@ did not style.
 | PanelContainer/panel | StyleBoxTexture | | | | | res://ui/frames/*.png | nine-patch frames |
 
 - Style: the Control class and style name as the theme names them (`Button/normal`, `TabContainer/tab_selected`), a class
-  for all its styles (`Button`), `*/<name>`, or `*`. A theme type variation counts as its own name and as its base type.
-  The most specific row applies to each use of a box: a row naming the variation over one naming its base class (as the
-  variation's own entries win in a Theme), then one naming the class, then the one with the style name, then `*`.
+  for all its styles (`Button`), `*/<name>`, or `*`. A row naming a class also covers its subclasses (a `Button` row holds
+  OptionButton and CheckBox where no row names them), as a Theme's entries do; a theme type variation counts as its own
+  name and as its base type.
+  The most specific row applies to each use of a box: the row naming the type Godot looks at first (the variation, then
+  the class, then its parent classes), and between two rows for one type the one with the style name; then `*`.
 - Box: the kinds allowed (`StyleBoxFlat`, `StyleBoxTexture`). `StyleBoxEmpty` draws nothing and `StyleBoxLine` is a
   separator's line, so neither is judged.
 - Corner radius, Border (each corner and side) and Shadow (`shadow_size`, 0 when its colour is transparent): pixels, `2`
@@ -110,7 +113,10 @@ did not style.
   Control and Window the scene owns draws for each style name of its class, parent classes and type variation, with where
   it came from: a file (its resource path, `res://ui/theme.tres::StyleBoxFlat_x` for an embedded one), Godot's default
   theme, or code. A PopupPanel or dialog is judged by its own class (`PopupPanel/panel`), not by the internal Panel it
-  makes; a Control with a tooltip adds `TooltipPanel/panel` as the project Theme or the default theme gives it. A box local
+  makes; a Control with a tooltip adds the panel of a PopupPanel of variation `TooltipPanel` put under it, as Godot does
+  when the tooltip shows, so its parents' Themes count. Styles a node never draws are left out: a focus box on a Control
+  that cannot take focus (every Label, by default), a ScrollContainer's focus without `draw_focus_border`, and the window
+  border of a borderless Window (every popup). A box from a Theme under `addons/` or `tests/` is skipped. A box local
   to the scene (`resource_local_to_scene`) is a copy without a path, so only its section is judged. A box from a file is
   reported at its section; one from the default theme at the first node that draws it (scenes in path order), once per
   class, row and problem (`Button/hover, pressed, disabled, focus come from Godot's default theme…; also in 3 other
@@ -132,7 +138,8 @@ did not style.
 - The `icons` rule reports an icon under two meanings, a meaning in two rows, a listed file that does not exist or a region
   outside its PNG; and an icon of the class used but not listed: `texture` and `icon` on a node (TextureRect, Sprite2D,
   Button), `texture_*` (TextureButton), `theme_override_icons/*`, a Theme's `Type/icons/name`, and `res://` path literals in
-  `.gd` and `.cs` files (a file's path in double or single quotes; a folder path joined to a name later is not seen), as
+  `.gd` and `.cs` files (a file's path in double or single quotes; a folder path joined to a name later and a format string such as
+  `"res://ui/icons/%s.png"` or `$"res://ui/icons/{name}.png"` are not seen), as
   the colour check finds `Color(…)`. Whether each use carries the right meaning still needs a
   person; the table makes the meaning written down so a review can compare against it.
 

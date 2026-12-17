@@ -4,16 +4,19 @@
 # A scene with no Control in it, its base scenes or the scenes it instances is skipped without being instantiated (read
 # from its SceneState). Each other scene is added to the tree, so themes propagate, and every Control and Window the scene
 # owns (hidden ones too: a menu shown later is still drawn; not the internal children a PopupPanel or a dialog makes for
-# itself, which draw the Window's own box) reports each StyleBox it can draw: the names its class, its parent classes and
-# its theme type variation have in Godot's default theme, the project Theme and the Themes of its parents. A Control with a
-# tooltip also reports TooltipPanel/panel as the project Theme or the default theme gives it (a tooltip is only made when
-# shown). A box local to the scene is a copy without a path: its file's own section is judged instead. Prints
-#   @@style <scene>|<class>|<variation>|<name>|<box class>|<source>|<4 corner radii>|<4 border widths>|<shadow>|<aa>|<skew>|<texture>|<node>
-# where source is the box's resource path (res://ui/theme.tres::StyleBoxFlat_x for one embedded in a file), "default" for
-# a box of Godot's default theme, or "code" for one made in code; the radii, widths and shadow are pixels (the shadow 0
-# when its colour is transparent), aa and skew 1 or 0, texture a StyleBoxTexture's (an AtlasTexture's sheet). One line per
-# distinct box per class and name in a scene, at the first node that draws it. "@@style error <scene>|<why>" for a scene
-# that cannot be measured, "@@style done" at the end. It always quits.
+# itself, which draw the Window's own box) reports each StyleBox it can draw: the names its type variation, class and
+# parent classes have in Godot's default theme, the project Theme and the Themes of it and its parents. Not the styles it
+# never draws: a focus box on a Control that cannot take focus (a Label by default), a ScrollContainer's focus without
+# draw_focus_border, a window border on a borderless Window (every Popup). A Control with a tooltip also reports the
+# panel of a PopupPanel of variation TooltipPanel added under it, as Godot adds one when the tooltip shows. A box local to
+# the scene is a copy without a path: its file's own section is judged instead. Prints
+#   @@style <scene>|<class>|<types>|<name>|<box class>|<source>|<4 corner radii>|<4 border widths>|<shadow>|<aa>|<skew>|<texture>|<node>
+# where types are the theme types it is looked up under, most specific first (Danger,Button,BaseButton,Control); source is
+# the box's resource path (res://ui/theme.tres::StyleBoxFlat_x for one embedded in a file), "default" for a box of Godot's
+# default theme, or "code" for one made in code; the radii, widths and shadow are pixels (the shadow 0 when its colour is
+# transparent), aa and skew 1 or 0, texture a StyleBoxTexture's (an AtlasTexture's sheet). One line per distinct box per
+# types and name in a scene, at the first node that draws it. "@@style error <scene>|<why>" for a scene that cannot be
+# measured, "@@style done" at the end. It always quits.
 extends SceneTree
 
 
@@ -71,66 +74,92 @@ func _has_control(state: SceneState, depth: int) -> bool:
 
 
 func _report(path: String, scene: Node) -> void:
-	var default_theme := ThemeDB.get_default_theme()
 	var seen := {}
 	var nodes: Array = scene.find_children("*", "", true, true)
 	nodes.push_front(scene)
-	for control in nodes:
-		if not (control is Control or control is Window):
+	for node in nodes:
+		if not (node is Control or node is Window):
 			continue
-		var types: Array[StringName] = []
-		if control.theme_type_variation != StringName():
-			types.append(control.theme_type_variation)
-		var cls := StringName(control.get_class())
-		while cls != StringName():
-			types.append(cls)
-			if cls == &"Control":
-				break
-			cls = ClassDB.get_parent_class(cls)
-		var themes: Array[Theme] = [default_theme, ThemeDB.get_project_theme()]
-		var up: Node = control
-		if control is Control and (control as Control).tooltip_text != "":
-			var project := ThemeDB.get_project_theme()
-			var tip: StyleBox = project.get_stylebox(&"panel", &"TooltipPanel") if project != null and project.has_stylebox(&"panel", &"TooltipPanel") else default_theme.get_stylebox(&"panel", &"TooltipPanel")
-			var tip_source := tip.resource_path if tip.resource_path != "" else ("default" if tip == default_theme.get_stylebox(&"panel", &"TooltipPanel") else "code")
-			var tip_key := "TooltipPanel||panel|%s|%d" % [tip_source, tip.get_instance_id()]
-			if not seen.has(tip_key):
-				seen[tip_key] = true
-				print("@@style %s|TooltipPanel||panel|%s|%s|%s|%s" % [path, tip.get_class(), tip_source, _values(tip), scene.get_path_to(control)])
-		while up != null:
-			if up is Control and (up as Control).theme != null:
-				themes.append((up as Control).theme)
-			elif up is Window and (up as Window).theme != null:
-				themes.append((up as Window).theme)
-			up = up.get_parent()
+		var types := _types(node)
 		var names := {}
-		for theme in themes:
-			if theme == null:
-				continue
+		for theme in _themes(node):
 			for type in types:
 				for name in theme.get_stylebox_list(type):
 					names[name] = true
 		for name in names:
-			if not control.has_theme_stylebox(name):
+			if _never_drawn(node, name):
 				continue
-			var box: StyleBox = control.get_theme_stylebox(name)
-			if box == null:
-				continue
-			var source: String = box.resource_path
-			if source == "" and box.resource_local_to_scene:
-				continue
-			if source == "":
-				source = "code"
-				for type in types:
-					if default_theme.has_stylebox(name, type) and default_theme.get_stylebox(name, type) == box:
-						source = "default"
-						break
-			var values := _values(box)
-			var key := "%s|%s|%s|%s|%d" % [control.get_class(), control.theme_type_variation, name, source, box.get_instance_id()]
-			if seen.has(key):
-				continue
-			seen[key] = true
-			print("@@style %s|%s|%s|%s|%s|%s|%s|%s" % [path, control.get_class(), control.theme_type_variation, name, box.get_class(), source, values, scene.get_path_to(control)])
+			if node.has_theme_stylebox(name):
+				_emit(path, scene, node, node, types, name, seen)
+		# A tooltip is a PopupPanel of variation TooltipPanel that Godot adds under the control when it shows: one is added
+		# here the same way, so the box comes from the same Themes.
+		if node is Control and (node as Control).tooltip_text != "":
+			var tip := PopupPanel.new()
+			tip.theme_type_variation = &"TooltipPanel"
+			node.add_child(tip)
+			_emit(path, scene, node, tip, _types(tip), &"panel", seen)
+			node.remove_child(tip)
+			tip.free()
+
+
+# The theme types a node's boxes are looked up under: its type variation, then its class and parent classes.
+func _types(node: Node) -> Array[StringName]:
+	var types: Array[StringName] = []
+	var variation: StringName = node.theme_type_variation
+	if variation != StringName():
+		types.append(variation)
+	var cls := StringName(node.get_class())
+	while cls != StringName() and cls != &"Node" and cls != &"CanvasItem" and cls != &"Viewport":
+		types.append(cls)
+		cls = ClassDB.get_parent_class(cls)
+	return types
+
+
+# Godot's default theme, the project Theme and the Themes of the node and its parents.
+func _themes(node: Node) -> Array[Theme]:
+	var themes: Array[Theme] = [ThemeDB.get_default_theme()]
+	if ThemeDB.get_project_theme() != null:
+		themes.append(ThemeDB.get_project_theme())
+	var up: Node = node
+	while up != null:
+		if (up is Control or up is Window) and up.theme != null:
+			themes.append(up.theme)
+		up = up.get_parent()
+	return themes
+
+
+# A style the node never draws: a focus box on a Control that cannot take focus (a Label by default), a ScrollContainer's
+# focus without draw_focus_border, a window border on a borderless Window (every Popup).
+func _never_drawn(node: Node, name: StringName) -> bool:
+	if node is Control and String(name).contains("focus"):
+		if (node as Control).focus_mode == Control.FOCUS_NONE:
+			return true
+		if node is ScrollContainer and name == &"focus" and not (node as ScrollContainer).draw_focus_border:
+			return true
+	return node is Window and String(name).begins_with("embedded_") and (node as Window).borderless
+
+
+func _emit(path: String, scene: Node, at: Node, node: Node, types: Array[StringName], name: StringName, seen: Dictionary) -> void:
+	var default_theme := ThemeDB.get_default_theme()
+	var box: StyleBox = node.get_theme_stylebox(name)
+	if box == null:
+		return
+	var source: String = box.resource_path
+	# A box local to the scene is a copy without a path: its file's own section is judged instead.
+	if source == "" and box.resource_local_to_scene:
+		return
+	if source == "":
+		source = "code"
+		for type in types:
+			if default_theme.has_stylebox(name, type) and default_theme.get_stylebox(name, type) == box:
+				source = "default"
+				break
+	var chain := ",".join(types.map(func(t: StringName) -> String: return String(t)))
+	var key := "%s|%s|%s|%d" % [chain, name, source, box.get_instance_id()]
+	if seen.has(key):
+		return
+	seen[key] = true
+	print("@@style %s|%s|%s|%s|%s|%s|%s|%s" % [path, node.get_class(), chain, name, box.get_class(), source, _values(box), scene.get_path_to(at)])
 
 
 # "<radii>|<borders>|<shadow>|<aa>|<skew>|<texture>" for the line above.

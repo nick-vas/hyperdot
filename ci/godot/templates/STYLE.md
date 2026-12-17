@@ -57,11 +57,12 @@ descender): 18 px on PC, 26 px on console and TV (XAG 101); a UI scale setting u
 ## Shapes
 
 One shape language for every box the UI draws. Style is the Control class and style name as the theme names them
-(`Button/normal`, `PanelContainer/panel`, `TooltipPanel/panel`), a class for all its styles (`Button`), `*/<name>`, or `*`
+(`Button/normal`, `PanelContainer/panel`, `TooltipPanel/panel`), a class for all its styles and its subclasses' (`Button`), `*/<name>`, or `*`
 for all; the most specific row applies. Box is `StyleBoxFlat`, `StyleBoxTexture` (a nine-patch) or `StyleBoxEmpty`; Corner
 radius, Border and Shadow are pixels (`2`, or `0 to 4`); Anti-aliasing is on or off (Godot draws it only on rounded or skewed
 boxes); Textures are the files a `StyleBoxTexture` may use (globs). An empty cell is not judged. Godot's default theme rounds
-every Button, Panel and PanelContainer (radius 3, anti-aliasing on) that no Theme styles, so a `*` row holds those too.
+most boxes no Theme styles (radius 3 for buttons, panels, line edits, lists and popups, more for sliders, progress and
+scroll bars, anti-aliasing on), so a `*` row holds those too.
 A pixel game: `| * | StyleBoxFlat | 0 | 0 to 2 | 0 | off | | pixel-ruled boxes |`.
 
 | Style | Box | Corner radius | Border | Shadow | Anti-aliasing | Textures | Why |

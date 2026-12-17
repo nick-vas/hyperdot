@@ -48,7 +48,7 @@ direction, or one named change to one of them. Log the pick under Choices exactl
 
 with today's date: the plan's `slice.style` gate reads that line. Then write the pick's rules into STYLE.md: its colours
 into the Palette table, its boxes into Shapes (corner radius, border, shadow, anti-aliasing, or a nine-patch's textures;
-Godot's default theme rounds every control no Theme styles), each icon's one meaning into Icons, any lighting or grade
+Godot's default theme rounds most boxes no Theme styles), each icon's one meaning into Icons, any lighting or grade
 values into Grading (the `lighting` skill names the sun, GI and sky rows; `shot` then compares the values that win in each
 picture with it: `look.problems`, a value outside its row or one that differs inside an area). A later Choice that applies to the whole game (one font
 for numbers, one exposure) is promoted the same way: its value into a STYLE.md table, its scope into `art.json`. Keep one
