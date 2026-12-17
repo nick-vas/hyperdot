@@ -86,6 +86,33 @@ display, because this machine has no Vulkan. The Forward+ and Mobile notes come 
   covers it; an equal priority waits until the one on screen ends; the covered callout then finishes the time it had left
   (0.5 s of 1 s); then the display is clear.
 
+## Rigging, tested in 4.8 (#415)
+
+`animation`'s [rigging.md](../.agents/skills/animation/rigging.md) and `game-juice`'s cancel windows and easing table,
+measured headless by `tests/Test-Rigging.ps1`, `tests/Test-FootIKCs.ps1` and `examples/csharp`'s `CancelWindowsTests`.
+The class names, the version each arrived in and the deprecations were read from the `doc/classes` XML at each
+`4.x-stable` tag (2026-12-17); every engine class rigging.md names is checked to exist in 4.8.
+
+- **Modifiers:** a `SkeletonModifier3D`'s result is gone after the frame. `get_bone_global_pose` between frames returns
+  the pose without it; inside `Skeleton3D.skeleton_updated` it returns the modified pose.
+- **Foot placement** (the kit's `templates/animation`, both languages): ankles within 0.1 mm of their place and soles
+  within 0.1 degrees of the slope on flat ground, slopes of 20 degrees across and 25 along (with a 25 degree stride) and a
+  0.2 m step; 20 to 248 mm off with the modifiers off. Lowering the hips by each foot's vertical drop alone left the
+  forward foot on the 25 degree slope 9.1 mm short (its target moves along the slope's normal too); the template solves
+  for the hip-to-target distance instead.
+- **Spring bones** (defaults: stiffness 1, drag 0.4, no gravity; a 0.6 m tail): a 1 m teleport left the tip 0.96 m
+  behind and settled within 5 mm after 40 frames; `reset()` after the move: 0.0 mm.
+- **`LookAtModifier3D`:** `primary_limit_angle` 120 degrees stops the head at 60 either side.
+- **Ragdoll:** `PhysicalBoneSimulator3D.influence` 0 gives back the animated pose to under 1 mm; 0.5 blends rotations,
+  so a pole's top was at 0.91 m between 1.10 m standing and 0.41 m fallen.
+- **Blend-shape tracks:** keyed 0 to 1 over 1 s, 0.25 at 0.25 s.
+- **Easing:** `game-juice`'s table is checked against `Tween.InterpolateValue` to 0.01.
+- **Deprecated:** `SkeletonIK3D` since 4.0, the `Skeleton3D` pose override and physical-bone calls since 4.3,
+  `_process_modification` since 4.5. `doctor` warns on `SkeletonIK3D`, the pose override and `_process_modification`;
+  the physical-bone calls share their names with `PhysicalBoneSimulator3D`'s, so text cannot tell them apart.
+- **Not run here:** retargeting (`BoneMap`, `RetargetModifier3D`), `SoftBody3D` cloth, motion warping, pose search and
+  procedural stepping; rigging.md says so beside each.
+
 ## Palette check (`shot`)
 
 `shot` checks every screenshot against the palette table in `docs/STYLE.md` (every `#RRGGBB` in the table rows under

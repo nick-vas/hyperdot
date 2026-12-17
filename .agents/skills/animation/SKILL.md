@@ -1,6 +1,6 @@
 ---
 name: animation
-description: Use when a Godot character or object needs animation states, blending, attacks that must not be cut short, root motion, when an animation feels stiff, floaty or unreadable, or when designing reward screens, score callouts, jackpot or mode-intro animations and attract loops.
+description: Use when a Godot character or object needs animation states, blending, attacks that must not be cut short, root motion, IK, feet planted on slopes and steps, a ragdoll, swinging hair, tails or capes, facial blend shapes or retargeting, when an animation feels stiff, floaty or unreadable, or when designing reward screens, score callouts, jackpot or mode-intro animations and attract loops.
 ---
 
 # Animation in Godot 4
@@ -35,7 +35,8 @@ Interruption rules, tested in 4.7.2:
 - With no path, `Travel` jumps straight there, cutting an attack short. Wire every state you travel to.
 - `Start(x)` always cuts in at once: for death, stagger, cutscenes, never for ordinary input.
 - A cancel window: an `Attack -> Dodge` edge with `Immediate`, `Auto` and a `can_cancel` condition that the attack clip's
-  method track switches on and off.
+  method track switches on and off. When the windows are a design table (frame data), decide them in code and `Start`
+  the move the code picks: `game-juice`, "Animation cancelling".
 - A new state machine already has `Start` and `End`; connect `Start -> Idle` with `Auto`, or call `Start("Idle")` before the
   first `Travel`.
 
@@ -70,7 +71,28 @@ Velocity = velocity;
 MoveAndSlide();
 ```
 
-## 4. The twelve principles, for games
+## 4. Rigging: IK, feet, ragdolls, hair, faces
+
+Since 4.3 whatever changes a pose after the animation is a `SkeletonModifier3D` child of the `Skeleton3D`, run in tree
+order and blended by its `influence`. `SkeletonIK3D`, the pose override and `_process_modification()` are deprecated
+(`doctor` warns). Details, tested numbers and code: [rigging.md](rigging.md).
+
+| Need | Node |
+|---|---|
+| Arm or leg | `TwoBoneIK3D` (4.6), with a pole in front of the knee |
+| Spine, tail, tentacle | `FABRIK3D`, `CCDIK3D` (joint limits), `JacobianIK3D` (soft), `SplineIK3D` (along a path) |
+| Head and eyes | `LookAtModifier3D`: its `primary_limit_angle` is the whole range, 120 is 60 either way |
+| Feet on slopes and steps | the kit's foot placement templates, before and after a `TwoBoneIK3D` (rigging.md, section 3) |
+| Ragdoll | `PhysicalBoneSimulator3D`; blend with its `influence`, 0 gives the animation back exactly |
+| Hair, tails, capes | `SpringBoneSimulator3D`; call `reset()` after any teleport or the hair whips 1 m |
+| Faces | blend shapes, driven by `TYPE_BLEND_SHAPE` tracks on `Mesh:shape` |
+| Clips from another rig | `BoneMap` and `SkeletonProfileHumanoid` on import; `RetargetModifier3D` at runtime |
+
+A modifier's result is gone after the frame: read where a hand or foot ended up inside `Skeleton3D.skeleton_updated`,
+never between frames. Godot 4.8 has no control rig, no single full-body IK solver, no motion matching and no strand
+hair; rigging.md, section 10, gives the substitutes.
+
+## 5. The twelve principles, for games
 
 From Thomas and Johnston's *The Illusion of Life*; review a key animation (an attack, a jump) against each.
 
@@ -92,7 +114,7 @@ From Thomas and Johnston's *The Illusion of Life*; review a key animation (an at
 The free references are Wikipedia's "Twelve basic principles of animation" and Alan Becker's video series; the book is *The
 Animator's Survival Kit*.
 
-## 5. Reward screens and callouts
+## 6. Reward screens and callouts
 
 A jackpot, combo, mode start or level clear is a micro-story told while the player is still watching the action (a pinball
 ball, a horde): the event, an answer on the same frame (`game-juice`), a short build, the payout (the word and the number),
@@ -149,7 +171,7 @@ public sealed class CalloutStack
 - **Study the frames.** Pause videos of recent commercial machines' jackpot and multiball screens frame by frame, and the
   reward and mission-complete screens collected on the Game UI Database: count the frames to the payout and how long it holds.
 
-## 6. Prove it
+## 7. Prove it
 
 - [ ] a test builds or loads the tree and checks every state and transition the GDD names exists
       (`AnimationNodeStateMachine.HasNode`, `HasTransition`), with each edge out of an attack set to `AtEnd`
@@ -158,3 +180,7 @@ public sealed class CalloutStack
 - [ ] screenshots of key poses at gameplay zoom, judged with `look`
 - [ ] a unit test on the callout stack: priority order, equal priorities in turn, a covered callout keeping its time, `Remove`
 - [ ] a `juice.json` rule per reward event with its callout as the feedback, `withinMs` 100 (`game-juice`)
+- [ ] with foot placement: a headless test stands the character on the game's own slopes and steps and checks each ankle
+      against the ground inside `skeleton_updated`, as `${CLAUDE_PLUGIN_ROOT}/tests/rigging/stand.gd` does
+- [ ] spring bones are `reset()` on every teleport, respawn and camera cut; a ragdoll's `influence` ramps, never jumps
+- [ ] `doctor` reports no deprecated animation API

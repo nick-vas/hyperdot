@@ -1,6 +1,6 @@
 ---
 name: game-juice
-description: Use when a Godot game feels flat or actions do not seem to land, when adding feedback to hits, jumps, pickups or deaths, or when checking that every action gets feedback in time.
+description: Use when a Godot game feels flat or actions do not seem to land, when adding feedback to hits, jumps, pickups or deaths, when choosing a tween's easing or when attacks may be cancelled into a dodge or combo, or when checking that every action gets feedback in time.
 ---
 
 # Juice: feedback a player can feel, checked by a bot
@@ -81,6 +81,49 @@ stays where the pivot put it. A tested trauma and noise core:
 
 Juicee (MIT, v2.0.0 of 2026-10-13, a C# singleton API) ships shake, hit stop and camera effects (`docs/addons.md`). If a game
 uses it, the shake still scales with the player's settings slider; it is young, so pin its tag.
+
+## Animation cancelling
+
+An attack that can never be cut short feels heavy; one that can always be cut short has no commitment. Fighting games
+give each move frame data (startup, active and recovery ticks) and *cancel windows*: the ticks in which a named other
+move may cut it short. Typical windows: a dodge from the first active tick (the player sees the hit land, then
+commits), the next hit of a combo late in active or early in recovery, nothing during startup of a heavy attack.
+
+Keep the windows as data and decide in code; the animation only shows the move. A tested runner:
+`${CLAUDE_PLUGIN_ROOT}/examples/csharp/src/Example.Core/Feel/CancelWindows.cs` (`MoveData`, `CancelWindow`, `MoveRunner`;
+JSON-loadable). Rules its tests hold to the tick:
+
+- A window includes its first and last tick; one tick outside, the move plays out.
+- Presses go through the same input buffer as the jump (`input`, "Forgiveness"): a dodge pressed a few ticks before the
+  window opens happens on the window's first tick, and one press is one move.
+- A move lists the moves it cancels into, in priority order; nothing listed means it cannot be cancelled (mashing the
+  same attack does not restart it; the buffered press runs when it ends).
+- Count physics ticks, not animation time: build windows from seconds with the tick rate, and on the tick the runner
+  starts a move, `Start` that state on the `AnimationNodeStateMachinePlayback` (`animation`) so the clip follows.
+
+## Easing
+
+`Tween.SetTrans(...).SetEase(Tween.EaseType.Out)`, measured on Godot 4.8 (`Tween.InterpolateValue`, 0 to 1 over 1 s):
+how far each curve is at the halfway point, when it reaches 90%, and its highest value (above 1 is overshoot).
+
+| Transition | Halfway | 90% at | Peak | Reads as |
+|---|---|---|---|---|
+| `TRANS_LINEAR` | 0.50 | 0.90 | 1.00 | mechanical: progress bars, timers, conveyor belts |
+| `TRANS_SINE` | 0.71 | 0.71 | 1.00 | gentle: fades, idle bobbing, breathing |
+| `TRANS_QUAD` | 0.75 | 0.68 | 1.00 | a safe default for UI moves |
+| `TRANS_CUBIC` | 0.88 | 0.54 | 1.00 | snappier UI and camera moves |
+| `TRANS_QUART` | 0.94 | 0.44 | 1.00 | fast in, long settle: panels sliding in |
+| `TRANS_QUINT` | 0.97 | 0.37 | 1.00 | sharper still |
+| `TRANS_EXPO` | 0.97 | 0.33 | 1.00 | the sharpest without overshoot: a menu slamming in |
+| `TRANS_CIRC` | 0.87 | 0.57 | 1.00 | like cubic with a firmer stop |
+| `TRANS_BACK` | 1.09 | 0.30 | 1.10 | a pop with 10% overshoot: callouts, buttons, pickups |
+| `TRANS_SPRING` | 1.05 | 0.38 | 1.08 | a softer overshoot than back |
+| `TRANS_ELASTIC` | 1.02 | 0.07 | 1.37 | a wobble that overshoots 37%: cartoon only; it clips and blurs text |
+| `TRANS_BOUNCE` | 0.77 | 0.35 | 1.00 | something dropped landing; never for UI |
+
+`EASE_IN` is the same curve backwards (slow start: things leaving the screen), `EASE_IN_OUT` both (camera moves between
+two rests). Movement the player controls never eases; only what answers the player does. Overshoot on a value with a
+hard limit (alpha, a progress fill, a health bar) goes past it: clamp it or use a curve without overshoot.
 
 ## Make it checkable
 
