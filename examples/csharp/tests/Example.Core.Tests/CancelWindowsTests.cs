@@ -119,6 +119,19 @@ public class CancelWindowsTests
     }
 
     [Fact]
+    public void A_move_whose_data_lists_no_cancels_cannot_be_cancelled()
+    {
+        // JSON without "Cancels" sets the constructor parameter to null; the move must still play, uncancellable.
+        var heavy = JsonSerializer.Deserialize<MoveData>("""{"Name":"heavy","Startup":10,"Active":4,"Recovery":20}""")!;
+        Assert.Empty(heavy.Cancels);
+        var runner = new MoveRunner([heavy, Dodge], bufferTicks: 0);
+        Assert.Same(heavy, runner.Tick("heavy"));
+        Assert.False(runner.CanStart("dodge"));
+        for (int tick = 1; tick < heavy.Length; tick++) Assert.Null(runner.Tick("dodge"));
+        Assert.Same(Dodge, runner.Tick("dodge"));
+    }
+
+    [Fact]
     public void Windows_in_seconds_convert_with_the_tick_rate() =>
         // A 0.1 s window is 6 ticks at 60 Hz and 12 at 120 Hz: build frame data from seconds when the rate may change.
         Assert.Equal((6, 12), (Forgiveness.Ticks(0.1), Forgiveness.Ticks(0.1, tickRate: 120)));

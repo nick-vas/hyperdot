@@ -11,6 +11,7 @@
 // outside Skeleton3D.SkeletonUpdated, GetBoneGlobalPose returns the pose without them. Set the skeleton's
 // ModifierCallbackModeProcess to Physics, so the rays are cast in the physics step. Turn this node, the IK and FootAlign
 // off together (Active, or Influence 0) while the character is in the air.
+#nullable enable
 using Godot;
 
 [GlobalClass]

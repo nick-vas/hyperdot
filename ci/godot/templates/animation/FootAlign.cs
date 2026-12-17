@@ -1,6 +1,7 @@
 // Foot alignment (#415), the third modifier after FootPlacement and TwoBoneIK3D (see FootPlacement.cs): the IK bent the
 // leg and turned the foot with the shin, so this gives each foot back its animated rotation, tilted from up onto the
 // ground's normal. It works with any rig's bone axes. The C# twin of templates/animation/foot_align.gd.
+#nullable enable
 using Godot;
 
 [GlobalClass]

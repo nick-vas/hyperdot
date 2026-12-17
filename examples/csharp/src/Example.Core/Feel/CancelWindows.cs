@@ -18,6 +18,9 @@ public sealed record CancelWindow(string Into, int From, int To);
 /// </summary>
 public sealed record MoveData(string Name, int Startup, int Active, int Recovery, IReadOnlyList<CancelWindow> Cancels)
 {
+    /// <summary>The windows; empty when frame data leaves them out (JSON without "Cancels" gives null here).</summary>
+    public IReadOnlyList<CancelWindow> Cancels { get; init; } = Cancels ?? [];
+
     /// <summary>The move's length in ticks; on the tick after its last it is over and the character is free.</summary>
     public int Length => Startup + Active + Recovery;
 

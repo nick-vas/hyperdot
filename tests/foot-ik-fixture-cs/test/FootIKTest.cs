@@ -1,3 +1,4 @@
+#nullable enable
 namespace FootIKCs.Tests;
 
 using System.Collections.Generic;
