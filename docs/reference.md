@@ -185,7 +185,9 @@ Its inputs are the workflow's (`command`, `preset`, `run-exports`, `game-version
 one subfolder per preset) and, with `game-version`, `version` (`1.2.3-rc.1`, `1.2.3+4.gabc1234`) and
 `android-version-code`. For `game-version: auto`, check out with `fetch-depth: 0`; for `lfs: true`, with `lfs: false`
 (the action pulls, from its cache first). Android exports keep `~/.gradle/caches` and `~/.gradle/wrapper` in the cache
-when Godot's Gradle build used them.
+when Godot's Gradle build used them. When an exported preset turns the shader baker on (`shader_baker/enabled`), the
+action installs Mesa's software Vulkan and Xvfb on a Linux runner and exports with a display, so the build has baked shaders
+(`exports[].shaderBaker` says whether it has); on Windows and macOS runners it does not.
 
 **Runners:** GitHub's Linux, Windows and macOS runners; `setup` downloads the macOS build of Godot (universal, `Godot.app`
 or `Godot_mono.app`) on macOS, so macOS and iOS presets can export there. Your own machines:

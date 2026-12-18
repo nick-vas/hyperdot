@@ -33,7 +33,7 @@ function Invoke-Bench {
     param($Info, [string]$Scene, [double]$Seconds, [double]$Warmup, [string]$Resolution, [switch]$Uncapped, [int]$MaxFps,
         [switch]$Headless, [double]$BudgetMs, [string]$Label, [string]$ResultsDir, [string[]]$GameArgs, [double]$HotspotCell,
         [double]$MaxDrawCalls, [double]$MaxLoadMs, [switch]$GpuValidation, [string]$RunName = '', [object[]]$Expect = @(),
-        [double]$MaxAllocBytesPerFrame = -1)
+        [double]$MaxAllocBytesPerFrame = -1, [switch]$GpuProfile)
     if ($HotspotCell -lt 0) { Stop-GodotCi "-HotspotCell must be a size above 0 (or 0 for the default), not $HotspotCell" 'invalid-arguments' }
     if ($MaxDrawCalls -lt 0) { Stop-GodotCi "-MaxDrawCalls must be 0 (no limit) or more, not $MaxDrawCalls" 'invalid-arguments' }
     if ($MaxLoadMs -lt 0) { Stop-GodotCi "-MaxLoadMs must be 0 (no limit) or more, not $MaxLoadMs" 'invalid-arguments' }
@@ -42,6 +42,10 @@ function Invoke-Bench {
     $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/bench.gd')).Path -replace '\\', '/'
     $engine = @('--path', $Info.ProjectDir) + (Get-WindowArgs $Resolution -Uncapped:$Uncapped -MaxFps $MaxFps) + @(Get-GpuValidationArgs -On:$GpuValidation)
     if ($Headless) { $engine = @('--headless') + $engine }
+    if ($GpuProfile) {
+        if ($Headless) { Stop-GodotCi '-GpuProfile needs a display: nothing is drawn headless' 'invalid-arguments' }
+        $engine += '--gpu-profile'
+    }
     $user = @("--bench-seconds=$Seconds", "--bench-warmup=$Warmup") + $(if ($Scene) { "--bench-scene=$Scene" }) +
         $(if ($HotspotCell -gt 0) { "--bench-cell=$HotspotCell" }) + $(if ($Resolution) { "--bench-size=$Resolution" }) +
         @(foreach ($e in $Expect) { "--bench-subject=$(if ($e.Exact) { '=' })$($e.Count):$($e.Subject)" }) +
@@ -67,6 +71,9 @@ function Invoke-Bench {
     $result['maxDrawCalls'] = $MaxDrawCalls
     $result['maxLoadMs'] = $MaxLoadMs
     $result['maxAllocBytesPerFrame'] = $MaxAllocBytesPerFrame
+    # Assigned in two steps: an if expression unrolls an empty or one-item array (to $null or the item).
+    $result['gpuPasses'] = $null
+    if ($GpuProfile) { $result['gpuPasses'] = @(Get-BenchGpuPasses @(Get-Content -LiteralPath $log)) }
     if ($result['allocations']) { $result.allocations['otherThreadsWarning'] = Get-BenchOtherThreadsWarning $result.allocations $result.frames $MaxAllocBytesPerFrame }
     $subjects = @(Complete-BenchSubjects @($result['subjects']) @($Expect))
     $result['subjects'] = $subjects
@@ -81,6 +88,28 @@ function Invoke-Bench {
     Write-CiLog $summary
     Write-CiLog ("Loaded in {0} ms (resource {1}, instantiate {2}, first frame {3}); {4} draw calls a frame on average, {5} at most" -f
         $result.loadMs, $result.loadBreakdownMs.resource, $result.loadBreakdownMs.instantiate, $result.loadBreakdownMs.firstFrame, $result.drawCalls.avg, $result.drawCalls.max)
+    $warm = $result['warmup']
+    $pipelines = $result['pipelines']
+    if ($warm -and $pipelines) {
+        Write-CiLog ("Warm-up (not measured): {0} frame(s), slowest {1} ms, {2} hitch(es); pipelines compiled: {3} loading, {4} warming up, {5} measured" -f
+            $warm.frames, $warm.maxMs, $warm.hitchCount, $pipelines.load.total, $pipelines.warmup.total, $pipelines.measured.total)
+        if ($pipelines.measured.total -gt 0) {
+            Write-CiLog ("First use: {0} measured frame(s) compiled pipelines, {1} of them a hitch (hitches[].pipelines): show it once behind a loading screen, or bake shaders at export" -f
+                $pipelines.measuredFrames, $pipelines.measuredHitches)
+        }
+        if ($result.renderer -eq 'gl_compatibility') { Write-CiLog 'Compatibility: Godot counts no pipeline compilations, so a first-use hitch shows only as a hitch' }
+    }
+    $systems = $result['systemsMs']
+    if ($systems) {
+        Write-CiLog ("By system: render CPU {0} ms a frame (p99 {1}), GPU {2} (p99 {3}); slowest physics tick of each second {4} ms on average (max {5}), navigation {6} (max {7})" -f
+            $systems.renderCpu.avg, $systems.renderCpu.p99, $systems.renderGpu.avg, $systems.renderGpu.p99,
+            $systems.physicsTick.avg, $systems.physicsTick.max, $systems.navigationTick.avg, $systems.navigationTick.max)
+    }
+    if ($GpuProfile) {
+        $passes = @($result['gpuPasses'])
+        if ($passes.Count) { Write-CiLog "GPU passes over $($passes[0].profiles) profile(s), slowest first: $(@($passes | Select-Object -First 5 | ForEach-Object { "$($_.pass) $($_.avgMs) ms ($($_.percent)%)" }) -join ', ')" }
+        else { Write-CiLog '-GpuProfile: Godot printed no GPU profile in the measured run (it prints about once a second: a shorter run may end before the first)' }
+    }
     Write-CiLog "Frame times: $((@($result.frameHistogram) | ForEach-Object { "$(if ($null -eq $_.toMs) { "over $($_.fromMs)" } else { "up to $($_.toMs)" }) ms $($_.percent)%" }) -join ', ')"
     if ($result.display -eq 'headless') { Write-CiLog 'Headless: nothing was drawn, so these are CPU timings only' }
     if ($result.camera -eq 'none') {
@@ -266,7 +295,7 @@ function Invoke-BenchSweep {
     param($Info, $Sweep, [string]$Scene, [double]$Seconds, [double]$Warmup, [string]$Resolution, [switch]$Uncapped, [int]$MaxFps,
         [switch]$Headless, [double]$BudgetMs, [string]$Label, [string]$ResultsDir, [string[]]$GameArgs, [double]$HotspotCell,
         [double]$MaxDrawCalls, [double]$MaxLoadMs, [switch]$GpuValidation, [object[]]$Expect = @(), [int]$Rounds = 1,
-        [double]$MaxAllocBytesPerFrame = -1)
+        [double]$MaxAllocBytesPerFrame = -1, [switch]$GpuProfile)
     $limitCodes = 'bench-over-budget', 'bench-over-draw-calls', 'bench-over-load-time', 'bench-over-allocations'
     $values = @($Sweep.Values)
     $runs = @{}
@@ -286,7 +315,7 @@ function Invoke-BenchSweep {
             try {
                 Invoke-Bench -Info $Info -Scene $Scene -Seconds $Seconds -Warmup $Warmup -Resolution $Resolution -Uncapped:$Uncapped -MaxFps $MaxFps `
                     -Headless:$Headless -BudgetMs $BudgetMs -Label $runLabel -GameArgs (@($GameArgs) + @("--$($Sweep.Name)=$value")) -HotspotCell $HotspotCell `
-                    -ResultsDir $ResultsDir -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -GpuValidation:$GpuValidation -RunName $runName `
+                    -ResultsDir $ResultsDir -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -GpuValidation:$GpuValidation -GpuProfile:$GpuProfile -RunName $runName `
                     -Expect @(Resolve-BenchExpect $Expect $value) -MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
             } catch {
                 $run.code = if ($_.Exception.Data.Contains('HyperdotCode')) { $_.Exception.Data['HyperdotCode'] } else { 'unexpected-error' }
@@ -384,6 +413,41 @@ function Invoke-BenchSweep {
 # --accurate-breadcrumbs places a barrier between the markers Godot leaves in the command stream, so a GPU reset (device
 # lost) names the command that caused it. --gpu-abort is not passed: it crashes at the first error, so a run would report
 # one error as a crash instead of listing them all, and release templates ignore it.
+# --gpu-profile prints, about once a second, "GPU PROFILE (total <t>ms):" and one "-<pass>: <t>ms" line per render pass
+# (every renderer; Mobile draws opaque, transparent and tonemap as one pass, and the end of each viewport is "vp_end_<id>",
+# reported as vp_end). The profiles bench.gd printed between its measuring markers, as one entry per pass: pass, avgMs
+# (over the profiles; a pass missing from one counts 0 there), maxMs (the highest of those profiles, each Godot's average
+# over about a second, not one frame's) and percent of the average total, slowest first. Each profile averages the second
+# before it, so the first after the marker, mostly warm-up, is dropped; the part second after the last is not printed.
+function Get-BenchGpuPasses([string[]]$Lines) {
+    $inside = $false
+    $profiles = [System.Collections.Generic.List[hashtable]]::new()
+    $current = $null
+    foreach ($line in $Lines) {
+        if ($line -match '^@@bench-measuring') { $inside = $true; continue }
+        if ($line -match '^@@bench-measured') { break }
+        if (-not $inside) { continue }
+        if ($line -match '^GPU PROFILE \(total [\d.]+ms\)') { $current = @{}; $profiles.Add($current); continue }
+        if ($null -ne $current -and $line -match '^\s+-(?<pass>[^:]+):\s*(?<ms>[\d.]+)ms\s*$') {
+            $pass = $Matches.pass -replace '^vp_end_\d+$', 'vp_end'
+            $current[$pass] = $(if ($current.ContainsKey($pass)) { $current[$pass] } else { 0.0 }) + [double]::Parse($Matches.ms, [cultureinfo]::InvariantCulture)
+        }
+    }
+    if ($profiles.Count -gt 0) { $profiles.RemoveAt(0) }
+    if ($profiles.Count -eq 0) { return @() }
+    $names = @($profiles | ForEach-Object { $_.Keys } | Sort-Object -Unique)
+    $total = 0.0
+    $rows = foreach ($name in $names) {
+        $values = @(foreach ($p in $profiles) { if ($p.ContainsKey($name)) { $p[$name] } else { 0.0 } })
+        $avg = ($values | Measure-Object -Average).Average
+        $total += $avg
+        [ordered]@{ pass = $name; avgMs = [math]::Round($avg, 3); maxMs = [math]::Round(($values | Measure-Object -Maximum).Maximum, 3); percent = 0.0; profiles = $profiles.Count }
+    }
+    $sorted = @($rows | Sort-Object { $_.avgMs } -Descending)
+    foreach ($row in $sorted) { $row.percent = if ($total -gt 0) { [math]::Round(100 * $row.avgMs / $total, 1) } else { 0.0 } }
+    return $sorted
+}
+
 function Get-GpuValidationArgs([switch]$On) {
     if ($On) { return @('--gpu-validation', '--accurate-breadcrumbs') }
     return @()

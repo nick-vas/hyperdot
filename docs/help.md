@@ -94,7 +94,8 @@ says whether each value differs from the first by more than its rounds vary (vsF
 a verdict). -Expect <group>=<n> (or monitor:<name>=<n>) fails with bench-subject-missing when fewer than n were drawn in
 95% of samples; =sweep expects exactly each run's value. A C# game that registers hyperdot/allocated_bytes gets
 bench.allocations (bytes per frame, frames allocating); -MaxAllocBytesPerFrame 0 fails with bench-over-allocations
-when any frame allocates on the main thread.
+when any frame allocates on the main thread. Every run splits the frame by system (systemsMs), reports the warm-up and
+the shader pipelines compiled in the measured run (first-use hitches); -GpuProfile adds each render pass's GPU time.
 
 ### shot
 Save real screenshots of scenes at a resolution, and compare them with earlier ones.
@@ -372,7 +373,8 @@ Which fonts, how many, and how far apart: roles, line spacing and length, capita
 Translations, plurals, right-to-left and CJK text, and text that does not fit.
 
 ### performance
-Stutters, hitches and frame drops: measure with bench, then fix.
+Stutters, hitches and frame drops: measure with bench, then fix. Also the frame budget by system, GPU passes, draw-call
+batching and the shader baker (rendering.md).
 
 ### multiplayer
 Netcode models, prediction, interpolation and lag compensation.

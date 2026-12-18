@@ -140,6 +140,23 @@ try {
     Remove-Item -LiteralPath (Join-Path $rig 'Sway.cs')
     Assert-True (-not ((Get-DoctorChecks $rig) -match '_process_modification is deprecated')) '_process_modification_with_delta quiets the warning'
 
+    # The shader baker (#419): a Forward+ project's Linux and Android presets with it off are named, one with it on, a
+    # dedicated server and a Web preset (neither can bake) are not; an Android preset drawing with Compatibility that turns
+    # it on bakes nothing.
+    Assert-True (-not (@(Get-DoctorChecks $fixture) -match 'shader baker')) "no presets, no shader baker note"
+    $bake = New-FixtureCopy 'baker' { param($t) $t }
+    Set-Content -LiteralPath (Join-Path $bake 'export_presets.cfg') ("[preset.0]`n`nname=`"Linux`"`nplatform=`"Linux`"`n`n[preset.0.options]`n`nshader_baker/enabled=false`n`n" +
+        "[preset.1]`n`nname=`"Phone`"`nplatform=`"Android`"`n`n[preset.1.options]`n`n" +
+        "[preset.2]`n`nname=`"Windows`"`nplatform=`"Windows Desktop`"`n`n[preset.2.options]`n`nshader_baker/enabled=true`n`n" +
+        "[preset.3]`n`nname=`"Server`"`nplatform=`"Linux`"`ndedicated_server=true`n`n[preset.3.options]`n`n" +
+        "[preset.4]`n`nname=`"Web`"`nplatform=`"Web`"`n`n[preset.4.options]`n") -NoNewline
+    $baker = @(@(Get-DoctorChecks $bake) -match 'shader baker')
+    Assert-True ($baker.Count -eq 1 -and $baker[0] -match "^INFO The shader baker is off in 'Linux', 'Phone': players compile each shader pipeline the first time it is drawn") "the Linux and Android presets are named, not the one with it on, the dedicated server or the Web one: $baker"
+    $compatBake = New-FixtureCopy 'baker-compat' { param($t) "$t`n[rendering]`n`nrenderer/rendering_method.mobile=`"gl_compatibility`"`n" }
+    Set-Content -LiteralPath (Join-Path $compatBake 'export_presets.cfg') "[preset.0]`n`nname=`"Phone`"`nplatform=`"Android`"`n`n[preset.0.options]`n`nshader_baker/enabled=true`n" -NoNewline
+    $compatBaker = @(@(Get-DoctorChecks $compatBake) -match 'shader baker')
+    Assert-True ($compatBaker.Count -eq 1 -and $compatBaker[0] -match "^INFO The shader baker is on in 'Phone', which draws with Compatibility") "a Compatibility preset with the baker on is told it bakes nothing: $compatBaker"
+
     # GODOT_BIN: a project that pins "4.7" (the kit reads it as 4.7.2) accepts Godot 4.7.2, and a 4.6 one is refused (a stand-in that prints its version).
     if (-not $IsWindows) {
         $fake = Join-Path $work 'fake-godot'

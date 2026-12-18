@@ -103,6 +103,7 @@ runs:
         COMMAND: ${{ inputs.command }}
         PRESET: ${{ inputs.preset }}
         PLATFORMS: ${{ steps.detect.outputs.preset-platforms }}
+        BAKER: ${{ steps.detect.outputs.baker-presets }}
       run: |
         if ($env:LFS -eq 'true') {
           $files = @(git lfs ls-files -l)
@@ -117,7 +118,21 @@ runs:
           $wanted = @(if ($env:PRESET) { $env:PRESET -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } } else { $platforms.Keys })
           $android = @($wanted | Where-Object { $platforms[$_] -eq 'Android' }).Count -gt 0
           "android=$($android.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          $baker = @(if ($env:BAKER) { $env:BAKER | ConvertFrom-Json })
+          $bake = @($wanted | Where-Object { $_ -in $baker }).Count -gt 0
+          "bake=$($bake.ToString().ToLower())" >> $env:GITHUB_OUTPUT
         }
+
+    # The shader baker runs only when Godot can open a display and a Vulkan device (a headless export skips it, and the
+    # game ships without baked shaders): on Linux, Mesa's software Vulkan (lavapipe) and Xvfb give it both.
+    - id: display
+      if: steps.extras.outputs.bake == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq mesa-vulkan-drivers xvfb > /dev/null
+        Xvfb :99 -screen 0 1280x720x24 > /dev/null 2>&1 &
+        echo "DISPLAY=:99" >> "$GITHUB_ENV"
 
     # Git LFS objects: restored into .git/lfs, then only the missing ones are downloaded (LFS bandwidth is billed).
     - id: lfs-cache

@@ -130,6 +130,9 @@ param(
     # (gpu-validation-errors); a run that could not be validated (OpenGL, headless, no layer installed) fails with
     # no-gpu-validation. export -Run then launches the build with a window instead of headless.
     [switch]$GpuValidation,
+    # bench: run Godot with --gpu-profile and report the GPU time of each render pass over the measured run (gpuPasses[];
+    # every renderer, with a display).
+    [switch]$GpuProfile,
     # bench: the size of the grid cells, in metres (3D) or pixels (2D), that frames are grouped into by camera position for
     # "hotspots", the slowest places. 0: 10 m in 3D, 512 px in 2D. playtest: the heat maps' cell (0: playtest.json's, else
     # 2 m in 3D, 64 px in 2D).
@@ -380,6 +383,8 @@ if ($Command -eq 'detect') {
         'preset-platforms' = ConvertTo-Json -Depth 10 -Compress -InputObject $platforms
         # The .NET versions to install, lowest first (8.0,10.0); empty for a GDScript project.
         'dotnet-versions' = $info.DotnetChannels -join ','
+        # Presets with the shader baker on: their export needs a display (the action starts Xvfb on Linux for them).
+        'baker-presets'   = ConvertTo-Json -Depth 5 -Compress -InputObject @(Get-ShaderBakerPresets $info.ProjectDir | Where-Object { $_.Enabled } | ForEach-Object { $_.Name })
     }
     if ($Json) {
         $details = Get-ExportPresetDetails $info.ProjectDir
@@ -654,6 +659,7 @@ function Invoke-Export {
 function Invoke-ExportPresets {
     $exports = @()
     $details = Get-ExportPresetDetails $info.ProjectDir
+    $bakerPresets = @(Get-ShaderBakerPresets $info.ProjectDir)
     # A web export's icons or a whole previous build would be packed into the next export.
     Add-OutputGdignore $Output $info.ProjectDir
     foreach ($name in $presets) {
@@ -668,7 +674,32 @@ function Invoke-ExportPresets {
         $log = [System.IO.Path]::GetTempFileName()
         # Godot 4.7.2 headless sometimes aborts (134) at shutdown after a finished export; the export is repeated then.
         $mode = if ($DebugBuild) { '--export-debug' } else { '--export-release' }
-        $godotRun = Invoke-GodotRetried @('--headless', '--path', $info.ProjectDir, $mode, $name, $file) $log "export '$name'" $file
+        # The shader baker (#419) runs only in a Godot that draws with a RenderingDevice renderer: a headless export skips it
+        # without a word. A preset that turns it on is exported with a display and the renderer the game draws with.
+        $baker = @($bakerPresets | Where-Object { $_.Name -eq $name -and $_.Enabled -and $_.Renderer -in 'forward_plus', 'mobile' })
+        $bakeWith = if ($baker.Count -and -not ($IsLinux -and -not $env:DISPLAY -and -not $env:WAYLAND_DISPLAY)) { $baker[0].Renderer } else { '' }
+        $headlessArgs = @('--headless', '--path', $info.ProjectDir, $mode, $name, $file)
+        $noDisplay = ''
+        if ($bakeWith) {
+            # One try first: when Godot cannot open the display (DISPLAY or WAYLAND_DISPLAY set, nothing answering) it exits
+            # with 255, which the crash retry would repeat twice; then export headless, unbaked. Dummy audio: an export plays
+            # nothing, and on a runner without a sound device ALSA's open fails ("status < 0 ... ERR_CANT_OPEN", an engine error).
+            $first = Invoke-Logged $env:GODOT_BIN @('--path', $info.ProjectDir, '--rendering-method', $bakeWith, '--audio-driver', 'Dummy', $mode, $name, $file) $log
+            if ($first -ne 0 -and @(Select-String -LiteralPath $log -Pattern 'Unable to create DisplayServer' -SimpleMatch).Count) {
+                $noDisplay = 'Godot could not open the display'
+                $bakeWith = ''
+                $godotRun = Invoke-GodotRetried $headlessArgs $log "export '$name'" $file
+            } elseif ($first -ge 128 -or $first -lt 0) {
+                Write-CiLog "Godot crashed during export '$name' (exit $first); retrying"
+                if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Recurse -Force }
+                $godotRun = Invoke-GodotRetried @('--path', $info.ProjectDir, '--rendering-method', $bakeWith, '--audio-driver', 'Dummy', $mode, $name, $file) $log "export '$name'" $file
+                $godotRun.Retries++
+            } else {
+                $godotRun = [pscustomobject]@{ Code = $first; Retries = 0 }
+            }
+        } else {
+            $godotRun = Invoke-GodotRetried $headlessArgs $log "export '$name'" $file
+        }
         $code = $godotRun.Code
         Stop-LogGroup
         if ($code -ne 0) {
@@ -700,6 +731,14 @@ function Invoke-ExportPresets {
         $entry = [ordered]@{ preset = $name; platform = $presetInfo.Platform; file = $file; size = $size }
         if ($DebugBuild) { $entry.debug = $true }
         if ($godotRun.Retries) { $entry.retried = $godotRun.Retries }
+        if ($baker.Count) {
+            # Godot logs a "Baking shaders" progress step when it bakes; without Vulkan (or Metal, D3D12) it falls back to
+            # OpenGL and bakes nothing.
+            $baked = [bool]$bakeWith -and @(Select-String -LiteralPath $log -Pattern 'Baking shaders' -SimpleMatch).Count -gt 0
+            $why = if ($baked) { $null } elseif (-not $bakeWith) { "no display$(if ($noDisplay) { " ($noDisplay)" }): a headless Godot cannot bake (on Linux start Xvfb :99 & and set DISPLAY=:99)" } else { "Godot did not bake with $bakeWith here (no Vulkan, Metal or D3D12 driver?)" }
+            $entry.shaderBaker = [ordered]@{ enabled = $true; renderer = $baker[0].Renderer; baked = $baked; reason = $why }
+            Write-CiLog $(if ($baked) { "Shader baker: shaders baked for $bakeWith" } else { "WARNING: '$name' turns the shader baker on, but this build has no baked shaders: $why" })
+        }
         if ($presetInfo.Platform -eq 'Web') {
             $entry.web = Get-WebBuildSize $dir
             Write-CiLog "Web build: $($entry.web.rawMb) MB, $($entry.web.gzipMb) MB gzipped"
@@ -889,13 +928,13 @@ switch ($Command) {
         if ($benchSweep) {
             Invoke-BenchSweep -Info $info -Sweep $benchSweep -Scene ($scenes -join ',') -Seconds $Seconds -Warmup $Warmup -Resolution $Resolution -Uncapped:$Uncapped `
                 -MaxFps $MaxFps -Headless:$Headless -BudgetMs $BudgetMs -Label $Label -GameArgs $GameArgs -HotspotCell $HotspotCell -ResultsDir $commandResultsDir `
-                -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -GpuValidation:$GpuValidation -Expect $benchExpect -Rounds $Rounds `
+                -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -GpuValidation:$GpuValidation -GpuProfile:$GpuProfile -Expect $benchExpect -Rounds $Rounds `
                 -MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
             break
         }
         Invoke-Bench -Info $info -Scene ($scenes -join ',') -Seconds $Seconds -Warmup $Warmup -Resolution $Resolution -Uncapped:$Uncapped `
             -MaxFps $MaxFps -Headless:$Headless -BudgetMs $BudgetMs -Label $Label -GameArgs $GameArgs -HotspotCell $HotspotCell -ResultsDir $commandResultsDir `
-            -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -GpuValidation:$GpuValidation -Expect $benchExpect -MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
+            -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -GpuValidation:$GpuValidation -GpuProfile:$GpuProfile -Expect $benchExpect -MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
     }
     'shot' {
         Invoke-Setup; Invoke-Build

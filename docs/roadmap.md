@@ -320,6 +320,10 @@ In the skills:
   describes (motion warping, pose search, procedural stepping and recoil). Foot placement, ragdolls, spring bones,
   look-at and blend shapes are measured headless (`tests/Test-Rigging.ps1`); none of it is drawn, so how they look is
   unjudged until a `shot` of a rigged character.
+- Performance (#419), on a machine with a GPU: the shader baker's effect on first-use hitches in an exported game (here
+  only that the pack holds the baked shaders), ubershaders' share of them, variable rate shading's saving, and
+  `gpuPasses` and `systemsMs` in milliseconds that mean something (lavapipe draws on the CPU). A per-system budget that
+  `bench` holds (like `-BudgetMs`) waits for those numbers; scripts have no monitor of their own in Godot 4.8.
 - Post-processing (#414), `doctor`: it reads the anti-aliasing and scaling settings of the project and the presets, not
   those a `SubViewport` or a script sets, and it reports a `CameraAttributesPractical`'s depth of field under
   Compatibility but not a `CameraAttributesPhysical`'s (whose blur follows its focus distance and aperture).
