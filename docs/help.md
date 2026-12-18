@@ -361,7 +361,7 @@ Global illumination by renderer, sun and sky, light units, area lights, time of 
 Bringing in textures, pixel art, models and fonts, and crediting others' assets.
 
 ### game-audio
-Music, effects, voices, volume settings, adaptive music and loudness.
+Music, effects, voices, volume settings, adaptive music, sound in space (distance, Doppler, rooms, footsteps, ambience) and loudness.
 
 ### ui-accessibility
 Menus, HUD and settings that work at any resolution, with a gamepad alone, a screen reader or colour blindness.

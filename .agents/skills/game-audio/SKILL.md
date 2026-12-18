@@ -1,6 +1,6 @@
 ---
 name: game-audio
-description: Use when a Godot game plays music, sound effects, voices or ambience, when adding volume settings, adaptive music, 3D sound, ducking or gameplay that follows the music's beat, or when the game sounds too loud, too quiet, repetitive or muddy.
+description: Use when a Godot game plays music, sound effects, voices or ambience, when adding volume settings, adaptive music, 3D sound, footsteps, ducking or gameplay that follows the music's beat, or when the game sounds too loud, too quiet, repetitive or muddy.
 ---
 
 # Game audio in Godot 4
@@ -113,17 +113,19 @@ Repetition is what makes game audio sound cheap; unlimited voices are what make 
 
 ## 4. Sound in space
 
-- `AudioStreamPlayer3D`: `AttenuationModel` (`InverseDistance` loses 6 dB per doubling of distance from `UnitSize`,
-  `InverseSquareDistance` 12 dB, `Logarithmic`), `MaxDistance` (silent beyond it, and scales the volume down linearly
-  toward it), `MaxDb`. Distance also dulls the sound: a high-shelf cut at `AttenuationFilterCutoffHz` by up to
-  `AttenuationFilterDb`. Write each sound's audible range in the GDD ("footsteps: 20 m") and set `MaxDistance` from it.
+Distance, panning, Doppler, rooms, occlusion, footsteps by surface and ambient soundscapes, measured in Godot 4.8:
+[space.md](space.md), with the templates in `${CLAUDE_PLUGIN_ROOT}/ci/godot/templates/audio/`. The traps it measures:
+
+- `AudioStreamPlayer3D`'s defaults (`unit_size` 10, `max_db` 3) keep a sound at full level out to about 7 m: set
+  `unit_size` per sound. `InverseDistance` loses 6 dB per doubling past it, `MaxDistance` fades linearly to silence.
+- Rooms: an `Area3D` with `ReverbBusEnabled` reaches no player until its `AreaMask` is set (0 by default), and then sends
+  the sound to the reverb bus instead of its own: the reverb bus keeps `dry` 1 and sends on to SFX.
+- Doppler is off until `DopplerTracking` is set on the moving sound's player (the camera's alone shifts nothing).
 - `AudioStreamPlayer2D`: `MaxDistance` (pixels, default 2000) and `Attenuation` (an exponent).
-- Rooms: an `Area3D` with `ReverbBusEnabled`, `ReverbBusName` and `ReverbBusAmount` sends sounds inside it to a reverb bus
-  (caves, interiors); `AudioBusOverride` reroutes them instead.
 - Occlusion is not built in. Every few physics frames, ray-cast from the listener to the source
-  (`PhysicsRayQueryParameters3D.Create`, `IntersectRay`); when a wall is in the way, lower the volume a few dB and the
-  filter cutoff, through a `Tween` so it does not click. Wwise's terms help: obstruction (a pillar) dulls only the direct
-  sound; occlusion (a closed door) also dulls what reaches the reverb bus.
+  (`PhysicsRayQueryParameters3D.Create`, `IntersectRay`); when a wall is in the way, move the sound to an `Occluded` bus
+  with a low-pass filter (space.md §4). Wwise's terms help: obstruction (a pillar) dulls only the direct sound;
+  occlusion (a closed door) also dulls what reaches the reverb bus.
 
 ## 5. Ducking and priority
 

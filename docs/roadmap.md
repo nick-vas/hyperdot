@@ -327,6 +327,11 @@ In the skills:
 - Water (#412): the water's cost on a GPU (here only CPU times from lavapipe and llvmpipe, printed); an FFT ocean through
   `RenderingDevice`, reflections on the water, shore-breaking waves, flow maps, ripples and caustics, which water.md gives
   as recipes the kit has not run; buoyancy for hull shapes other than a box.
+- Sound in space (#417): Doppler with `DOPPLER_TRACKING_IDLE_STEP` and with a node moved in the other step than its
+  tracking, `reverb_bus_uniformity`, and procedural sound through `AudioStreamGenerator` are not measured; Web exports'
+  sample playback (no bus effects, reverb buses or Doppler) is from Godot's documentation. FMOD and Wwise are not in
+  `addons-status.json`, so `doctor` says nothing about their Godot versions. Not built: `SoundUsage.ps1` flagging footstep
+  sounds that only one surface plays (the issue's design item).
 - Post-processing (#414), `doctor`: it reads the anti-aliasing and scaling settings of the project and the presets, not
   those a `SubViewport` or a script sets, and it reports a `CameraAttributesPractical`'s depth of field under
   Compatibility but not a `CameraAttributesPhysical`'s (whose blur follows its focus distance and aperture).

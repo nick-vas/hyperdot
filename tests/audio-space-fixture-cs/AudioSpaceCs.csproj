@@ -1,0 +1,16 @@
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+  <!-- The audio templates' C# twins (ci/godot/templates/audio/Footsteps.cs and Soundscape.cs) through gdUnit4.
+       tests/Test-AudioSpaceCs.ps1 copies the templates into test/ and runs them with the kit's gdunit4 runner. No
+       <Nullable>, as in a new Godot game, with warnings as errors: the templates must build there, and their own
+       #nullable enable holds them to a game that turns it on (examples/csharp/game does). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="gdUnit4.api" Version="5.0.0" />
+    <PackageReference Include="gdUnit4.test.adapter" Version="3.0.0" />
+  </ItemGroup>
+</Project>

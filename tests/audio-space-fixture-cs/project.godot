@@ -1,0 +1,12 @@
+; The audio templates' C# twins: tests/Test-AudioSpaceCs.ps1 copies ci/godot/templates/audio/Footsteps.cs and Soundscape.cs
+; into test/ and runs test/AudioPatternsTest.cs with gdUnit4.
+config_version=5
+
+[application]
+
+config/name="audio-space-fixture-cs"
+config/features=PackedStringArray("4.8", "C#")
+
+[dotnet]
+
+project/assembly_name="AudioSpaceCs"
