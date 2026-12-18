@@ -564,6 +564,9 @@ jobs:
       - name: The dynamic resolution template's C# twin steps the 3D scale as the GDScript one does
         shell: pwsh
         run: ./tests/Test-PostProcessingCs.ps1
+      - name: The water template's C# twin gives the GDScript twin's wave heights and drives the material
+        shell: pwsh
+        run: ./tests/Test-WaterCs.ps1
       - name: The xr skill's engine names exist, and its XR rig and numbers hold with no headset
         shell: pwsh
         run: ./tests/Test-Xr.ps1
@@ -775,6 +778,11 @@ jobs:
         shell: pwsh
         # Mesa's lavapipe, installed by the step before the shadows one.
         run: ./tests/Test-PostProcessing.ps1
+      - name: The water template's waves agree on the CPU and GPU, and its depth colour, refraction, foam and buoyancy hold under Forward+, Mobile and Compatibility
+        if: matrix.part == 'screens'
+        shell: pwsh
+        # Mesa's lavapipe, installed by the step before the shadows one.
+        run: ./tests/Test-Water.ps1
       - name: bench reports the warm-up, first-use pipelines, the frame by system and each GPU pass under Forward+, Mobile and Compatibility
         if: matrix.part == 'screens'
         shell: pwsh

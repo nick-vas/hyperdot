@@ -1,6 +1,6 @@
 ---
 name: godot-shaders-vfx
-description: Use when writing or reviewing a Godot shader, particle effect, full-screen grade or post-processing setup, when choosing a tonemapper, exposure, anti-aliasing or upscaling, when an effect costs too many frames, or when a game needs graphics quality settings or dynamic resolution.
+description: Use when writing or reviewing a Godot shader, particle effect, full-screen grade or post-processing setup, when a game needs water (waves, shores, floating objects), when choosing a tonemapper, exposure, anti-aliasing or upscaling, when an effect costs too many frames, or when a game needs graphics quality settings or dynamic resolution.
 ---
 
 # Shaders, particles and post-processing in Godot 4
@@ -150,6 +150,9 @@ void fragment() {
 Tonemapping, exposure, the physical camera, glow, LUTs, anti-aliasing, dynamic resolution, Compositor effects, and
 screen shaders for a vignette, film grain, chromatic aberration and sharpening, all measured on the three renderers:
 `post-processing.md` in this skill.
+
+Water (Gerstner waves the CPU knows for buoyancy, colour by depth, refraction, foam, floating bodies): `water.md` in this
+skill and the templates in `${CLAUDE_PLUGIN_ROOT}/ci/godot/templates/water/`.
 
 What each renderer has (4.8, measured by the kit's tests):
 

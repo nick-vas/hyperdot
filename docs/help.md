@@ -349,7 +349,7 @@ Follow, orbit and side-scrolling cameras that do not clip, jerk or make players 
 Animation states, blending, root motion, IK and feet on slopes, ragdolls, spring-bone hair, blend shapes, and reward callouts that read at a glance.
 
 ### godot-shaders-vfx
-Shaders, particles, tonemapping and exposure, anti-aliasing and upscaling, dynamic resolution, screen effects such as grain and vignette, and graphics quality settings.
+Shaders, particles, water that things float on, tonemapping, exposure, anti-aliasing, dynamic resolution, screen effects and graphics quality settings.
 
 ### materials
 StandardMaterial3D values that look real, textures imported for their slot, decals, and shader recipes for wet, worn, snowy and layered surfaces.
