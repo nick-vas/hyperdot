@@ -320,6 +320,15 @@ In the skills:
   describes (motion warping, pose search, procedural stepping and recoil). Foot placement, ragdolls, spring bones,
   look-at and blend shapes are measured headless (`tests/Test-Rigging.ps1`); none of it is drawn, so how they look is
   unjudged until a `shot` of a rigged character.
+- Post-processing (#414), `doctor`: it reads the anti-aliasing and scaling settings of the project and the presets, not
+  those a `SubViewport` or a script sets, and it reports a `CameraAttributesPractical`'s depth of field under
+  Compatibility but not a `CameraAttributesPhysical`'s (whose blur follows its focus distance and aperture).
+- Post-processing (#414): the cost of each screen shader and of glow, depth of field, TAA and FSR on a GPU (on lavapipe
+  and llvmpipe `tests/Test-PostProcessing.ps1` prints CPU times and checks only what is drawn); auto exposure over time;
+  and the Compositor effects post-processing.md describes but the kit has not built, per-object motion blur, lens flare
+  and anamorphic streaks, and local exposure: a Compositor effect's callback runs on lavapipe, but whether one looks and
+  costs right needs a GPU. DLSS, XeSS and frame generation add-ons (GDExtensions with their vendors' SDKs) were not
+  looked at.
 - `audio -Mix` on Windows (tested on Linux under Xvfb).
 - aseprite-mcp against a real Aseprite on Windows (checked with a stand-in; it writes its Lua scripts in the system's
   code page).

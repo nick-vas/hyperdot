@@ -525,6 +525,29 @@ try {
     $quality = @($shadeText | Where-Object { $_ -match 'soft_shadow_quality' })
     Assert-True ($quality.Count -eq 1 -and $quality[0] -match 'project\.godot:1 Project\.positional_soft_shadow_quality is soft low \(fast\) ' -and $shadeAll -notmatch 'contact_shadow') "shadows: the project's written shadow quality passes, the default one fails once at project.godot, contact shadows default off ($($quality -join ' | '))"
 
+    # Post-processing (#414): the colour-correction LUT by its res:// path, the physical camera's default aperture, AgX's
+    # default white, and the project's anti-aliasing and 3D scaling (an enum written as a number, a default left out).
+    $post = Join-Path $temp 'post'
+    foreach ($dir in 'levels', 'docs', 'grade') { New-Item -ItemType Directory -Force (Join-Path $post $dir) | Out-Null }
+    Set-Content -LiteralPath (Join-Path $post 'project.godot') -Value @('config_version=5', '', '[rendering]', '', 'scaling_3d/mode=2', 'scaling_3d/scale=0.77')
+    Set-Content -LiteralPath (Join-Path $post 'art.json') -Value '{ "groups": { "levels/**": "World a" } }'
+    Set-Content -LiteralPath (Join-Path $post 'docs/STYLE.md') -Value @('## Grading', '', '| Group | Setting | Allowed | Why |', '|---|---|---|---|',
+        '| World a | Environment.adjustment_color_correction | one of res://grade/warm.png | |', '| World a | CameraAttributesPhysical.exposure_aperture | 2 to 8 | |',
+        '| World a | Environment.tonemap_agx_white | 4 to 8 | |', '| default | Project.scaling_3d_mode | one of fsr 1.0 (fast) | |',
+        '| default | Project.scaling_3d_scale | 0.75 to 0.8 | |', '| default | Project.msaa_3d | one of 2× (average), 4× (slow) | |')
+    Set-Content -LiteralPath (Join-Path $post 'levels/dusk.tscn') -Value @('[gd_scene load_steps=4 format=3]', '',
+        '[ext_resource type="Texture3D" path="res://grade/cold.png" id="1_lut"]', '',
+        '[sub_resource type="Environment" id="Env"]', 'tonemap_mode = 4', 'adjustment_enabled = true', 'adjustment_color_correction = ExtResource("1_lut")', '',
+        '[sub_resource type="CameraAttributesPhysical" id="Lens"]', 'exposure_shutter_speed = 50.0', '',
+        '[node name="Level" type="Node3D"]', '',
+        '[node name="WorldEnvironment" type="WorldEnvironment" parent="."]', 'environment = SubResource("Env")', 'camera_attributes = SubResource("Lens")')
+    $postText = @((Get-ArtFindings ([pscustomobject]@{ ProjectDir = $post }) (Read-ArtConfig $post).Config).Findings | Where-Object Rule -eq 'environment' | ForEach-Object { "$($_.File):$($_.Line) $($_.Message)" })
+    $postAll = $postText -join ' | '
+    Assert-True (@($postText | Where-Object { $_ -match 'dusk\.tscn:\d+ Environment\.adjustment_color_correction is res://grade/cold\.png ' }).Count -eq 1) "post-processing: the LUT is read as its res:// path ($postAll)"
+    Assert-True (@($postText | Where-Object { $_ -match 'CameraAttributesPhysical\.exposure_aperture is 16 ' }).Count -eq 1 -and @($postText | Where-Object { $_ -match 'Environment\.tonemap_agx_white is 16\.29 ' }).Count -eq 1) "post-processing: the physical camera's default aperture (16) and AgX's default white (16.29) where the scene leaves them out ($postAll)"
+    Assert-True (@($postText | Where-Object { $_ -match 'project\.godot:\d+ Project\.scaling_3d_mode is fsr 2\.2 \(slow\) ' }).Count -eq 1 -and $postAll -notmatch 'scaling_3d_scale') "post-processing: the 3D scaling mode by the name shot records, the written scale passes ($postAll)"
+    Assert-True (@($postText | Where-Object { $_ -match 'Project\.msaa_3d is disabled \(fastest\) ' }).Count -eq 1) "post-processing: MSAA's default, off, where project.godot leaves it out ($postAll)"
+
     # Checks turned off, and a missing STYLE.md: notes, not findings.
     $off = Read-ArtConfig $project
     $off.Config.checks['colours'] = $false; $off.Config.checks['fonts'] = $false; $off.Config.checks['lineup'] = $false

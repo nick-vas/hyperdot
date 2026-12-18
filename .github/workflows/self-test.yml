@@ -561,6 +561,9 @@ jobs:
       - name: The foot placement templates' C# twins place the feet as the GDScript ones do
         shell: pwsh
         run: ./tests/Test-FootIKCs.ps1
+      - name: The dynamic resolution template's C# twin steps the 3D scale as the GDScript one does
+        shell: pwsh
+        run: ./tests/Test-PostProcessingCs.ps1
       - name: The xr skill's engine names exist, and its XR rig and numbers hold with no headset
         shell: pwsh
         run: ./tests/Test-Xr.ps1
@@ -767,6 +770,11 @@ jobs:
         shell: pwsh
         # Mesa's lavapipe, installed by the step before.
         run: ./tests/Test-Shadows.ps1
+      - name: The post-processing skill's tonemapping, exposure, grading, anti-aliasing and screen shaders draw as it says under Forward+, Mobile and Compatibility
+        if: matrix.part == 'screens'
+        shell: pwsh
+        # Mesa's lavapipe, installed by the step before the shadows one.
+        run: ./tests/Test-PostProcessing.ps1
       - name: UI flows rotate the window with an action held, and name every bad resize, hold and release
         if: matrix.part == 'screens'
         shell: pwsh

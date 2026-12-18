@@ -1,0 +1,15 @@
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+  <!-- The dynamic resolution template's C# twin (ci/godot/templates/post/DynamicResolution.cs) through gdUnit4.
+       tests/Test-PostProcessingCs.ps1 copies the template into test/ and runs it with the kit's gdunit4 runner. No
+       <Nullable>, as in a new Godot game, with warnings as errors: the template must build there. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="gdUnit4.api" Version="5.0.0" />
+    <PackageReference Include="gdUnit4.test.adapter" Version="3.0.0" />
+  </ItemGroup>
+</Project>
