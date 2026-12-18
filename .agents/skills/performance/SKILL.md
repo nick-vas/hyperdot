@@ -174,7 +174,7 @@ in both; `<RuntimeHostConfigurationOption Include="System.GC.Server" Value="true
 ## First-use hitches are pipeline compiles
 
 A one-frame spike the first time something appears (first enemy hit, first popup) is usually a shader or text pipeline compiling.
-`bench` counts them (`pipelines.measured`, `hitches[].pipelines`; not under Compatibility). Turn on the presets' shader
+`bench` counts them (`pipelines.measuredHitches`, `hitches[].pipelines`; not under Compatibility). Turn on the presets' shader
 baker for Forward+ and Mobile (rendering.md §4).
 
 - During a loading or intro screen, show one of every visual (enemies, projectiles, pickups, popup text, tinted variants)

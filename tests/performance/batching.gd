@@ -9,6 +9,7 @@ const SPRITES := 100
 
 func _initialize() -> void:
 	var report := {"renderer": RenderingServer.get_current_rendering_method()}
+	report["item_buffer_size"] = int(ProjectSettings.get_setting("rendering/2d/batching/item_buffer_size"))
 	report["3d"] = await _three_d()
 	report["2d"] = await _two_d()
 	await _profiled_scene()

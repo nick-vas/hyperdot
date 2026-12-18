@@ -383,6 +383,8 @@ if ($Command -eq 'detect') {
         'preset-platforms' = ConvertTo-Json -Depth 10 -Compress -InputObject $platforms
         # The .NET versions to install, lowest first (8.0,10.0); empty for a GDScript project.
         'dotnet-versions' = $info.DotnetChannels -join ','
+        # Presets with the shader baker on: their export needs a display (the action starts Xvfb on Linux for them).
+        'baker-presets'   = ConvertTo-Json -Depth 5 -Compress -InputObject @(Get-ShaderBakerPresets $info.ProjectDir | Where-Object { $_.Enabled } | ForEach-Object { $_.Name })
     }
     if ($Json) {
         $details = Get-ExportPresetDetails $info.ProjectDir
@@ -657,6 +659,7 @@ function Invoke-Export {
 function Invoke-ExportPresets {
     $exports = @()
     $details = Get-ExportPresetDetails $info.ProjectDir
+    $bakerPresets = @(Get-ShaderBakerPresets $info.ProjectDir)
     # A web export's icons or a whole previous build would be packed into the next export.
     Add-OutputGdignore $Output $info.ProjectDir
     foreach ($name in $presets) {
@@ -673,16 +676,28 @@ function Invoke-ExportPresets {
         $mode = if ($DebugBuild) { '--export-debug' } else { '--export-release' }
         # The shader baker (#419) runs only in a Godot that draws with a RenderingDevice renderer: a headless export skips it
         # without a word. A preset that turns it on is exported with a display and the renderer the game draws with.
-        $baker = @(Get-ShaderBakerPresets $info.ProjectDir | Where-Object { $_.Name -eq $name -and $_.Enabled -and $_.Renderer -in 'forward_plus', 'mobile' })
+        $baker = @($bakerPresets | Where-Object { $_.Name -eq $name -and $_.Enabled -and $_.Renderer -in 'forward_plus', 'mobile' })
         $bakeWith = if ($baker.Count -and -not ($IsLinux -and -not $env:DISPLAY -and -not $env:WAYLAND_DISPLAY)) { $baker[0].Renderer } else { '' }
-        $godotArgs = if ($bakeWith) { @('--path', $info.ProjectDir, '--rendering-method', $bakeWith, $mode, $name, $file) } else { @('--headless', '--path', $info.ProjectDir, $mode, $name, $file) }
-        $godotRun = Invoke-GodotRetried $godotArgs $log "export '$name'" $file
+        $headlessArgs = @('--headless', '--path', $info.ProjectDir, $mode, $name, $file)
         $noDisplay = ''
-        if ($bakeWith -and $godotRun.Code -ne 0 -and @(Select-String -LiteralPath $log -Pattern 'Unable to create DisplayServer' -SimpleMatch).Count) {
-            # DISPLAY or WAYLAND_DISPLAY was set, but Godot could open neither: export headless, unbaked.
-            $noDisplay = 'Godot could not open the display'
-            $bakeWith = ''
-            $godotRun = Invoke-GodotRetried @('--headless', '--path', $info.ProjectDir, $mode, $name, $file) $log "export '$name'" $file
+        if ($bakeWith) {
+            # One try first: when Godot cannot open the display (DISPLAY or WAYLAND_DISPLAY set, nothing answering) it exits
+            # with 255, which the crash retry would repeat twice; then export headless, unbaked.
+            $first = Invoke-Logged $env:GODOT_BIN @('--path', $info.ProjectDir, '--rendering-method', $bakeWith, $mode, $name, $file) $log
+            if ($first -ne 0 -and @(Select-String -LiteralPath $log -Pattern 'Unable to create DisplayServer' -SimpleMatch).Count) {
+                $noDisplay = 'Godot could not open the display'
+                $bakeWith = ''
+                $godotRun = Invoke-GodotRetried $headlessArgs $log "export '$name'" $file
+            } elseif ($first -ge 128 -or $first -lt 0) {
+                Write-CiLog "Godot crashed during export '$name' (exit $first); retrying"
+                if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Recurse -Force }
+                $godotRun = Invoke-GodotRetried @('--path', $info.ProjectDir, '--rendering-method', $bakeWith, $mode, $name, $file) $log "export '$name'" $file
+                $godotRun.Retries++
+            } else {
+                $godotRun = [pscustomobject]@{ Code = $first; Retries = 0 }
+            }
+        } else {
+            $godotRun = Invoke-GodotRetried $headlessArgs $log "export '$name'" $file
         }
         $code = $godotRun.Code
         Stop-LogGroup

@@ -64,6 +64,10 @@ try {
         if ($line.Count -eq 0) { Assert-True $false "$name reported its counts ($(($out | Select-Object -Last 8) -join ' | '))"; continue }
         $run = $line[0].Substring(5) | ConvertFrom-Json
         if ($run.renderer -ne $name) { Assert-True $false "Godot ran $($run.renderer), not ${name}: no Vulkan here? (Linux: apt-get install mesa-vulkan-drivers)"; continue }
+        if ($name -eq 'forward_plus') {
+            $said = [regex]::Match(($skill -join "`n"), '`rendering/2d/batching/item_buffer_size` \((?<n>\d+)\)')
+            Assert-True ($said.Success -and [int]$said.Groups['n'].Value -eq [int]$run.item_buffer_size) "item_buffer_size's default is $($run.item_buffer_size), as the skill says ($(if ($said.Success) { $said.Groups['n'].Value } else { 'not found' }))"
+        }
         foreach ($table in @(@($table3d, $rows3d, '3d'), @($table2d, $rows2d, '2d'))) {
             foreach ($row in $table[0]) {
                 $measured = [int]$run.($table[2]).($table[1][$row[0]])

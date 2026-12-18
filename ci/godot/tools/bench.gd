@@ -20,7 +20,8 @@
 # the time it takes is left out of the next frame's time (--bench-size=WxH is -Resolution, for a headless run).
 # "warmup" and "pipelines" (#419) keep apart what the steady frame time leaves out: the warm-up's own frames and hitches, and
 # the render pipelines Godot compiled while loading, warming up and measuring (its PIPELINE_COMPILATIONS_* monitors). A
-# pipeline compiled during the measured run is a first-use hitch, and each hitch says how many compiled in its frame.
+# pipeline compiled during the measured run is first use (a hitch unless Godot's ubershader hid it: measuredHitches counts
+# the frames that were both), and each hitch says how many compiled in its frame.
 extends SceneTree
 
 # Godot's pipeline compilation monitors (4.4 and later), by the name "pipelines" reports them under.
@@ -172,7 +173,8 @@ func _initialize() -> void:
 		gpu_ms.append(RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid()))
 		render_cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(root.get_viewport_rid()))
 		if stamps[-1] >= next_second:
-			next_second += 1.0
+			# After a frame over a second long, the next reading is a second after this one, not a second after the last.
+			next_second = floorf(stamps[-1]) + 1.0
 			per_second["physics"].append(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0)
 			per_second["navigation"].append(Performance.get_monitor(Performance.TIME_NAVIGATION_PROCESS) * 1000.0)
 		var pipelines_now := _pipeline_total(_pipelines())

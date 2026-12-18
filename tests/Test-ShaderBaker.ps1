@@ -37,8 +37,11 @@ function Invoke-Export([string]$Label, [string]$Display) {
         if ($null -ne $savedWayland) { $env:WAYLAND_DISPLAY = $savedWayland }
     }
     $json = if ($out) { $out | ConvertFrom-Json } else { $null }
-    if (-not $json -or -not $json.ok) { throw "export ($Label) failed: $(if ($json) { $json.error | ConvertTo-Json -Depth 10 -Compress } else { 'no JSON result' })" }
-    return @($json.exports)[0]
+    if (-not $json -or -not $json.ok) {
+        $engine = if ($json -and $json.PSObject.Properties['engineErrors']) { @($json.engineErrors | Select-Object -First 10 | ForEach-Object { $_ | ConvertTo-Json -Depth 5 -Compress }) -join ' | ' } else { '' }
+        throw "export ($Label) failed: $(if ($json) { $json.error | ConvertTo-Json -Depth 10 -Compress } else { 'no JSON result' })$(if ($engine) { "; Godot's errors: $engine" })"
+    }
+    return [pscustomobject]@{ Export = @($json.exports)[0]; Doc = $json }
 }
 
 try {
@@ -52,22 +55,23 @@ try {
         '[node name="Box" type="MeshInstance3D" parent="."]', 'mesh = SubResource("b")')
 
     Set-Presets 'true'
-    $baked = Invoke-Export 'display' 'keep'
+    $baked = (Invoke-Export 'display' 'keep').Export
     $b = $baked.shaderBaker
     Assert-True ($b.enabled -and $b.baked -and $b.renderer -eq 'forward_plus' -and $null -eq $b.reason) "with a display, export bakes for Forward+ ($($b | ConvertTo-Json -Depth 5 -Compress))"
-    $headless = Invoke-Export 'headless' 'none'
+    $headless = (Invoke-Export 'headless' 'none').Export
     $h = $headless.shaderBaker
     Assert-True ($h.enabled -and -not $h.baked -and $h.reason -match '^no display:') "without one, the export succeeds and says it did not bake ($($h | ConvertTo-Json -Depth 5 -Compress))"
     if ($IsLinux) {
-        $h = (Invoke-Export 'unopened' ':57').shaderBaker
-        Assert-True ($h.enabled -and -not $h.baked -and $h.reason -match '^no display \(Godot could not open the display\)') "a DISPLAY no X server answers on falls back to a headless export ($($h | ConvertTo-Json -Depth 5 -Compress))"
+        $unopened = (Invoke-Export 'unopened' ':57').Export
+        $h = $unopened.shaderBaker
+        Assert-True ($h.enabled -and -not $h.baked -and $h.reason -match '^no display \(Godot could not open the display\)' -and -not $unopened.PSObject.Properties['retried']) "a DISPLAY no X server answers on falls back to a headless export at once, without crash retries ($($h | ConvertTo-Json -Depth 5 -Compress))"
     }
     $bakedPack = [long]$baked.size.pack.bytes
     $plainPack = [long]$headless.size.pack.bytes
     Assert-True ($bakedPack -gt 1MB -and $plainPack -lt 200KB) ("the baked pack holds the shaders: {0:N0} KB against {1:N0} KB" -f ($bakedPack / 1KB), ($plainPack / 1KB))
 
     Set-Presets 'false'
-    $off = Invoke-Export 'off' 'keep'
+    $off = (Invoke-Export 'off' 'keep').Export
     Assert-True (-not $off.PSObject.Properties['shaderBaker']) 'a preset with the baker off gets no shaderBaker entry'
 } finally {
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue

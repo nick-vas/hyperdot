@@ -29,7 +29,8 @@ hold each with a `bench` run: `-BudgetMs` for the frame, `-MaxDrawCalls` for sub
 
 `bench -GpuProfile` (with a display) runs Godot with `--gpu-profile` and returns `gpuPasses[]`: each render pass Godot
 timed over the measured run, slowest first, with `avgMs`, `maxMs` and `percent`. Godot prints a profile about once a
-second and leaves out passes near zero, so a light scene lists few. The passes differ by renderer:
+second and leaves out passes near zero, so a light scene lists few. The passes differ by renderer (names from Godot's
+source; the test holds that a lit scene's four slowest are among them):
 
 | Renderer | Passes it reports |
 |---|---|
@@ -67,21 +68,23 @@ draw by texture (a parent per kind, or `z_index`), and share one material resour
 ## 4. First use: shader pipelines and the baker
 
 The first frame that draws a new material compiles its pipelines. A `ShaderMaterial` drawn for the first time 2 seconds
-into a scene compiled 5 pipelines in one frame under Forward+ and 3 under Mobile, a hitch of 0.3 to 3 seconds on lavapipe;
+into a scene compiled pipelines in one frame (5 under Forward+ and 3 under Mobile here; the test holds at least 2), a
+hitch of 0.3 to 3 seconds on lavapipe;
 Compatibility compiled its GLSL in a hitch of 36 to 500 ms and counts no pipelines (its monitors stay 0). `bench` reports
 `pipelines.load`, `.warmup` and `.measured` (each split as Godot's `PIPELINE_COMPILATIONS_*` monitors: canvas, mesh,
-surface, draw, specialization) and on each hitch the pipelines compiled in its frame. Any in `.measured` is a hitch a
-player will see the first time.
+surface, draw, specialization) and on each hitch the pipelines compiled in its frame. `pipelines.measuredHitches` counts
+the frames that compiled pipelines and were hitches: those a player sees the first time. Pipelines compiled in a frame
+that stayed fast were hidden by the ubershader (below).
 
 Two cures, both: show each visual once behind a loading screen (`SKILL.md`, "First-use hitches"), and bake.
 
 **The shader baker** (Godot 4.5 and later): the export preset's Shader Baker > Enabled (`shader_baker/enabled=true` under
-`[preset.N.options]` in `export_presets.cfg`, off by default) compiles the game's shaders into the export. Godot 4.8 offers
-it for Windows, Linux, macOS, Android, iOS and visionOS, not for Web or a dedicated server, and bakes for Forward+ and
-Mobile only. It bakes only in a Godot that draws with Vulkan, Metal or D3D12: a headless export skips it without a word.
+`[preset.N.options]` in `export_presets.cfg`, off by default) compiles the game's shaders into the export. Godot 4.8's source
+offers it for Windows, Linux, macOS, Android, iOS and visionOS, not for Web or a dedicated server, and bakes for Forward+
+and Mobile only. It bakes only in a Godot that draws with Vulkan, Metal or D3D12: a headless export skips it without a word.
 Measured: a one-box Forward+ project's pack was 4 KB exported headless and 2.9 MB exported with a display. `export` therefore runs Godot with a display and the game's renderer for a preset that turns the baker on, and
 says in `exports[].shaderBaker` whether it baked; on Linux CI start Xvfb and install Mesa's Vulkan driver
-(`mesa-vulkan-drivers`) first. `doctor` notes a Forward+ or Mobile preset that leaves it off (INFO).
+(`mesa-vulkan-drivers`) first (the kit's GitHub action does both when an exported preset bakes). `doctor` notes a Forward+ or Mobile preset that leaves it off (INFO).
 
 Godot's documentation adds (not measured here): since 4.4 Godot draws with a general "ubershader" while a specialised
 pipeline compiles in the background, which softens but does not remove these hitches.

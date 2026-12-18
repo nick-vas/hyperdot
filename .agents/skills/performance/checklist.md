@@ -1,6 +1,6 @@
-# Performance checklist, Godot 4.7 (performance reference)
+# Performance checklist, Godot 4.8 (performance reference)
 
-Each item names the Godot setting or node that does it (checked headless on 4.7.2). The list follows The Gamedev Guru's
+Each item names the Godot setting or node that does it (checked headless on 4.8). The list follows The Gamedev Guru's
 *Performance Optimization Checklist* (Lite v2), keeping the items Godot has; its draw-call targets ("< 100 on mobile,
 < 1000 on desktop") are a starting point for a budget, not Godot measurements.
 

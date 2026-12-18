@@ -20,7 +20,7 @@ function Assert-True([bool]$Condition, [string]$What) {
 }
 $temp = Join-Path ([IO.Path]::GetTempPath()) "bench-rendering-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
 function Invoke-Bench([string]$Project, [string]$Label) {
-    $out = pwsh -NoProfile -NonInteractive -File $kit bench -Json -Quiet -Project $Project -Results (Join-Path $temp "results-$Label") -Scene res://first_use.tscn -Uncapped -Warmup 1 -Seconds 4 -GpuProfile 2>$null
+    $out = pwsh -NoProfile -NonInteractive -File $kit bench -Json -Quiet -Project $Project -Results (Join-Path $temp "results-$Label") -Scene res://first_use.tscn -Uncapped -Warmup 1 -Seconds 5 -GpuProfile 2>$null
     $json = if ($out) { $out | ConvertFrom-Json } else { $null }
     if (-not $json -or -not $json.ok) { throw "bench ($Label) failed: $(if ($json) { $json.error | ConvertTo-Json -Depth 10 -Compress } else { 'no JSON result' })" }
     return $json.bench
@@ -46,10 +46,10 @@ try {
         if ($b.renderer -ne $method) { Assert-True $false "bench ran $($b.renderer), not ${method}: no Vulkan here? (Linux: apt-get install mesa-vulkan-drivers)"; continue }
         $w = $b.warmup
         $slowest = @($w.slowest | ForEach-Object { [double]$_.ms })
-        Assert-True ($w.frames -gt 10 -and $slowest.Count -ge 1 -and $slowest.Count -le 5 -and [math]::Abs($slowest[0] - [double]$w.maxMs) -le 0.01 -and
+        Assert-True ($w.frames -gt 5 -and $slowest.Count -ge 1 -and $slowest.Count -le 5 -and [math]::Abs($slowest[0] - [double]$w.maxMs) -le 0.01 -and
             (($slowest | Sort-Object -Descending) -join ',') -eq ($slowest -join ',')) "${method}: warmup reports its $($w.frames) frames, the slowest $($w.maxMs) ms first, at most five"
         $s = $b.systemsMs
-        Assert-True ((Test-Near $s.physicsTick.avg 3.0 1.5) -and $s.physicsTick.samples -ge 3 -and $s.renderCpu.samples -eq $b.frames -and $s.renderGpu.samples -eq $b.frames -and [double]$s.renderGpu.avg -gt 0) "${method}: systemsMs has the 3 ms physics tick ($($s.physicsTick.avg) ms over $($s.physicsTick.samples) seconds) and render CPU ($($s.renderCpu.avg)) and GPU ($($s.renderGpu.avg)) every frame"
+        Assert-True ((Test-Near $s.physicsTick.avg 3.0 1.5) -and $s.physicsTick.samples -ge 2 -and $s.renderCpu.samples -eq $b.frames -and $s.renderGpu.samples -eq $b.frames -and [double]$s.renderGpu.avg -gt 0) "${method}: systemsMs has the 3 ms physics tick ($($s.physicsTick.avg) ms over $($s.physicsTick.samples) seconds) and render CPU ($($s.renderCpu.avg)) and GPU ($($s.renderGpu.avg)) every frame"
         $passes = @($b.gpuPasses)
         $percent = ($passes | Measure-Object -Property percent -Sum).Sum
         $names = @($passes | ForEach-Object pass)

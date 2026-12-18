@@ -355,8 +355,10 @@ system, each `avg`, `p99`, `max` (ms) and `samples`: `renderCpu` and `renderGpu`
 time, every measured frame), `physicsTick` and `navigationTick` (Godot's monitors, read once a second: the slowest tick
 of that second). `gpuPasses[]` is `null` unless `-GpuProfile` (a display; refused with `-Headless`,
 `invalid-arguments`): Godot's `--gpu-profile` profiles printed during the measured run, one entry per render pass,
-slowest first, `pass`, `avgMs`, `maxMs`, `percent` (of the passes' total) and `profiles` (how many; Godot prints about
-one a second and leaves out passes near zero; `vp_end_<id>` is reported as `vp_end`).
+slowest first, `pass`, `avgMs`, `maxMs` (the highest of its profiles: each is Godot's average over about a second, not
+one frame), `percent` (of the passes' total) and `profiles` (how many; Godot prints about one a second and leaves out
+passes near zero; the first profile after the warm-up is dropped, as it covers warm-up frames; `vp_end_<id>` is reported
+as `vp_end`).
 `frameHistogram[]` puts every measured frame in one of five fixed buckets, `fromMs` (exclusive) to `toMs` (inclusive):
 0 to 8.33 (120 fps or better), to 16.67 (60), to 33.33 (30), to 50 (20), and over 50 (`toMs` `null`), each with `frames`
 and `percent`; the frames add up to `frames`. A run capped by V-Sync jitters around its refresh interval, so at 60 Hz

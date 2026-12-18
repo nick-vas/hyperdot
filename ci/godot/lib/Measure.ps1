@@ -71,7 +71,9 @@ function Invoke-Bench {
     $result['maxDrawCalls'] = $MaxDrawCalls
     $result['maxLoadMs'] = $MaxLoadMs
     $result['maxAllocBytesPerFrame'] = $MaxAllocBytesPerFrame
-    $result['gpuPasses'] = if ($GpuProfile) { @(Get-BenchGpuPasses @(Get-Content -LiteralPath $log)) } else { $null }
+    # Assigned in two steps: an if expression unrolls an empty or one-item array (to $null or the item).
+    $result['gpuPasses'] = $null
+    if ($GpuProfile) { $result['gpuPasses'] = @(Get-BenchGpuPasses @(Get-Content -LiteralPath $log)) }
     if ($result['allocations']) { $result.allocations['otherThreadsWarning'] = Get-BenchOtherThreadsWarning $result.allocations $result.frames $MaxAllocBytesPerFrame }
     $subjects = @(Complete-BenchSubjects @($result['subjects']) @($Expect))
     $result['subjects'] = $subjects
@@ -414,7 +416,9 @@ function Invoke-BenchSweep {
 # --gpu-profile prints, about once a second, "GPU PROFILE (total <t>ms):" and one "-<pass>: <t>ms" line per render pass
 # (every renderer; Mobile draws opaque, transparent and tonemap as one pass, and the end of each viewport is "vp_end_<id>",
 # reported as vp_end). The profiles bench.gd printed between its measuring markers, as one entry per pass: pass, avgMs
-# (over the profiles; a pass missing from one counts 0 there), maxMs and percent of the average total, slowest first.
+# (over the profiles; a pass missing from one counts 0 there), maxMs (the highest of those profiles, each Godot's average
+# over about a second, not one frame's) and percent of the average total, slowest first. Each profile averages the second
+# before it, so the first after the marker, mostly warm-up, is dropped; the part second after the last is not printed.
 function Get-BenchGpuPasses([string[]]$Lines) {
     $inside = $false
     $profiles = [System.Collections.Generic.List[hashtable]]::new()
@@ -429,6 +433,7 @@ function Get-BenchGpuPasses([string[]]$Lines) {
             $current[$pass] = $(if ($current.ContainsKey($pass)) { $current[$pass] } else { 0.0 }) + [double]::Parse($Matches.ms, [cultureinfo]::InvariantCulture)
         }
     }
+    if ($profiles.Count -gt 0) { $profiles.RemoveAt(0) }
     if ($profiles.Count -eq 0) { return @() }
     $names = @($profiles | ForEach-Object { $_.Keys } | Sort-Object -Unique)
     $total = 0.0
