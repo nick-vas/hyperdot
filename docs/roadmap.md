@@ -324,6 +324,9 @@ In the skills:
   only that the pack holds the baked shaders), ubershaders' share of them, variable rate shading's saving, and
   `gpuPasses` and `systemsMs` in milliseconds that mean something (lavapipe draws on the CPU). A per-system budget that
   `bench` holds (like `-BudgetMs`) waits for those numbers; scripts have no monitor of their own in Godot 4.8.
+- Water (#412): the water's cost on a GPU (here only CPU times from lavapipe and llvmpipe, printed); an FFT ocean through
+  `RenderingDevice`, reflections on the water, shore-breaking waves, flow maps, ripples and caustics, which water.md gives
+  as recipes the kit has not run; buoyancy for hull shapes other than a box.
 - Post-processing (#414), `doctor`: it reads the anti-aliasing and scaling settings of the project and the presets, not
   those a `SubViewport` or a script sets, and it reports a `CameraAttributesPractical`'s depth of field under
   Compatibility but not a `CameraAttributesPhysical`'s (whose blur follows its focus distance and aperture).

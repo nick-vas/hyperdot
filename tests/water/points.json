@@ -1,0 +1,9 @@
+{
+  "comment": "Heights of the default waves (water_waves.gdshaderinc) above the rest level, from water_waves.gd: tests/Test-Water.ps1 holds the GDScript twin to them and tests/Test-WaterCs.ps1 the C# twin.",
+  "points": [
+    { "x": 0.0, "z": 0.0, "t": 0.0, "height": -0.161719441413879 },
+    { "x": 3.5, "z": -2.0, "t": 1.25, "height": -0.113478288054466 },
+    { "x": -7.0, "z": 4.5, "t": 6.0, "height": -0.159119978547096 },
+    { "x": 12.0, "z": 9.0, "t": 30.5, "height": -0.129277437925339 }
+  ]
+}
