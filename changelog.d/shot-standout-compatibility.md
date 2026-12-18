@@ -1,0 +1,1 @@
+Fixed: `shot`'s foreground measure found no pixels for a 3D foreground under the Compatibility renderer, where `transparency` 1 hides nothing: each mesh's own render instance is now hidden instead (#418).

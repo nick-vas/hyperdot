@@ -102,7 +102,7 @@ Save real screenshots of scenes at a resolution, and compare them with earlier o
 
     hyperdot.ps1 shot -Json -Quiet -Scene res://ui/Menu.tscn -Resolution 1920x1080 [-Baseline <folder>] [-Locale fr,ja] [-ColorVision protan]
 
-Needs a display. Also checks text cut off in other languages, colour-blind views and the palette in docs/STYLE.md.
+Needs a display. Also checks text cut off in other languages, colour-blind views, the palette in docs/STYLE.md, and the silhouettes of the `hyperdot_foreground` group (each member flat on black: its size, and which ones touch).
 
 A project whose stretch aspect is `keep` (the default) renders at its base size with bars, whatever the window: `-Resolution 2560x1080` then returns a 1920x1080 picture and `shot` says so (a warning, naming the stretch setting); set the aspect to `expand` to judge a wide or 4:3 layout, and add `-RequireResolution` to fail with `shot-size` when a picture is not the size asked for (`/look` does); `doctor` warns when docs/STYLE.md lists resolutions of another shape than the base size under aspect `keep`. `-NameBySize` puts each picture's own size in its name (`main.1920x1080.png`), so the pictures of one scene at several sizes sit side by side; a `-Baseline` without the size in its names is still found. Several game flags go in one comma-joined argument: `-GameArgs "--stage=x,--seed=1"`; separate tokens give `invalid-arguments`.
 
@@ -315,6 +315,9 @@ Pathfinding for crowds, regions, dependency order, stable sorts, suggestions and
 ### procgen
 Generated levels, maps, loot and text, with a seed stream per generator.
 
+### world
+A world bigger than one scene: chunks streamed on a thread, a floating origin, data layers, GridMap pieces, roads along curves.
+
 ### game-ai
 Enemies and companions that decide, perceive and move: state machines, behaviour trees, utility AI, steering.
 
@@ -423,7 +426,7 @@ How the page `help` writes sorts the skills. One bullet per group, in the order 
 - **Session and reviews**: `new-game`, `game`, `requests`, `kit`, `look`, `listen`, `retro`, `weekly-review`, `kit-review`
 - **Test and verify**: `godot-test-loop`, `verify-before-done`, `ui-flows`, `godot-diagnose`, `godot-pitfalls`, `automation-hooks`, `debug-tools`, `godot-editor-bridge`
 - **Plan and design**: `game-plan`, `game-design`, `game-playtest`, `progression`, `narrative`
-- **Code and systems**: `patterns`, `math`, `algorithms`, `procgen`, `game-ai`, `game-data`, `saves`, `input`, `xr`, `determinism`, `godot-addons`, `llm`
+- **Code and systems**: `patterns`, `math`, `algorithms`, `procgen`, `world`, `game-ai`, `game-data`, `saves`, `input`, `xr`, `determinism`, `godot-addons`, `llm`
 - **Look and feel**: `game-juice`, `camera`, `animation`, `godot-shaders-vfx`, `materials`, `lighting`, `asset-pipeline`, `game-audio`, `ui-accessibility`, `typography`, `localization`
 - **Performance and online**: `performance`, `multiplayer`, `servers`, `anti-cheat`, `game-telemetry`, `modding`
 - **Ship and sell**: `godot-export-release`, `release-readiness`, `mobile-web`, `steam`, `store-page`, `calendar`, `legal`, `console-cert`

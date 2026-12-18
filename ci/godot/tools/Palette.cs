@@ -936,6 +936,85 @@ public static class PaletteCheck
     /// <summary>The comparison of <c>shot -Baseline</c> at full resolution (lib/ShotCompare.ps1): how many pixels differ by
     /// each amount from 0 to 255, the largest change of the three colour channels. Alpha is left out: Godot saves the viewport
     /// opaque. A 1920x1080 pair takes a few milliseconds once both are decoded.</summary>
+    /// <summary>One member of the silhouette pass: its pixels on screen, their share of the picture, the box around them,
+    /// and the other members whose silhouettes touch its own (side by side, or one in front of the other).</summary>
+    public sealed class SilhouetteMember
+    {
+        public long Pixels { get; set; }
+        public double Percent { get; set; }
+        public int X { get; set; }
+        public int Y { get; set; }
+        public int Width { get; set; }
+        public int Height { get; set; }
+        public List<int> Touching { get; } = new List<int>();
+    }
+
+    public static class Silhouettes
+    {
+        /// <summary>The colours members are painted in, on black; a 13th member would repeat the first.</summary>
+        public static readonly int[] Colours = { 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF, 0xFF8000, 0x8000FF, 0x00FF80, 0xFF0080, 0x80FF00, 0x0080FF };
+
+        /// <summary>all: the frame with every member drawn; without[i]: the same frame with member i hidden. A pixel is member
+        /// i's when a channel differs by more than threshold (the first member that changes it). Writes the members in
+        /// flat colours on black to outPath when it is given.</summary>
+        public static SilhouetteMember[] Measure(PngImage all, PngImage[] without, int threshold, string outPath)
+        {
+            int w = all.Width, h = all.Height;
+            var owner = new int[w * h];
+            for (int p = 0; p < owner.Length; p++) owner[p] = -1;
+            byte[] a = all.Rgba;
+            for (int m = 0; m < without.Length; m++)
+            {
+                if (without[m].Width != w || without[m].Height != h) throw new ArgumentException("The silhouette pictures differ in size");
+                byte[] b = without[m].Rgba;
+                for (int p = 0, i = 0; p < owner.Length; p++, i += 4)
+                {
+                    if (owner[p] >= 0) continue;
+                    if (Math.Abs(a[i] - b[i]) > threshold || Math.Abs(a[i + 1] - b[i + 1]) > threshold || Math.Abs(a[i + 2] - b[i + 2]) > threshold) owner[p] = m;
+                }
+            }
+            var members = new SilhouetteMember[without.Length];
+            var minX = new int[without.Length]; var minY = new int[without.Length]; var maxX = new int[without.Length]; var maxY = new int[without.Length];
+            for (int m = 0; m < members.Length; m++) { members[m] = new SilhouetteMember(); minX[m] = int.MaxValue; minY[m] = int.MaxValue; maxX[m] = -1; maxY[m] = -1; }
+            var touching = new HashSet<long>();
+            PngImage picture = outPath != null ? new PngImage(w, h) : null;
+            if (picture != null) Array.Clear(picture.Rgba, 0, picture.Rgba.Length);
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    int m = owner[y * w + x];
+                    if (picture != null) picture.SetPixel(x, y, m < 0 ? 0 : Colours[m % Colours.Length]);
+                    if (m < 0) continue;
+                    SilhouetteMember s = members[m];
+                    s.Pixels++;
+                    if (x < minX[m]) minX[m] = x;
+                    if (x > maxX[m]) maxX[m] = x;
+                    if (y < minY[m]) minY[m] = y;
+                    if (y > maxY[m]) maxY[m] = y;
+                    // Right and down neighbours: each touching pair is seen once from one side.
+                    if (x + 1 < w) { int n = owner[y * w + x + 1]; if (n >= 0 && n != m) touching.Add(((long)Math.Min(m, n) << 32) | (uint)Math.Max(m, n)); }
+                    if (y + 1 < h) { int n = owner[(y + 1) * w + x]; if (n >= 0 && n != m) touching.Add(((long)Math.Min(m, n) << 32) | (uint)Math.Max(m, n)); }
+                }
+            }
+            for (int m = 0; m < members.Length; m++)
+            {
+                SilhouetteMember s = members[m];
+                s.Percent = Math.Round(100.0 * s.Pixels / ((long)w * h), 3);
+                if (s.Pixels > 0) { s.X = minX[m]; s.Y = minY[m]; s.Width = maxX[m] - minX[m] + 1; s.Height = maxY[m] - minY[m] + 1; }
+            }
+            foreach (long pair in touching)
+            {
+                int first = (int)(pair >> 32), second = (int)(pair & 0xFFFFFFFF);
+                members[first].Touching.Add(second);
+                members[second].Touching.Add(first);
+            }
+            foreach (SilhouetteMember s in members) s.Touching.Sort();
+            if (picture != null) picture.Write(outPath);
+            return members;
+        }
+    }
+
     public static class PictureDiff
     {
         public static long[] Histogram(PngImage before, PngImage after)

@@ -570,6 +570,9 @@ jobs:
       - name: The footstep and soundscape templates' C# twins work as the GDScript ones do
         shell: pwsh
         run: ./tests/Test-AudioSpaceCs.ps1
+      - name: The chunk streamer and road ribbon templates' C# twins work as the GDScript ones do
+        shell: pwsh
+        run: ./tests/Test-WorldCs.ps1
       - name: The xr skill's engine names exist, and its XR rig and numbers hold with no headset
         shell: pwsh
         run: ./tests/Test-Xr.ps1
@@ -719,6 +722,10 @@ jobs:
         if: matrix.part == 'bench'
         shell: pwsh
         run: ./tests/Test-BenchSweep.ps1
+      - name: The world skill's chunk streamer, floating origin, data layers and road ribbon hold, and streaming on a thread takes the hitch out of each chunk border
+        if: matrix.part == 'bench'
+        shell: pwsh
+        run: ./tests/Test-World.ps1
       - name: bench -Expect proves the run measured its subject
         if: matrix.part == 'bench'
         shell: pwsh

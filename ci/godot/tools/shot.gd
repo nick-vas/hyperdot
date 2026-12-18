@@ -13,7 +13,8 @@
 # `shot` compares with the Grading table of docs/STYLE.md. Prints "@@shot look <png>|<look json>".
 # With --shot-foreground=<group> (art.json "foreground", default hyperdot_foreground) and nodes in that group, the frame is
 # taken twice more, with and without what they draw (<name>.standout.png, <name>.background.png), so `shot` can measure
-# how far they stand out from what surrounds them.
+# how far they stand out from what surrounds them; then with the members drawn flat, once with all and once with each hidden,
+# for their silhouettes (<name>.silhouette-*.png, which `shot` turns into <name>.silhouette.png).
 extends SceneTree
 
 # A pixel counts as changed when a colour channel moves by more than this (0..1); small enough for a recoloured label,
@@ -114,6 +115,7 @@ func _initialize() -> void:
 					_check_text(scene)
 					if pass_name == "":
 						await _save_background(scene_path, file, str(_options.get("foreground", "hyperdot_foreground")))
+						await _save_silhouettes(scene_path, file, str(_options.get("foreground", "hyperdot_foreground")))
 					if not kinds.is_empty():
 						await _save_color_vision(scene_path, image, file, kinds)
 				else:
@@ -237,7 +239,8 @@ func _save_color_vision(scene_path: String, image: Image, file: String, kinds: P
 # every edge between frames): <name>.standout.png as drawn and <name>.background.png with the group's drawing hidden. The
 # kit compares the two to find the foreground's pixels and the ring around them. Only what the group draws is hidden: each
 # CanvasItem's own drawing (self_modulate, so lights, occluders and a container's layout stay as they are) and each
-# GeometryInstance3D (transparency 1, so a light it carries keeps shining; its shadow goes with it). Prints
+# GeometryInstance3D's own render instance (so a light it carries keeps shining; its shadow goes with it; transparency 1
+# hides nothing under the Compatibility renderer). Prints
 # "@@shot foreground <png>|<standout png>|<background png>|<group>|<drawn nodes>", or "@@shot foreground-empty <png>|<group>"
 # when the group draws nothing visible.
 func _save_background(scene_path: String, file: String, group: String) -> void:
@@ -273,8 +276,8 @@ func _save_background(scene_path: String, file: String, group: String) -> void:
 			saved.append((node as CanvasItem).self_modulate)
 			(node as CanvasItem).self_modulate = Color((node as CanvasItem).self_modulate, 0.0)
 		else:
-			saved.append((node as GeometryInstance3D).transparency)
-			(node as GeometryInstance3D).transparency = 1.0
+			saved.append(true)
+			RenderingServer.instance_set_visible((node as GeometryInstance3D).get_instance(), false)
 	await process_frame
 	await RenderingServer.frame_post_draw
 	var without_group := root.get_texture().get_image()
@@ -284,7 +287,7 @@ func _save_background(scene_path: String, file: String, group: String) -> void:
 		if drawn[i] is CanvasItem:
 			(drawn[i] as CanvasItem).self_modulate = saved[i]
 		else:
-			(drawn[i] as GeometryInstance3D).transparency = saved[i]
+			RenderingServer.instance_set_visible((drawn[i] as GeometryInstance3D).get_instance(), (drawn[i] as GeometryInstance3D).is_visible_in_tree())
 	root.use_taa = taa
 	root.scaling_3d_mode = scaling
 	paused = was_paused
@@ -294,6 +297,123 @@ func _save_background(scene_path: String, file: String, group: String) -> void:
 		print("@@shot error %s: the pictures with and without the %s group could not be saved" % [scene_path, group])
 		return
 	print("@@shot foreground %s|%s|%s|%s|%d" % [file, with_file, out, group, drawn.size()])
+
+
+# What a node draws: itself and the CanvasItems and GeometryInstance3Ds under it that are visible, lights and occluders left out.
+func _drawn_under(member: Node) -> Array:
+	var drawn := []
+	for node in [member] + member.find_children("*", "", true, false):
+		if node is Light2D or node is LightOccluder2D:
+			continue
+		if (node is CanvasItem and (node as CanvasItem).is_visible_in_tree()) or (node is GeometryInstance3D and (node as GeometryInstance3D).is_visible_in_tree()):
+			drawn.append(node)
+	return drawn
+
+
+# The silhouette pass (#418): what each member of the foreground group (the first SILHOUETTE_MEMBERS) shows of itself on
+# screen, for the kit to paint each in a flat colour on black (<name>.silhouette.png) and measure: how big each is, and
+# which ones touch, so their shapes merge into one. For the whole pass each member is drawn in its own flat colour (an
+# unshaded material_override in 3D, a canvas shader that keeps the alpha in 2D; Sprite3D and Label3D keep their own, which
+# their alpha needs), so a member as dark as what is behind it still shows its whole shape and one member in front of
+# another still differs from it, and shadows are off (a hidden member would take its shadow with it). With the tree paused
+# and temporal antialiasing off, one frame with everything, then one per member with that member hidden, as
+# _save_background hides the group. Saves <name>.silhouette-base.png and <name>.silhouette-<i>.png and prints
+# "@@shot silhouette <png>|<group>|<member names, JSON>"; the kit deletes those pictures once it has measured them.
+const SILHOUETTE_MEMBERS := 12
+# The same colours as Silhouettes.Colours in tools/Palette.cs.
+const SILHOUETTE_COLOURS := [Color8(255, 0, 0), Color8(0, 255, 0), Color8(0, 0, 255), Color8(255, 255, 0), Color8(255, 0, 255),
+	Color8(0, 255, 255), Color8(255, 128, 0), Color8(128, 0, 255), Color8(0, 255, 128), Color8(255, 0, 128), Color8(128, 255, 0),
+	Color8(0, 128, 255)]
+const FLAT_CANVAS_SHADER := """
+shader_type canvas_item;
+render_mode unshaded;
+uniform vec3 flat_colour : source_color;
+void fragment() { COLOR.rgb = flat_colour; }
+"""
+
+
+func _save_silhouettes(scene_path: String, file: String, group: String) -> void:
+	var members := []
+	for member in get_nodes_in_group(group):
+		if members.size() < SILHOUETTE_MEMBERS and not _drawn_under(member).is_empty():
+			members.append(member)
+	if members.is_empty():
+		return
+	# Each drawn node's own shadow setting and material, put back at the end.
+	var flat := {}
+	var canvas_shader := Shader.new()
+	canvas_shader.code = FLAT_CANVAS_SHADER
+	for i in members.size():
+		var colour: Color = SILHOUETTE_COLOURS[i % SILHOUETTE_COLOURS.size()]
+		for node in _drawn_under(members[i]):
+			if flat.has(node):
+				continue
+			if node is GeometryInstance3D:
+				var geometry := node as GeometryInstance3D
+				flat[node] = [geometry.cast_shadow, geometry.material_override]
+				geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				if not (node is SpriteBase3D or node is Label3D):
+					var material := StandardMaterial3D.new()
+					material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+					material.albedo_color = colour
+					geometry.material_override = material
+			else:
+				var item := node as CanvasItem
+				flat[node] = [item.material]
+				var material := ShaderMaterial.new()
+				material.shader = canvas_shader
+				material.set_shader_parameter("flat_colour", colour)
+				item.material = material
+	var was_paused := paused
+	var taa := root.use_taa
+	var scaling := root.scaling_3d_mode
+	paused = true
+	root.use_taa = false
+	root.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	await process_frame
+	await RenderingServer.frame_post_draw
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var stem := file.get_basename() + ".silhouette"
+	var saved_ok := root.get_texture().get_image().save_png(stem + "-base.png") == OK
+	var names := []
+	for i in members.size():
+		var member: Node = members[i]
+		names.append(str(member.get_path()).trim_prefix("/root/"))
+		var drawn := _drawn_under(member)
+		var saved := []
+		for node in drawn:
+			if node is CanvasItem:
+				saved.append((node as CanvasItem).self_modulate)
+				(node as CanvasItem).self_modulate = Color((node as CanvasItem).self_modulate, 0.0)
+			else:
+				saved.append(true)
+				RenderingServer.instance_set_visible((node as GeometryInstance3D).get_instance(), false)
+		await process_frame
+		await RenderingServer.frame_post_draw
+		saved_ok = saved_ok and root.get_texture().get_image().save_png("%s-%d.png" % [stem, i]) == OK
+		for j in drawn.size():
+			if not is_instance_valid(drawn[j]):
+				continue
+			if drawn[j] is CanvasItem:
+				(drawn[j] as CanvasItem).self_modulate = saved[j]
+			else:
+				RenderingServer.instance_set_visible((drawn[j] as GeometryInstance3D).get_instance(), (drawn[j] as GeometryInstance3D).is_visible_in_tree())
+	for node in flat:
+		if not is_instance_valid(node):
+			continue
+		if node is GeometryInstance3D:
+			(node as GeometryInstance3D).cast_shadow = flat[node][0]
+			(node as GeometryInstance3D).material_override = flat[node][1]
+		else:
+			(node as CanvasItem).material = flat[node][0]
+	root.use_taa = taa
+	root.scaling_3d_mode = scaling
+	paused = was_paused
+	if not saved_ok:
+		print("@@shot error %s: the silhouette pictures of the %s group could not be saved" % [scene_path, group])
+		return
+	print("@@shot silhouette %s|%s|%s" % [file, group, JSON.stringify(names)])
 
 
 # The project's rendering settings a look records (#407, #408), by the name a Grading row gives them (Project.<name>); the

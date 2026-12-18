@@ -576,6 +576,9 @@ function Get-ShotBaselineFile([string]$BaselineDir, [string]$File) {
 
 # A foreground whose median lightness is closer than this to its surround's stands out by hue alone (#333).
 $script:MinForegroundLightness = 10
+# A silhouette smaller than this share of the picture is too small to read as a shape (#418): 0.03% is a 25x25 px patch
+# at 1920x1080.
+$script:MinSilhouettePercent = 0.03
 
 function Invoke-Shot {
     param($Info, [string[]]$Scene, [int]$Frames, [string]$Resolution, [string]$OutputDir, [string[]]$GameArgs, [string]$Baseline, [string[]]$Locale, [switch]$Pseudo,
@@ -637,7 +640,7 @@ function Invoke-Shot {
     $code = Invoke-Logged $env:GODOT_BIN (@($engine) + @('-s', $tool, '--') + @($user)) $log
     Stop-LogGroup
     if ($code -ne 0) { Stop-GodotCi "Godot exited with $code while taking screenshots" 'shot-failed' }
-    $shots = @(); $problems = @(); $lookFiles = @{}; $backgrounds = @{}
+    $shots = @(); $problems = @(); $lookFiles = @{}; $backgrounds = @{}; $silhouettes = @{}
     foreach ($line in Get-Content -LiteralPath $log) {
         if ($line -match '^@@shot ok (?<scene>[^|]+)\|(?<file>[^|]+)\|(?<w>\d+)\|(?<h>\d+)\|(?<locale>[^|]*)$') {
             $shots += [ordered]@{ scene = $Matches.scene; file = [System.IO.Path]::GetFullPath($Matches.file); width = [int]$Matches.w; height = [int]$Matches.h
@@ -664,6 +667,8 @@ function Invoke-Shot {
             $lookFiles[[System.IO.Path]::GetFullPath($Matches.file)] = [System.IO.Path]::GetFullPath($Matches.look)
         } elseif ($line -match '^@@shot foreground (?<file>[^|]+)\|(?<with>[^|]+)\|(?<bg>[^|]+)\|(?<group>[^|]+)\|(?<n>\d+)$') {
             $backgrounds[[System.IO.Path]::GetFullPath($Matches.file)] = [pscustomobject]@{ With = [System.IO.Path]::GetFullPath($Matches.with); File = [System.IO.Path]::GetFullPath($Matches.bg); Group = $Matches.group; Nodes = [int]$Matches.n }
+        } elseif ($line -match '^@@shot silhouette (?<file>[^|]+)\|(?<group>[^|]+)\|(?<names>\[.*\])$') {
+            $silhouettes[[System.IO.Path]::GetFullPath($Matches.file)] = [pscustomobject]@{ Group = $Matches.group; Names = @($Matches.names | ConvertFrom-Json) }
         } elseif ($line -match '^@@shot foreground-empty (?<file>[^|]+)\|(?<group>.+)$') {
             Write-CiLog "WARN: $(Split-Path $Matches.file -Leaf): the $($Matches.group) group has nodes, but none draws anything visible (hidden, or plain Nodes with nothing drawn under them)"
         } elseif ($line -match '^@@shot error (?<msg>.+)$') {
@@ -725,6 +730,35 @@ function Invoke-Shot {
                         Write-CiLog "WARN: $($shot.scene): the $($bg.Group) group is L* $($standout.ForegroundLightness) on a surround of $($standout.SurroundLightness): under $($script:MinForegroundLightness) apart, it stands out by hue alone and sinks in greyscale (shot -ColorVision achroma shows it)"
                     }
                 } catch { $problems += "measuring the $($bg.Group) group of $($shot.file): $($_.Exception.GetBaseException().Message)" }
+            }
+            # The silhouette pass (#418): each member of the foreground group in a flat colour on black, how big it is
+            # and which others it touches. shot.gd's frames are deleted once measured; <name>.silhouette.png stays.
+            if ($silhouettes.ContainsKey($shot.file)) {
+                $sil = $silhouettes[$shot.file]
+                $stem = [System.IO.Path]::ChangeExtension($shot.file, '.silhouette')
+                $memberFrames = @(for ($i = 0; $i -lt @($sil.Names).Count; $i++) { "$stem-$i.png" })
+                try {
+                    $without = [GodotCi.PngImage[]]@($memberFrames | ForEach-Object { [GodotCi.PngImage]::Read($_) })
+                    $measured = [GodotCi.Silhouettes]::Measure([GodotCi.PngImage]::Read("$stem-base.png"), $without, 8, "$stem.png")
+                    $names = @($sil.Names)
+                    $members = @(for ($i = 0; $i -lt $names.Count; $i++) {
+                        $m = $measured[$i]
+                        [ordered]@{ node = $names[$i]; colour = [GodotCi.ColorMath]::Hex([GodotCi.Silhouettes]::Colours[$i % 12]); pixels = $m.Pixels; percent = $m.Percent
+                            box = $(if ($m.Pixels) { [ordered]@{ x = $m.X; y = $m.Y; width = $m.Width; height = $m.Height } } else { $null })
+                            touching = @($m.Touching | ForEach-Object { $names[$_] }) }
+                    })
+                    $shot['silhouettes'] = [ordered]@{ group = $sil.Group; image = "$stem.png"; minPercent = $script:MinSilhouettePercent; members = $members }
+                    foreach ($member in $members) {
+                        if ($member.pixels -eq 0) { Write-CiLog "WARN: $($shot.scene): $($member.node) shows nothing of itself (covered, or off screen)" }
+                        elseif ($member.percent -lt $script:MinSilhouettePercent) { Write-CiLog "WARN: $($shot.scene): $($member.node) is $($member.percent)% of the picture, under $($script:MinSilhouettePercent)%: too small to read as a shape" }
+                    }
+                    foreach ($member in $members) {
+                        foreach ($other in @($member.touching | Where-Object { [string]::CompareOrdinal($_, $member.node) -gt 0 })) {
+                            Write-CiLog "WARN: $($shot.scene): $($member.node) and $other touch on screen: in silhouette they are one shape"
+                        }
+                    }
+                } catch { $problems += "measuring the silhouettes of $($shot.file): $($_.Exception.GetBaseException().Message)" }
+                foreach ($frame in @("$stem-base.png") + $memberFrames) { if (Test-Path -LiteralPath $frame) { Remove-Item -LiteralPath $frame } }
             }
         }
         if ($wantGrey) {
