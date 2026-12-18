@@ -120,7 +120,7 @@ Distance, panning, Doppler, rooms, occlusion, footsteps by surface and ambient s
   `unit_size` per sound. `InverseDistance` loses 6 dB per doubling past it, `MaxDistance` fades linearly to silence.
 - Rooms: an `Area3D` with `ReverbBusEnabled` reaches no player until its `AreaMask` is set (0 by default), and then sends
   the sound to the reverb bus instead of its own: the reverb bus keeps `dry` 1 and sends on to SFX.
-- Doppler is off until `DopplerTracking` is set on the player and on the camera.
+- Doppler is off until `DopplerTracking` is set on the moving sound's player (the camera's alone shifts nothing).
 - `AudioStreamPlayer2D`: `MaxDistance` (pixels, default 2000) and `Attenuation` (an exponent).
 - Occlusion is not built in. Every few physics frames, ray-cast from the listener to the source
   (`PhysicsRayQueryParameters3D.Create`, `IntersectRay`); when a wall is in the way, move the sound to an `Occluded` bus

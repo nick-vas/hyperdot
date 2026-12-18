@@ -3,8 +3,8 @@
 ## .agents/skills/game-audio/space.md.
 ##
 ## Beds start at random points in their streams, so two layers of one length never line up the same way twice; each
-## must loop (the import's Loop, or AudioStreamWAV.loop_mode). One-shots take the oldest of `voices` players, so a burst
-## never stacks more than that.
+## must loop (the import's Loop, or AudioStreamWAV.loop_mode). One-shots take the oldest of `voices` players, so they
+## never stack more than that, and a hitch (a level load) plays one, not the ones it skipped.
 class_name Soundscape
 extends Node3D
 
@@ -14,6 +14,7 @@ signal played(stream: AudioStream, at: Vector3)
 @export var beds: Array[AudioStream] = []
 ## One-shots placed around the listener.
 @export var one_shots: Array[AudioStream] = []
+## Set it to the game's ambience or SFX bus, so the volume settings reach it.
 @export var bus := &"Master"
 ## Seconds between one-shots.
 @export var interval_min := 4.0
@@ -41,6 +42,8 @@ func _ready() -> void:
 	else:
 		rng.randomize()
 	for stream in beds:
+		if stream == null:
+			continue
 		var bed := AudioStreamPlayer.new()
 		bed.stream = stream
 		bed.bus = bus
@@ -61,7 +64,8 @@ func _process(delta: float) -> void:
 	_wait -= delta
 	if _wait > 0.0:
 		return
-	_wait += rng.randf_range(interval_min, interval_max)
+	# From now, not from when it was due: after a hitch (a level load) one one-shot plays, not a burst.
+	_wait = maxf(_wait, 0.0) + rng.randf_range(interval_min, interval_max)
 	var stream := one_shots[rng.randi_range(0, one_shots.size() - 1)]
 	var angle := rng.randf() * TAU
 	var distance := rng.randf_range(distance_min, distance_max)

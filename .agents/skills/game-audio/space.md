@@ -28,12 +28,14 @@ tone, levels in dB against the same tone on a plain `AudioStreamPlayer`, per cha
 
 ## 2. Doppler
 
-Off by default, on both ends: set `doppler_tracking` on the `AudioStreamPlayer3D` and on the listening `Camera3D`.
-`DOPPLER_TRACKING_PHYSICS_STEP` for what moves in `_physics_process` (bodies, vehicles), `DOPPLER_TRACKING_IDLE_STEP` for
-what moves in `_process` (Godot's documentation; the measurement used physics). Measured at 34.3 m/s, a tenth of the
-speed of sound, straight at the camera and away: 440 Hz is heard at 489.0 Hz coming (488.9 by 343 m/s) and 400.6 going
-(400.0); with tracking off, 440 both ways. A teleport or a camera cut is one step of enormous speed: turn tracking off
-across it.
+Off by default. The moving sound's own `doppler_tracking` (on its `AudioStreamPlayer3D`) is what shifts the pitch:
+measured, tracking on the player alone shifts it as much as on the player and the camera, on the camera alone not at
+all. Set it on the `Camera3D` as well when the listener moves fast (a vehicle's camera), so its speed counts too (not
+measured). `DOPPLER_TRACKING_PHYSICS_STEP` for what moves in `_physics_process` (bodies, vehicles),
+`DOPPLER_TRACKING_IDLE_STEP` for what moves in `_process` (Godot's documentation; the measurement used physics). Measured
+at 34.3 m/s, a tenth of the speed of sound, straight at the camera and away: 440 Hz is heard at about 489 Hz coming
+(488.9 by 343 m/s) and about 400 going (400.0), within 2 Hz run to run; with tracking off, 440 both ways. A teleport or
+a camera cut is one step of enormous speed: turn tracking off across it.
 
 ## 3. Rooms: reverb buses
 
@@ -53,7 +55,7 @@ to. Two traps, both measured:
 ## 4. Occlusion
 
 The ray cast in `SKILL.md` §4 decides when a wall is between the listener and the sound. Route the occluded sound to an
-`Occluded` bus with an `AudioEffectLowPassFilter` at 800 Hz (sent to SFX): measured, 200 Hz loses 0.5 dB and 4 kHz
+`Occluded` bus with an `AudioEffectLowPassFilter` at 800 Hz (sent to SFX): measured, 200 Hz loses under 1 dB and 4 kHz
 about 29 dB, the muffled sound of a wall. Change the bus only when the ray's answer has held for a few physics frames,
 so a pillar passing does not flutter it.
 
@@ -63,22 +65,24 @@ so a pillar passing does not flutter it.
 `AudioStreamRandomizer` each, `SKILL.md` §3): every `stride` metres (0.7 m walking) a ray down finds the collider and
 plays its surface. The surface comes from, in order: a `surface` metadata on the collider; a `GridMap` cell's item name in
 its `MeshLibrary`; the first of the collider's groups that has a sound; its `physics_material_override`'s
-`resource_name`; else `default`. Off the ground the ray finds nothing and no step plays. Measured: 33 steps over 23.5 m of
-floor at the 0.7 m stride, each with the sound of the floor named each of those ways, none over a 2 m gap.
+`resource_name`; else `default` (a collider named several ways takes the first, measured). Off the ground the ray finds
+nothing and no step plays. Measured: 33 steps over 23.5 m of floor at the 0.7 m stride, each with the sound of the floor
+named each of those ways, none over a 2 m gap.
 
 - `Footsteps.surface_of(collider, point, keys)` is static: bullet holes, sparks and dust read the same table, so a wooden
   floor sounds and looks like wood everywhere.
-- An animated character steps with its feet: call `step()` from an `AnimationPlayer` method track at each foot-down
-  instead of the stride.
+- An animated character steps with its feet: set `stride` to 0 and call `step()` from an `AnimationPlayer` method track
+  at each foot-down.
 
 ## 6. Ambient soundscapes
 
 `soundscape.gd` (`Soundscape.cs`): beds that loop under everything (each starts at a random point, so two layers never
 line up the same way twice; each stream must loop), and one-shots at random times (`interval_min`, `interval_max`) and
 places (`distance_min` to `distance_max` around the listener, `height_min` to `height_max` above it) on a pool of
-`voices` players, so a burst never stacks. Measured over 120 s with the defaults (4 to 12 s, 5 to 20 m, 0 to 6 m): 14
-one-shots, each inside those ranges, and the same ones with the same `random_seed`. Put a soundscape per area and fade
-the beds' volume as the player crosses between them.
+`voices` players, so they never stack, and after a hitch (a level load) one plays, not the ones it skipped. Measured
+over 120 s with the defaults (4 to 12 s, 5 to 20 m, 0 to 6 m): 14 one-shots, each inside those ranges, and the same ones
+with the same `random_seed`. Set `bus` to the game's ambience or SFX bus (it is `Master` until then). Put a soundscape
+per area and fade the beds' volume as the player crosses between them.
 
 ## 7. Procedural sound
 
@@ -100,5 +104,9 @@ for Godot 4.8 before adopting it):
 
 | Route | Integration | Licence |
 |---|---|---|
-| FMOD Studio | `utopia-rise/fmod-gdextension` (newest release built for Godot 4.5, FMOD 2.04) | The integration MIT; FMOD itself licensed by Firelight Technologies |
-| Wwise | `alessandrofama/wwise-godot-integration` (Audiokinetic) | The integration MIT; Wwise licensed by Audiokinetic, with a free tier for small projects per its README |
+| FMOD Studio | `utopia-rise/fmod-gdextension` (newest release built for Godot 4.5, FMOD 2.04) | The integration MIT; FMOD itself closed source, licensed by Firelight Technologies |
+| Wwise | `alessandrofama/wwise-godot-integration` (Audiokinetic) | The integration MIT; Wwise itself closed source, licensed by Audiokinetic |
+
+Both engines are free for small budgets and paid per game (FMOD) or per platform (Wwise) above them; the limits and
+prices change, so read the vendor's licensing page before choosing. The game ships the vendor's binaries, registers the
+project with the vendor and credits it (`credits`).

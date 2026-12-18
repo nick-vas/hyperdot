@@ -95,11 +95,50 @@ public class AudioPatternsTest
             walker.Position += new Vector3(0.1f, 0, 0);
             await Tree.ToSignal(Tree, SceneTree.SignalName.PhysicsFrame);
         }
-        world.QueueFree();
         AssertThat(wrong).IsEmpty();
         // 23.5 m of floor at a 0.7 m stride, none over the 2 m gap.
         AssertThat(steps).IsBetween(31, 34);
-        AssertThat(Footsteps.SurfaceOf(null!, Vector3.Zero, new List<StringName>()).ToString()).IsEqual("default");
+
+        // Stride 0 turns the stride steps off; set back, they come back.
+        int walked = steps;
+        feet.Stride = 0;
+        walker.Position = new Vector3(22.2f, 0, 0.2f);
+        for (int i = 0; i < 30; i++)
+        {
+            walker.Position += new Vector3(2f / 60, 0, 0);
+            await Tree.ToSignal(Tree, SceneTree.SignalName.PhysicsFrame);
+        }
+        AssertThat(steps).IsEqual(walked);
+        feet.Stride = 0.7f;
+        while (walker.Position.X < 25.5f)
+        {
+            walker.Position += new Vector3(2f / 60, 0, 0);
+            await Tree.ToSignal(Tree, SceneTree.SignalName.PhysicsFrame);
+        }
+        AssertThat(steps - walked).IsEqual(3);
+
+        // Metadata, then a GridMap item, then a group, then a material.
+        ICollection<StringName> known = feet.Sounds.Keys;
+        var metal = new PhysicsMaterial { ResourceName = "metal" };
+        var allWays = new StaticBody3D { PhysicsMaterialOverride = metal };
+        allWays.SetMeta("surface", "grass");
+        allWays.AddToGroup("stone");
+        var groupAndMaterial = new StaticBody3D { PhysicsMaterialOverride = metal };
+        groupAndMaterial.AddToGroup("stone");
+        grid.SetMeta("surface", "grass");
+        string gridMeta = Footsteps.SurfaceOf(grid, new Vector3(5, 0, 0), known);
+        grid.RemoveMeta("surface");
+        grid.AddToGroup("stone");
+        string[] order =
+        {
+            Footsteps.SurfaceOf(allWays, Vector3.Zero, known), gridMeta,
+            Footsteps.SurfaceOf(grid, new Vector3(5, 0, 0), known), Footsteps.SurfaceOf(groupAndMaterial, Vector3.Zero, known),
+        };
+        allWays.Free();
+        groupAndMaterial.Free();
+        world.QueueFree();
+        AssertThat(string.Join(", ", order)).IsEqual("grass, grass, wood, stone");
+        AssertThat(Footsteps.SurfaceOf(null, Vector3.Zero, new List<StringName>()).ToString()).IsEqual("default");
     }
 
     [TestCase(Timeout = 60000)]
@@ -108,37 +147,36 @@ public class AudioPatternsTest
         var camera = new Camera3D { Position = new Vector3(3, 1.5f, -2) };
         Tree.Root.AddChild(camera);
         camera.MakeCurrent();
-        var runs = new List<List<(float Distance, float Height, ulong Frame)>>();
+        var runs = new List<List<(float Distance, float Height, int Index)>>();
         var scapes = new List<Soundscape>();
         for (int copy = 0; copy < 2; copy++)
         {
             var scape = new Soundscape
             {
                 RandomSeed = 7, IntervalMin = 0.2f, IntervalMax = 0.5f,
-                Beds = new Godot.Collections.Array<AudioStream> { Tone(true) },
+                Beds = new Godot.Collections.Array<AudioStream> { Tone(true), null! },
                 OneShots = new Godot.Collections.Array<AudioStream> { Tone(), Tone(), Tone() },
             };
-            var shots = new List<(float, float, ulong)>();
+            var shots = new List<(float, float, int)>();
             runs.Add(shots);
             scape.Played += (stream, at) =>
             {
                 Vector3 offset = at - camera.GlobalPosition;
-                shots.Add((new Vector2(offset.X, offset.Z).Length(), offset.Y, Engine.GetProcessFrames()));
+                shots.Add((new Vector2(offset.X, offset.Z).Length(), offset.Y, scape.OneShots.IndexOf(stream)));
             };
             Tree.Root.AddChild(scape);
             scapes.Add(scape);
         }
-        ulong start = Engine.GetProcessFrames();
         double started = Time.GetTicksMsec();
         while (Time.GetTicksMsec() - started < 6000) await Tree.ToSignal(Tree, SceneTree.SignalName.ProcessFrame);
         bool bedsPlaying = scapes.TrueForAll(s => s.BedPlayers.Count == 1 && s.BedPlayers[0].Playing);
         foreach (Soundscape scape in scapes) scape.QueueFree();
         camera.QueueFree();
 
-        List<(float Distance, float Height, ulong Frame)> first = runs[0];
+        List<(float Distance, float Height, int Index)> first = runs[0];
         AssertThat(first.Count).IsBetween(10, 31);
         AssertThat(bedsPlaying).IsTrue();
-        foreach ((float distance, float height, ulong _) in first)
+        foreach ((float distance, float height, int _) in first)
         {
             AssertThat(distance).IsBetween(4.999f, 20.001f);
             AssertThat(height).IsBetween(-0.001f, 6.001f);
@@ -148,7 +186,19 @@ public class AudioPatternsTest
         {
             AssertThat(runs[1][i].Distance).IsEqual(first[i].Distance);
             AssertThat(runs[1][i].Height).IsEqual(first[i].Height);
+            AssertThat(runs[1][i].Index).IsEqual(first[i].Index);
         }
-        AssertThat(start).IsGreater(0ul);
+
+        // A 30 s hitch with the default 4 to 12 s interval plays one one-shot, not the ones it skipped.
+        var hitched = new Soundscape { RandomSeed = 3, OneShots = new Godot.Collections.Array<AudioStream> { Tone() } };
+        int hitchShots = 0;
+        hitched.Played += (_, _) => hitchShots++;
+        Tree.Root.AddChild(hitched);
+        hitched.SetProcess(false);
+        hitched._Process(30.0);
+        AssertThat(hitchShots).IsEqual(1);
+        for (int i = 0; i < 60; i++) hitched._Process(1.0 / 60);
+        AssertThat(hitchShots).IsEqual(1);
+        hitched.Free();
     }
 }

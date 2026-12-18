@@ -5,6 +5,7 @@
 // The surface comes from, in order: a "surface" metadata on the collider; for a GridMap, the name of the cell's item in its
 // MeshLibrary; the first of the collider's groups that Sounds has; its PhysicsMaterialOverride's ResourceName; otherwise
 // "default". SurfaceOf is static, so impact effects (bullet holes, sparks, dust) use the same table.
+#nullable enable
 using System.Collections.Generic;
 using Godot;
 
@@ -17,12 +18,12 @@ public partial class Footsteps : Node3D
     static readonly StringName Default = "default";
 
     /// <summary>The player the steps play on.</summary>
-    [Export] public AudioStreamPlayer3D Player { get; set; }
+    [Export] public AudioStreamPlayer3D? Player { get; set; }
 
     /// <summary>One stream per surface, an AudioStreamRandomizer for variation; "default" for anything else.</summary>
     [Export] public Godot.Collections.Dictionary<StringName, AudioStream> Sounds { get; set; } = new();
 
-    /// <summary>Metres between steps: the character's stride (about 0.7 walking, 1.2 running).</summary>
+    /// <summary>Metres between steps: the character's stride (about 0.7 walking, 1.2 running); 0 or less for none (steps only from Step()).</summary>
     [Export] public float Stride { get; set; } = 0.7f;
 
     /// <summary>How far down the ray looks. Off the ground (a jump, a ledge) it finds nothing and no step plays.</summary>
@@ -40,8 +41,14 @@ public partial class Footsteps : Node3D
     public override void _PhysicsProcess(double delta)
     {
         Vector3 now = GlobalPosition;
-        _travelled += new Vector2(now.X - _last.X, now.Z - _last.Z).Length();
+        float moved = new Vector2(now.X - _last.X, now.Z - _last.Z).Length();
         _last = now;
+        if (Stride <= 0)
+        {
+            _travelled = 0;
+            return;
+        }
+        _travelled += moved;
         if (_travelled >= Stride)
         {
             _travelled %= Stride;
@@ -58,7 +65,7 @@ public partial class Footsteps : Node3D
         StringName surface = SurfaceBelow();
         if (surface == "") return surface;
         LastSurface = surface;
-        AudioStream stream = Sounds.TryGetValue(surface, out AudioStream found) ? found : Sounds.GetValueOrDefault(Default);
+        AudioStream? stream = Sounds.TryGetValue(surface, out AudioStream? found) ? found : Sounds.GetValueOrDefault(Default);
         if (Player != null && stream != null)
         {
             Player.Stream = stream;
@@ -74,12 +81,14 @@ public partial class Footsteps : Node3D
         var query = PhysicsRayQueryParameters3D.Create(from, GlobalPosition + Vector3.Down * RayLength, CollisionMask);
         if (GetParent() is CollisionObject3D body) query.Exclude = new Godot.Collections.Array<Rid> { body.GetRid() };
         Godot.Collections.Dictionary hit = GetWorld3D().DirectSpaceState.IntersectRay(query);
-        if (hit.Count == 0) return "";
-        return SurfaceOf(hit["collider"].AsGodotObject(), hit["position"].AsVector3(), Sounds.Keys);
+        // A collider freed this frame comes back null: no step rather than a default one.
+        GodotObject? collider = hit.Count == 0 ? null : hit["collider"].AsGodotObject();
+        if (collider == null) return "";
+        return SurfaceOf(collider, hit["position"].AsVector3(), Sounds.Keys);
     }
 
     /// <summary>The surface of collider at point (world), among known; "default" when nothing names one.</summary>
-    public static StringName SurfaceOf(GodotObject collider, Vector3 point, ICollection<StringName> known)
+    public static StringName SurfaceOf(GodotObject? collider, Vector3 point, ICollection<StringName> known)
     {
         if (collider == null) return Default;
         if (collider.HasMeta(SurfaceMeta)) return collider.GetMeta(SurfaceMeta).AsStringName();

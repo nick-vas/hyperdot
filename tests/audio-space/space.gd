@@ -189,7 +189,7 @@ func _defaults() -> Dictionary:
 	return out
 
 
-# A source 2 m to the right, unit_size 1 (so 0 dB before panning): left and right at panning_strength 0, 1 and 2.
+# A source 2 m to the right, unit_size 2 (so 0 dB before panning): left and right at panning_strength 0, 1 and 2.
 func _panning() -> Dictionary:
 	var out := {}
 	var player := _player()
@@ -248,10 +248,10 @@ func _occlusion() -> Dictionary:
 
 
 # Doppler at 34.3 m/s (a tenth of the speed of sound) straight towards the camera and away, the source moved in
-# _physics_process: with doppler_tracking PHYSICS_STEP on the player and the camera, and with it off.
+# _physics_process: with doppler_tracking PHYSICS_STEP on the player and the camera, on the player only, on the camera only, and off.
 func _doppler() -> Dictionary:
 	var out := {}
-	for tracking in ["physics", "off"]:
+	for tracking in ["physics", "player", "camera", "off"]:
 		for direction in ["towards", "away"]:
 			var mover := Mover.new()
 			mover.velocity = Vector3(0.0, 0.0, 34.3 if direction == "towards" else -34.3)
@@ -260,13 +260,13 @@ func _doppler() -> Dictionary:
 			player.stream = _sine(440.0)
 			player.unit_size = 100.0
 			player.attenuation_filter_db = 0.0
-			var mode := AudioStreamPlayer3D.DOPPLER_TRACKING_PHYSICS_STEP if tracking == "physics" else AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+			var mode := AudioStreamPlayer3D.DOPPLER_TRACKING_PHYSICS_STEP if tracking in ["physics", "player"] else AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
 			player.doppler_tracking = mode
-			camera.doppler_tracking = Camera3D.DOPPLER_TRACKING_PHYSICS_STEP if tracking == "physics" else Camera3D.DOPPLER_TRACKING_DISABLED
+			camera.doppler_tracking = Camera3D.DOPPLER_TRACKING_PHYSICS_STEP if tracking in ["physics", "camera"] else Camera3D.DOPPLER_TRACKING_DISABLED
 			mover.add_child(player)
 			root.add_child(mover)
 			player.play()
-			var m := await _measure(90, 20)
+			var m := await _measure(90, 40)
 			out["%s_%s" % [tracking, direction]] = snappedf(m.hz, 0.1)
 			mover.free()
 	camera.doppler_tracking = Camera3D.DOPPLER_TRACKING_DISABLED

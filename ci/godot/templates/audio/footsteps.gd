@@ -14,7 +14,8 @@ signal stepped(surface: StringName)
 @export var player: AudioStreamPlayer3D
 ## One stream per surface, an AudioStreamRandomizer for variation; "default" for anything else.
 @export var sounds: Dictionary[StringName, AudioStream] = {}
-## Metres between steps: the character's stride (about 0.7 walking, 1.2 running).
+## Metres between steps: the character's stride (about 0.7 walking, 1.2 running); 0 or less for none (steps
+## only from step()).
 @export var stride := 0.7
 ## How far down the ray looks. Off the ground (a jump, a ledge) it finds nothing and no step plays.
 @export var ray_length := 0.6
@@ -31,8 +32,12 @@ func _ready() -> void:
 
 func _physics_process(_delta: float) -> void:
 	var now := global_position
-	_travelled += Vector2(now.x - _last.x, now.z - _last.z).length()
+	var moved := Vector2(now.x - _last.x, now.z - _last.z).length()
 	_last = now
+	if stride <= 0.0:
+		_travelled = 0.0
+		return
+	_travelled += moved
 	if _travelled >= stride:
 		_travelled = fmod(_travelled, stride)
 		step()
@@ -60,7 +65,8 @@ func surface_below() -> StringName:
 	if owner_body != null:
 		query.exclude = [owner_body.get_rid()]
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	if hit.is_empty():
+	# A collider freed this frame comes back null: no step rather than a default one.
+	if hit.is_empty() or hit.collider == null:
 		return &""
 	return surface_of(hit.collider, hit.position, sounds.keys())
 

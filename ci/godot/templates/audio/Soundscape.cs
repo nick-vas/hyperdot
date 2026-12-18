@@ -2,8 +2,9 @@
 // times and places around the listener, so the place never sounds like a loop. .agents/skills/game-audio/space.md.
 //
 // Beds start at random points in their streams, so two layers of one length never line up the same way twice; each must
-// loop (the import's Loop, or AudioStreamWav.LoopMode). One-shots take the oldest of Voices players, so a burst never
-// stacks more than that.
+// loop (the import's Loop, or AudioStreamWav.LoopMode). One-shots take the oldest of Voices players, so they never stack
+// more than that, and a hitch (a level load) plays one, not the ones it skipped.
+#nullable enable
 using System.Collections.Generic;
 using Godot;
 
@@ -18,6 +19,7 @@ public partial class Soundscape : Node3D
     /// <summary>One-shots placed around the listener.</summary>
     [Export] public Godot.Collections.Array<AudioStream> OneShots { get; set; } = new();
 
+    /// <summary>Set it to the game's ambience or SFX bus, so the volume settings reach it.</summary>
     [Export] public StringName Bus { get; set; } = "Master";
 
     /// <summary>Seconds between one-shots.</summary>
@@ -47,8 +49,9 @@ public partial class Soundscape : Node3D
     {
         if (RandomSeed != 0) Rng.Seed = RandomSeed;
         else Rng.Randomize();
-        foreach (AudioStream stream in Beds)
+        foreach (AudioStream? stream in Beds)
         {
+            if (stream == null) continue;
             var bed = new AudioStreamPlayer { Stream = stream, Bus = Bus };
             AddChild(bed);
             bed.Play(Rng.Randf() * (float)stream.GetLength());
@@ -68,7 +71,8 @@ public partial class Soundscape : Node3D
         if (OneShots.Count == 0 || _voices.Count == 0) return;
         _wait -= delta;
         if (_wait > 0) return;
-        _wait += Rng.RandfRange(IntervalMin, IntervalMax);
+        // From now, not from when it was due: after a hitch (a level load) one one-shot plays, not a burst.
+        _wait = Mathf.Max(_wait, 0) + Rng.RandfRange(IntervalMin, IntervalMax);
         AudioStream stream = OneShots[Rng.RandiRange(0, OneShots.Count - 1)];
         float angle = Rng.Randf() * Mathf.Tau;
         float distance = Rng.RandfRange(DistanceMin, DistanceMax);
@@ -84,9 +88,9 @@ public partial class Soundscape : Node3D
     /// <summary>The listener's position: the AudioListener3D's, else the current camera's, else this node's.</summary>
     Vector3 Centre()
     {
-        AudioListener3D listener = GetViewport().GetAudioListener3D();
+        AudioListener3D? listener = GetViewport().GetAudioListener3D();
         if (listener != null) return listener.GlobalPosition;
-        Camera3D camera = GetViewport().GetCamera3D();
+        Camera3D? camera = GetViewport().GetCamera3D();
         return camera != null ? camera.GlobalPosition : GlobalPosition;
     }
 }

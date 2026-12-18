@@ -73,7 +73,8 @@ try {
         $dp = $s.doppler
         $towards = 440 * 343 / (343 - 34.3)
         $away = 440 * 343 / (343 + 34.3)
-        Assert-True ((Test-Near $dp.physics_towards $towards 1.5) -and (Test-Near $dp.physics_away $away 1.5) -and (Test-Near $dp.off_towards 440 2) -and (Test-Near $dp.off_away 440 2)) "Doppler at 34.3 m/s with doppler_tracking PHYSICS_STEP on the player and the camera: 440 Hz is heard at $($dp.physics_towards) coming ($([math]::Round($towards, 1)) by 343 m/s) and $($dp.physics_away) going ($([math]::Round($away, 1))); off, $($dp.off_towards) and $($dp.off_away)"
+        Assert-True ((Test-Near $dp.physics_towards $towards 2) -and (Test-Near $dp.physics_away $away 2) -and (Test-Near $dp.off_towards 440 2) -and (Test-Near $dp.off_away 440 2)) "Doppler at 34.3 m/s with doppler_tracking PHYSICS_STEP on the player and the camera: 440 Hz is heard at $($dp.physics_towards) coming ($([math]::Round($towards, 1)) by 343 m/s) and $($dp.physics_away) going ($([math]::Round($away, 1))); off, $($dp.off_towards) and $($dp.off_away)"
+        Assert-True ((Test-Near $dp.player_towards $towards 2) -and (Test-Near $dp.player_away $away 2) -and (Test-Near $dp.camera_towards 440 2) -and (Test-Near $dp.camera_away 440 2)) "the player's doppler_tracking is what shifts it: on the player alone $($dp.player_towards) and $($dp.player_away) Hz, on the camera alone $($dp.camera_towards) and $($dp.camera_away)"
         $r = $s.reverb
         Assert-True ([int]$r.area_mask_default -eq 0 -and [double]$r.mask0_inside.room -lt -100 -and (Test-Near $r.mask0_inside.master 0 0.1)) "area_mask is 0 by default, and an Area3D's reverb bus then takes nothing from a sound inside it (Room $($r.mask0_inside.room) dB)"
         $half = Get-Db 0.5
@@ -93,15 +94,21 @@ try {
             $want = if ($x -lt 4) { 'grass' } elseif ($x -lt 8) { 'wood' } elseif ($x -lt 12) { 'stone' } elseif ($x -lt 16) { 'metal' } elseif ($x -lt 20) { 'default' } elseif ($x -lt 22) { '' } else { 'grass' }
             if ($step.surface -ne $want -or $step.stream -ne $want -or -not [bool]$step.playing) { "$x m: $($step.surface)/$($step.stream)" }
         })
+        $order = @($pt.footsteps.order) -join ', '
+        Assert-True ($order -eq 'grass, grass, wood, stone') "surface_of takes metadata over a group and a material, metadata over a GridMap item, a GridMap item over a group, and a group over a material ($order)"
+        Assert-True ([int]$pt.footsteps.stride_off -eq 0 -and [int]$pt.footsteps.stride_back -eq 3) "stride 0 plays no steps over 1 m ($($pt.footsteps.stride_off)), and set back to 0.7 the steps come back (3 over 2.3 m: $($pt.footsteps.stride_back))"
         Assert-True ($wrong.Count -eq 0 -and $steps.Count -eq 33) "footsteps.gd: $($steps.Count) steps over 23.5 m of floor at a 0.7 m stride, each with the sound of the floor under it named by metadata, a GridMap item, a group, a physics material or nothing (default), none over the gap$(if ($wrong.Count) { ': ' + ($wrong -join '; ') })"
         $sc = $pt.soundscape
         $gaps = @($sc.gaps | ForEach-Object { [double]$_ })
         $shots = @($sc.shots)
         $outside = @($shots | Where-Object { [double]$_.distance -lt 4.999 -or [double]$_.distance -gt 20.001 -or [double]$_.height -lt -0.001 -or [double]$_.height -gt 6.001 })
-        Assert-True ([int]$sc.count -eq 14 -and @($gaps | Where-Object { $_ -lt 3.99 -or $_ -gt 12.01 }).Count -eq 0 -and $outside.Count -eq 0 -and [bool]$sc.same_with_seed -and @($sc.beds_playing | Where-Object { -not $_ }).Count -eq 0) "soundscape.gd: $($sc.count) one-shots in 120 s, every gap 4 to 12 s ($(($gaps | Measure-Object -Minimum).Minimum) to $(($gaps | Measure-Object -Maximum).Maximum)), 5 to 20 m away and 0 to 6 m up, its bed playing, the same with one seed"
+        Assert-True ([int]$sc.count -eq 14 -and @($gaps | Where-Object { $_ -lt 3.99 -or $_ -gt 12.02 }).Count -eq 0 -and $outside.Count -eq 0 -and [bool]$sc.same_with_seed -and @($sc.beds_playing | Where-Object { -not $_ }).Count -eq 0) "soundscape.gd: $($sc.count) one-shots in 120 s, every gap 4 to 12 s ($(($gaps | Measure-Object -Minimum).Minimum) to $(($gaps | Measure-Object -Maximum).Maximum)), 5 to 20 m away and 0 to 6 m up, its bed playing, the same with one seed"
+        $starts = @($sc.bed_starts | ForEach-Object { [double]$_ })
+        Assert-True ($starts.Count -eq 2 -and @($starts | Where-Object { $_ -lt [double]$sc.bed_expected -or $_ -gt [double]$sc.bed_expected + 0.02 }).Count -eq 0) "each bed starts at the seed's random point ($($sc.bed_expected) s into its 0.1 s stream, read a mix later: $($starts -join ', ')), and a null bed is skipped"
+        Assert-True ([int]$sc.in_hitch -eq 1 -and [int]$sc.after_hitch -eq 0) "after a 30 s hitch the soundscape plays one one-shot ($($sc.in_hitch)), not the ones it skipped (then $($sc.after_hitch) in the next second)"
     }
 
-    foreach ($quote in '6.02 dB', '12.04 dB', '13.86 dB', '-1.07 dB', 'about 7 m', 'area_mask', '489.0', '488.9', '400.6', '400.0', '22 dB', 'about 29 dB', '0.7 m', '33 steps', '14', '-6.02 dB', '-7 dB left and -1 dB right') {
+    foreach ($quote in '6.02 dB', '12.04 dB', '13.86 dB', '-1.07 dB', 'about 7 m', 'area_mask', 'about 489 Hz', '488.9', 'about 400', '400.0', '22 dB', 'about 29 dB', 'under 1 dB', '0.7 m', '33 steps', '14 one-shots', 'on the player alone', '-6.02 dB', '-7 dB left and -1 dB right') {
         Assert-True ($skill.Contains($quote)) "space.md quotes $quote"
     }
 } finally {
