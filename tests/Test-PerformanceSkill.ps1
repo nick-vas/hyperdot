@@ -74,8 +74,9 @@ try {
                 Assert-True ($measured -eq [int]$row[$columns[$name]]) "${name}: $($row[0]): $($row[$columns[$name]]) draw call(s) as the skill says ($measured)"
             }
         }
-        # The profile's lines all print before batching.gd's report; Get-BenchGpuPasses reads between bench's markers.
-        $passes = @(Get-BenchGpuPasses (@('@@bench-measuring') + @($out | Where-Object { $_ -notmatch '^PERF ' }) + @('@@bench-measured')))
+        # The profile's lines all print before batching.gd's report; Get-BenchGpuPasses reads between bench's markers and drops
+        # the first profile (in bench it covers the warm-up), so an empty one goes first: CI's lavapipe may print only one.
+        $passes = @(Get-BenchGpuPasses (@('@@bench-measuring', 'GPU PROFILE (total 0ms):') + @($out | Where-Object { $_ -notmatch '^PERF ' }) + @('@@bench-measured')))
         $named = @($passTable | Where-Object { $_[0] -in $passRows[$name], 'All three' } | ForEach-Object { [regex]::Matches($_[1], '`(?<p>[^`]+)`') | ForEach-Object { $_.Groups['p'].Value } })
         $top = @($passes | Select-Object -First 4 | ForEach-Object pass)
         $unnamed = @($top | Where-Object { $_ -notin $named -and -not ($_ -like 'Process * Compositor Effects' -and $named -contains 'Process ... Compositor Effects') })

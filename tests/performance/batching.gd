@@ -1,5 +1,5 @@
 # Counts the draw calls behind the performance skill's batching tables (rendering.md §3, #419) on the renderer Godot was
-# started with, then draws a lit 3D scene for 3 seconds so a --gpu-profile run prints its passes (§2). Prints one line,
+# started with, then draws a lit 3D scene for 5 seconds so a --gpu-profile run prints its passes (§2). Prints one line,
 # "PERF <json>". Run by tests/Test-PerformanceSkill.ps1.
 extends SceneTree
 
@@ -120,5 +120,5 @@ func _profiled_scene() -> void:
 	label.text = "profile"
 	root.add_child(label)
 	var start := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - start < 3000:
+	while Time.get_ticks_msec() - start < 5000:
 		await process_frame

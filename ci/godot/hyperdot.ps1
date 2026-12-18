@@ -682,8 +682,9 @@ function Invoke-ExportPresets {
         $noDisplay = ''
         if ($bakeWith) {
             # One try first: when Godot cannot open the display (DISPLAY or WAYLAND_DISPLAY set, nothing answering) it exits
-            # with 255, which the crash retry would repeat twice; then export headless, unbaked.
-            $first = Invoke-Logged $env:GODOT_BIN @('--path', $info.ProjectDir, '--rendering-method', $bakeWith, $mode, $name, $file) $log
+            # with 255, which the crash retry would repeat twice; then export headless, unbaked. Dummy audio: an export plays
+            # nothing, and on a runner without a sound device ALSA's open fails ("status < 0 ... ERR_CANT_OPEN", an engine error).
+            $first = Invoke-Logged $env:GODOT_BIN @('--path', $info.ProjectDir, '--rendering-method', $bakeWith, '--audio-driver', 'Dummy', $mode, $name, $file) $log
             if ($first -ne 0 -and @(Select-String -LiteralPath $log -Pattern 'Unable to create DisplayServer' -SimpleMatch).Count) {
                 $noDisplay = 'Godot could not open the display'
                 $bakeWith = ''
@@ -691,7 +692,7 @@ function Invoke-ExportPresets {
             } elseif ($first -ge 128 -or $first -lt 0) {
                 Write-CiLog "Godot crashed during export '$name' (exit $first); retrying"
                 if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Recurse -Force }
-                $godotRun = Invoke-GodotRetried @('--path', $info.ProjectDir, '--rendering-method', $bakeWith, $mode, $name, $file) $log "export '$name'" $file
+                $godotRun = Invoke-GodotRetried @('--path', $info.ProjectDir, '--rendering-method', $bakeWith, '--audio-driver', 'Dummy', $mode, $name, $file) $log "export '$name'" $file
                 $godotRun.Retries++
             } else {
                 $godotRun = [pscustomobject]@{ Code = $first; Retries = 0 }
