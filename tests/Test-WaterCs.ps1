@@ -1,8 +1,8 @@
 #!/usr/bin/env pwsh
-# Self-test of the water template's C# twin (ci/godot/templates/water/WaterWaves.cs, #412) on tests/water-fixture-cs,
-# through gdUnit4 (4 cases): the same heights as the GDScript twin at tests/water/points.json's points, the rest point
-# found for every point of a grid, defaults equal to water.gdshader's, and the waves read from the material and its
-# wave_time driven from the CPU. tests/Test-Water.ps1 holds the GDScript twin to the same points and to the GPU.
+# Self-test of the water templates' C# twins (ci/godot/templates/water/WaterWaves.cs and Buoyancy.cs, #412) on
+# tests/water-fixture-cs, through gdUnit4 (5 cases): the same heights as the GDScript twin at tests/water/points.json's
+# points, the rest point found for every point of a grid, defaults equal to water.gdshader's, the waves read from the
+# material and its wave_time driven from the CPU, and a ballasted box floating upright about 0.25 m over the waves. tests/Test-Water.ps1 holds the GDScript twin to the same points and to the GPU.
 # Needs Godot mono (the kit installs it) and .NET.
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
@@ -17,7 +17,7 @@ $game = Join-Path ([IO.Path]::GetTempPath()) "water-cs-$([guid]::NewGuid().ToStr
 try {
     Copy-Item -Recurse -LiteralPath (Join-Path $PSScriptRoot 'water-fixture-cs') -Destination $game
     $templates = Join-Path $root 'ci/godot/templates/water'
-    foreach ($file in 'WaterWaves.cs', 'water.gdshader', 'water_waves.gdshaderinc') {
+    foreach ($file in 'WaterWaves.cs', 'Buoyancy.cs', 'water.gdshader', 'water_waves.gdshaderinc') {
         Copy-Item -LiteralPath (Join-Path $templates $file) (Join-Path $game "test/$file")
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'water/points.json') (Join-Path $game 'test/points.json')
@@ -30,7 +30,7 @@ try {
     $summary = if ($run.Count) {
         "$($run[0].passed) of $($run[0].total) passed$(if (@($run[0].failures).Count) { ': ' + (@($run[0].failures | ForEach-Object { "$($_.name) $($_.message)" }) -join '; ') })"
     } else { "no runner result: $(if ($json -and $json.PSObject.Properties['error']) { "$($json.error.code) $($json.error.message)" })`n$(@(Get-Content -LiteralPath $stderr -Tail 15) -join "`n")" }
-    Assert-True ($null -ne $json -and [bool]$json.ok -and $run.Count -eq 1 -and $run[0].total -eq 4 -and $run[0].passed -eq 4) "C#: WaterWaves gives the GDScript twin's heights, finds rest points, and drives the material ($summary)"
+    Assert-True ($null -ne $json -and [bool]$json.ok -and $run.Count -eq 1 -and $run[0].total -eq 5 -and $run[0].passed -eq 5) "C#: WaterWaves gives the GDScript twin's heights, finds rest points, and drives the material, and Buoyancy floats a ballasted box upright ($summary)"
 } finally {
     if (Test-Path -LiteralPath $game) { Remove-Item -LiteralPath $game -Recurse -Force }
 }

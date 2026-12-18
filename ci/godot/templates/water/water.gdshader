@@ -57,7 +57,9 @@ void fragment() {
 	float surface = -VERTEX.z;
 	// Refraction: look a little aside along the surface's slope, unless what is there is in front of the water (a pier,
 	// the player's legs): then that object would be smeared onto the water around it, so look straight through instead.
-	vec2 uv = SCREEN_UV + wave_slope * refraction;
+	// The slope turned into the camera's frame, so the bend follows the view whichever way the camera faces.
+	vec3 view_slope = (VIEW_MATRIX * vec4(wave_slope.x, 0.0, wave_slope.y, 0.0)).xyz;
+	vec2 uv = SCREEN_UV + vec2(view_slope.x, -view_slope.y) * refraction;
 	float behind = view_depth(uv, INV_PROJECTION_MATRIX);
 	if (behind < surface) {
 		uv = SCREEN_UV;
@@ -69,7 +71,9 @@ void fragment() {
 
 	vec3 tint = mix(shallow_color, deep_color, 1.0 - exp(-water / depth_fade));
 	float seen = exp(-water / clarity);
-	float foam = max(1.0 - smoothstep(0.0, shore_foam, straight), smoothstep(crest_foam_height, crest_foam_height + 0.15, wave_height));
+	// smoothstep is undefined when its edges meet, so shore_foam 0 is tested for, not passed.
+	float shore = shore_foam > 0.0 ? 1.0 - smoothstep(0.0, shore_foam, straight) : 0.0;
+	float foam = max(shore, smoothstep(crest_foam_height, crest_foam_height + 0.15, wave_height));
 
 	vec3 ground = texture(screen_texture, uv).rgb;
 	// The ground is already lit in the screen texture: it goes to EMISSION, so the water's own lighting does not light it

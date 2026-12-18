@@ -2,10 +2,10 @@ extends SceneTree
 # Measures what godot-shaders-vfx's water.md quotes (#412) on whatever renderer it is started with, using the templates in
 # ci/godot/templates/water. tests/Test-Water.ps1 runs it under Forward+, Mobile and Compatibility and checks the numbers.
 # Prints one line, "WATER <json>". Pixels are read back as displayed (8-bit sRGB).
-#   cpu       WaterWaves.height's search for the rest point, and how far the naive displacement(p).y is off
+#   cpu       WaterWaves.height against a 60-step search for the rest point, and how far the naive displacement(p).y is off
 #   points    heights at fixed points and times, against tests/water/points.json (the C# twin is held to the same file)
-#   gpu       a curtain hung along z = 0, its top edge moved by water_waves.gdshaderinc and read back from the picture,
-#             against the CPU's height of the same rest points
+#   gpu       curtains hung along x and along z, their top edges moved by water_waves.gdshaderinc and read back from the
+#             picture, against WaterWaves.displacement of the same rest points (the z curtain shows the z displacement)
 #   shore     water.gdshader at a sloping shore: foam at the shore and none with it off, crest foam, a red box over the water that refraction must not smear onto it (and a copy without the depth test that
 #             does), a green box under the water that shows through
 #   depth     flat water over a sloping floor seen from above: the colour at 0.25 to 3.5 m, and with other camera planes
@@ -86,28 +86,30 @@ func _run() -> void:
 	quit()
 
 
-# The rest point's search: max distance from p after it, and the height error of displacement(p).y.
+# WaterWaves.height against the height of the rest point found by a 60-step search (the template stops at 8), and how far
+# the naive displacement(p).y is off.
 func _cpu() -> Dictionary:
 	var waves := _default_waves()
-	var residual := 0.0
+	var height_error := 0.0
 	var naive := 0.0
 	for t in [0.0, 1.3, 4.7, 11.0]:
 		for i in 41:
 			for j in 41:
 				var p := Vector2(-20.0 + i, -20.0 + j)
 				var rest := p
-				for step in 8:
+				for step in 60:
 					var moved := WaterWaves.displacement(waves, rest, t)
 					rest = p - Vector2(moved.x, moved.z)
-				var landed := WaterWaves.displacement(waves, rest, t)
-				residual = maxf(residual, (rest + Vector2(landed.x, landed.z) - p).length())
-				naive = maxf(naive, absf(WaterWaves.displacement(waves, p, t).y - WaterWaves.height(waves, p, t)))
+				var exact := WaterWaves.displacement(waves, rest, t).y
+				var height := WaterWaves.height(waves, p, t)
+				height_error = maxf(height_error, absf(height - exact))
+				naive = maxf(naive, absf(WaterWaves.displacement(waves, p, t).y - exact))
 	var amplitude := 0.0
 	var steepness := 0.0
 	for wave in waves:
 		amplitude += wave.z * wave.w / TAU
 		steepness += wave.z
-	return {"residual": residual, "naive_error": naive, "amplitude": amplitude, "steepness": steepness}
+	return {"height_error": height_error, "naive_error": naive, "amplitude": amplitude, "steepness": steepness}
 
 
 func _points() -> Array:
@@ -137,22 +139,36 @@ func _world(background: Color) -> void:
 	camera.make_current()
 
 
-# A curtain from y = -2 to 0 along z = 0, each column moved as the water moves the point resting there; its top edge is the
-# water's height at the rest point. Orthographic, so each pixel row is a fixed height.
+# Two curtains from y = -2 to 0, one along x (seen from +z) and one along z (seen from +x), each column moved as the water
+# moves the point resting there: the top edge is the water's height at that rest point, and where the column lands shows
+# the displacement along the curtain (x for one, z for the other). Orthographic, so each pixel row is a fixed height.
 func _gpu() -> Dictionary:
+	var out := {}
+	for along in ["x", "z"]:
+		out[along] = await _curtain(along)
+	out["pixel"] = 3.0 / root.get_texture().get_height()
+	return out
+
+
+func _curtain(along: String) -> Dictionary:
 	_world(Color.BLACK)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 3.0
-	camera.position = Vector3(0.0, 0.0, 10.0)
 	var shader := Shader.new()
 	shader.code = "shader_type spatial;\nrender_mode unshaded, world_vertex_coords, cull_disabled;\n#include \"res://water_waves.gdshaderinc\"\nvoid vertex() {\n\tvec3 n;\n\tVERTEX += water_displacement(VERTEX.xz, n);\n}\nvoid fragment() {\n\tALBEDO = vec3(1.0);\n}\n"
 	var material := ShaderMaterial.new()
 	material.shader = shader
 	var mesh := PlaneMesh.new()
-	mesh.orientation = PlaneMesh.FACE_Z
 	mesh.size = Vector2(24.0, 2.0)
 	mesh.subdivide_width = 1200
 	mesh.center_offset = Vector3(0.0, -1.0, 0.0)
+	if along == "x":
+		mesh.orientation = PlaneMesh.FACE_Z
+		camera.position = Vector3(0.0, 0.0, 10.0)
+	else:
+		mesh.orientation = PlaneMesh.FACE_X
+		camera.position = Vector3(10.0, 0.0, 0.0)
+		camera.rotation = Vector3(0.0, PI / 2.0, 0.0)
 	var curtain := MeshInstance3D.new()
 	curtain.mesh = mesh
 	curtain.material_override = material
@@ -177,17 +193,24 @@ func _gpu() -> Dictionary:
 			if edge < 0:
 				missing += 1
 				continue
-			var x := camera.position.x + (px + 0.5 - w / 2.0) * metres
+			# Screen right is +x seen from +z, and -z seen from +x.
+			var across := (px + 0.5 - w / 2.0) * metres
+			var at := across if along == "x" else -across
 			var measured := camera.position.y + camera.size / 2.0 - edge * metres
-			# The rest point on z = 0 whose column lands at x.
-			var rest := x
+			# The rest point on the curtain's line whose column lands at at.
+			var rest := at
 			for step in 12:
-				rest = x - WaterWaves.displacement(waves, Vector2(rest, 0.0), t).x
-			var expected := WaterWaves.displacement(waves, Vector2(rest, 0.0), t).y
+				var moved := WaterWaves.displacement(waves, _on_line(along, rest), t)
+				rest = at - (moved.x if along == "x" else moved.z)
+			var expected := WaterWaves.displacement(waves, _on_line(along, rest), t).y
 			worst = maxf(worst, absf(measured - expected))
-			worst_naive = maxf(worst_naive, absf(measured - WaterWaves.displacement(waves, Vector2(x, 0.0), t).y))
+			worst_naive = maxf(worst_naive, absf(measured - WaterWaves.displacement(waves, _on_line(along, at), t).y))
 			columns += 1
-	return {"columns": columns, "missing": missing, "max_error": worst, "naive_max_error": worst_naive, "pixel": camera.size / root.get_texture().get_height()}
+	return {"columns": columns, "missing": missing, "max_error": worst, "naive_max_error": worst_naive}
+
+
+func _on_line(along: String, v: float) -> Vector2:
+	return Vector2(v, 0.0) if along == "x" else Vector2(0.0, v)
 
 
 func _water_material(code_change := "") -> ShaderMaterial:
@@ -366,20 +389,29 @@ func _cost() -> Dictionary:
 	return {"water_ms": with_water, "plain_ms": with_plane}
 
 
-# A 1 m box of 100 kg dropped from 2 m onto the default waves (run headless with --fixed-fps 60, so faster than real time
-# with real physics steps), with its centre of mass lowered by 0.35 m (ballast) and without: after 4 seconds, how far its
-# centre stays from the surface and how upright it is, over 8 more.
+# A 1 m box of 100 kg (run headless with --fixed-fps 60: faster than real time, the same physics steps), after 4 seconds
+# and over 8 more: how far its centre stays from the surface and how upright it is.
+#   ballast          dropped from 2 m onto the default waves, its centre of mass lowered by 0.35 m
+#   no_ballast_<d>   the same without ballast, at drag d
+#   calm_<f>         no ballast, calm water, float_depth f, started 10 degrees tilted: upright at 0.25 (0.25 / 0.25 > 0.5),
+#                    rolled over at 1.0 (0.25 / 1.0 < 0.5)
 func _buoyancy() -> Dictionary:
 	var out := {}
-	for ballast in [true, false]:
-		out["ballast" if ballast else "no_ballast"] = await _float(ballast)
+	out["ballast"] = await _float(true, 4.0, false, 0.25)
+	for drag in [2.0, 4.0, 10.0]:
+		out["no_ballast_%d" % int(drag)] = await _float(false, drag, false, 0.25)
+	for depth in [0.25, 1.0]:
+		out["calm_%s" % str(depth)] = await _float(false, 4.0, true, depth)
 	return out
 
 
-func _float(ballast: bool) -> Dictionary:
+func _float(ballast: bool, drag: float, calm: bool, float_depth: float) -> Dictionary:
 	_world(Color.BLACK)
 	var material := ShaderMaterial.new()
 	material.shader = water_shader
+	if calm:
+		for parameter in WaterWaves.WAVE_PARAMETERS:
+			material.set_shader_parameter(parameter, Vector4(1.0, 0.0, 0.0, 8.0))
 	var waves := WaterWaves.new()
 	waves.material = material
 	world.add_child(waves)
@@ -393,8 +425,15 @@ func _float(ballast: bool) -> Dictionary:
 	body.add_child(shape)
 	var floater: Node = load("res://buoyancy.gd").new()
 	floater.waves = waves
+	floater.drag = drag
+	floater.float_depth = float_depth
 	body.add_child(floater)
-	body.position = Vector3(1.0, 2.0, -2.0)
+	if calm:
+		# Floating at its depth (the points float_depth under), tilted 10 degrees about z.
+		body.position = Vector3(1.0, 0.5 - float_depth, -2.0)
+		body.rotation = Vector3(0.0, 0.0, deg_to_rad(10.0))
+	else:
+		body.position = Vector3(1.0, 2.0, -2.0)
 	world.add_child(body)
 	var gaps := []
 	var lowest_up := 1.0
@@ -413,7 +452,7 @@ func _float(ballast: bool) -> Dictionary:
 		worst = maxf(worst, absf(gap - 0.25))
 	mean /= maxf(1.0, gaps.size())
 	var surface := waves.height_at(0.0, 0.0)
-	return {"samples": gaps.size(), "mean_gap": mean, "max_off": worst, "lowest_up": lowest_up,
+	return {"samples": gaps.size(), "mean_gap": mean, "max_off": worst, "lowest_up": lowest_up, "final_up": body.global_basis.y.y,
 		"under_below": waves.is_under(Vector3(0.0, surface - 0.05, 0.0)), "under_above": waves.is_under(Vector3(0.0, surface + 0.05, 0.0))}
 
 

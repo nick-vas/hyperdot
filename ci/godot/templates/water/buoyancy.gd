@@ -2,7 +2,7 @@
 ## body settles with its points float_depth under the water and rocks with the waves, and the water drags at it. Add it as
 ## a child of the body, and lower the body's centre of mass as a hull's ballast does (center_of_mass_mode Custom, about a
 ## third of its height below its middle): without it a box with its points at the bottom rolls over in waves, at any drag
-## (tests/Test-Water.ps1). .agents/skills/godot-shaders-vfx/water.md.
+## (tests/Test-Water.ps1). Buoyancy.cs is the C# twin. .agents/skills/godot-shaders-vfx/water.md.
 extends Node
 
 @export var waves: WaterWaves
@@ -10,7 +10,8 @@ extends Node
 @export var points := PackedVector3Array([Vector3(-0.5, -0.5, -0.5), Vector3(0.5, -0.5, -0.5), Vector3(-0.5, -0.5, 0.5), Vector3(0.5, -0.5, 0.5)])
 ## How deep the points sit in calm water. The body stays upright while the points' mean squared distance from its centre
 ## across the tilt (x squared, or z squared) over float_depth exceeds how far they sit below its centre of mass: for the
-## default corners of a 1 m box, 0.25 / 0.25 against 0.5. With float_depth 0.5 the two are equal and it rolls over.
+## default corners of a 1 m box, 0.25 / 0.25 against 0.5. With float_depth 0.5 the two are equal (neutral: nothing rights
+## it), and deeper it rolls over in calm water.
 @export var float_depth := 0.25
 ## The depth past which a point pushes no harder: the body's height. While every point is past it nothing rights the body.
 @export var max_depth := 1.0

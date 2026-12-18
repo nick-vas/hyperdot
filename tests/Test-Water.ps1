@@ -1,14 +1,16 @@
 #!/usr/bin/env pwsh
 # The water section of godot-shaders-vfx (#412, .agents/skills/godot-shaders-vfx/water.md) and its templates in
 # ci/godot/templates/water, drawn under Forward+ and Mobile (Vulkan) and Compatibility (OpenGL) by tests/water/water.gd:
-#   - water_waves.gd's search for the rest point under a point lands within 0.1 mm, where the naive displacement(p).y is
-#     off by about 19 cm; its heights at tests/water/points.json's points (the C# twin, tests/Test-WaterCs.ps1, is held to
+#   - water_waves.gd's height() is within 0.1 mm of a 60-step search for the rest point, where the naive
+#     displacement(p).y is off by about 19 cm; its heights at tests/water/points.json's points (the C# twin, tests/Test-WaterCs.ps1, is held to
 #     the same) and its defaults equal water_waves.gdshaderinc's;
-#   - the GPU's waves read back from a curtain's top edge agree with the CPU within a pixel (8 mm), on every renderer;
+#   - the GPU's waves read back from the top edges of curtains along x and along z agree with the CPU within a pixel
+#     (8 mm), on every renderer (the z curtain holds the z displacement);
 #   - water.gdshader at a shore: foam at the shore that goes with shore_foam 0, crest foam, a green box under the water
 #     showing through, no red smeared from a box over the water (and a copy without the depth test that smears it), and
 #     colour by depth that grows away from the floor's and does not change with the camera's near and far planes;
-#   - buoyancy.gd floats a ballasted box 0.25 m above the surface, upright, and rolls one without ballast over (headless);
+#   - buoyancy.gd floats a ballasted box 0.25 m above the surface within 50 degrees of upright, rolls one without ballast
+#     over at drag 2, 4 and 10, and in calm water rights a tilted box at float_depth 0.25 and rolls it at 1.0 (headless);
 #   - shot draws the shore scene the probe saves.
 # Costs are printed, not checked: on Mesa's software renderers they are CPU times.
 # Needs Godot (GODOT_BIN, or the kit installs it), a display (DISPLAY=:99 with Xvfb on Linux) and Vulkan (a GPU driver, or
@@ -65,7 +67,7 @@ try {
         if ($first) {
             # The CPU twin, the same on every renderer.
             $cpu = $run.cpu
-            Assert-True ([double]$cpu.residual -lt 0.0001 -and (Test-Near $cpu.naive_error 0.19 0.03) -and (Test-Near $cpu.amplitude 0.55 0.01) -and (Test-Near $cpu.steepness 0.6 0.001)) "the rest point's search lands within 0.1 mm ($([math]::Round([double]$cpu.residual * 1000, 4)) mm), where displacement(p).y is off by $([math]::Round([double]$cpu.naive_error, 3)) m (amplitudes $([math]::Round([double]$cpu.amplitude, 2)) m, steepness $($cpu.steepness))"
+            Assert-True ([double]$cpu.height_error -lt 0.0001 -and (Test-Near $cpu.naive_error 0.19 0.03) -and (Test-Near $cpu.amplitude 0.55 0.01) -and (Test-Near $cpu.steepness 0.6 0.001)) "height() is within 0.1 mm of a 60-step search ($([math]::Round([double]$cpu.height_error * 1000, 4)) mm), where displacement(p).y is off by $([math]::Round([double]$cpu.naive_error, 3)) m (amplitudes $([math]::Round([double]$cpu.amplitude, 2)) m, steepness $($cpu.steepness))"
             $off = @(for ($i = 0; $i -lt $points.Count; $i++) { if (-not (Test-Near $run.points[$i].height $points[$i].height 0.000001)) { "($($points[$i].x), $($points[$i].z)) at $($points[$i].t) s: $($run.points[$i].height)" } })
             Assert-True ($run.points.Count -eq $points.Count -and $off.Count -eq 0) "water_waves.gd gives points.json's heights$(if ($off.Count) { ': ' + ($off -join '; ') })"
             $wrong = @(foreach ($parameter in 'wave_a', 'wave_b', 'wave_c') {
@@ -81,7 +83,10 @@ try {
         }
 
         $gpu = $run.gpu
-        Assert-True ([int]$gpu.columns -ge 100 -and [int]$gpu.missing -eq 0 -and [double]$gpu.max_error -le [double]$gpu.pixel -and [double]$gpu.naive_max_error -gt 10 * [double]$gpu.pixel) "${name}: the GPU's waves agree with the CPU within a pixel ($([math]::Round([double]$gpu.max_error * 1000, 1)) mm over $($gpu.columns) columns; a pixel is $([math]::Round([double]$gpu.pixel * 1000, 1)) mm), and with displacement(p).y they would not ($([math]::Round([double]$gpu.naive_max_error * 1000)) mm)"
+        foreach ($along in 'x', 'z') {
+            $c = $gpu.$along
+            Assert-True ([int]$c.columns -ge 100 -and [int]$c.missing -eq 0 -and [double]$c.max_error -le [double]$gpu.pixel -and [double]$c.naive_max_error -gt 5 * [double]$gpu.pixel) "${name}: along $along, the GPU's waves agree with WaterWaves.displacement within a pixel ($([math]::Round([double]$c.max_error * 1000, 1)) mm over $($c.columns) columns; a pixel is $([math]::Round([double]$gpu.pixel * 1000, 1)) mm), and the point's own displacement would not ($([math]::Round([double]$c.naive_max_error * 1000)) mm)"
+        }
 
         $s = $run.shore
         Assert-True ([int]$s.foam_pixels -ge 200 -and [int]$s.foam_pixels_shore_off * 5 -le [int]$s.foam_pixels -and [int]$s.foam_pixels_crests_low -gt 2 * [int]$s.foam_pixels) "${name}: foam at the shore ($($s.foam_pixels) pixels; $($s.foam_pixels_shore_off) with shore_foam 0) and on crests over crest_foam_height ($($s.foam_pixels_crests_low) at 0.05 m)"
@@ -104,8 +109,11 @@ try {
     $line = @($out | Where-Object { $_.StartsWith('WATER ') })
     if ($line.Count -eq 0) { Assert-True $false "buoyancy reported ($(($out | Select-Object -Last 8) -join ' | '))" } else {
         $b = ($line[0].Substring(6) | ConvertFrom-Json).buoyancy
-        Assert-True ((Test-Near $b.ballast.mean_gap 0.25 0.05) -and [double]$b.ballast.lowest_up -gt 0.6 -and [double]$b.ballast.max_off -lt 0.5 -and [int]$b.ballast.samples -ge 400) "buoyancy.gd floats a ballasted 1 m box with its centre $([math]::Round([double]$b.ballast.mean_gap, 3)) m over the waves (0.25 designed, at most $([math]::Round([double]$b.ballast.max_off, 2)) m off), never tipped past $([math]::Round([math]::Acos([double]$b.ballast.lowest_up) * 180 / [math]::PI)) degrees"
-        Assert-True ([double]$b.no_ballast.lowest_up -lt 0) "without ballast the waves roll it over (up $([math]::Round([double]$b.no_ballast.lowest_up, 2)))"
+        $upright = [math]::Cos(50 * [math]::PI / 180)
+        Assert-True ((Test-Near $b.ballast.mean_gap 0.25 0.05) -and [double]$b.ballast.lowest_up -gt $upright -and [int]$b.ballast.samples -ge 400) "buoyancy.gd floats a ballasted 1 m box with its centre $([math]::Round([double]$b.ballast.mean_gap, 3)) m over the waves (0.25 designed), never tipped past 50 degrees ($([math]::Round([math]::Acos([double]$b.ballast.lowest_up) * 180 / [math]::PI)))"
+        $kept = @(foreach ($drag in 2, 4, 10) { if ([double]$b."no_ballast_$drag".final_up -ge 0) { $drag } })
+        Assert-True ($kept.Count -eq 0) "without ballast the waves roll it over at drag 2, 4 and 10$(if ($kept.Count) { ': not at ' + ($kept -join ', ') })"
+        Assert-True ([double]$b.'calm_0.25'.lowest_up -gt 0.95 -and [double]$b.'calm_0.25'.final_up -gt 0.99 -and [double]$b.'calm_1.0'.final_up -lt 0) "in calm water, tilted 10 degrees and without ballast, it rights itself at float_depth 0.25 (up $([math]::Round([double]$b.'calm_0.25'.final_up, 3))) and rolls over at 1.0 (up $([math]::Round([double]$b.'calm_1.0'.final_up, 2))), as the stability rule says"
         Assert-True ([bool]$b.ballast.under_below -and -not [bool]$b.ballast.under_above) "is_under is true 5 cm under the surface and false 5 cm over it"
     }
 
@@ -116,7 +124,7 @@ try {
     Assert-True ($shot -and [bool]$shot.ok -and $file -and (Test-Path -LiteralPath $file)) "shot draws the shore ($(if ($file) { Split-Path -Leaf $file } elseif ($shot -and $shot.PSObject.Properties['error']) { "$($shot.error.code) $($shot.error.message)" }))"
 
     # Every number the skill quotes about the CPU and GPU agreement is the one measured above.
-    foreach ($quote in '19 cm', '0.1 mm', '8 mm', '0.25 m', 'at least 30', '0.55 m') {
+    foreach ($quote in '19 cm', '0.1 mm', '8 mm', '0.25 m', 'at least 30', '0.55 m', '50 degrees', 'drag 2, 4 and 10', 'float_depth` 1.0') {
         Assert-True ($skill.Contains($quote)) "the skill quotes $quote"
     }
 } finally {

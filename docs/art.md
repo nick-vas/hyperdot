@@ -122,13 +122,14 @@ The class names, the version each arrived in and the deprecations were read from
 drawn under Forward+, Mobile and Compatibility by `tests/Test-Water.ps1`, with the C# twin of the CPU waves in
 `tests/Test-WaterCs.ps1`.
 
-- **CPU and GPU agree:** a curtain moved by `water_waves.gdshaderinc` and read back from the picture is within a pixel
-  (8 mm) of `WaterWaves`' heights on every renderer. The height over a point needs the point that rested elsewhere:
+- **CPU and GPU agree:** curtains along x and along z moved by `water_waves.gdshaderinc` and read back from the picture
+  are within a pixel (8 mm) of `WaterWaves`' displacement on every renderer. The height over a point needs the point that rested elsewhere:
   taking the displacement of the point itself is off by up to 19 cm with the default waves.
 - **The shader:** colour by linearised depth (unchanged by the camera's near and far planes), refraction that does not
   smear an object over the water onto it (a copy without the depth test does, which the test catches), shore and crest
   foam, and a box under the water showing through.
-- **Buoyancy:** a 1 m box rides 0.25 m over the waves when its centre of mass is lowered, and rolls over without that.
+- **Buoyancy** (`buoyancy.gd` and `Buoyancy.cs`): a 1 m box rides 0.25 m over the waves when its centre of mass is
+  lowered, and rolls over without that at any of three drags; in calm water the stability rule in the skill holds.
 - **Not run:** FFT oceans, reflections on the water, shore-breaking waves, flow maps, ripples and caustics are recipes
   in the skill, not tested.
 

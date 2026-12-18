@@ -7,9 +7,9 @@ using GdUnit4;
 using Godot;
 using static GdUnit4.Assertions;
 
-// The C# twin of the water's CPU waves: the same heights as the GDScript twin at tests/water/points.json's points (which
-// tests/Test-Water.ps1 holds against the GPU), the rest point found for every point of a grid, the shader's defaults, the
-// waves read from the material, and wave_time driven from the CPU.
+// The C# twins of the water's CPU waves and buoyancy: the same heights as the GDScript twin at tests/water/points.json's
+// points, the rest point found for every point of a grid, the shader's defaults, the waves read from the material,
+// wave_time driven from the CPU, and Buoyancy floating a ballasted box.
 [TestSuite]
 [RequireGodotRuntime]
 public class WaterWavesTest
@@ -92,11 +92,49 @@ public class WaterWavesTest
         for (int i = 0; i < 5; i++) await Tree.ToSignal(Tree, SceneTree.SignalName.ProcessFrame);
         float time = (float)material.GetShaderParameter("wave_time").AsDouble();
         AssertThat(time).IsGreater(0f);
-        AssertThat(time).IsEqual(node.Time);
+        AssertThat(time).IsEqual((float)node.Time);
         float surface = node.HeightAt(1, 1);
         AssertThat(Mathf.Abs(surface - 2)).IsLess(0.5f);
         AssertThat(node.IsUnder(new Vector3(1, surface - 0.05f, 1))).IsTrue();
         AssertThat(node.IsUnder(new Vector3(1, surface + 0.05f, 1))).IsFalse();
         node.QueueFree();
+    }
+
+    // Buoyancy.cs on the default waves: a 1 m box of 100 kg ballasted 0.35 m down, dropped from 2 m, rides with its centre
+    // about 0.25 m over the surface after 4 s and stays within 50 degrees of upright, as buoyancy.gd does in Test-Water.ps1.
+    [TestCase(Timeout = 60000)]
+    public async Task BuoyancyFloatsABallastedBoxUpright()
+    {
+        var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://test/water.gdshader") };
+        var waves = new WaterWaves { Material = material };
+        Tree.Root.AddChild(waves);
+        var body = new RigidBody3D
+        {
+            Mass = 100,
+            CenterOfMassMode = RigidBody3D.CenterOfMassModeEnum.Custom,
+            CenterOfMass = new Vector3(0, -0.35f, 0),
+            Position = new Vector3(1, 2, -2),
+        };
+        body.AddChild(new CollisionShape3D { Shape = new BoxShape3D() });
+        body.AddChild(new Buoyancy { Waves = waves });
+        Tree.Root.AddChild(body);
+        double start = waves.Time;
+        double gaps = 0;
+        int samples = 0;
+        float lowestUp = 1;
+        while (waves.Time - start < 10)
+        {
+            await Tree.ToSignal(Tree, SceneTree.SignalName.PhysicsFrame);
+            if (waves.Time - start < 4) continue;
+            Vector3 at = body.GlobalPosition;
+            gaps += at.Y - waves.HeightAt(at.X, at.Z);
+            samples++;
+            lowestUp = Mathf.Min(lowestUp, body.GlobalBasis.Y.Y);
+        }
+        body.QueueFree();
+        waves.QueueFree();
+        AssertThat(samples).IsGreater(100);
+        AssertThat(Mathf.Abs(gaps / samples - 0.25)).IsLess(0.07);
+        AssertThat(lowestUp).IsGreater(Mathf.Cos(Mathf.DegToRad(50)));
     }
 }

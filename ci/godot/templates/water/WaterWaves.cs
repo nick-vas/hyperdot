@@ -17,7 +17,8 @@ public partial class WaterWaves : Node
     /// <summary>The height of the water at rest (the water mesh's y).</summary>
     [Export] public float Level { get; set; }
 
-    public float Time { get; set; }
+    /// <summary>Seconds since the water started; a double here, a 32-bit float on the GPU (see water.md on long sessions).</summary>
+    public double Time { get; set; }
 
     public List<Vector4> Waves { get; } = new();
 
@@ -37,12 +38,12 @@ public partial class WaterWaves : Node
 
     public override void _Process(double delta)
     {
-        Time += (float)delta;
-        Material?.SetShaderParameter(WaveTime, Time);
+        Time += delta;
+        Material?.SetShaderParameter(WaveTime, (float)Time);
     }
 
     /// <summary>The water's height at world point (x, z) now.</summary>
-    public float HeightAt(float x, float z) => Level + Height(Waves, new Vector2(x, z), Time);
+    public float HeightAt(float x, float z) => Level + Height(Waves, new Vector2(x, z), (float)Time);
 
     /// <summary>True when point is below the surface (the camera's position: switch the underwater fog and tint on this).</summary>
     public bool IsUnder(Vector3 point) => point.Y < HeightAt(point.X, point.Z);

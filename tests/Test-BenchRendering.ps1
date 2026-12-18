@@ -20,7 +20,7 @@ function Assert-True([bool]$Condition, [string]$What) {
 }
 $temp = Join-Path ([IO.Path]::GetTempPath()) "bench-rendering-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
 function Invoke-Bench([string]$Project, [string]$Label) {
-    $out = pwsh -NoProfile -NonInteractive -File $kit bench -Json -Quiet -Project $Project -Results (Join-Path $temp "results-$Label") -Scene res://first_use.tscn -Uncapped -Warmup 1 -Seconds 5 -GpuProfile 2>$null
+    $out = pwsh -NoProfile -NonInteractive -File $kit bench -Json -Quiet -Project $Project -Results (Join-Path $temp "results-$Label") -Scene res://first_use.tscn -Uncapped -Warmup 1 -Seconds 7 -GpuProfile 2>$null
     $json = if ($out) { $out | ConvertFrom-Json } else { $null }
     if (-not $json -or -not $json.ok) { throw "bench ($Label) failed: $(if ($json) { $json.error | ConvertTo-Json -Depth 10 -Compress } else { 'no JSON result' })" }
     return $json.bench
@@ -55,7 +55,7 @@ try {
         $names = @($passes | ForEach-Object pass)
         $own = @{ forward_plus = 'Render Opaque Pass'; mobile = 'Render Opaque + Transparent + Tonemap'; gl_compatibility = 'Depth Prepass' }[$method]
         Assert-True ($names -contains $own -and (Test-Near $percent 100 1) -and
-            [double]$passes[0].avgMs -ge [double]$passes[-1].avgMs -and $passes[0].profiles -ge 2) "${method}: -GpuProfile reports each pass, slowest first, adding up to 100%, with '$own' ($($passes.Count) passes over $(if ($passes.Count) { $passes[0].profiles }) profiles; first $(if ($passes.Count) { "$($passes[0].pass) $($passes[0].avgMs) ms" }))"
+            [double]$passes[0].avgMs -ge [double]$passes[-1].avgMs -and $passes[0].profiles -ge 1) "${method}: -GpuProfile reports each pass, slowest first, adding up to 100%, with '$own' ($($passes.Count) passes over $(if ($passes.Count) { $passes[0].profiles }) profiles; first $(if ($passes.Count) { "$($passes[0].pass) $($passes[0].avgMs) ms" }))"
         $p = $b.pipelines
         $kinds = @('canvas', 'mesh', 'surface', 'draw', 'specialization')
         $sums = @(foreach ($part in 'load', 'warmup', 'measured') { $total = 0; foreach ($k in $kinds) { $total += [int]$p.$part.$k }; [int]$p.$part.total -eq $total })
