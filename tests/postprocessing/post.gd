@@ -174,6 +174,9 @@ func _exposure() -> Dictionary:
 	out["physical_default"] = await reads.call()
 	physical.exposure_aperture = 8.0
 	out["physical_f8"] = await reads.call()
+	physical.exposure_aperture = 16.0
+	physical.exposure_shutter_speed = 25.0
+	out["physical_1_25"] = await reads.call()
 	return out
 
 # With physical light units on (read at startup: the test starts this run with an override.cfg): a sun in lux and the
@@ -372,6 +375,34 @@ func _dof() -> Dictionary:
 	var on: float = await contrast.call()
 	return {"off": off, "far_on": on}
 
+# Two screen shaders stacked, a vignette (0.35) then grain at amount 0 (so it changes nothing itself): the corner of the
+# 127 grey, with both in one CanvasLayer and with each in its own (the vignette below, at layer -2).
+func _stack() -> Dictionary:
+	var out := {}
+	_reset()
+	_card(Color(0.214, 0.214, 0.214))
+	for arrangement in ["one_layer", "two_layers"]:
+		var layers: Array[CanvasLayer] = []
+		for i in 2:
+			if i == 0 or arrangement == "two_layers":
+				var layer := CanvasLayer.new()
+				layer.layer = -2 + i
+				root.add_child(layer)
+				layers.append(layer)
+			var rect := ColorRect.new()
+			rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+			rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var material := ShaderMaterial.new()
+			material.shader = load("res://vignette.gdshader" if i == 0 else "res://film_grain.gdshader")
+			if i == 1:
+				material.set_shader_parameter("amount", 0.0)
+			rect.material = material
+			layers[-1].add_child(rect)
+		out[arrangement] = _byte((await _picture()).get_pixel(0, 0).r)
+		for layer in layers:
+			layer.free()
+	return out
+
 func _screen(shader_file: String, parameters: Dictionary) -> ShaderMaterial:
 	if overlay != null:
 		overlay.free()
@@ -486,6 +517,9 @@ func _dynamic() -> Dictionary:
 			scale = node.next_scale(scale, case[1] * scale * scale)
 			path.append(scale)
 		out[case[0]] = path
+	# Outside its limits (a settings menu set 0.4 or 1.2): over budget it does not rise to the floor, under it it does not
+	# fall to the ceiling.
+	out["outside"] = [node.next_scale(0.4, 1000.0), node.next_scale(1.2, 0.0), node.next_scale(0.4, 0.0), node.next_scale(1.2, 1000.0)]
 	node.free()
 	_reset()
 	_card(Color.WHITE)
@@ -537,6 +571,13 @@ func _defaults() -> Dictionary:
 				continue
 			values[property["name"]] = value
 		out[object.get_class()] = values
+	# Project settings the skill quotes: SMAA's edge threshold, and which scaling modes each platform's setting offers.
+	var hints := {}
+	for property in ProjectSettings.get_property_list():
+		hints[property["name"]] = str(property.get("hint_string", ""))
+	out["settings"] = {"smaa_edge_detection_threshold": snappedf(ProjectSettings.get_setting("rendering/anti_aliasing/quality/smaa_edge_detection_threshold"), 0.000001),
+		"fsr_sharpness": snappedf(ProjectSettings.get_setting("rendering/scaling_3d/fsr_sharpness"), 0.000001),
+		"modes": hints.get("rendering/scaling_3d/mode", ""), "modes_macos": hints.get("rendering/scaling_3d/mode.macos", ""), "modes_ios": hints.get("rendering/scaling_3d/mode.ios", "")}
 	return out
 
 # Frame times: what the measured render time calls give on this renderer.
@@ -566,6 +607,7 @@ func _run() -> void:
 	report["edges"] = await _edges()
 	report["dof"] = await _dof()
 	report["shaders"] = await _shaders()
+	report["stack"] = await _stack()
 	report["dynamic"] = await _dynamic()
 	report["compositor"] = await _compositor()
 	report["timing"] = await _timing()

@@ -1,7 +1,8 @@
 // Vignette (#414): darkens the picture toward its corners. Godot has no vignette setting. Copied from the kit's
 // templates/post; tests/Test-PostProcessing.ps1 draws it under Forward+, Mobile and Compatibility.
 // On a ColorRect covering the screen (anchors full rect, mouse filter Ignore) in a CanvasLayer: layer -1 shades the 3D
-// world and leaves the UI alone; a higher layer shades the UI too.
+// world and leaves the UI alone; a higher layer shades the UI too. One layer per screen shader: two in one layer both
+// read the picture from before either, so only the last shows.
 shader_type canvas_item;
 
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;

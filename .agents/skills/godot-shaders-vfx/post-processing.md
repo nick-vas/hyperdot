@@ -127,8 +127,10 @@ the same on every renderer:
 - 3D: a `Texture3D`. Start from the kit's neutral LUT, `neutral_lut_32.png` (32 slices of 32 by 32, side by side: blue
   across the slices, red across each slice, green down), grade a screenshot in an image editor, apply the same adjustments
   to the LUT image, and import it as a 3D texture: Import dock, Import As `Texture3D`, Slices Horizontal 32, Vertical 1
-  (`importer="3d_texture"`, `slices/horizontal=32`). Godot samples a LUT without a half-texel offset, so even the neutral
-  LUT moves each channel by (v - 0.5) / 31, up to 4 of 255 at black and white; a 16-slice LUT moves it twice as far.
+  Compress Mode Lossless, Mipmaps off (`importer="3d_texture"`, `slices/horizontal=32`, `compress/mode=0`,
+  `mipmaps/generate=false`): the defaults, lossy with mipmaps, shift colours. Godot samples a LUT without a half-texel
+  offset, so a neutral LUT of N slices moves each channel by (v - 0.5) / (N - 1): for the kit's 32, measured, up to 4 of
+  255 at black and white.
 - White balance is a grading adjustment: multiply by a colour (the full-screen grade's `tint` in `SKILL.md` §2), or bake it
   into the LUT.
 
@@ -138,32 +140,34 @@ On a white card turned 10 degrees on black, each of these softened the staircase
 - MSAA (`Viewport.msaa_3d`, `rendering/anti_aliasing/quality/msaa_3d`): geometry edges only, costs memory and fill; the
   only one Compatibility has. `msaa_2d` for 2D.
 - FXAA and SMAA (`Viewport.screen_space_aa`): a filter on the finished picture, so they also soften edges inside
-  textures and shaders; SMAA's edge threshold is `rendering/anti_aliasing/quality/smaa_edge_detection_threshold` (0.05).
+  textures and shaders (Godot's documentation; the test measures the edge only); SMAA's edge threshold is `rendering/anti_aliasing/quality/smaa_edge_detection_threshold` (0.05).
 - TAA (`Viewport.use_taa`): blends each pixel with the last frames, moved along motion vectors. Things that move without
-  motion vectors (particles, scrolling UV shaders, a texture animated by a script) smear behind themselves.
+  motion vectors (particles, scrolling UV shaders, a texture animated by a script) smear behind themselves (Godot's documentation, not measured here).
 - `Viewport.scaling_3d_scale` renders the 3D world at a fraction of the window (0.5 is a quarter of the pixels) and
-  stretches it; the UI stays sharp. `Viewport.scaling_3d_mode`: bilinear and nearest everywhere, FSR 1.0 (a sharper
-  upscale, `fsr_sharpness` 0.2) and FSR 2.2 (temporal, like TAA, with its smearing) on Forward+ only, MetalFX spatial and
+  stretches it; the UI stays sharp. `Viewport.scaling_3d_mode`: bilinear and nearest everywhere, FSR 1.0 (an upscale with
+  its own sharpening, `fsr_sharpness` 0.2) and FSR 2.2 (temporal, like TAA, with its smearing) on Forward+ only, MetalFX spatial and
   temporal on macOS and iOS only (`rendering/scaling_3d/mode.macos`, `mode.ios`).
 
 Dynamic resolution: `dynamic_resolution.gd` (or `DynamicResolution.cs`) in the templates lowers `scaling_3d_scale` by 0.05
 when the GPU time Godot measures for the viewport averages over the budget for a window of 30 frames, down to 0.5, and
 raises it when the average is under 80% of the budget. On a GPU whose cost grows with the pixels it settles: 25 ms at full
 scale against a 16.6 ms budget goes 1.0, 0.95, 0.9, 0.85, 0.8 and stays at 0.8, and from 0.5 climbs to 0.75 and stays; a
-light scene climbs back to 1.0. It reads GPU time, not frame time: a frame slowed by scripts does not get sharper at a lower
-scale. Tested live on all three renderers.
+light scene climbs back to 1.0. Set outside those limits (by a settings menu), it never steps against the budget. It reads
+GPU time, not frame time, and that includes the UI and the screen shaders of §6: a frame slowed by scripts does not get
+sharper at a lower scale. The GDScript node is tested live on all three renderers; the C# twin by unit tests of its steps.
 
 ## 6. Screen shaders for what Godot does not have
 
 Each is a `canvas_item` shader for a `ColorRect` covering the screen (anchors full rect, mouse filter Ignore) in a
-`CanvasLayer`: layer -1 shades the 3D world and leaves the UI on layers 0 and up alone. They work on every renderer. On a
-mid-grey screen (127):
+`CanvasLayer`: layer -1 shades the 3D world and leaves the UI on layers 0 and up alone. One layer per effect
+(-3, -2, -1): two in one layer both read the picture from before either, so only the last shows (measured: the vignette
+is lost). They work on every renderer. On a mid-grey screen (127):
 
 | Template | What it does, measured |
 |---|---|
-| `vignette.gdshader` | `strength` 0.35 leaves the corners at 65% (84), nothing changes inside `radius` 0.5 (127); round on any aspect ratio |
-| `film_grain.gdshader` | `amount` 0.04 is the standard deviation on mid grey (0.04, mean unchanged within 1); `midtone_response` 0.6 gives less in the dark (0.029 at 39); new grain `rate` 24 times a second, still at 0 |
-| `chromatic_aberration.gdshader` | `pixels` 4: at three quarters of the width red moves 2 pixels outward and blue 2 inward, green and the centre stay |
+| `vignette.gdshader` | `strength` 0.35 leaves the corners at 65% (about 83), nothing changes inside `radius` 0.5 (127); round on any aspect ratio |
+| `film_grain.gdshader` | `amount` 0.04 is the standard deviation on mid grey (0.04, mean unchanged within 1); `midtone_response` 0.6 gives less in the dark (0.029 at 39); `rate` 24 new grain patterns a second, 0 holds one still |
+| `chromatic_aberration.gdshader` | `pixels` 4: at three quarters of the width red moves 2 pixels outward and blue 2 inward, green stays |
 | `sharpen.gdshader` | `amount` 0.5: a flat area unchanged, the edge of a 127 line rises to 143 |
 
 Their cost is one full-screen pass each, a few texture reads per pixel; measure it with `bench` on the target GPU with

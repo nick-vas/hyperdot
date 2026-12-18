@@ -1,7 +1,7 @@
 // Chromatic aberration (#414): red and blue split apart toward the edges, as a cheap lens does. Godot has no setting for
 // it. Copied from the kit's templates/post; tests/Test-PostProcessing.ps1 draws it under Forward+, Mobile and
-// Compatibility. Put it on a ColorRect covering the screen in a CanvasLayer, as the vignette. Keep it small: past 3
-// pixels at 1080p it reads as a broken screen; a hit or a dazed state can raise it for a moment.
+// Compatibility. Put it on a ColorRect covering the screen in a CanvasLayer of its own, as the vignette (two screen
+// shaders in one layer: only the last shows). Keep it small: past 3 pixels at 1080p it reads as a broken screen; a hit or a dazed state can raise it for a moment.
 shader_type canvas_item;
 
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;

@@ -1,7 +1,7 @@
 // Sharpening (#414): raises contrast at edges, for a picture softened by TAA, FXAA or a lower 3D scale. Godot's only
 // sharpening is fsr_sharpness, which works with FSR. Copied from the kit's templates/post; tests/Test-PostProcessing.ps1
-// draws it under Forward+, Mobile and Compatibility. Put it on a ColorRect covering the screen in a CanvasLayer at layer
-// -1, under the UI: sharpened text gets halos.
+// draws it under Forward+, Mobile and Compatibility. Put it on a ColorRect covering the screen in a CanvasLayer of its own
+// under the UI (sharpened text gets halos), above the other screen shaders: two in one layer, only the last shows.
 shader_type canvas_item;
 
 uniform sampler2D screen_tex : hint_screen_texture, filter_nearest;

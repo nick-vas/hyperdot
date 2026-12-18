@@ -1,7 +1,7 @@
 #!/usr/bin/env pwsh
 # Self-test of the dynamic resolution template's C# twin (ci/godot/templates/post/DynamicResolution.cs, #414) on
 # tests/post-fixture-cs, through gdUnit4 (4 cases): on tests/Test-PostProcessing.ps1's model GPU it steps down to the budget
-# and stays, climbs from the floor only while there is headroom, and keeps between its limits; headless, with no GPU time
+# and stays, climbs from the floor only while there is headroom, and keeps between its limits, never steps against the budget from outside them; headless, with no GPU time
 # measured, it leaves the scale alone. The GDScript twin is tested live under each renderer by Test-PostProcessing.ps1.
 # Needs Godot mono (the kit installs it) and .NET.
 Set-StrictMode -Version 3.0
@@ -26,7 +26,7 @@ try {
     $summary = if ($run.Count) {
         "$($run[0].passed) of $($run[0].total) passed$(if (@($run[0].failures).Count) { ': ' + (@($run[0].failures | ForEach-Object { "$($_.name) $($_.message)" }) -join '; ') })"
     } else { "no runner result: $(if ($json -and $json.PSObject.Properties['error']) { "$($json.error.code) $($json.error.message)" })`n$(@(Get-Content -LiteralPath $stderr -Tail 15) -join "`n")" }
-    Assert-True ($null -ne $json -and [bool]$json.ok -and $run.Count -eq 1 -and $run[0].total -eq 4 -and $run[0].passed -eq 4) "C#: dynamic resolution settles, keeps its limits and waits for a GPU time ($summary)"
+    Assert-True ($null -ne $json -and [bool]$json.ok -and $run.Count -eq 1 -and $run[0].total -eq 5 -and $run[0].passed -eq 5) "C#: dynamic resolution settles, keeps its limits and waits for a GPU time ($summary)"
 } finally {
     if (Test-Path -LiteralPath $game) { Remove-Item -LiteralPath $game -Recurse -Force }
 }

@@ -55,6 +55,17 @@ public class DynamicResolutionTest
     }
 
     [TestCase]
+    public void FromOutsideItsLimitsItNeverStepsAgainstTheBudget()
+    {
+        var node = new DynamicResolution();
+        AssertThat(node.NextScale(0.4f, 1000)).IsEqual(0.4f);
+        AssertThat(node.NextScale(1.2f, 0)).IsEqual(1.2f);
+        AssertThat(node.NextScale(0.4f, 0)).IsEqual(0.45f);
+        AssertThat(node.NextScale(1.2f, 1000)).IsEqual(1.15f);
+        node.Free();
+    }
+
+    [TestCase]
     public async Task WithoutAMeasuredGpuTimeTheScaleIsLeftAlone()
     {
         Viewport viewport = Tree.Root;

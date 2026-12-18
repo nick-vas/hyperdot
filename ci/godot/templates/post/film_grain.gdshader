@@ -1,6 +1,7 @@
 // Film grain (#414): noise over the picture, strongest in the mid-tones as on film, changing a fixed number of times a
 // second. Godot has no grain setting. Copied from the kit's templates/post; tests/Test-PostProcessing.ps1 draws it under
-// Forward+, Mobile and Compatibility. Put it on a ColorRect covering the screen in a CanvasLayer, as the vignette.
+// Forward+, Mobile and Compatibility. Put it on a ColorRect covering the screen in a CanvasLayer of its own, as the vignette
+// (two screen shaders in one layer: only the last shows).
 shader_type canvas_item;
 
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;

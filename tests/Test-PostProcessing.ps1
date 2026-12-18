@@ -126,7 +126,7 @@ try {
         # §3: exposure with physical light units off.
         $e = $run.exposure
         Assert-True ((Test-Near $e.base 118 2) -and (Test-Near $e.tonemap_exposure_2 162 3) -and (Test-Near $e.multiplier_2 162 3)) "${name}: the grey card shows 118, and tonemap_exposure 2 and exposure_multiplier 2 each make it 162 ($($e.base), $($e.tonemap_exposure_2), $($e.multiplier_2))"
-        Assert-True ($e.practical_iso_200 -eq $e.base -and $e.physical_default -eq $e.base -and $e.physical_f8 -eq $e.base) "${name}: with physical light units off, ISO 200 and the physical camera at f/16 and f/8 change nothing ($($e.practical_iso_200), $($e.physical_default), $($e.physical_f8))"
+        Assert-True ($e.practical_iso_200 -eq $e.base -and $e.physical_default -eq $e.base -and $e.physical_f8 -eq $e.base -and $e.physical_1_25 -eq $e.base) "${name}: with physical light units off, ISO 200 and the physical camera at f/16, f/8 and 1/25 s change nothing ($($e.practical_iso_200), $($e.physical_default), $($e.physical_f8), $($e.physical_1_25))"
         $focal = $run.focal
         Assert-True ((Test-Near $focal.'35'.fov 37.85 0.02) -and (Test-Near $focal.'50'.fov 26.99 0.02) -and (Test-Near $focal.'35'.sensor_mm 24 0.01) -and (Test-Near $focal.camera_fov_property 26.99 0.02)) "${name}: the physical camera's 35 mm and 50 mm give 37.85 and 26.99 degrees, a 24 mm sensor, and overwrite Camera3D.fov ($($focal.'35'.fov), $($focal.'50'.fov), $($focal.camera_fov_property))"
 
@@ -189,6 +189,8 @@ try {
         Assert-True ((Test-Near ($ab.red - $ab.line) 2 0.3) -and (Test-Near ($ab.line - $ab.blue) 2 0.3) -and (Test-Near $ab.green $ab.line 0.1)) "${name}: aberration 4 at three quarters across moves red 2 px out ($([math]::Round($ab.red - $ab.line, 2))) and blue 2 px in ($([math]::Round($ab.line - $ab.blue, 2))), green stays"
         $sh = $s.sharpen
         Assert-True ((Test-Near $sh.flat $flat 1) -and (Test-Near $sh.line_peak[0] 127 2) -and (Test-Near $sh.line_peak[1] 143 3)) "${name}: sharpen 0.5 leaves flat grey alone ($($sh.flat)) and raises the edge of a 127 line to 143 ($($sh.line_peak -join ' to '))"
+        $st = $run.stack
+        Assert-True ((Test-Near $st.one_layer $flat 2) -and (Test-Near $st.two_layers ($flat * 0.65) 3)) "${name}: two screen shaders in one CanvasLayer lose the first (vignette corner $($st.one_layer)); each in its own layer they stack ($($st.two_layers))"
         Write-Host ("       {0,-16} frame {1:0.00} ms; added: vignette {2:0.00}, grain {3:0.00}, sharpen {4:0.00}, aberration {5:0.00} ms (CPU time on a software renderer)" -f $name, [double]$s.base_ms, [double]$v.ms, [double]$gr.ms, [double]$sh.ms, [double]$ab.ms)
 
         # §5: dynamic resolution.
@@ -197,6 +199,8 @@ try {
         Assert-True (($heavy[0..5] -join ' ') -eq '1 0.95 0.9 0.85 0.8 0.8' -and @($heavy | Select-Object -Skip 5 | Where-Object { $_ -ne 0.8 }).Count -eq 0) "${name}: dynamic resolution, 25 ms at full scale against 16.6: 1.0 down to 0.8 and stays ($($heavy[0..6] -join ' '))"
         Assert-True ([double]@($d.heavy_from_0_5)[-1] -eq 0.75 -and [double]@($d.heavy_from_0_5)[10] -eq 0.75) "${name}: dynamic resolution from 0.5 climbs to 0.75 and stays ($(@($d.heavy_from_0_5)[0..6] -join ' '))"
         Assert-True ([double]@($d.light_from_0_5)[-1] -eq 1 -and [double]@($d.too_heavy)[-1] -eq 0.5) "${name}: dynamic resolution: a light scene climbs to 1.0, an impossible one stops at 0.5"
+        $outside = @($d.outside | ForEach-Object { [double]$_ })
+        Assert-True (($outside -join ' ') -eq '0.4 1.2 0.45 1.15') "${name}: dynamic resolution never steps against the budget from outside its limits: 0.4 over budget stays, 1.2 under budget stays, and each steps toward the limits otherwise ($($outside -join ' '))"
         Assert-True ([double]$d.live_over_budget -eq 0.5 -and [double]$d.live_under_budget -eq 1) "${name}: the live node reads the GPU time: over budget it falls to 0.5, under it climbs to 1.0 ($($d.live_over_budget), $($d.live_under_budget))"
         Assert-True ([double]$run.timing.gpu_ms -gt 0) "${name}: Godot measures the viewport's GPU time ($($run.timing.gpu_ms) ms)"
     }
@@ -236,6 +240,9 @@ try {
                 if (-not $same) { "$class.$key art $want, Godot $got" }
             }
         })
+        $ps = $godotDefaults.settings
+        Assert-True ((Test-Near $ps.smaa_edge_detection_threshold 0.05 1e-5) -and (Test-Near $ps.fsr_sharpness 0.2 1e-5)) "Godot's SMAA edge threshold is 0.05 and FSR sharpness 0.2, as the skill says ($($ps.smaa_edge_detection_threshold), $($ps.fsr_sharpness))"
+        Assert-True ($ps.modes -notmatch 'MetalFX' -and $ps.modes_macos -match 'MetalFX' -and $ps.modes_ios -match 'MetalFX') "MetalFX is offered only by rendering/scaling_3d/mode.macos and mode.ios ($($ps.modes))"
         Assert-True ($differ.Count -eq 0) "art's Grading defaults for Environment and the CameraAttributes classes are Godot's ($($differ -join '; '))"
         $names = @([regex]::Matches(($skill -join "`n"), '`(?<c>[A-Z][A-Za-z0-9]+)\.(?<p>[a-z][a-z0-9_]*)`') | Where-Object { $_.Groups['p'].Value -notin 'cs', 'md', 'gd', 'png', 'gdshader', 'tscn', 'tres' } | ForEach-Object { "$($_.Groups['c'].Value).$($_.Groups['p'].Value)" } | Sort-Object -Unique)
         $check = Join-Path $game 'names.gd'

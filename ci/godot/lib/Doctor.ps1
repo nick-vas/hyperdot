@@ -321,11 +321,11 @@ function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
     # Mobile), for a Web preset rendering_method.web (default Compatibility), as Godot 4.8 picks them.
     $setting = { param([string]$Key, [string]$Default) if ($ProjectGodot -match "(?m)^renderer/$([regex]::Escape($Key))=`"(?<r>[^`"]+)`"") { $Matches.r } else { $Default } }
     $targets = [System.Collections.Generic.List[object]]::new()
-    $targets.Add([pscustomobject]@{ Name = 'the project'; Renderer = (& $setting 'rendering_method' 'forward_plus') })
+    $targets.Add([pscustomobject]@{ Name = 'the project'; Renderer = (& $setting 'rendering_method' 'forward_plus'); Tags = @() })
     $presets = Join-Path $ProjectDir 'export_presets.cfg'
     $presetText = if (Test-Path -LiteralPath $presets) { [System.IO.File]::ReadAllText($presets) } else { '' }
-    foreach ($platform in 'Android', 'iOS') { if ($presetText -match "(?m)^platform=`"$platform`"") { $targets.Add([pscustomobject]@{ Name = "the $platform preset"; Renderer = (& $setting 'rendering_method.mobile' 'mobile') }) } }
-    if ($presetText -match '(?m)^platform="Web"') { $targets.Add([pscustomobject]@{ Name = 'the Web preset'; Renderer = (& $setting 'rendering_method.web' 'gl_compatibility') }) }
+    foreach ($platform in 'Android', 'iOS') { if ($presetText -match "(?m)^platform=`"$platform`"") { $targets.Add([pscustomobject]@{ Name = "the $platform preset"; Renderer = (& $setting 'rendering_method.mobile' 'mobile'); Tags = @($platform.ToLowerInvariant(), 'mobile') }) } }
+    if ($presetText -match '(?m)^platform="Web"') { $targets.Add([pscustomobject]@{ Name = 'the Web preset'; Renderer = (& $setting 'rendering_method.web' 'gl_compatibility'); Tags = @('web') }) }
     $rendererNames = @{ forward_plus = 'Forward+'; mobile = 'Mobile'; gl_compatibility = 'Compatibility' }
     $describe = { param($Target) "$($Target.Name) draws with $(if ($rendererNames.ContainsKey($Target.Renderer)) { $rendererNames[$Target.Renderer] } else { $Target.Renderer })" }
     $notForward = @($targets | Where-Object Renderer -ne 'forward_plus')
@@ -340,15 +340,32 @@ function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
     # Contact shadows (#408) are a project setting, drawn by Forward+ only (Godot's docs).
     if ($ProjectGodot -match '(?m)^lights_and_shadows/contact_shadow/enabled=true\s*$') { $forwardOnly.Add('project.godot contact shadows') }
     # Post-processing (#414): TAA and FSR are Forward+ only; Compatibility has no screen-space AA, depth of field or glow
-    # from lit surfaces. Godot warns once at run time and draws without them.
+    # from lit surfaces. Godot warns once at run time and draws without them. Each target reads a setting as Godot does:
+    # its feature-tag override (use_taa.android, then .mobile; .web) over the plain key.
+    $forTarget = { param([string]$Key, $Target)
+        foreach ($tag in @($Target.Tags) + @('')) {
+            $name = if ($tag) { "$Key.$tag" } else { $Key }
+            $m = [regex]::Match($ProjectGodot, "(?m)^$([regex]::Escape($name))=(?<v>\S+)\s*$")
+            if ($m.Success) { return $m.Groups['v'].Value }
+        }
+        return $null
+    }
     $forwardOnlyPost = [System.Collections.Generic.List[string]]::new()
+    $notForwardPost = [System.Collections.Generic.List[object]]::new()
+    foreach ($target in @($targets | Where-Object Renderer -ne 'forward_plus')) {
+        $items = [System.Collections.Generic.List[string]]::new()
+        if ((& $forTarget 'anti_aliasing/quality/use_taa' $target) -eq 'true') { $items.Add('TAA (anti_aliasing/quality/use_taa)') }
+        $mode = & $forTarget 'scaling_3d/mode' $target
+        if ($mode -in '1', '2') { $items.Add("$(if ($mode -eq '1') { 'FSR 1.0' } else { 'FSR 2.2' }) (scaling_3d/mode)") }
+        if ($items.Count) { $notForwardPost.Add($target); foreach ($item in $items) { if (-not $forwardOnlyPost.Contains("project.godot $item")) { $forwardOnlyPost.Add("project.godot $item") } } }
+    }
     $notInCompatibilityPost = [System.Collections.Generic.List[string]]::new()
-    if ($ProjectGodot -match '(?m)^anti_aliasing/quality/use_taa=true\s*$') { $forwardOnlyPost.Add('project.godot TAA (anti_aliasing/quality/use_taa)') }
-    $scalingMode = [regex]::Match($ProjectGodot, '(?m)^scaling_3d/mode=(?<m>[12])\s*$')
-    if ($scalingMode.Success) { $forwardOnlyPost.Add("project.godot $(if ($scalingMode.Groups['m'].Value -eq '1') { 'FSR 1.0' } else { 'FSR 2.2' }) (scaling_3d/mode)") }
-    $screenAa = [regex]::Match($ProjectGodot, '(?m)^anti_aliasing/quality/screen_space_aa=(?<m>[12])\s*$')
-    if ($screenAa.Success) { $notInCompatibilityPost.Add("project.godot $(if ($screenAa.Groups['m'].Value -eq '1') { 'FXAA' } else { 'SMAA' }) (anti_aliasing/quality/screen_space_aa)") }
-    $files =@(Find-ProjectFiles $ProjectDir '*.tscn') + @(Find-ProjectFiles $ProjectDir '*.tres')
+    foreach ($target in @($targets | Where-Object Renderer -eq 'gl_compatibility')) {
+        $aa = & $forTarget 'anti_aliasing/quality/screen_space_aa' $target
+        $item = "project.godot $(if ($aa -eq '1') { 'FXAA' } else { 'SMAA' }) (anti_aliasing/quality/screen_space_aa)"
+        if ($aa -in '1', '2' -and -not $notInCompatibilityPost.Contains($item)) { $notInCompatibilityPost.Add($item) }
+    }
+    $files = @(Find-ProjectFiles $ProjectDir '*.tscn') + @(Find-ProjectFiles $ProjectDir '*.tres')
     foreach ($file in $files) {
         $path = [System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName) -replace '\\', '/'
         if ($path -match '^(addons|tests?)/') { continue }
@@ -415,9 +432,9 @@ function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
         $problems.Add([pscustomobject]@{ Status = 'INFO'; Message = "Compatibility ($((@($compatibility | ForEach-Object Name)) -join ', ')) does not draw light projectors, area-light shadows or area-light textures: $(& $list $notInCompatibility)"
                 Fix = 'Expect them only on Forward+ and Mobile, or fake the pattern with a Decal or an emissive mesh (lighting skill)' })
     }
-    if ($notForward.Count -and $forwardOnlyPost.Count) {
-        $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = "TAA and FSR upscaling are Forward+ only, but $((@($notForward | ForEach-Object { & $describe $_ })) -join ' and '), which draws without them (FSR as bilinear): $(& $list $forwardOnlyPost)"
-                Fix = 'Use MSAA there, with FXAA or SMAA on Mobile, and set the quality tier per renderer (godot-shaders-vfx, post-processing.md)' })
+    if ($notForwardPost.Count) {
+        $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = "TAA and FSR upscaling are Forward+ only, but $((@($notForwardPost | ForEach-Object { & $describe $_ })) -join ' and '), which draws without them (FSR as bilinear): $(& $list $forwardOnlyPost)"
+                Fix = 'Use MSAA there, with FXAA or SMAA on Mobile: override the setting for those targets (use_taa.mobile=false, scaling_3d/mode.web=0) or set the quality tier per renderer at run time (godot-shaders-vfx, post-processing.md)' })
     }
     if ($compatibility.Count -and $notInCompatibilityPost.Count) {
         $problems.Add([pscustomobject]@{ Status = 'INFO'; Message = "Compatibility ($((@($compatibility | ForEach-Object Name)) -join ', ')) draws no FXAA, SMAA or depth of field, and its glow takes only emissive surfaces, not lit ones: $(& $list $notInCompatibilityPost)"

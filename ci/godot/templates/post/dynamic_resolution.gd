@@ -4,7 +4,8 @@
 #
 # Add it as a child of anything in the game's scene. It reads the GPU time Godot measures for the viewport, not the frame
 # time: a lower 3D scale only helps when the GPU is the bottleneck, and a frame slowed by scripts or physics would
-# otherwise drive the scale to its floor for nothing. Only the 3D scene is scaled; the UI stays sharp. On Forward+ set
+# otherwise drive the scale to its floor for nothing. The time is the whole viewport's, the UI and screen shaders
+# included, which the scale does not shrink: set budget_ms with them in. Only the 3D scene is scaled; the UI stays sharp. On Forward+ set
 # the viewport's scaling_3d_mode to FSR 1.0 (rendering/scaling_3d/mode) so the lower scale is upscaled well; Mobile and
 # Compatibility upscale bilinearly whatever the setting.
 class_name DynamicResolution
@@ -47,8 +48,10 @@ func _process(_delta: float) -> void:
 
 ## The scale for the next window, from the current one and the average GPU time of the last window.
 func next_scale(scale: float, average_ms: float) -> float:
+	# Never against the budget: over it the scale does not rise, under it it does not fall, even when a settings menu set
+	# it outside min_scale and max_scale.
 	if average_ms > budget_ms:
-		return maxf(min_scale, snappedf(scale - step, 0.0001))
+		return minf(scale, maxf(min_scale, snappedf(scale - step, 0.0001)))
 	if average_ms < budget_ms * headroom:
-		return minf(max_scale, snappedf(scale + step, 0.0001))
+		return maxf(scale, minf(max_scale, snappedf(scale + step, 0.0001)))
 	return scale
