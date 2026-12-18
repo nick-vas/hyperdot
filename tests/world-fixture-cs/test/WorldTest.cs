@@ -47,7 +47,7 @@ public class WorldTest
         for (int i = 0; i < 600; i++)
         {
             await Tree.ToSignal(Tree, SceneTree.SignalName.ProcessFrame);
-            if (streamer.Waiting == 0) return;
+            if (i >= 2 && streamer.Waiting == 0) return;
         }
     }
 
@@ -131,6 +131,49 @@ public class WorldTest
         streamer.Free();
         target.Free();
         other.Free();
+    }
+
+    [TestCase(Timeout = 60000)]
+    public async Task NestedNodesShiftOnce()
+    {
+        MakeChunks();
+        var player = new Node3D { Position = new Vector3(16, 0, 16) };
+        player.AddToGroup("floating_origin");
+        Tree.Root.AddChild(player);
+        var camera = new Node3D { Position = new Vector3(0, 2, 0) };
+        player.AddChild(camera);
+        ChunkStreamer streamer = Streamer(camera);
+        streamer.OriginShiftDistance = 100;
+        Tree.Root.AddChild(streamer);
+        await Settle(streamer);
+        player.Position = new Vector3(150, 0, 16);
+        await Tree.ToSignal(Tree, SceneTree.SignalName.ProcessFrame);
+        await Settle(streamer);
+        AssertThat(player.Position.X).IsEqual(-10f);
+        AssertThat(camera.Position.X).IsEqual(0f);
+        AssertThat(streamer.TargetWorldPosition().X).IsEqual(150f);
+        streamer.Free();
+        player.Free();
+    }
+
+    [TestCase(Timeout = 60000)]
+    public async Task FreedChunkReloadsAndFreedTargetStops()
+    {
+        MakeChunks();
+        var target = new Node3D { Position = new Vector3(16, 0, 16) };
+        Tree.Root.AddChild(target);
+        ChunkStreamer streamer = Streamer(target);
+        Tree.Root.AddChild(streamer);
+        await Settle(streamer);
+        streamer.Loaded[new Vector2I(1, 0)].Free();
+        for (int i = 0; i < 5; i++) await Tree.ToSignal(Tree, SceneTree.SignalName.ProcessFrame);
+        await Settle(streamer);
+        AssertThat(GodotObject.IsInstanceValid(streamer.Loaded.GetValueOrDefault(new Vector2I(1, 0)))).IsTrue();
+        AssertThat(streamer.Loaded.Count).IsEqual(9);
+        target.Free();
+        for (int i = 0; i < 5; i++) await Tree.ToSignal(Tree, SceneTree.SignalName.ProcessFrame);
+        AssertThat(streamer.Loaded.Count).IsEqual(9);
+        streamer.Free();
     }
 
     [TestCase]

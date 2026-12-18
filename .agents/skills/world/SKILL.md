@@ -28,16 +28,18 @@ Godot 4.8 has no World Partition and no data layers. The patterns here stand in 
 
 - **Loads run on a thread**: `ResourceLoader.load_threaded_request`, polled with `load_threaded_get_status`, taken with
   `load_threaded_get`. Only instancing and adding the scene stay on the main thread, `max_adds_per_frame` at a time.
-  Measured (32 m chunks of about 1 MB of text scene, flown over at 40 m/s): loading on the main thread made every border
-  a hitch of over 100 ms, each within 1.5 m past the border; loading on a thread left the worst frame under a quarter of
-  that, with at most one hitch.
+  Measured (32 m chunks of about 1 MB of text scene, flown over at 40 m/s): loading on the main thread made the border
+  crossings hitches, the worst over 100 ms, every one within 1.5 m past a border; loading on a thread left the worst
+  frame under a quarter of that, with at most two hitches.
 - **Unload with hysteresis**: a chunk is freed only past `unload_radius`, above `load_radius`. Measured: crossing one
   border back and forth 40 times loaded and freed nothing; a flight never held more than (2 x `unload_radius` + 1)^2.
-- **Chunks arrive one by one**, in the order the thread finishes them, not nearest first: keep the player's own floor
-  out of the streamed chunks (a low-detail ground for the whole world, or a loading pause until `chunk_loaded` fires for
+- **Chunks arrive one by one**: requested and added nearest first, but a load finishes when the thread is done with it,
+  so the player's own chunk can arrive after a neighbour's. Keep the player's own floor out of the streamed chunks (a low-detail ground for the whole world, or a loading pause until `chunk_loaded` fires for
   the player's chunk) at spawn and after a teleport.
 - `threaded` off loads each chunk on the main thread when needed (all 9 of a 3 x 3 square in one frame): only for tests
   or a world small enough that it never hitches. A chunk loaded with plain `load()` in `_process` is the same hitch.
+- A chunk freed by other code (destroyed, replaced by a level script) loads again while in range; a freed target stops
+  the streamer where it is (both measured).
 
 ### The bench recipe
 
@@ -60,7 +62,8 @@ where a position moves in steps of 7.8 mm (physics jitters and meshes shake long
 `origin_shift_distance` above 0 (e.g. 2000 m) the streamer moves the world back to the origin when the target strays
 that far: itself (and so its chunks), the target, and every node in the `floating_origin` group shift by whole chunks,
 and `origin_shifted(shift)` tells the rest (particles, trails, a minimap). Measured: at x 150 with 100 m, the shift is
-160 m (5 chunks of 32); the target lands at -10, still 150 in the world (`target_world_position()`). Save positions
+160 m (5 chunks of 32); the target lands at -10, still 150 in the world (`target_world_position()`). Each node moves
+once: a camera (the target) under a player in the group moves with the player, not twice. Save positions
 in world coordinates (`origin_offset` added back). An engine built with `precision=double` (a custom build of Godot and
 its export templates) is the other route; not measured here.
 

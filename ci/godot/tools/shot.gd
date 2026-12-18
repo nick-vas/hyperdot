@@ -332,20 +332,41 @@ void fragment() { COLOR.rgb = flat_colour; }
 """
 
 
+# What member draws itself: _drawn_under less what other members under it draw (a weapon in the group, held by an
+# enemy in the group, is the weapon's).
+func _own_drawn(member: Node, candidates: Array) -> Array:
+	var own := []
+	for node in _drawn_under(member):
+		var inner := false
+		for other in candidates:
+			if other != member and member.is_ancestor_of(other) and (other == node or other.is_ancestor_of(node)):
+				inner = true
+		if not inner:
+			own.append(node)
+	return own
+
+
 func _save_silhouettes(scene_path: String, file: String, group: String) -> void:
+	var candidates := get_nodes_in_group(group)
 	var members := []
-	for member in get_nodes_in_group(group):
-		if members.size() < SILHOUETTE_MEMBERS and not _drawn_under(member).is_empty():
+	var owned := []
+	for member in candidates:
+		var own := _own_drawn(member, candidates)
+		if members.size() < SILHOUETTE_MEMBERS and not own.is_empty():
 			members.append(member)
+			owned.append(own)
 	if members.is_empty():
 		return
+	var names := []
+	for member in members:
+		names.append(str(member.get_path()).trim_prefix("/root/"))
 	# Each drawn node's own shadow setting and material, put back at the end.
 	var flat := {}
 	var canvas_shader := Shader.new()
 	canvas_shader.code = FLAT_CANVAS_SHADER
 	for i in members.size():
 		var colour: Color = SILHOUETTE_COLOURS[i % SILHOUETTE_COLOURS.size()]
-		for node in _drawn_under(members[i]):
+		for node in owned[i]:
 			if flat.has(node):
 				continue
 			if node is GeometryInstance3D:
@@ -376,11 +397,8 @@ func _save_silhouettes(scene_path: String, file: String, group: String) -> void:
 	await RenderingServer.frame_post_draw
 	var stem := file.get_basename() + ".silhouette"
 	var saved_ok := root.get_texture().get_image().save_png(stem + "-base.png") == OK
-	var names := []
 	for i in members.size():
-		var member: Node = members[i]
-		names.append(str(member.get_path()).trim_prefix("/root/"))
-		var drawn := _drawn_under(member)
+		var drawn: Array = owned[i]
 		var saved := []
 		for node in drawn:
 			if node is CanvasItem:
@@ -411,6 +429,10 @@ func _save_silhouettes(scene_path: String, file: String, group: String) -> void:
 	root.scaling_3d_mode = scaling
 	paused = was_paused
 	if not saved_ok:
+		for i in range(-1, members.size()):
+			var frame := stem + ("-base.png" if i < 0 else "-%d.png" % i)
+			if FileAccess.file_exists(frame):
+				DirAccess.remove_absolute(frame)
 		print("@@shot error %s: the silhouette pictures of the %s group could not be saved" % [scene_path, group])
 		return
 	print("@@shot silhouette %s|%s|%s" % [file, group, JSON.stringify(names)])

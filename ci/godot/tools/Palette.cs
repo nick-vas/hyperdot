@@ -933,9 +933,6 @@ public static class PaletteCheck
         }
     }
 
-    /// <summary>The comparison of <c>shot -Baseline</c> at full resolution (lib/ShotCompare.ps1): how many pixels differ by
-    /// each amount from 0 to 255, the largest change of the three colour channels. Alpha is left out: Godot saves the viewport
-    /// opaque. A 1920x1080 pair takes a few milliseconds once both are decoded.</summary>
     /// <summary>One member of the silhouette pass: its pixels on screen, their share of the picture, the box around them,
     /// and the other members whose silhouettes touch its own (side by side, or one in front of the other).</summary>
     public sealed class SilhouetteMember
@@ -1015,6 +1012,9 @@ public static class PaletteCheck
         }
     }
 
+    /// <summary>The comparison of <c>shot -Baseline</c> at full resolution (lib/ShotCompare.ps1): how many pixels differ by
+    /// each amount from 0 to 255, the largest change of the three colour channels. Alpha is left out: Godot saves the viewport
+    /// opaque. A 1920x1080 pair takes a few milliseconds once both are decoded.</summary>
     public static class PictureDiff
     {
         public static long[] Histogram(PngImage before, PngImage after)

@@ -5,7 +5,7 @@
 ##
 ## Each chunk is a scene at chunk_path (chunk_%d_%d.tscn, its x and z on the grid), its origin at the chunk's corner with
 ## the lowest x and z; a missing file is an empty chunk. Chunks within load_radius of the target's chunk load (nearest
-## first); a chunk is freed only past unload_radius, so walking back and forth across a border does not reload it. Loads
+## first, though a load can finish after a farther one's); a chunk is freed only past unload_radius, so walking back and forth across a border does not reload it. Loads
 ## run on a thread (ResourceLoader.load_threaded_request); what is left on the main thread, instancing and adding the
 ## scene, is spread over frames, max_adds_per_frame at a time.
 ##
@@ -71,8 +71,9 @@ func target_world_position() -> Vector3:
 
 
 func _process(_delta: float) -> void:
-	if target == null:
+	if not is_instance_valid(target):
 		return
+	_forget_freed()
 	_shift_origin()
 	var centre := chunk_of(target_world_position())
 	_request(centre)
@@ -110,7 +111,8 @@ func _collect(centre: Vector2i) -> void:
 		if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			continue
 		_pending.erase(coord)
-		var scene: PackedScene = ResourceLoader.load_threaded_get(path) as PackedScene if status == ResourceLoader.THREAD_LOAD_LOADED else null
+		# Taken whatever the status, which also ends the loader's record of the request.
+		var scene := ResourceLoader.load_threaded_get(path) as PackedScene
 		if scene == null:
 			push_warning("ChunkStreamer: %s did not load" % path)
 			_missing[coord] = true
@@ -141,7 +143,16 @@ func _place(coord: Vector2i, scene: PackedScene) -> void:
 func _unload(centre: Vector2i) -> void:
 	for coord in loaded.keys():
 		if _distance(coord, centre) > unload_radius:
-			loaded[coord].queue_free()
+			if is_instance_valid(loaded[coord]):
+				loaded[coord].queue_free()
+			loaded.erase(coord)
+			chunk_unloaded.emit(coord)
+
+
+# A chunk freed by other code (a destructible chunk, a level script) is forgotten, so it loads again while in range.
+func _forget_freed() -> void:
+	for coord in loaded.keys():
+		if not is_instance_valid(loaded[coord]):
 			loaded.erase(coord)
 			chunk_unloaded.emit(coord)
 
@@ -154,13 +165,19 @@ func _shift_origin() -> void:
 		return
 	var shift := Vector3(snappedf(at.x, chunk_size), 0.0, snappedf(at.z, chunk_size))
 	origin_offset += shift
-	position -= shift
-	# What is under this node (the chunks) has just moved with it.
-	if not is_ancestor_of(target):
-		target.global_position -= shift
-	for node in get_tree().get_nodes_in_group(&"floating_origin"):
-		if node is Node3D and node != target and node != self and not is_ancestor_of(node):
-			(node as Node3D).global_position -= shift
+	# Each node moves once: this node (and with it the chunks), the target and the floating_origin group, less any
+	# under another of them (the camera under the player moves with the player).
+	var movers: Array[Node3D] = [self]
+	for node in [target] + get_tree().get_nodes_in_group(&"floating_origin"):
+		if node is Node3D and not movers.has(node):
+			movers.append(node)
+	for node in movers:
+		var nested := false
+		for other in movers:
+			if other != node and other.is_ancestor_of(node):
+				nested = true
+		if not nested:
+			node.global_position -= shift
 	origin_shifted.emit(shift)
 
 

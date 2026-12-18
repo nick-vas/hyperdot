@@ -4,7 +4,7 @@
 //
 // Each chunk is a scene at ChunkPath (chunk_{0}_{1}.tscn, its x and z on the grid), its origin at the chunk's corner with
 // the lowest x and z; a missing file is an empty chunk. Chunks within LoadRadius of the target's chunk load (nearest
-// first); a chunk is freed only past UnloadRadius, so walking back and forth across a border does not reload it. Loads
+// first, though a load can finish after a farther one's); a chunk is freed only past UnloadRadius, so walking back and forth across a border does not reload it. Loads
 // run on a thread (ResourceLoader.LoadThreadedRequest); what is left on the main thread, instancing and adding the scene,
 // is spread over frames, MaxAddsPerFrame at a time.
 //
@@ -14,6 +14,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Godot;
 
 [GlobalClass]
@@ -80,11 +81,13 @@ public partial class ChunkStreamer : Node3D
     public Vector2I ChunkOf(Vector3 world) => new(Mathf.FloorToInt(world.X / ChunkSize), Mathf.FloorToInt(world.Z / ChunkSize));
 
     /// <summary>The target's position in the world, the floating origin's shifts added back.</summary>
-    public Vector3 TargetWorldPosition() => (Target?.GlobalPosition ?? Vector3.Zero) + OriginOffset;
+    public Vector3 TargetWorldPosition() => (IsInstanceValid(Target) ? Target!.GlobalPosition : Vector3.Zero) + OriginOffset;
 
     public override void _Process(double delta)
     {
-        if (Target == null) return;
+        // A freed target is not null in C#: IsInstanceValid, as GDScript's null check sees it.
+        if (Target == null || !IsInstanceValid(Target)) return;
+        ForgetFreed();
         ShiftOrigin(Target);
         Vector2I centre = ChunkOf(TargetWorldPosition());
         Request(centre);
@@ -99,7 +102,8 @@ public partial class ChunkStreamer : Node3D
         {
             Vector2I coord = centre + offset;
             if (Loaded.ContainsKey(coord) || _pending.ContainsKey(coord) || _missing.Contains(coord) || _readyScenes.Exists(e => e.Coord == coord)) continue;
-            string path = string.Format(ChunkPath, coord.X, coord.Y);
+            // The invariant culture: some locales write a minus sign other than '-', which no file name has.
+            string path = string.Format(CultureInfo.InvariantCulture, ChunkPath, coord.X, coord.Y);
             if (!ResourceLoader.Exists(path))
             {
                 _missing.Add(coord);
@@ -123,7 +127,8 @@ public partial class ChunkStreamer : Node3D
             ResourceLoader.ThreadLoadStatus status = ResourceLoader.LoadThreadedGetStatus(path);
             if (status == ResourceLoader.ThreadLoadStatus.InProgress) continue;
             _pending.Remove(coord);
-            PackedScene? scene = status == ResourceLoader.ThreadLoadStatus.Loaded ? ResourceLoader.LoadThreadedGet(path) as PackedScene : null;
+            // Taken whatever the status, which also ends the loader's record of the request.
+            PackedScene? scene = ResourceLoader.LoadThreadedGet(path) as PackedScene;
             if (scene == null)
             {
                 GD.PushWarning($"ChunkStreamer: {path} did not load");
@@ -161,7 +166,18 @@ public partial class ChunkStreamer : Node3D
         foreach (Vector2I coord in new List<Vector2I>(Loaded.Keys))
         {
             if (Distance(coord, centre) <= UnloadRadius) continue;
-            Loaded[coord].QueueFree();
+            if (IsInstanceValid(Loaded[coord])) Loaded[coord].QueueFree();
+            Loaded.Remove(coord);
+            EmitSignal(SignalName.ChunkUnloaded, coord);
+        }
+    }
+
+    // A chunk freed by other code (a destructible chunk, a level script) is forgotten, so it loads again while in range.
+    void ForgetFreed()
+    {
+        foreach (Vector2I coord in new List<Vector2I>(Loaded.Keys))
+        {
+            if (IsInstanceValid(Loaded[coord])) continue;
             Loaded.Remove(coord);
             EmitSignal(SignalName.ChunkUnloaded, coord);
         }
@@ -174,12 +190,17 @@ public partial class ChunkStreamer : Node3D
         if (new Vector2(at.X, at.Z).Length() <= OriginShiftDistance) return;
         var shift = new Vector3(Mathf.Snapped(at.X, ChunkSize), 0, Mathf.Snapped(at.Z, ChunkSize));
         OriginOffset += shift;
-        Position -= shift;
-        // What is under this node (the chunks) has just moved with it.
-        if (!IsAncestorOf(target)) target.GlobalPosition -= shift;
+        // Each node moves once: this node (and with it the chunks), the target and the floating_origin group, less any
+        // under another of them (the camera under the player moves with the player).
+        var movers = new List<Node3D> { this };
+        if (!movers.Contains(target)) movers.Add(target);
         foreach (Node node in GetTree().GetNodesInGroup(FloatingOrigin))
         {
-            if (node is Node3D node3D && node != target && node != this && !IsAncestorOf(node)) node3D.GlobalPosition -= shift;
+            if (node is Node3D node3D && !movers.Contains(node3D)) movers.Add(node3D);
+        }
+        foreach (Node3D node in movers)
+        {
+            if (!movers.Exists(other => other != node && other.IsAncestorOf(node))) node.GlobalPosition -= shift;
         }
         EmitSignal(SignalName.OriginShifted, shift);
     }

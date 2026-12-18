@@ -192,7 +192,8 @@ Assert-True (-not @(Get-ChildItem -LiteralPath $output -Filter '*.background.png
 Assert-True ($plainShot -and @($plainShot.silhouettes.members).Count -eq 1 -and @($plainShot.silhouettes.members)[0].pixels -eq 4800) "the silhouette pass runs on every scene with the group: the plain character is its 4800 pixels there too"
 
 # Silhouettes (#418) on tests/silhouette-fixture. flat.tscn: a 60x80 hero alone, a 40x40 box and a 30x40 barrel side by
-# side, a 6x6 coin (0.028% of 480x270, under 0.03%) and a key behind a wall, in exact pixels. lit.tscn: a crate whose top is
+# side, a 6x6 coin (0.028% of 480x270, under 0.03%), a key behind a wall, and a 40x60 guard holding a 10x30 sword, both
+# members (the sword's pixels are its own, not the guard's), in exact pixels. lit.tscn: a crate whose top is
 # lit to the ground's grey and whose long shadow falls across the ground; drawn flat, its whole shape counts and not the
 # shadow, which the standout pass (hiding the crate, shadow and all) does count.
 $silErr = "$output-silhouette.err"
@@ -202,8 +203,8 @@ $litShot = if ($sil -and $sil.ok) { @($sil.shots | Where-Object scene -eq 'res:/
 $byNode = @{}
 if ($flatShot) { foreach ($m in @($flatShot.silhouettes.members)) { $byNode[$m.node] = $m } }
 $summary = (@($byNode.Keys | Sort-Object | ForEach-Object { "$_ $($byNode[$_].pixels) [$(@($byNode[$_].touching) -join ',')]" }) -join '; ')
-Assert-True ($byNode.Count -eq 5 -and $byNode['Flat/Hero'].pixels -eq 4800 -and $byNode['Flat/Box'].pixels -eq 1600 -and $byNode['Flat/Barrel'].pixels -eq 1200 -and $byNode['Flat/Coin'].pixels -eq 36 -and $byNode['Flat/Key'].pixels -eq 0) "each member is its own pixels: $summary$(if ($sil -and -not $sil.ok) { ": $($sil.error.message)" })"
-Assert-True ($byNode.Count -eq 5 -and (@($byNode['Flat/Box'].touching) -join ',') -eq 'Flat/Barrel' -and (@($byNode['Flat/Barrel'].touching) -join ',') -eq 'Flat/Box' -and @($byNode['Flat/Hero'].touching).Count -eq 0) 'the box and the barrel touch, the hero touches nothing'
+Assert-True ($byNode.Count -eq 7 -and $byNode['Flat/Guard'].pixels -eq 2400 -and $byNode['Flat/Guard/Sword'].pixels -eq 300 -and $byNode['Flat/Hero'].pixels -eq 4800 -and $byNode['Flat/Box'].pixels -eq 1600 -and $byNode['Flat/Barrel'].pixels -eq 1200 -and $byNode['Flat/Coin'].pixels -eq 36 -and $byNode['Flat/Key'].pixels -eq 0) "each member is its own pixels: $summary$(if ($sil -and -not $sil.ok) { ": $($sil.error.message)" })"
+Assert-True ($byNode.Count -eq 7 -and (@($byNode['Flat/Guard'].touching) -join ',') -eq 'Flat/Guard/Sword' -and (@($byNode['Flat/Box'].touching) -join ',') -eq 'Flat/Barrel' -and (@($byNode['Flat/Barrel'].touching) -join ',') -eq 'Flat/Box' -and @($byNode['Flat/Hero'].touching).Count -eq 0) 'the box and the barrel touch, the guard and the sword it holds touch, the hero touches nothing'
 Assert-True ($flatShot -and $byNode['Flat/Hero'].box.width -eq 60 -and $byNode['Flat/Hero'].box.height -eq 80 -and $byNode['Flat/Hero'].colour -eq '#FF0000' -and (Test-Path -LiteralPath $flatShot.silhouettes.image) -and -not @(Get-ChildItem -LiteralPath "$output-silhouette" -Filter '*.silhouette-*.png').Count) 'each member has its box and colour, the silhouette picture stays and the frames it was made from are gone'
 $silLog = if (Test-Path -LiteralPath $silErr) { Get-Content -LiteralPath $silErr -Raw } else { '' }
 Assert-True ($silLog -match 'Flat/Coin is 0\.028% of the picture, under 0\.03%' -and $silLog -match 'Flat/Key shows nothing of itself' -and $silLog -match 'Flat/Barrel and Flat/Box touch on screen' -and $silLog -notmatch 'WARN: [^\r\n]*Flat/Hero') 'shot warns about the coin, the key and the pair, not the hero'

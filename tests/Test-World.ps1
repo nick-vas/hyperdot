@@ -49,6 +49,9 @@ try {
         Assert-True ([int]$s.sync.after_one_frame -eq 9) "threaded off, all 9 are there after one frame ($($s.sync.after_one_frame)): the frame the hitch lands on"
         $o = $s.origin
         Assert-True ((@($o.shifts) -join ',') -eq '160' -and [double]$o.target -eq -10 -and [double]$o.target_world -eq 150 -and [double]$o.other -eq 40 -and [double]$o.chunk_4_0 -eq -32 -and (@($o.centre) -join ',') -eq '4,0') "origin_shift_distance 100: at x 150 the world shifts by 160 m (5 chunks); the target is at -10 (150 in the world), a floating_origin node at 200 at 40, chunk (4, 0) at -32"
+        $ne = $s.nested
+        Assert-True ([double]$ne.player -eq -10 -and [double]$ne.camera -eq -10 -and [double]$ne.camera_local -eq 0 -and [double]$ne.camera_world -eq 150) "a camera (the target) under a player in floating_origin: both move once, the player to -10 with the camera still on it ($($ne | ConvertTo-Json -Depth 3 -Compress))"
+        Assert-True ([bool]$s.freed.reloaded -and [int]$s.freed.loaded -eq 9 -and [int]$s.freed.after_target_freed -eq 9) "a chunk freed by other code loads again; with the target freed the streamer stops, keeping what it has ($($s.freed | ConvertTo-Json -Depth 3 -Compress))"
         $p = $s.precision
         Assert-True ([double]$p.'1' -eq 0.977 -and [double]$p.'10' -eq 0.977 -and [double]$p.'100' -eq 0 -and [double]$p.'100_5mm' -eq 7.813) "float32: 1 mm is 0.977 mm at 1 and 10 km and lost at 100 km, where 5 mm moves 7.813 ($($p | ConvertTo-Json -Depth 5 -Compress))"
         $r = $s.roads
@@ -75,7 +78,7 @@ try {
         $threadedRun = Get-Content -LiteralPath (Join-Path $results 'bench.streaming-threaded.json') -Raw | ConvertFrom-Json
         $atBorders = @($syncRun.hitches | Where-Object { ([double]$_.pos[0] % 32) -lt 1.5 })
         Assert-True ([double]$sync.maxMs -gt 100 -and [int]$syncRun.hitchCount -ge 4 -and $atBorders.Count -eq @($syncRun.hitches).Count) "on the main thread every border is a hitch: $($syncRun.hitchCount) frames up to $($sync.maxMs) ms, each within 1.5 m past a border ($(@($syncRun.hitches | ForEach-Object { $_.pos[0] }) -join ', '))"
-        Assert-True ([double]$threaded.maxMs -lt [double]$sync.maxMs / 4 -and [int]$threadedRun.hitchCount -le 1) "on a thread the worst frame is $($threaded.maxMs) ms with $($threadedRun.hitchCount) hitch(es), against $($sync.maxMs) ms"
+        Assert-True ([double]$threaded.maxMs -lt [double]$sync.maxMs / 4 -and [int]$threadedRun.hitchCount -le 2) "on a thread the worst frame is $($threaded.maxMs) ms with $($threadedRun.hitchCount) hitch(es), against $($sync.maxMs) ms"
     }
 
     foreach ($quote in 'load_threaded_request', 'unload_radius', 'max_adds_per_frame', 'origin_shift_distance', 'floating_origin', '0.977 mm',

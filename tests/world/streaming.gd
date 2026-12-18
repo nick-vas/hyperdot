@@ -10,7 +10,9 @@ extends SceneTree
 #   flight      to chunk (10, 0) at 40 m/s: the most chunks loaded at once, what is loaded at the end, the gap left out
 #   sync        threaded off: how many chunks are there after one frame
 #   origin      origin_shift_distance 100, the target moved to x 150: the shift, where the target, a node of the
-#               floating_origin group and a chunk end up, and the target's position in the world
+#               floating_origin group and a chunk end up, and the target's position in the world; then a camera (the
+#               target) under a player in the floating_origin group: both moved once
+#   freed       a loaded chunk freed by other code loads again; the target freed stops the streamer without errors
 #   precision   float32 (Vector3) positions: 1 mm added at 1, 10 and 100 km, and 5 mm at 100 km
 #   roads       road_ribbon.gd, 6 m wide: on a straight 100 m curve (sections, width, v at the end, which way its faces
 #               face by Godot's own winding), on a bend (width and how far the centre strays from the curve), trimmed
@@ -44,6 +46,8 @@ func _run() -> void:
 	report["settle"] = await _settle()
 	report["sync"] = await _sync()
 	report["origin"] = await _origin()
+	report["nested"] = await _nested()
+	report["freed"] = await _freed()
 	report["precision"] = _precision()
 	report["roads"] = _roads()
 	report["layers"] = await _layers()
@@ -70,13 +74,13 @@ func _coords(streamer: ChunkStreamer) -> Array:
 	return out
 
 
-# Frames until nothing is pending or waiting to be added (at most 600).
+# Frames until nothing is pending or waiting to be added (at least 3, so the first _process has run; at most 600).
 func _wait_settled(streamer: ChunkStreamer) -> int:
 	var frames := 0
 	while frames < 600:
 		await process_frame
 		frames += 1
-		if streamer.waiting() == 0:
+		if frames >= 3 and streamer.waiting() == 0:
 			break
 	return frames
 
@@ -320,4 +324,46 @@ func _names() -> Dictionary:
 		"path_interval": polygon.path_interval, "path_interval_type": polygon.path_interval_type, "mode_path": CSGPolygon3D.MODE_PATH}
 	grid.free()
 	polygon.free()
+	return out
+
+func _nested() -> Dictionary:
+	var player := Node3D.new()
+	player.position = Vector3(16.0, 0.0, 16.0)
+	player.add_to_group(&"floating_origin")
+	root.add_child(player)
+	var camera := Node3D.new()
+	camera.position = Vector3(0.0, 2.0, 0.0)
+	player.add_child(camera)
+	var streamer := _streamer(camera)
+	streamer.origin_shift_distance = 100.0
+	root.add_child(streamer)
+	await _wait_settled(streamer)
+	player.position = Vector3(150.0, 0.0, 16.0)
+	await process_frame
+	await _wait_settled(streamer)
+	var out := {"player": player.position.x, "camera": camera.global_position.x, "camera_local": camera.position.x,
+		"camera_world": streamer.target_world_position().x}
+	streamer.free()
+	player.free()
+	return out
+
+
+func _freed() -> Dictionary:
+	var target := Node3D.new()
+	target.position = Vector3(16.0, 0.0, 16.0)
+	root.add_child(target)
+	var streamer := _streamer(target)
+	root.add_child(streamer)
+	await _wait_settled(streamer)
+	streamer.loaded[Vector2i(1, 0)].free()
+	for i in 5:
+		await process_frame
+	await _wait_settled(streamer)
+	var chunk: Node = streamer.loaded.get(Vector2i(1, 0))
+	var out := {"reloaded": chunk != null and is_instance_valid(chunk), "loaded": streamer.loaded.size()}
+	target.free()
+	for i in 5:
+		await process_frame
+	out["after_target_freed"] = streamer.loaded.size()
+	streamer.free()
 	return out
