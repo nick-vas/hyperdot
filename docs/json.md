@@ -490,6 +490,15 @@ rounded down, and `difference`; all `null` when there is no foreground or no sur
 mean colours) and `readsByHueAlone` (within 10 L* of its surround: it sinks in greyscale; also a warning in the log).
 What moves while paused (shaders using `TIME`, nodes that process always) and glow around the group count as
 foreground; a game that reacts to pausing may show it in these frames.
+Such a shot also has `silhouettes` (#418): the group's first 12 members that draw something, each drawn in its own flat
+colour (an unshaded material override in 3D, Sprite3D and Label3D excepted; a flat canvas shader keeping the alpha in
+2D) with shadows off, then hidden one at a time; the pixels that change are that member's. `group`, `image`
+(`<name>.silhouette.png`: each member in its colour on black), `minPercent` (0.03) and `members[]`: `node` (its path
+under the root), `colour`, `pixels`, `percent` (of the picture), `box` (`x`, `y`, `width`, `height`; `null` with no
+pixels) and `touching` (the members whose pixels meet its own). A member with no pixels (covered or off screen), one
+under `minPercent`, and each touching pair are warnings in the log; none fails the run. A 3D member drawn flat is opaque,
+so alpha cut-outs (a fence, a foliage card) count as solid; glow and screen-space effects around a member count as its
+pixels, as for `foreground`. A member nested under another is its own: the outer one's silhouette leaves it out.
 Every shot also has `look` ([art-checks.md](art-checks.md) section 7): `file` (`<name>.look.json`, the values in effect
 when the picture was taken: the Environment that won, from the camera, a WorldEnvironment or, for a 3D view, the project
 default; the camera attributes; the visible lights, a DirectionalLight3D also with `elevation` and `azimuth` in degrees

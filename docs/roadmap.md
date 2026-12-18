@@ -332,6 +332,13 @@ In the skills:
   sample playback (no bus effects, reverb buses or Doppler) is from Godot's documentation. FMOD and Wwise are not in
   `addons-status.json`, so `doctor` says nothing about their Godot versions. Not built: `SoundUsage.ps1` flagging footstep
   sounds that only one surface plays (the issue's design item).
+- World building (#418): the streaming hitch is measured headless (CPU: reading and instancing the chunks), not the
+  GPU upload of their meshes and textures on a display; Forward+ and Mobile are not measured. Not built: a junction
+  generator (the skill places a modelled junction where trimmed roads meet), scattering for set dressing (`procgen`, and
+  #413s scattering by biome), landscape sculpting (#413; no terrain add-on is in `addons-status.json`), a check that the
+  path is the brightest element of a view (the verifier is asked), and silhouettes of a Sprite3D or Label3D drawn flat
+  (they keep their own material, so a member coloured like what is behind it loses those pixels). A floating origin
+  with physics bodies in motion and an engine built with `precision=double` are not measured.
 - Post-processing (#414), `doctor`: it reads the anti-aliasing and scaling settings of the project and the presets, not
   those a `SubViewport` or a script sets, and it reports a `CameraAttributesPractical`'s depth of field under
   Compatibility but not a `CameraAttributesPhysical`'s (whose blur follows its focus distance and aperture).

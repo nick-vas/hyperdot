@@ -128,3 +128,30 @@ Revert or keep the change as chosen, and add the decision under "Choices" in `do
 ## 5. Feel
 
 How the game feels in motion is `game-juice`: offer it when the critique is about responsiveness rather than layout.
+
+## 6. Levels: composition and set dressing
+
+What a level's pictures can be checked for, and how. Take each level's main views with `shot` and hand them to the
+verifier as in section 3.
+
+- **The path reads first.** The way on (the road, the lit door, the ledge to climb) is the brightest or most contrasting
+  thing in the view, and lines in the set (rails, roof edges, the road's curve, `world` §5) lead to it. Ask the verifier
+  for the first read of each level view; a decoration that wins it is a finding.
+- **Value hierarchy, in greyscale**: `-ColorVision achroma` and `values` (section 3). Near is darker or more contrasting
+  than far, and the play space sits in its own band.
+- **A palette per area**: a Group per area in the Palette table of `docs/STYLE.md` and `art.json` `"groups"` mapping each
+  level's scenes to it (`docs/art-checks.md`). `shot` then checks each level against its area's palette and the `art`
+  runner names the files that stray, so the forest and the mine never share a palette by accident.
+- **Silhouettes**: put what the player acts on (pickups, doors, enemies, levers) in the `hyperdot_foreground` group.
+  `shot` draws each one in a flat colour on black (`shots[].silhouettes.image`) and gives each member's `pixels`,
+  `percent` and `box`, with `touching`: the other members whose silhouettes meet its own. It warns about a member that
+  shows nothing of itself (covered or off screen), one under `minPercent` (0.03% of the picture, a 25 x 25 px patch at
+  1920 x 1080, too small to read as a shape) and two that touch, which read as one shape. Ask the verifier whether each
+  silhouette still says what it is.
+- **Scale**: a door, a stair and the player capsule in every level, which the `art` runner's scale rule checks (section 2's
+  lineup for characters).
+- **Clutter in bands**: props dense at the edges and sparse in the walking path; nothing the player can snag on placed
+  on a route (`placement_check.gd` checks where levels place things).
+- **Environmental storytelling**: each space answers "what happened here" with a few placed details (a toppled chair, a
+  trail of footprints, an unfinished meal). Ask the verifier to name the story it reads in each view; no answer is a
+  finding, a wrong one is worth a question to the user.
