@@ -567,6 +567,9 @@ jobs:
       - name: The water template's C# twin gives the GDScript twin's wave heights and drives the material
         shell: pwsh
         run: ./tests/Test-WaterCs.ps1
+      - name: The footstep and soundscape templates' C# twins work as the GDScript ones do
+        shell: pwsh
+        run: ./tests/Test-AudioSpaceCs.ps1
       - name: The xr skill's engine names exist, and its XR rig and numbers hold with no headset
         shell: pwsh
         run: ./tests/Test-Xr.ps1
@@ -871,6 +874,10 @@ jobs:
         if: matrix.part == 'audio'
         shell: pwsh
         run: ./tests/Test-Audio.ps1 -Mix
+      - name: The game-audio skill's distance, panning, Doppler, reverb-area and occlusion numbers are what Godot mixes, and the footstep and soundscape templates work
+        if: matrix.part == 'audio'
+        shell: pwsh
+        run: ./tests/Test-AudioSpace.ps1
       - name: clip records a scene with Movie Maker as an MP4 and a GIF of the right length and colour, and refuses bad -Seconds, a missing scene and no display
         if: matrix.part == 'audio'
         shell: pwsh

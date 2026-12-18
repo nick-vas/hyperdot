@@ -89,8 +89,12 @@ Checked against the 4.7.2 source or by running it.
   streams carry `Bpm`, `BeatCount` and `BarBeats`; WAV has none. On a WAV clip the switch is immediate and the fade length is
   read as seconds instead of beats.
 - `AudioStreamSynchronized` changes a layer's volume immediately; tween it.
-- `AudioStreamPlayer3D`: inverse distance loses 6 dB per doubling from `UnitSize`, inverse square 12 dB. `MaxDistance` also
-  scales the volume down linearly to silence. The attenuation filter is a high shelf at `AttenuationFilterCutoffHz`.
+- `AudioStreamPlayer3D`: inverse distance loses 6 dB per doubling from `UnitSize`, inverse square 12 dB, logarithmic
+  13.86 dB. `MaxDistance` also scales the volume down linearly to silence. The attenuation filter is a high shelf at
+  `AttenuationFilterCutoffHz`. With the defaults (`UnitSize` 10, `MaxDb` 3) a centred sound is at full level out to about
+  7 m. `AreaMask` is 0, so no `Area3D` reverb or bus override reaches a player until it is set, and inside a reverb area
+  the sound goes to the reverb bus instead of its own. Measured in 4.8 by `tests/Test-AudioSpace.ps1`
+  ([game-audio's space.md](../.agents/skills/game-audio/space.md), #417).
 - Web exports default to sample playback, in which bus effects, reverb buses and doppler do not run.
 - Movie Maker (`--write-movie`) records exactly what reaches the speakers, buses and effects included, at a fixed frame
   rate, so the result is the same on every run. It needs a renderer: with `--headless` it crashes. Under a virtual display
