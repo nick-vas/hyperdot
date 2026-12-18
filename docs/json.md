@@ -292,7 +292,10 @@ groups the history by key (`recurringErrors`), after Activision's error buckets 
 The plugin's Stop hook and the `retro` skill read it, and `telemetry` reports on it.
 
 **export**: `exports[]`: `preset`, `platform`, `file`, `size` (below), `debug` (`true` with `-DebugBuild`, absent otherwise), `retried` (1 or 2, present when Godot crashed during the export, an exit code of 128 or more or a negative one, and the export was run again; the export's file is deleted first, and a crash on every run still fails with `export-failed`), and for Web presets `web` (`files`, `rawMb`, `gzipMb`: the export
-folder's download size), and with `-Run -GpuValidation`, for a build launched on this machine, `gpuValidation` (see below; the
+folder's download size), `shaderBaker` for a preset that turns Godot's shader baker on (`shader_baker/enabled=true`) and
+draws with Forward+ or Mobile, absent otherwise (`enabled`, `renderer`, `baked`, `reason`: `null` when baked, else why
+not; Godot bakes only with a display, so `export` runs it with one and the game's renderer then, and without a display,
+or when Godot cannot open the one set, exports headless and unbaked), and with `-Run -GpuValidation`, for a build launched on this machine, `gpuValidation` (see below; the
 build then runs with a window instead of headless, and a Web build, drawn with WebGL, is not validated); with `-Run`, `webRuns[]` for Web presets: `preset`, `browser`, `ok`, `started`, `startMs`, `notice`
 (Godot's message when the engine cannot start), `crossOriginIsolated`, `renderer`, `screenshot` (in `<preset>-debug`, not the
 release folder), `errors[]`, `console[]` (up to 60 lines); with `-GameVersion`, `gameVersion`: `numbers` (`1.2.3`), `full` (`1.2.3-rc.1`)
@@ -321,8 +324,8 @@ source, `(root)` for files at the top; `bytes`, `files`) and `byType[]` (`type`:
 their sources, through their `.import` and `.remap` files: a texture's `.ctex` counts as `.png` in its folder, a compiled
 `.gdc` as `.gd`.
 **bench**: `bench` with `scene`, `seconds` (the measured run's length) and `warmupSeconds` (the unmeasured warm-up before it), `frames`, `fps` (`avg`, `low1`, `low01`: 1% and 0.1% lows), `frameMs` (`avg`, `p50`, `p90`, `p99`,
-`max`), `over20ms`, `over33ms`, `hitches[]` (the first 50; `t` seconds into the run, `ms`, `pos`: where the camera was, `[x, y, z]` or `[x, y]`,
-`null` without one; a hitch is a frame longer than twice the median and over 8.33 ms), `hitchCount` (all of them), `hitchThresholdMs`, `camera` (`3d`, `2d` or
+`max`), `over20ms`, `over33ms`, `hitches[]` (the first 50; `t` seconds into the run when the frame ended, `ms`, `pos`: where the camera was, `[x, y, z]` or `[x, y]`,
+`null` without one, `pipelines`: shader pipelines Godot compiled in that frame; a hitch is a frame longer than twice the median and over 8.33 ms), `hitchCount` (all of them), `hitchThresholdMs`, `camera` (`3d`, `2d` or
 `none`: the root viewport's active camera in most frames; for `2d` the place is the centre of the screen), `hotspotCell` (the grid
 cell, aligned to the origin, in metres or pixels, `-HotspotCell`, default 10 in 3D and 512 in 2D; 0 without a camera), `hotspots[]` (where it is slow: the
 10 cells of camera positions with the worst p99 frame time, worst first, each with `centre`, `frames`, `p99Ms`, `maxMs`; empty
@@ -342,6 +345,18 @@ allocates a little every frame can finish a run without one collection, then pay
 the time from `load()` of the scene to its first frame drawn, and `loadBreakdownMs` splits it into `resource` (reading the
 scene and what it loads), `instantiate` and `firstFrame` (adding it to the tree, which runs `_ready`, and drawing that
 frame); the files were imported by the build step, so this is a load from `.godot/imported`, not from an exported `.pck`.
+`warmup` is the unmeasured warm-up (#419): `frames`, `maxMs`, `p50Ms`, `hitchCount` (frames over the measured run's
+hitch threshold) and `slowest[]` (up to 5, slowest first: `t` seconds into the warm-up, `ms`). `pipelines` counts the
+shader pipelines Godot compiled (its `PIPELINE_COMPILATIONS_*` monitors; Forward+ and Mobile, always 0 under
+Compatibility) while loading (`load`), warming up (`warmup`) and measuring (`measured`), each with `total`, `canvas`,
+`mesh`, `surface`, `draw` and `specialization`; `measuredFrames` and `measuredHitches` are the measured frames that
+compiled any, and those of them that were hitches: first-use hitches a player sees. `systemsMs` splits the frame by
+system, each `avg`, `p99`, `max` (ms) and `samples`: `renderCpu` and `renderGpu` (the root viewport's CPU and GPU render
+time, every measured frame), `physicsTick` and `navigationTick` (Godot's monitors, read once a second: the slowest tick
+of that second). `gpuPasses[]` is `null` unless `-GpuProfile` (a display; refused with `-Headless`,
+`invalid-arguments`): Godot's `--gpu-profile` profiles printed during the measured run, one entry per render pass,
+slowest first, `pass`, `avgMs`, `maxMs`, `percent` (of the passes' total) and `profiles` (how many; Godot prints about
+one a second and leaves out passes near zero; `vp_end_<id>` is reported as `vp_end`).
 `frameHistogram[]` puts every measured frame in one of five fixed buckets, `fromMs` (exclusive) to `toMs` (inclusive):
 0 to 8.33 (120 fps or better), to 16.67 (60), to 33.33 (30), to 50 (20), and over 50 (`toMs` `null`), each with `frames`
 and `percent`; the frames add up to `frames`. A run capped by V-Sync jitters around its refresh interval, so at 60 Hz

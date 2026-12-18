@@ -132,7 +132,7 @@ function Get-ExportPresetDetails([string]$ProjectDir) {
     $options = $null
     foreach ($line in Get-Content -LiteralPath $file) {
         if ($line -match '^\[preset\.(\d+)\]$') {
-            $current = [ordered]@{ Name = ''; Platform = ''; ExportPath = ''; CustomFeatures = ''; ExcludeFilter = ''; Options = @{} }
+            $current = [ordered]@{ Name = ''; Platform = ''; ExportPath = ''; CustomFeatures = ''; ExcludeFilter = ''; DedicatedServer = $false; Options = @{} }
             $byIndex[$Matches[1]] = $current
             $options = $null
         } elseif ($line -match '^\[preset\.(\d+)\.options\]$') {
@@ -140,6 +140,8 @@ function Get-ExportPresetDetails([string]$ProjectDir) {
             $options = if ($byIndex.ContainsKey($Matches[1])) { $byIndex[$Matches[1]].Options } else { $null }
         } elseif ($line -match '^\[') {
             $current = $null; $options = $null
+        } elseif ($current -and $line -match '^dedicated_server=(?<value>\w+)\s*$') {
+            $current.DedicatedServer = $Matches.value -eq 'true'
         } elseif ($current -and $line -match '^(?<key>name|platform|export_path|custom_features|exclude_filter)="(?<value>.*)"$') {
             switch ($Matches.key) {
                 'name' { $current.Name = $Matches.value; $details[$Matches.value] = $current }
@@ -153,6 +155,25 @@ function Get-ExportPresetDetails([string]$ProjectDir) {
         }
     }
     return $details
+}
+
+# The shader baker (#419; Godot 4.5 and later): the export option shader_baker/enabled ([preset.N.options], default off)
+# compiles the game's shaders into the export, so players do not compile them the first time each thing is drawn. Godot
+# 4.8 offers it for Windows, Linux, macOS, Android, iOS and visionOS presets, never for a dedicated server, and bakes for
+# Forward+ and Mobile only. One entry per preset it applies to: Name, Platform, Renderer (the project's rendering_method
+# for a desktop preset, rendering_method.mobile, default Mobile, for a phone or headset: as Godot picks them), Enabled.
+function Get-ShaderBakerPresets([string]$ProjectDir) {
+    $godotFile = Join-Path $ProjectDir 'project.godot'
+    $projectGodot = if (Test-Path -LiteralPath $godotFile) { [System.IO.File]::ReadAllText($godotFile) } else { '' }
+    $setting = { param([string]$Key, [string]$Default) if ($projectGodot -match "(?m)^renderer/$([regex]::Escape($Key))=`"(?<r>[^`"]+)`"") { $Matches.r } else { $Default } }
+    $out = [System.Collections.Generic.List[object]]::new()
+    foreach ($preset in @((Get-ExportPresetDetails $ProjectDir).Values)) {
+        if ($preset.DedicatedServer -or $preset.Platform -notmatch '^(Windows Desktop|Linux|Linux/X11|macOS|Android|iOS|visionOS)$') { continue }
+        $renderer = if ($preset.Platform -in 'Android', 'iOS', 'visionOS') { & $setting 'rendering_method.mobile' 'mobile' } else { & $setting 'rendering_method' 'forward_plus' }
+        $out.Add([pscustomobject]@{ Name = $preset.Name; Platform = $preset.Platform; Renderer = $renderer
+                Enabled = $preset.Options.ContainsKey('shader_baker/enabled') -and $preset.Options['shader_baker/enabled'] -eq 'true' })
+    }
+    return @($out)
 }
 
 # Whether the game talks to Steam: GodotSteam's add-on, or a Steamworks binding in the C# project.

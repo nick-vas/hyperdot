@@ -19,7 +19,8 @@ pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 bench -Json -Quiet -Scene res:/
 `bench` records the wall-clock time of every frame after a warm-up and returns `fps.low1`/`fps.low01` (1% and 0.1% lows),
 `frameMs.p50`/`p99`/`max`, frames over 20 and 33 ms, a `frameHistogram` (shares of frames at 120, 60, 30 and 20 fps or
 slower), a timestamped `hitches[]` log, the slowest places (`hotspots`), draw calls, the scene's load time (`loadMs`, from
-`load()` to its first frame) and every custom monitor's delta.
+`load()` to its first frame) and every custom monitor's delta; also `systemsMs`, `warmup`, `pipelines` and, with
+`-GpuProfile`, `gpuPasses[]` ([rendering.md](rendering.md)).
 Each run appends a labelled row to `bench-results/bench.csv`, so runs stay comparable. Several benchmark runs are a good job
 for the `godot-verifier` subagent, which returns the numbers without the logs. `-BudgetMs` fails the run
 (`bench-over-budget`) when p99 is above the budget; `-MaxDrawCalls` (`bench-over-draw-calls`, the average a frame) and
@@ -173,6 +174,8 @@ in both; `<RuntimeHostConfigurationOption Include="System.GC.Server" Value="true
 ## First-use hitches are pipeline compiles
 
 A one-frame spike the first time something appears (first enemy hit, first popup) is usually a shader or text pipeline compiling.
+`bench` counts them (`pipelines.measured`, `hitches[].pipelines`; not under Compatibility). Turn on the presets' shader
+baker for Forward+ and Mobile (rendering.md §4).
 
 - During a loading or intro screen, show one of every visual (enemies, projectiles, pickups, popup text, tinted variants)
   **tiny but on screen** for a frame, then free it.
@@ -195,7 +198,7 @@ A one-frame spike the first time something appears (first enemy hit, first popup
 
 ## Cheap wins
 
-- `MultiMesh` for repeated static props: one draw call per kind. Watch `drawCalls` in `bench`.
+- `MultiMesh` for repeated static props: one draw call per kind. Watch `drawCalls` in `bench` (rendering.md §3).
 - Billboards should not cast shadows (their shadow is a flat silhouette).
 - In 3D, VRAM-compressed textures with mipmaps (never for pixel art or UI: `asset-pipeline`); particle textures at
   most 256 px; audio as mono QOA around 32 kHz.
@@ -208,10 +211,10 @@ A one-frame spike the first time something appears (first enemy hit, first popup
 - AI that re-plans, paths or rebuilds influence maps for many agents in one frame: spread it under a fixed per-frame budget
   (`game-ai`, `FrameBudget`); 200 GOAP re-plans took 4 to 10 ms in one frame here, about 1 ms a frame over 4 to 6.
 
-## A Unity checklist, in Godot 4.7
+## Checklist
 
-The Godot counterparts of a Unity performance checklist (culling masks, occlusion, physics steps, colliders, baked light,
-multi-pass shaders, loading screens) are in [unity-checklist.md](unity-checklist.md).
+[checklist.md](checklist.md): culling masks, occlusion, physics steps, colliders, baked light, multi-pass
+shaders, loading screens.
 
 ## Done means
 

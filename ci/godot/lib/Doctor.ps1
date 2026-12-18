@@ -557,6 +557,25 @@ function Get-DeprecatedAnimationProblems([string]$ProjectDir) {
     return @($problems)
 }
 
+# The shader baker (#419, Get-ShaderBakerPresets): a Forward+ or Mobile preset that leaves it off ships a game that
+# compiles each pipeline the first time it is drawn, a hitch bench counts in pipelines.measured (INFO: Godot's ubershaders
+# soften it, and baking costs export time). A preset that turns it on for a Compatibility build gets nothing (INFO).
+function Get-ShaderBakerProblems([string]$ProjectDir) {
+    $problems = [System.Collections.Generic.List[object]]::new()
+    $presets = @(Get-ShaderBakerPresets $ProjectDir)
+    $off = @($presets | Where-Object { -not $_.Enabled -and $_.Renderer -in 'forward_plus', 'mobile' } | ForEach-Object { "'$($_.Name)'" })
+    if ($off.Count) {
+        $problems.Add([pscustomobject]@{ Status = 'INFO'; Message = "The shader baker is off in $($off -join ', '): players compile each shader pipeline the first time it is drawn, a hitch (bench: pipelines.measured, hitches[].pipelines)"
+                Fix = 'Export dialog > the preset > Shader Baker > Enabled (shader_baker/enabled=true under [preset.N.options]); a headless export cannot bake, so `export` then runs Godot with a display (performance skill)' })
+    }
+    $wasted = @($presets | Where-Object { $_.Enabled -and $_.Renderer -notin 'forward_plus', 'mobile' } | ForEach-Object { "'$($_.Name)'" })
+    if ($wasted.Count) {
+        $problems.Add([pscustomobject]@{ Status = 'INFO'; Message = "The shader baker is on in $($wasted -join ', '), which draws with Compatibility: Godot bakes for Forward+ and Mobile only"
+                Fix = 'Turn it off there, or export that platform with Forward+ or Mobile' })
+    }
+    return @($problems)
+}
+
 # The files `init` and the kit's skills write into a game, as git pathspecs from the project folder. Never
 # .claude/settings.local.json: that file is the machine's own.
 $script:KitManagedFiles = @('AGENTS.md', 'CLAUDE.md', 'docs/kit-notes.md', 'docs/kit-help.md', '.claude/settings.json', '.mcp.json',
@@ -788,6 +807,7 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     $worldCallbacks = Get-WorldCallbackProblem $project $Info.GodotVersion
     if ($worldCallbacks) { Add-Check $worldCallbacks.Status $worldCallbacks.Message $worldCallbacks.Fix }
     foreach ($problem in @(Get-DeprecatedAnimationProblems $project)) { Add-Check $problem.Status $problem.Message $problem.Fix }
+    foreach ($problem in @(Get-ShaderBakerProblems $project)) { Add-Check $problem.Status $problem.Message $problem.Fix }
     $staticSuites = Get-StaticTestSuiteProblem $project
     if ($staticSuites) { Add-Check $staticSuites.Status $staticSuites.Message $staticSuites.Fix }
     if ($isCSharp) {

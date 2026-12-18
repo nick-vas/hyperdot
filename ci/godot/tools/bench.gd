@@ -18,7 +18,17 @@
 # is a node group, counted as the members drawn, or "monitor:<name>", a Performance monitor the game registers (its own
 # count, which knows its own LOD). Counting samples about 10 times a second; unless V-Sync or a frame cap paces the run,
 # the time it takes is left out of the next frame's time (--bench-size=WxH is -Resolution, for a headless run).
+# "warmup" and "pipelines" (#419) keep apart what the steady frame time leaves out: the warm-up's own frames and hitches, and
+# the render pipelines Godot compiled while loading, warming up and measuring (its PIPELINE_COMPILATIONS_* monitors). A
+# pipeline compiled during the measured run is a first-use hitch, and each hitch says how many compiled in its frame.
 extends SceneTree
+
+# Godot's pipeline compilation monitors (4.4 and later), by the name "pipelines" reports them under.
+const PIPELINE_MONITORS := {"canvas": Performance.PIPELINE_COMPILATIONS_CANVAS, "mesh": Performance.PIPELINE_COMPILATIONS_MESH,
+	"surface": Performance.PIPELINE_COMPILATIONS_SURFACE, "draw": Performance.PIPELINE_COMPILATIONS_DRAW,
+	"specialization": Performance.PIPELINE_COMPILATIONS_SPECIALIZATION}
+# The warm-up's slowest frames listed in "warmup".
+const MAX_WARMUP_FRAMES := 5
 
 const MAX_HITCHES := 50
 const MAX_HOTSPOTS := 10
@@ -67,6 +77,7 @@ func _initialize() -> void:
 	if scene_path == "":
 		_finish({"error": "no scene: pass -Scene or set a main scene"})
 		return
+	var pipelines_start := _pipelines()
 	var load_start := Time.get_ticks_usec()
 	var packed := load(scene_path) as PackedScene
 	if packed == null:
@@ -80,11 +91,20 @@ func _initialize() -> void:
 	# The scene's _ready runs on the next frame, not inside _initialize; custom monitors it registers exist only after that.
 	await process_frame
 	var first_frame := Time.get_ticks_usec()
+	var pipelines_loaded := _pipelines()
 
-	# Warm-up: first frames compile pipelines and fill caches, and would otherwise dominate the worst-case numbers.
+	# Warm-up: first frames compile pipelines and fill caches, and would otherwise dominate the worst-case numbers. Their
+	# times are kept apart, in "warmup".
 	var warm_start := Time.get_ticks_usec()
+	var warm_last := warm_start
+	var warm_times := PackedFloat64Array()
+	var warm_stamps := PackedFloat64Array()
 	while Time.get_ticks_usec() - warm_start < warmup * 1000000.0:
 		await process_frame
+		var warm_now := Time.get_ticks_usec()
+		warm_times.append((warm_now - warm_last) / 1000.0)
+		warm_stamps.append((warm_now - warm_start) / 1000000.0)
+		warm_last = warm_now
 		# The copy of a Camera2D follows from the start, so its smoothing and drag have caught up when measuring begins.
 		if not _subjects.is_empty():
 			_sync_window_camera()
@@ -99,6 +119,9 @@ func _initialize() -> void:
 	var allocated_main := PackedInt64Array()
 	var allocated_last := int(Performance.get_custom_monitor(ALLOCATED)) if allocated_read else 0
 	var allocated_main_last := int(Performance.get_custom_monitor(ALLOCATED_MAIN)) if allocated_main_read else 0
+	var pipelines_warm := _pipelines()
+	var pipelines_last := _pipeline_total(pipelines_warm)
+	var compiled := PackedInt32Array()
 	var objects_start := Performance.get_monitor(Performance.OBJECT_COUNT)
 	var memory_start := Performance.get_monitor(Performance.MEMORY_STATIC)
 
@@ -112,6 +135,14 @@ func _initialize() -> void:
 	var kinds := PackedByteArray()
 	# GPU time per frame: what shaders, particles and post-processing cost (0 when nothing is drawn).
 	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
+	# Per system (#419), in ms: the root viewport's CPU render time each frame (GPU time is gpu_ms), and physics and
+	# navigation as Godot's monitors give them: refreshed once a second with the slowest tick of that second, so they are
+	# read once a second. TIME_PROCESS is left out: it includes drawing, so it is not the scripts' share. The markers bound
+	# the measured run in the log, for the GPU profile (-GpuProfile).
+	var render_cpu := PackedFloat64Array()
+	var per_second := {"physics": PackedFloat64Array(), "navigation": PackedFloat64Array()}
+	var next_second := 1.0
+	print("@@bench-measuring")
 	var start := Time.get_ticks_usec()
 	var last := start
 	var last_count := start - SUBJECT_INTERVAL_USEC
@@ -139,6 +170,14 @@ func _initialize() -> void:
 		draw_calls.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 		primitives.append(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
 		gpu_ms.append(RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid()))
+		render_cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(root.get_viewport_rid()))
+		if stamps[-1] >= next_second:
+			next_second += 1.0
+			per_second["physics"].append(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0)
+			per_second["navigation"].append(Performance.get_monitor(Performance.TIME_NAVIGATION_PROCESS) * 1000.0)
+		var pipelines_now := _pipeline_total(_pipelines())
+		compiled.append(pipelines_now - pipelines_last)
+		pipelines_last = pipelines_now
 		_sample_camera(places, kinds)
 		if not _subjects.is_empty():
 			_sync_window_camera()
@@ -156,6 +195,7 @@ func _initialize() -> void:
 			if not paced:
 				last += spent
 
+	print("@@bench-measured")
 	for monitor_name in monitors:
 		var end_value: Variant = Performance.get_custom_monitor(StringName(monitor_name))
 		monitors[monitor_name]["end"] = end_value
@@ -175,7 +215,25 @@ func _initialize() -> void:
 		if times[i] > hitch_ms:
 			hitch_count += 1
 			if hitches.size() < MAX_HITCHES:
-				hitches.append({"t": snappedf(stamps[i], 0.001), "ms": snappedf(times[i], 0.01), "pos": _place(places[i], kinds[i])})
+				hitches.append({"t": snappedf(stamps[i], 0.001), "ms": snappedf(times[i], 0.01), "pos": _place(places[i], kinds[i]), "pipelines": compiled[i]})
+	var pipelines_end := _pipelines()
+	var first_use_frames := 0
+	var first_use_hitches := 0
+	for i in compiled.size():
+		if compiled[i] > 0:
+			first_use_frames += 1
+			if times[i] > hitch_ms:
+				first_use_hitches += 1
+	var warm_sorted := warm_times.duplicate()
+	warm_sorted.sort()
+	var warm_slowest := []
+	for i in warm_times.size():
+		warm_slowest.append({"t": snappedf(warm_stamps[i], 0.001), "ms": snappedf(warm_times[i], 0.01)})
+	warm_slowest.sort_custom(func(a, b): return a["ms"] > b["ms"])
+	var warm_hitches := 0
+	for t in warm_times:
+		if t > hitch_ms:
+			warm_hitches += 1
 	var kind := _main_kind(kinds)
 	var cell := float(_options.get("cell", "0"))
 	if cell <= 0.0:
@@ -220,9 +278,25 @@ func _initialize() -> void:
 			"instantiate": snappedf((instantiated - loaded) / 1000.0, 0.1),
 			"firstFrame": snappedf((first_frame - instantiated) / 1000.0, 0.1),
 		},
+		"warmup": {
+			"frames": warm_times.size(),
+			"maxMs": snappedf(warm_sorted[-1], 0.001) if warm_sorted.size() > 0 else 0.0,
+			"p50Ms": snappedf(_percentile(warm_sorted, 0.50), 0.001) if warm_sorted.size() > 0 else 0.0,
+			"hitchCount": warm_hitches,
+			"slowest": warm_slowest.slice(0, MAX_WARMUP_FRAMES),
+		},
+		"pipelines": {
+			"load": _pipeline_delta(pipelines_start, pipelines_loaded),
+			"warmup": _pipeline_delta(pipelines_loaded, pipelines_warm),
+			"measured": _pipeline_delta(pipelines_warm, pipelines_end),
+			"measuredFrames": first_use_frames,
+			"measuredHitches": first_use_hitches,
+		},
 		"drawCalls": {"avg": snappedf(draw_total / maxi(count, 1), 0.1), "max": draw_max},
 		"primitives": _avg_max(primitives, 1.0),
 		"gpuMs": _avg_max(gpu_ms, 0.001),
+		"systemsMs": {"renderCpu": _spread(render_cpu), "renderGpu": _spread(gpu_ms),
+			"physicsTick": _spread(per_second["physics"]), "navigationTick": _spread(per_second["navigation"])},
 		"textureMemoryMB": snappedf(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0, 0.01),
 		"videoMemoryMB": snappedf(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0, 0.01),
 		"objects": {"start": objects_start, "end": Performance.get_monitor(Performance.OBJECT_COUNT)},
@@ -760,6 +834,39 @@ func _bytes_per_frame(bytes: PackedInt64Array) -> Dictionary:
 	var count := sorted.size()
 	return {"avg": snappedf(total / maxi(count, 1), 0.1), "p99": int(_percentile(sorted, 0.99)) if count > 0 else 0,
 		"max": int(sorted[count - 1]) if count > 0 else 0}
+
+
+# avg, p99 and max of some times in ms, and how many there were.
+func _spread(values: PackedFloat64Array) -> Dictionary:
+	var sorted := values.duplicate()
+	sorted.sort()
+	var total := 0.0
+	for v in sorted:
+		total += v
+	return {"avg": snappedf(total / maxi(sorted.size(), 1), 0.001), "p99": snappedf(_percentile(sorted, 0.99), 0.001) if sorted.size() > 0 else 0.0,
+		"max": snappedf(sorted[-1], 0.001) if sorted.size() > 0 else 0.0, "samples": sorted.size()}
+
+
+func _pipelines() -> Dictionary:
+	var out := {}
+	for key in PIPELINE_MONITORS:
+		out[key] = int(Performance.get_monitor(PIPELINE_MONITORS[key]))
+	return out
+
+
+func _pipeline_total(counts: Dictionary) -> int:
+	var total := 0
+	for key in counts:
+		total += int(counts[key])
+	return total
+
+
+# Pipelines compiled between two readings: "total" and one count per monitor.
+func _pipeline_delta(before: Dictionary, after: Dictionary) -> Dictionary:
+	var out := {"total": _pipeline_total(after) - _pipeline_total(before)}
+	for key in PIPELINE_MONITORS:
+		out[key] = int(after[key]) - int(before[key])
+	return out
 
 
 func _finish(result: Dictionary) -> void:
