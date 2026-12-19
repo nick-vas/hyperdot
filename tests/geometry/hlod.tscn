@@ -1,0 +1,42 @@
+[gd_scene load_steps=5 format=3]
+
+[sub_resource type="BoxMesh" id="Wall"]
+size = Vector3(8, 6, 0.3)
+
+[sub_resource type="BoxMesh" id="Window"]
+size = Vector3(1.2, 1.4, 0.1)
+
+[sub_resource type="BoxMesh" id="Roof"]
+size = Vector3(8.4, 0.4, 8.4)
+
+[sub_resource type="BoxMesh" id="Block"]
+size = Vector3(8, 6.4, 8)
+subdivide_width = 1
+
+[node name="Building" type="Node3D"]
+
+[node name="Proxy" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.2, 0)
+mesh = SubResource("Block")
+visibility_range_begin = 50.0
+visibility_range_begin_margin = 5.0
+
+[node name="Front" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3, 4)
+mesh = SubResource("Wall")
+visibility_parent = NodePath("../Proxy")
+
+[node name="WindowLeft" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2, 3.5, 4.2)
+mesh = SubResource("Window")
+visibility_parent = NodePath("../Proxy")
+
+[node name="WindowRight" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 3.5, 4.2)
+mesh = SubResource("Window")
+visibility_parent = NodePath("../Proxy")
+
+[node name="Roof" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 6.2, 0)
+mesh = SubResource("Roof")
+visibility_parent = NodePath("../Proxy")

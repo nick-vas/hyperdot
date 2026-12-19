@@ -361,7 +361,7 @@ StandardMaterial3D values that look real, textures imported for their slot, deca
 Global illumination by renderer, sun and sky, light units, area lights, time of day, shadows, ambient occlusion and reflections, and what to use where Godot has no ray tracing.
 
 ### asset-pipeline
-Bringing in textures, pixel art, models and fonts, and crediting others' assets.
+Bringing in textures, pixel art, models and fonts, far-away and repeated 3D geometry (HLOD, impostors, MultiMesh scattering, modular kits, culling), and crediting others' assets.
 
 ### game-audio
 Music, effects, voices, volume settings, adaptive music, sound in space (distance, Doppler, rooms, footsteps, ambience) and loudness.

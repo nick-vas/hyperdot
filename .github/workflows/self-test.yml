@@ -573,6 +573,9 @@ jobs:
       - name: The chunk streamer and road ribbon templates' C# twins work as the GDScript ones do
         shell: pwsh
         run: ./tests/Test-WorldCs.ps1
+      - name: The impostor template's C# twin works as the GDScript one does
+        shell: pwsh
+        run: ./tests/Test-GeometryCs.ps1
       - name: The xr skill's engine names exist, and its XR rig and numbers hold with no headset
         shell: pwsh
         run: ./tests/Test-Xr.ps1
@@ -793,6 +796,11 @@ jobs:
         shell: pwsh
         # Mesa's lavapipe, installed by the step before the shadows one.
         run: ./tests/Test-Water.ps1
+      - name: The asset-pipeline skill's HLOD, impostor, MultiMesh and LOD numbers hold on Forward+ and Compatibility
+        if: matrix.part == 'screens'
+        shell: pwsh
+        # Mesa's lavapipe, installed by the step before the shadows one.
+        run: ./tests/Test-Geometry.ps1
       - name: bench reports the warm-up, first-use pipelines, the frame by system and each GPU pass under Forward+, Mobile and Compatibility
         if: matrix.part == 'screens'
         shell: pwsh
