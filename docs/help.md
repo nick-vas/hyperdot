@@ -313,7 +313,7 @@ Rotations, angles, bounces, jump arcs, easing and frame-rate-independent smoothi
 Pathfinding for crowds, regions, dependency order, stable sorts, suggestions and puzzle solvers.
 
 ### procgen
-Generated levels, maps, loot and text, with a seed stream per generator.
+Generated levels, maps, loot and text, and plants scattered by biome, with a seed stream per generator.
 
 ### world
 A world bigger than one scene: chunks streamed on a thread, a floating origin, data layers, GridMap pieces, roads along curves.
@@ -352,7 +352,7 @@ Follow, orbit and side-scrolling cameras that do not clip, jerk or make players 
 Animation states, blending, root motion, IK and feet on slopes, ragdolls, spring-bone hair, blend shapes, and reward callouts that read at a glance.
 
 ### godot-shaders-vfx
-Shaders, particles, water that things float on, tonemapping, exposure, anti-aliasing, dynamic resolution, screen effects and graphics quality settings.
+Shaders, particles, water that things float on, grass and trees in the wind, terrain layers, tonemapping, exposure, anti-aliasing, dynamic resolution, screen effects and graphics quality settings.
 
 ### materials
 StandardMaterial3D values that look real, textures imported for their slot, decals, and shader recipes for wet, worn, snowy and layered surfaces.

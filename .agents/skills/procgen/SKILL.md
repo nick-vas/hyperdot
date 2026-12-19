@@ -164,7 +164,9 @@ time flipping between two); build the scene from the data after. Then check the 
 - Scatter decoration with spacing and clusters, never uniform random positions (they clump): a grid with a random offset
   per cell, or a minimum distance; smaller things around big ones, something at the base where two meet, surface detail
   on top (Compton's barnacling, footing and greebling).
-- Which kind of fun it serves, usually discovery (`game-design`): if every seed feels the same, more randomness is not
+- Plants and rocks over terrain: `${CLAUDE_PLUGIN_ROOT}/ci/godot/templates/foliage/scatter.gd` (`Scatter.cs`) gives Poisson-disc points from a
+  seed, kept by slope, height and noise rules, in MultiMesh chunks; the same seed, the same plants in GDScript and C#
+  (godot-shaders-vfx skill, foliage.md).- Which kind of fun it serves, usually discovery (`game-design`): if every seed feels the same, more randomness is not
   the fix; more distinct hand-made pieces are. Decide per kind of content how different it must look: background things only
   must not look cloned, one region's must differ from another's, a few need a character of their own (Compton's "10,000
   bowls of oatmeal").

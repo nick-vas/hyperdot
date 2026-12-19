@@ -90,7 +90,7 @@ Get-Help ci/godot/hyperdot.ps1 -Detailed
 (exports would silently drop your C# code), test packages or test folders going into release builds, GUT
 files that won't run, a GDExtension with no library for a build a preset exports (picked as Godot picks it,
 [docs/addons.md](addons.md)) or for the machine the kit runs on (the editor and `test` need one too), C# files with no project to compile them, a `Godot.NET.Sdk` pin or a workflow's `godot-version` that names another Godot, and a missing .NET SDK. Godot is downloaded once to `~/.hyperdot`. Among its warnings:
-copies of one asset file, `OccluderInstance3D` nodes with occlusion culling off, a hundred copies of one mesh that could be one `MultiMeshInstance3D`, and bodies moved per physics tick with
+copies of one asset file, `OccluderInstance3D` nodes with occlusion culling off, a hundred copies of one mesh that could be one `MultiMeshInstance3D`, leaf materials cut by alpha scissor with MSAA on but no alpha to coverage, and bodies moved per physics tick with
 physics interpolation off ([docs/profiling-and-builds.md](profiling-and-builds.md#kit-changes)).
 
 It also reads the instructions every agent session loads: `AGENTS.md`, `CLAUDE.md` and `CLAUDE.local.md` at the
