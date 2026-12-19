@@ -151,7 +151,7 @@ try {
         '`alpha_antialiasing_edge` 0.3', '`alpha_scissor_threshold` (0.5 by default)', '`alpha_hash_scale` 1 by default', '(`msaa_3d`, off by default)',
         '| Lit from the front (for scale) | 0.22 | 0.22 |', '| From behind, no backlight | 0 | 0 |', '| From behind, `backlight` 0.5 grey | 0.045 | 0.11 |', 'as brightly as from the front (0.22)',
         '| 0% | 8% | 39% | 74% | 100% |', '| 100% | 92% | 60% | 25% | 0% |', 'drawn fully to about 35 m', 'to 48 m, gone by 50 m', 'gone at 52 m',
-        'within 0.01 m of', 'within 0.012 m of still', '(0.2 m both)', '0.47 m at 0.3 m', 'swayed 0.3 as far, root and all', 'more than twice its radius above or below', '4% and 76% under Compatibility', '(0.6 m)', '40% to 75% of the top tenth''s pixels changed''s pixels changed and 3% of the roots''',
+        'within 0.01 m of', 'within 0.012 m of still', '(0.2 m both)', '0.47 m at 0.3 m', 'swayed 0.3 as far, root and all', 'more than twice its radius above or below', '4% and 76% under Compatibility', '(0.6 m)', '40% to 75% of the top tenth''s pixels changed', 'under 5% of the roots''',
         '`shot -Frames 10 -Output a`', '`shot -Frames 70 -Baseline a`', '`compare.changedPercent`', 'gave 1,173 points, none closer than 1.5 m', '(0.8 to 1.2)',
         '5% of the ground showed mixed colours with `blend_depth` 0.05 and 81% with 1', '(0.4 m)', '0.03 by default') {
         Assert-True ($page.Contains($quote)) "foliage.md quotes $quote"
