@@ -1,1 +1,0 @@
-Added: `shot` draws each member of the foreground group in a flat colour on black (`<name>.silhouette.png`) and reports `shots[].silhouettes`: each member's pixels, share and box, and the members whose silhouettes touch; it warns about a member covered or off screen, one too small to read as a shape and two that merge (#418).

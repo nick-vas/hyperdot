@@ -1,1 +1,0 @@
-Changed: `tests/Test-GameProgramme.ps1 -Parallel` grades parts of tasks instead of whole tasks (each stage check, and each task's untouched copy, reference and decoy), the costliest first by their test runs, mutants and kit commands, so the stage checks no longer run alone before the grading and no long task is left running last.
