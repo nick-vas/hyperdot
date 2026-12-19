@@ -14,18 +14,31 @@ public partial class Clouds : Node
     [Export(PropertyHint.Range, "10,20000")] public float Height { get; set; } = 1500.0f;
     /// <summary>The softness of the edges: 0.05 crisp to 0.5 hazy.</summary>
     [Export(PropertyHint.Range, "0.01,1")] public float Softness { get; set; } = 0.15f;
+    /// <summary>The sky's ShaderMaterial (clouds_sky.gdshader), to touch every frame so reflections and sky light follow
+    /// the clouds: Godot redraws a sky's radiance when its material changes, not when a global uniform does (a radiance
+    /// update a frame). Null, reflections keep the clouds they had until the camera moves.</summary>
+    [Export] public ShaderMaterial? SkyMaterial { get; set; }
+
+    /// <summary>Whether the clouds global is declared: once per run, since it outlives the node and adding it again (the
+    /// next level's Clouds) is an engine error.</summary>
+    public static bool Declared { get; private set; }
 
     public override void _EnterTree()
     {
         // Added with the values to start from: setting a global in the frame it is added fails.
-        if (!ProjectSettings.HasSetting("shader_globals/clouds"))
+        if (!Declared && !ProjectSettings.HasSetting("shader_globals/clouds"))
             RenderingServer.GlobalShaderParameterAdd("clouds", RenderingServer.GlobalShaderParameterType.Vec4, new Vector4(Coverage, CloudSize, Height, Softness));
+        Declared = true;
     }
 
     public override void _Process(double delta) => Publish();
 
     /// <summary>Sends the layer to the shaders now (it is done every frame).</summary>
-    public void Publish() => RenderingServer.GlobalShaderParameterSet("clouds", new Vector4(Coverage, CloudSize, Height, Softness));
+    public void Publish()
+    {
+        RenderingServer.GlobalShaderParameterSet("clouds", new Vector4(Coverage, CloudSize, Height, Softness));
+        SkyMaterial?.SetShaderParameter("refresh", (float)(Engine.GetProcessFrames() % 4096));
+    }
 
     // cloud_hash in the shader, in float32 as the GPU computes it.
     static float Hash(Vector2 p)

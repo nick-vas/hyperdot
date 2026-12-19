@@ -244,6 +244,52 @@ func _shadows() -> Dictionary:
 	return {"open": open.size(), "shaded": shaded.size(), "open_luma": snappedf(open_luma, 0.0001), "shaded_luma": snappedf(mean.call(shaded), 0.0001), "worst_error": snappedf(worst, 0.0001), "p95_error": snappedf(p95, 0.0001)}
 
 
+# Reflections of the clouds: a mirror ball seen from above reflects the sky straight up. The clouds go from none to
+# overcast through their global uniform, with the Sky's process_mode Automatic and Real-Time, and with clouds.gd touching
+# the sky's material each frame or not, or the camera moving 1 cm. The ball's linear brightness before and after.
+func _radiance() -> Dictionary:
+	var out := {}
+	for mode in [Sky.PROCESS_MODE_AUTOMATIC, Sky.PROCESS_MODE_REALTIME]:
+		for how in ["global", "material", "camera"]:
+			var parts := await _sky_world()
+			var world: Node3D = parts[0]
+			var env: Environment = parts[1]
+			env.sky.process_mode = mode
+			var ball := MeshInstance3D.new()
+			var sphere := SphereMesh.new()
+			ball.mesh = sphere
+			var mirror := StandardMaterial3D.new()
+			mirror.metallic = 1.0
+			mirror.roughness = 0.0
+			ball.material_override = mirror
+			world.add_child(ball)
+			var camera := Camera3D.new()
+			camera.position = Vector3(0, 3, 0)
+			camera.rotation_degrees = Vector3(-90, 0, 0)
+			world.add_child(camera)
+			camera.make_current()
+			clouds.coverage = 0.0
+			clouds.sky_material = parts[3] if how == "material" else null
+			clouds._publish()
+			var img := await _frame(30)
+			var centre := Vector2i(img.get_width() / 2, img.get_height() / 2)
+			var before := _luma(img.get_pixel(centre.x, centre.y).srgb_to_linear())
+			clouds.coverage = 0.95
+			if how == "camera":
+				camera.position.x += 0.01
+			for i in 60:
+				clouds._publish()
+				await process_frame
+			img = await _frame(2)
+			var after := _luma(img.get_pixel(centre.x, centre.y).srgb_to_linear())
+			out[("automatic" if mode == Sky.PROCESS_MODE_AUTOMATIC else "realtime") + "_" + how] = [snappedf(before, 0.001), snappedf(after, 0.001)]
+			world.free()
+	clouds.coverage = 0.45
+	clouds.sky_material = null
+	clouds._publish()
+	return out
+
+
 func _names() -> Dictionary:
 	var missing := []
 	for c in ["PhysicalSkyMaterial", "ProceduralSkyMaterial", "PanoramaSkyMaterial", "FogVolume", "FogMaterial", "GPUParticlesCollisionHeightField3D", "GPUParticlesCollisionBox3D", "GPUParticlesAttractorVectorField3D"]:
@@ -296,6 +342,7 @@ func _initialize() -> void:
 	out["readback"] = await _readback()
 	out["sky"] = await _sky()
 	out["shadows"] = await _shadows()
+	out["radiance"] = await _radiance()
 	out["names"] = _names()
 	var direction: Vector2 = wind.direction()
 	out["wind"] = {"direction_60": [snappedf(direction.x, 0.0001), snappedf(direction.y, 0.0001)]}
@@ -307,6 +354,14 @@ func _initialize() -> void:
 		var v: Vector3 = wind.velocity_at(p, wind.time)
 		cpu.append([snappedf(v.x, 0.0001), snappedf(v.z, 0.0001), snappedf(wind.gust_at(p, wind.time), 0.0001), snappedf(clouds.cover_at(Vector2(p.x, p.z), wind), 0.0001), snappedf(clouds.light_at(p, to_sun, 0.6, wind), 0.0001)])
 	out["cpu"] = cpu
+	# A second Wind and Clouds, as the next level brings: the globals are declared once, so no engine error.
+	var wind_again: Node = load("res://wind.gd").new()
+	var clouds_again: Node = load("res://clouds.gd").new()
+	root.add_child(wind_again)
+	root.add_child(clouds_again)
+	await process_frame
+	wind_again.free()
+	clouds_again.free()
 	print("ATMOSPHERE ", JSON.stringify(out))
 	wind.free()
 	clouds.free()

@@ -3,7 +3,7 @@
 ## the same velocity on the CPU for particles and physics. The C# twin is Wind.cs (use one or the other).
 ## .agents/skills/lighting/atmosphere.md; tests/Test-Atmosphere.ps1 measures it.
 ##
-##   $Wind.direction_degrees = 90.0          # blowing toward +X
+##   Wind.direction_degrees = 90.0           # blowing toward +X
 ##   var push := Wind.velocity_at(leaf.global_position, Wind.time)
 ##   Wind.blow_particles($Rain, 0.2)         # rain leans with the wind
 extends Node
@@ -21,12 +21,18 @@ var time := 0.0
 ## WIND_GUST_LENGTH in wind.gdshaderinc.
 const GUST_LENGTH := 24.0
 
+# Once per run: the globals outlive the node, and adding them again is an engine error.
+static var _declared := false
+
 
 func _enter_tree() -> void:
 	# Declared here when project.godot does not, before the first scene loads its shaders. (RenderingServer's own list of
 	# globals is for the editor: outside it, reading it is an error.)
 	# Added with the values to start from: setting a global in the frame it is added fails.
 	var dir := direction()
+	if _declared:
+		return
+	_declared = true
 	if not ProjectSettings.has_setting("shader_globals/wind"):
 		RenderingServer.global_shader_parameter_add("wind", RenderingServer.GLOBAL_VAR_TYPE_VEC4, Vector4(dir.x, dir.y, strength, gust_strength))
 	if not ProjectSettings.has_setting("shader_globals/wind_time"):

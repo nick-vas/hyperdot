@@ -64,7 +64,7 @@ The Palette, Grading and Type tables keep working without the new columns: a tab
 - Setting: `<Godot class>.<property>`, or `Shader:<shader file name>.<uniform>` for a full-screen shader. Besides
   Environment, camera attributes, lights and CanvasModulate, a row can name `LightmapGI`, `VoxelGI` or `ReflectionProbe`,
   `PhysicalSkyMaterial`, `PanoramaSkyMaterial`, `ProceduralSkyMaterial` or `SkyMaterial` (any of them: the sky's
-  material), `FogVolume` (each visible one, its `shape` and size with its `FogMaterial`'s `density`, `albedo`,
+  material), `FogVolume` (each visible one, its `shape` with its `FogMaterial`'s `density`, `albedo`,
   `emission`, `height_falloff` and `edge_fade`; `FogVolume.count` is how many; #411), and `Project.<name>` for the project's rendering settings (#407, #408): `use_physical_light_units`,
   `contact_shadow`, `contact_shadow_length`, `directional_shadow_size`, `directional_soft_shadow_quality`,
   `positional_shadow_atlas_size`, `positional_soft_shadow_quality`, `specular_occlusion`, `roughness_limiter`,

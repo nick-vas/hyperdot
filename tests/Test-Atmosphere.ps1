@@ -74,6 +74,10 @@ try {
         Assert-True ([double]$s.'0.0' -eq 0 -and [double]$s.'0.3' -ge 0.05 -and [double]$s.'0.3' -le 0.15 -and [double]$s.'0.6' -ge 0.75 -and [double]$s.'0.6' -le 0.9 -and [double]$s.'0.9' -ge 0.99) "${name}: an upward view is cloud $($s.'0.0'), $($s.'0.3'), $($s.'0.6'), $($s.'0.9') at coverage 0, 0.3, 0.6, 0.9"
         $sh = $a.shadows
         Assert-True ([int]$sh.shaded -ge 100 -and [int]$sh.open -ge 100 -and [double]$sh.p95_error -le 0.02 -and [double]$sh.shaded_luma -lt 0.6 * [double]$sh.open_luma) "${name}: the clouds' shadows fall where clouds.gd says (95% of $([int]$sh.shaded + [int]$sh.open)+ samples within $($sh.p95_error) of light_at(); shaded $($sh.shaded_luma) against open $($sh.open_luma))"
+        $rad = $a.radiance
+        $stale = @(foreach ($m in 'automatic', 'realtime') { $v = @($rad."${m}_global"); if (-not ((Test-Near $v[0] 0.15 0.01) -and (Test-Near $v[1] $v[0] 0.01))) { "${m}_global $($v -join '->')" } })
+        $fresh = @(foreach ($m in 'automatic_material', 'automatic_camera', 'realtime_material', 'realtime_camera') { $v = @($rad.$m); if (-not ((Test-Near $v[0] 0.15 0.01) -and (Test-Near $v[1] 0.95 0.02))) { "$m $($v -join '->')" } })
+        Assert-True ($stale.Count -eq 0 -and $fresh.Count -eq 0) "${name}: a mirror ball keeps the clear sky (about 0.15) when only the clouds' global changes, and shows the clouds (about 0.95) when the sky's material is touched or the camera moves, Automatic and Real-Time alike$(if ($stale.Count + $fresh.Count) { ': ' + ((@($stale) + @($fresh)) -join ', ') })"
         $cpu = (@($a.cpu | ForEach-Object { (@($_) | ForEach-Object { [string]([double]$_) }) -join ',' })) -join '|'
         Assert-True ($cpu -eq $cpuWant) "${name}: wind.gd and clouds.gd give the numbers the C# twins are held to ($cpu)"
         Assert-True ((@($a.wind.direction_60) -join ',') -eq '0.866,-0.5') "${name}: direction_degrees 60 blows toward (0.866, -0.5) in x, z"
@@ -122,8 +126,8 @@ try {
     foreach ($quote in 'Volumetric fog is only available when using the Forward+ renderer.', 'shader type fog not supported in OpenGL renderer',
         '`fog_density` 0.01', '`fog_depth_begin` 10 to `fog_depth_end` 100 m', '`volumetric_fog_density` 0.05', '`volumetric_fog_length` 64 m', 'at 0.9',
         '`light_volumetric_fog_energy` (1 by default)', '0.49 with it and', '0.18 with', '`turbidity` 10', '`rayleigh_coefficient` 2', '`mie_coefficient` 0.005',
-        'Automatic by default', '| `coverage` | 0.45 |', '| `cloud_size` | 600 m |', '| `height` | 1500 m |', '| `softness` | 0.15 |', 'between 5% and 15%',
-        '(75% to 90%)', '95% of the', 'within 2% of it', 'within 0.01', 'within 0.1 m/s', '24 m long', '0 blows toward -Z, 90 toward', 'GPUParticlesCollisionHeightField3D',
+        '| `coverage` | 0.45 |', '| `cloud_size` | 600 m |', '| `height` | 1500 m |', '| `softness` | 0.15 |', 'between 5% and 15%',
+        '(75% to 90%)', '95% of the', 'within 2% of it', 'within 0.01', 'within 0.1 m/s', '(about 0.15 before and after)', '(about 0.95)', 'Automatic (the default) or Real-Time alike', '24 m long', '0 blows toward -Z, 90 toward', 'GPUParticlesCollisionHeightField3D',
         '`collision_base_size`', '`night_sky`', 'Shader Globals', '`addons-status.json`') {
         Assert-True ($page.Contains($quote)) "atmosphere.md quotes $quote"
     }

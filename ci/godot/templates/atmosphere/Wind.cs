@@ -20,12 +20,21 @@ public partial class Wind : Node
     /// <summary>The gusts' extra speed on top, metres a second.</summary>
     [Export(PropertyHint.Range, "0,60")] public float GustStrength { get; set; } = 2.0f;
     /// <summary>Seconds since the wind started; the shaders read the same.</summary>
-    public float Time { get; set; }
+    public float Time { get => (float)_time; set => _time = value; }
+    // Counted in double as wind.gd does: a float sum loses whole steps after a few hours.
+    double _time;
+
+    /// <summary>Whether the wind globals are declared: once per run, since they outlive the node and adding them again
+    /// is an engine error.</summary>
+    public static bool Declared { get; private set; }
 
     public override void _EnterTree()
     {
         // Declared here when project.godot does not, before the first scene loads its shaders, with the values to start
         // from: setting a global in the frame it is added fails. (RenderingServer's own list of globals is for the editor.)
+        if (Declared)
+            return;
+        Declared = true;
         Vector2 dir = Direction();
         if (!ProjectSettings.HasSetting("shader_globals/wind"))
             RenderingServer.GlobalShaderParameterAdd("wind", RenderingServer.GlobalShaderParameterType.Vec4, new Vector4(dir.X, dir.Y, Strength, GustStrength));
@@ -35,7 +44,7 @@ public partial class Wind : Node
 
     public override void _Process(double delta)
     {
-        Time += (float)delta;
+        _time += delta;
         Publish();
     }
 

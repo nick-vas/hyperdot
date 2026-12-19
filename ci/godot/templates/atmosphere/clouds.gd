@@ -12,12 +12,20 @@ extends Node
 @export_range(10.0, 20000.0) var height := 1500.0
 ## The softness of the edges: 0.05 crisp to 0.5 hazy.
 @export_range(0.01, 1.0) var softness := 0.15
+## The sky's ShaderMaterial (clouds_sky.gdshader), to touch every frame so reflections and sky light follow the clouds:
+## Godot redraws a sky's radiance when its material changes, not when a global uniform does (a radiance update a frame).
+## Empty, reflections keep the clouds they had until the camera moves.
+@export var sky_material: ShaderMaterial
+
+# Once per run: the global outlives the node, and adding it again (the next level's Clouds) is an engine error.
+static var _declared := false
 
 
 func _enter_tree() -> void:
 	# Added with the values to start from: setting a global in the frame it is added fails.
-	if not ProjectSettings.has_setting("shader_globals/clouds"):
+	if not _declared and not ProjectSettings.has_setting("shader_globals/clouds"):
 		RenderingServer.global_shader_parameter_add("clouds", RenderingServer.GLOBAL_VAR_TYPE_VEC4, Vector4(coverage, cloud_size, height, softness))
+	_declared = true
 
 
 func _process(_delta: float) -> void:
@@ -26,6 +34,8 @@ func _process(_delta: float) -> void:
 
 func _publish() -> void:
 	RenderingServer.global_shader_parameter_set("clouds", Vector4(coverage, cloud_size, height, softness))
+	if sky_material != null:
+		sky_material.set_shader_parameter("refresh", float(Engine.get_process_frames() % 4096))
 
 
 # cloud_hash in the shader, in float32 vectors as the GPU computes it.

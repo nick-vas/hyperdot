@@ -25,7 +25,7 @@ try {
     $summary = if ($run.Count) {
         "$($run[0].passed) of $($run[0].total) passed$(if (@($run[0].failures).Count) { ': ' + (@($run[0].failures | ForEach-Object { "$($_.name) $($_.message)" }) -join '; ') })"
     } else { "no runner result: $(if ($json -and $json.PSObject.Properties['error']) { "$($json.error.code) $($json.error.message)" })`n$(@(Get-Content -LiteralPath $stderr -Tail 15) -join "`n")" }
-    Assert-True ($null -ne $json -and [bool]$json.ok -and $run.Count -eq 1 -and $run[0].total -eq 3 -and $run[0].passed -eq 3) "C#: Wind and Clouds give the GDScript twins' numbers, and particles lean with the wind ($summary)"
+    Assert-True ($null -ne $json -and [bool]$json.ok -and $run.Count -eq 1 -and $run[0].total -eq 4 -and $run[0].passed -eq 4) "C#: Wind and Clouds give the GDScript twins' numbers, declare their globals once in the tree, and particles lean with the wind ($summary)"
 } finally {
     if (Test-Path -LiteralPath $game) { Remove-Item -LiteralPath $game -Recurse -Force }
 }

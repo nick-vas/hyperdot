@@ -42,8 +42,12 @@ with additive, unshaded cones placed in the gaps.
   night.
 - **ProceduralSkyMaterial**: a gradient from `sky_horizon_color` to `sky_top_color` with `sky_curve` 0.15; stylised.
 - **A sky shader** (`shader_type sky;`) for what neither does: the clouds below, stars that twinkle, two moons.
-- Godot redraws the sky's radiance (what it reflects and lights with) when the sky changes; a sky whose clouds move
-  every frame needs the Sky's `process_mode` Real-Time (Automatic by default), which costs a radiance update a frame.
+- Godot redraws the sky's radiance (what it reflects and lights with) when the sky's material changes or, for a sky
+  shader that reads `POSITION` as `clouds_sky.gdshader` does, when the camera moves; not when a global uniform
+  changes. A mirror ball under clouds raised from none to overcast through `clouds.gd` kept reflecting the clear sky
+  (about 0.15 before and after) until `clouds.gd` touched the sky's material each frame or the camera moved 1 cm
+  (about 0.95), with the Sky's `process_mode` Automatic (the default) or Real-Time alike. Each redraw is a radiance
+  update: a moving camera already pays it every frame.
 - Night: a second DirectionalLight3D as the moon (cool, about 4,100 K and 0.1 lux with physical light units on, or a
   pale blue `light_color` at low energy), with `sky_mode` Light Only so the sky does not draw it as a
   second sun; dim the sun to 0 below the horizon. Section 7 of the skill drives both from the time of day.
@@ -60,6 +64,7 @@ shadow passes under its cloud, and both drift with the wind (section 6). `clouds
 | `cloud_size` | 600 m | how big a cloud is |
 | `height` | 1500 m | the layer's height, for the view and the shadows |
 | `softness` | 0.15 | 0.05 crisp edges to 0.5 hazy |
+| `sky_material` | empty | the sky's material, touched each frame so reflections follow the clouds (section 3) |
 
 - An upward view held no cloud at coverage 0, about an eighth cloud at 0.3 (between 5% and 15% on the three renderers),
   about four fifths at 0.6 (75% to 90%) and all cloud at 0.9: the coverage is not a share of the sky. Choose it by eye

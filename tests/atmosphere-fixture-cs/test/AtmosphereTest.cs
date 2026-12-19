@@ -1,6 +1,7 @@
 #nullable enable
 namespace AtmosphereCs.Tests;
 
+using System.Threading.Tasks;
 using GdUnit4;
 using Godot;
 using static GdUnit4.Assertions;
@@ -71,5 +72,32 @@ public class AtmosphereTest
         AssertFloat(gravity.Y).IsEqualApprox(-9.8f, 0.001f);
         particles.Free();
         wind.Free();
+    }
+
+    [TestCase]
+    public async Task EnteringTheTreeDeclaresTheGlobalsOnce()
+    {
+        var tree = (SceneTree)Engine.GetMainLoop();
+        Wind wind = MakeWind();
+        Clouds clouds = MakeClouds();
+        tree.Root.AddChild(wind);
+        tree.Root.AddChild(clouds);
+        AssertThat(Wind.Declared).IsTrue();
+        AssertThat(Clouds.Declared).IsTrue();
+        await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        // _Process publishes and the wind's time runs on, as wind.gd's does.
+        AssertFloat(wind.Time).IsGreater(37.25f);
+        // The next level's Wind and Clouds: the globals outlive the first ones and are not added again.
+        wind.QueueFree();
+        clouds.QueueFree();
+        Wind windAgain = MakeWind();
+        Clouds cloudsAgain = MakeClouds();
+        tree.Root.AddChild(windAgain);
+        tree.Root.AddChild(cloudsAgain);
+        await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        AssertThat(Wind.Declared && Clouds.Declared).IsTrue();
+        windAgain.QueueFree();
+        cloudsAgain.QueueFree();
     }
 }
