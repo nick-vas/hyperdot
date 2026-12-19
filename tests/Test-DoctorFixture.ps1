@@ -230,8 +230,9 @@ try {
     $compatGodot = Join-Path $compatMeadow 'project.godot'
     Set-Content -LiteralPath $compatGodot ((Get-Content -LiteralPath $compatGodot -Raw) + "renderer/rendering_method=`"gl_compatibility`"`nrenderer/rendering_method.mobile=`"gl_compatibility`"`n") -NoNewline
     Assert-True (-not (@(Get-DoctorChecks $compatMeadow) -match 'alpha to coverage')) 'a Compatibility project with MSAA on is not noted: Compatibility ignores alpha to coverage'
-    # Physics (#416): scripts that make RigidBody3D nodes (new, or a scene whose root is one) and free nothing are noted;
-    # one that frees them, a DebrisPool and an add-on's are not. With no physics engine set, or DEFAULT, the bodies'
+    # Physics (#416): scripts that make RigidBody3D nodes (new, or a scene whose root is one, by path or uid) and free
+    # nothing are noted; one that frees them (also as a Callable), one instancing a grenade whose own script frees it, a
+    # DebrisPool and an add-on's are not. With no physics engine set, or DEFAULT, the bodies'
     # files are named as running GodotPhysics3D; with Jolt set, or with only a script that extends RigidBody3D (the base
     # fixture's Crate.cs), nothing is.
     Assert-True (-not ($checks -match 'run on GodotPhysics3D|RigidBody3D nodes at runtime')) "the base fixture (Crate.cs extends RigidBody3D, nothing makes one) gets no physics note: $($checks -match 'GodotPhysics3D|at runtime')"
@@ -240,12 +241,17 @@ try {
     Set-Content -LiteralPath (Join-Path $yard 'tidy.gd') "extends Node3D`n`nfunc _on_hit() -> void:`n`tvar body := RigidBody3D.new()`n`tadd_child(body)`n`tget_tree().create_timer(5.0).timeout.connect(body.queue_free)`n"
     Set-Content -LiteralPath (Join-Path $yard 'rock.tscn') "[gd_scene format=3]`n`n[node name=`"Rock`" type=`"RigidBody3D`"]`n"
     Set-Content -LiteralPath (Join-Path $yard 'Thrower.cs') "using Godot;`n`npublic partial class Thrower : Node3D`n{`n    static readonly PackedScene Rock = GD.Load<PackedScene>(`"res://rock.tscn`");`n    public void Throw() => AddChild(Rock.Instantiate());`n}`n"
+    Set-Content -LiteralPath (Join-Path $yard 'grenade.gd') "extends RigidBody3D`n`nfunc _on_body_entered(_body: Node) -> void:`n`tqueue_free()`n"
+    Set-Content -LiteralPath (Join-Path $yard 'grenade.tscn') "[gd_scene format=3]`n`n[ext_resource type=`"Script`" path=`"res://grenade.gd`" id=`"1_g`"]`n`n[node name=`"Grenade`" type=`"RigidBody3D`"]`nscript = ExtResource(`"1_g`")`n"
+    Set-Content -LiteralPath (Join-Path $yard 'lobber.gd') "extends Node3D`n`nfunc lob() -> void:`n`tadd_child(preload(`"res://grenade.tscn`").instantiate())`n"
+    Set-Content -LiteralPath (Join-Path $yard 'boulder.tscn') "[gd_scene format=3 uid=`"uid://b0ulder416`"]`n`n[node name=`"Boulder`" type=`"RigidBody3D`"]`n"
+    Set-Content -LiteralPath (Join-Path $yard 'slinger.gd') "extends Node3D`n`nfunc sling() -> void:`n`tadd_child(preload(`"uid://b0ulder416`").instantiate())`n"
     Set-Content -LiteralPath (Join-Path $yard 'pool.gd') "class_name DebrisPool`nextends Node3D`n`nfunc _ready() -> void:`n`tadd_child(RigidBody3D.new())`n"
     New-Item -ItemType Directory (Join-Path $yard 'addons/boom') | Out-Null
     Copy-Item -LiteralPath (Join-Path $yard 'debris.gd') (Join-Path $yard 'addons/boom/spawn.gd')
     $yardChecks = @(Get-DoctorChecks $yard)
     $piles = @($yardChecks -match 'RigidBody3D nodes at runtime')
-    Assert-True ($piles.Count -eq 1 -and $piles[0] -match '^INFO 2 scripts make RigidBody3D nodes at runtime and never free any, so debris piles up without a cap: ' -and $piles[0] -match 'res://debris\.gd' -and $piles[0] -match 'res://Thrower\.cs' -and $piles[0] -notmatch 'tidy|pool|addons') "the script that makes bodies and the one that instances a body scene, freeing nothing, are noted; one that frees, the pool and the add-on are not: $piles"
+    Assert-True ($piles.Count -eq 1 -and $piles[0] -match '^INFO 3 scripts make RigidBody3D nodes at runtime and free none: made more than once \(each hit, shot or wave\), they pile up without a cap: ' -and $piles[0] -match 'res://debris\.gd' -and $piles[0] -match 'res://Thrower\.cs' -and $piles[0] -match 'res://slinger\.gd' -and $piles[0] -notmatch 'tidy|pool|lobber|addons') "the script that makes bodies and those that instance a body scene by path or uid, freeing nothing, are noted; one that frees, one lobbing a self-freeing grenade, the pool and the add-on are not: $piles"
     $engineNote = @($yardChecks -match 'run on GodotPhysics3D')
     Assert-True ($engineNote.Count -eq 1 -and $engineNote[0] -match '^INFO 3D bodies \(' -and $engineNote[0] -match 'physics/3d/physics_engine is not set, and that is GodotPhysics, not Jolt$' -and $engineNote[0] -match 'and \d+ more\)|res://rock\.tscn') "with no engine set, the bodies run on GodotPhysics3D: $engineNote"
     $yardGodot = Join-Path $yard 'project.godot'

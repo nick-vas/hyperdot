@@ -30,8 +30,10 @@ public partial class DebrisPool : Node3D
     readonly List<CollisionShape3D> _shapes = new();
     // Seconds each piece has lived; below 0 when it is free.
     readonly List<float> _age = new();
-    // A convex shape per mesh, made once: CreateConvexShape is too slow for every hit.
-    static readonly Dictionary<Mesh, Shape3D> Convex = new();
+    // The scale each piece's mesh is drawn at (the body itself is never scaled).
+    readonly List<Vector3> _size = new();
+    // A convex shape per mesh and scale, made once: CreateConvexShape is too slow for every hit.
+    static readonly Dictionary<(Mesh, Vector3), Shape3D> Convex = new();
 
     public override void _Ready()
     {
@@ -47,6 +49,7 @@ public partial class DebrisPool : Node3D
             _meshes.Add(mesh);
             _shapes.Add(shape);
             _age.Add(-1.0f);
+            _size.Add(Vector3.One);
             Park(i);
         }
     }
@@ -61,7 +64,9 @@ public partial class DebrisPool : Node3D
     }
 
     /// <summary>A piece with this mesh and shape at <paramref name="at"/> (world), moving at velocity and spinning at
-    /// spin (radians a second). Takes the oldest piece in use when none is free; null when Capacity is 0.</summary>
+    /// spin (radians a second). A scale in <paramref name="at"/> goes to the mesh, not the body (a scaled RigidBody3D is
+    /// put back to scale 1 by the physics server): give a shape already at that size, as Shatter does. Takes the oldest
+    /// piece in use when none is free; null when Capacity is 0.</summary>
     public RigidBody3D? Spawn(Mesh mesh, Shape3D shape, Transform3D at, Vector3 velocity = default, Vector3 spin = default, float mass = 1.0f)
     {
         if (_bodies.Count == 0) return null;
@@ -72,11 +77,12 @@ public partial class DebrisPool : Node3D
             EmitSignal(SignalName.Recycled, _bodies[i]);
         }
         var body = _bodies[i];
+        _size[i] = at.Basis.Scale;
         _meshes[i].Mesh = mesh;
-        _meshes[i].Scale = Vector3.One;
+        _meshes[i].Scale = _size[i];
         _shapes[i].Shape = shape;
         body.Mass = mass;
-        body.GlobalTransform = at;
+        body.GlobalTransform = new Transform3D(at.Basis.Orthonormalized(), at.Origin);
         body.CollisionLayer = CollisionLayer;
         body.CollisionMask = CollisionMask;
         body.Visible = true;
@@ -97,15 +103,9 @@ public partial class DebrisPool : Node3D
         foreach (var cell in Cells(cut))
         {
             var at = whole.GlobalTransform * Relative(cell, cut);
-            var mesh = cell.Mesh;
-            if (!Convex.TryGetValue(mesh, out var shape))
-            {
-                shape = mesh.CreateConvexShape();
-                Convex[mesh] = shape;
-            }
             var outwards = at.Origin - from;
             var velocity = (outwards.Length() > 0.001f ? outwards.Normalized() : Vector3.Up) * speed;
-            if (Spawn(mesh, shape, at, velocity) != null) thrown++;
+            if (Spawn(cell.Mesh, ConvexShape(cell.Mesh, at.Basis.Scale), at, velocity) != null) thrown++;
         }
         cut.Free();
         whole.Visible = false;
@@ -115,6 +115,19 @@ public partial class DebrisPool : Node3D
             body.CollisionMask = 0;
         }
         return thrown;
+    }
+
+    /// <summary>A convex shape of <paramref name="mesh"/> at <paramref name="size"/>, made once per mesh and size.</summary>
+    public static Shape3D ConvexShape(Mesh mesh, Vector3 size)
+    {
+        var key = (mesh, size.Snapped(Vector3.One * 0.001f));
+        if (Convex.TryGetValue(key, out var cached)) return cached;
+        var shape = (ConvexPolygonShape3D)mesh.CreateConvexShape();
+        var points = shape.Points;
+        for (int p = 0; p < points.Length; p++) points[p] *= size;
+        shape.Points = points;
+        Convex[key] = shape;
+        return shape;
     }
 
     public override void _PhysicsProcess(double delta)
@@ -132,7 +145,7 @@ public partial class DebrisPool : Node3D
             else if (left < Shrink)
             {
                 // Scale the mesh, never the body: a scaled RigidBody3D collides wrongly.
-                _meshes[i].Scale = Vector3.One * Mathf.Max(left / Shrink, 0.01f);
+                _meshes[i].Scale = _size[i] * Mathf.Max(left / Shrink, 0.01f);
             }
         }
     }

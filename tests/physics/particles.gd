@@ -184,7 +184,8 @@ func _soft() -> Dictionary:
 func _collision() -> Dictionary:
 	var out := {}
 	for collide in [false, true]:
-		_fresh(Vector3(0, 0.5, 6), Vector3(0, 0.5, 0))
+		# Seeing 7 m below the floor: the fall is 4.5 m.
+		_fresh(Vector3(0, 0, 10), Vector3.ZERO)
 		var p := _falling(200)
 		_world.add_child(p)
 		if collide:
@@ -192,20 +193,31 @@ func _collision() -> Dictionary:
 			box.size = Vector3(10, 1, 10)
 			box.position = Vector3(0, -0.5, 0)
 			_world.add_child(box)
-		await _wait(1.5)
-		var image := await _shot()
+		# From when the particles first show: a new system can draw late (its pipelines compiling on a slow machine).
 		var line := int(root.get_viewport().get_camera_3d().unproject_position(Vector3.ZERO).y)
-		var above := 0
-		var below := 0
-		for y in image.get_height():
-			for x in image.get_width():
-				if image.get_pixel(x, y).r > 0.5:
-					if y > line + 2:
-						below += 1
-					else:
-						above += 1
-		out["collider" if collide else "none"] = {"below": below, "above": above}
+		var until := Time.get_ticks_msec() + 10000
+		var seen := _split(await _shot(), line)
+		while seen.above + seen.below == 0 and Time.get_ticks_msec() < until:
+			await _frames(5)
+			seen = _split(await _shot(), line)
+		p.restart()
+		await _wait(1.5)
+		out["collider" if collide else "none"] = _split(await _shot(), line)
 	return out
+
+
+## Red pixels above the floor's line on screen and more than 2 pixels below it.
+func _split(image: Image, line: int) -> Dictionary:
+	var above := 0
+	var below := 0
+	for y in image.get_height():
+		for x in image.get_width():
+			if image.get_pixel(x, y).r > 0.5:
+				if y > line + 2:
+					below += 1
+				else:
+					above += 1
+	return {"below": below, "above": above}
 
 
 func _falling(amount: int) -> GPUParticles3D:

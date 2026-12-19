@@ -1,8 +1,9 @@
 // Impact effects as one system (#416), the C# twin of impacts.gd: a hit on a surface plays that surface's particles, decal
 // and sound, the surface found by Footsteps.SurfaceOf, so footsteps and hits read one table (a "surface" metadata, a
 // GridMap item, a group or a PhysicsMaterial's name). Copy ci/godot/templates/audio/Footsteps.cs with it. Every kind of
-// effect is capped: bursts beyond MaxBursts are skipped, decals and voices reuse the oldest. Put one in the level, at the
-// origin, and call Hit from a ray's or a contact's result. .agents/skills/physics/SKILL.md.
+// effect is capped: bursts beyond MaxBursts are skipped, decals and voices reuse the oldest; a cap of 0 turns that kind
+// off. Put one in the level, at the origin, and call Hit from a ray's or a contact's result.
+// .agents/skills/physics/SKILL.md.
 #nullable enable
 using System.Collections.Generic;
 using Godot;
@@ -86,6 +87,7 @@ public partial class Impacts : Node3D
 
     void PutDecal(Texture2D texture, Transform3D at)
     {
+        if (MaxDecals <= 0) return;
         Decal decal;
         if (_decals.Count < MaxDecals)
         {
@@ -105,6 +107,7 @@ public partial class Impacts : Node3D
 
     void Sound(AudioStream stream, Vector3 point)
     {
+        if (MaxVoices <= 0) return;
         AudioStreamPlayer3D voice;
         if (_voices.Count < MaxVoices)
         {

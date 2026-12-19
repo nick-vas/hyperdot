@@ -25,7 +25,9 @@ var _meshes: Array[MeshInstance3D] = []
 var _shapes: Array[CollisionShape3D] = []
 ## Seconds each piece has lived; below 0 when it is free.
 var _age: Array[float] = []
-## A convex shape per mesh, made once: create_convex_shape() is too slow for every hit.
+## The scale each piece's mesh is drawn at (the body itself is never scaled).
+var _size: Array[Vector3] = []
+## A convex shape per mesh and scale, made once: create_convex_shape() is too slow for every hit.
 static var _convex := {}
 
 
@@ -42,6 +44,7 @@ func _ready() -> void:
 		_meshes.append(mesh)
 		_shapes.append(shape)
 		_age.append(-1.0)
+		_size.append(Vector3.ONE)
 		_park(i)
 
 
@@ -55,7 +58,9 @@ func active_count() -> int:
 
 
 ## A piece with this mesh and shape at `at` (world), moving at `velocity` and spinning at `spin` (radians a second).
-## Takes the oldest piece in use when none is free; null when capacity is 0.
+## A scale in `at` goes to the mesh, not the body (a scaled RigidBody3D is put back to scale 1 by the physics server):
+## give a shape already at that size, as shatter() does. Takes the oldest piece in use when none is free; null when
+## capacity is 0.
 func spawn(mesh: Mesh, shape: Shape3D, at: Transform3D, velocity := Vector3.ZERO, spin := Vector3.ZERO, mass := 1.0) -> RigidBody3D:
 	if _bodies.is_empty():
 		return null
@@ -64,11 +69,12 @@ func spawn(mesh: Mesh, shape: Shape3D, at: Transform3D, velocity := Vector3.ZERO
 		i = _oldest()
 		recycled.emit(_bodies[i])
 	var body := _bodies[i]
+	_size[i] = at.basis.get_scale()
 	_meshes[i].mesh = mesh
-	_meshes[i].scale = Vector3.ONE
+	_meshes[i].scale = _size[i]
 	_shapes[i].shape = shape
 	body.mass = mass
-	body.global_transform = at
+	body.global_transform = Transform3D(at.basis.orthonormalized(), at.origin)
 	body.collision_layer = collision_layer
 	body.collision_mask = collision_mask
 	body.visible = true
@@ -87,12 +93,9 @@ func shatter(whole: Node3D, pieces: PackedScene, from: Vector3, speed := 4.0) ->
 	var thrown := 0
 	for cell in _cells(cut):
 		var at := whole.global_transform * _relative(cell, cut)
-		var mesh: Mesh = cell.mesh
-		if not _convex.has(mesh):
-			_convex[mesh] = mesh.create_convex_shape()
 		var out := at.origin - from
 		var velocity := (out.normalized() if out.length() > 0.001 else Vector3.UP) * speed
-		if spawn(mesh, _convex[mesh], at, velocity) != null:
+		if spawn(cell.mesh, convex_shape(cell.mesh, at.basis.get_scale()), at, velocity) != null:
 			thrown += 1
 	cut.free()
 	whole.visible = false
@@ -101,6 +104,19 @@ func shatter(whole: Node3D, pieces: PackedScene, from: Vector3, speed := 4.0) ->
 		body.collision_layer = 0
 		body.collision_mask = 0
 	return thrown
+
+
+## A convex shape of `mesh` at `size`, made once per mesh and size.
+static func convex_shape(mesh: Mesh, size := Vector3.ONE) -> Shape3D:
+	var key := [mesh, size.snappedf(0.001)]
+	if not _convex.has(key):
+		var shape := mesh.create_convex_shape() as ConvexPolygonShape3D
+		var points := shape.points
+		for p in points.size():
+			points[p] *= size
+		shape.points = points
+		_convex[key] = shape
+	return _convex[key]
 
 
 func _physics_process(delta: float) -> void:
@@ -114,7 +130,7 @@ func _physics_process(delta: float) -> void:
 			recycled.emit(_bodies[i])
 		elif left < shrink:
 			# Scale the mesh, never the body: a scaled RigidBody3D collides wrongly.
-			_meshes[i].scale = Vector3.ONE * maxf(left / shrink, 0.01)
+			_meshes[i].scale = _size[i] * maxf(left / shrink, 0.01)
 
 
 func _oldest() -> int:

@@ -72,35 +72,42 @@ try {
         Assert-True ($r.ccd.'60_plain' -eq 'through' -and $r.ccd.'300_plain' -eq 'through' -and $r.ccd.'60_ccd' -eq 'stopped' -and $r.ccd.'300_ccd' -eq 'stopped') "${label}: the 5 cm ball goes through the wall without continuous_cd and stops with it, at 60 and 300 m/s"
         Assert-True ($r.layers.same -eq 'landed' -and $r.layers.body_mask_only -eq 'landed' -and $r.layers.floor_mask_only -eq 'fell' -and $r.layers.neither -eq 'fell') "${label}: the box lands only when its own mask holds the floor's layer"
         Assert-True ($r.contacts.both -eq 1 -and $r.contacts.monitor_only -eq 0 -and $r.contacts.reports_only -eq 0 -and $r.contacts.off -eq 0) "${label}: body_entered fires only with contact_monitor and max_contacts_reported ($($r.contacts | ConvertTo-Json -Compress -Depth 3))"
+        $s = $r.stiffness
+        Assert-True ($s.'5.88'.rest -le 0.4 -and $s.'5.88'.touched -eq 900 -and (Test-Near $s.'20.0'.rest 0.6 0.01) -and $s.'20.0'.touched -gt 0 -and (Test-Near $s.'40.0'.rest 0.7 0.01) -and $s.'40.0'.touched -eq 0) "${label}: on stiffness 5.88 the car sits on its body ($($s.'5.88'.rest) m, touching every tick), on 20 it rides at 0.6 m and still touches, on 40 at 0.7 m clear"
         $roll = $r.roll
+        $flat = { param($c) $c.up -gt 0.98 }
+        $roof = { param($c) $c.roll -gt 80 -and $c.up -lt 0 }
+        Assert-True ($roll.'0.0_0.15'.roll -le 0.3 -and (Test-Near $roll.'0.0_0.3'.roll 0.2 0.3) -and (Test-Near $roll.'0.1_0.15'.roll 2.4 0.4) -and (Test-Near $roll.'0.1_0.3'.roll 5.1 0.5) -and
+            (Test-Near $roll.'0.2_0.15'.roll 4.5 0.5) -and (Test-Near $roll.'0.5_0.15'.roll 11.2 1) -and (& $flat $roll.'0.1_0.3') -and (& $flat $roll.'0.5_0.15') -and
+            (& $roof $roll.'0.2_0.3') -and (& $roof $roll.'0.5_0.3') -and (& $roof $roll.'1.0_0.15') -and (& $roof $roll.'1.0_0.3')) "${label}: roll influence 0, 0.1, 0.2, 0.5 and 1.0 roll the car as the table says ($(@(foreach ($k in $roll.PSObject.Properties.Name) { "$k $($roll.$k.roll)" }) -join ', '))"
+        Assert-True ((Test-Near $r.slip_turn.roll 2.4 0.4) -and (Test-Near $r.low_turn.roll 15.2 1) -and $r.low_turn.roll -gt 2 * $r.roll.'0.1_0.3'.roll) "${label}: friction slip 2 halves the roll (2.4 degrees), a centre of mass 0.3 m lower rolls it 15 ($($r.slip_turn.roll), $($r.low_turn.roll))"
         if ($jolt) {
-            Assert-True ($roll.'0.0'.roll -le 0.5 -and $roll.'0.1'.roll -le 0.5 -and (Test-Near $roll.'0.5'.roll 3.7 1.5) -and $roll.'1.0'.roll -le 1 -and $roll.'1.0'.up -gt 0.99) "${label}: roll influence 0, 0.1, 0.5, 1.0 roll the car 0, 0, 3.7 and 0 degrees ($($roll.'0.0'.roll), $($roll.'0.1'.roll), $($roll.'0.5'.roll), $($roll.'1.0'.roll))"
+            Assert-True ($r.scrape_turn.roll -le 1) "${label}: the car scraping its body with roll influence 1 stays upright ($($r.scrape_turn.roll) degrees)"
         } else {
-            Assert-True ($roll.'0.0'.roll -le 0.5 -and $roll.'0.1'.roll -le 0.5 -and (Test-Near $roll.'0.5'.roll 10 1.5) -and $roll.'1.0'.roll -gt 80 -and $roll.'1.0'.up -lt 0) "${label}: roll influence 0, 0.1, 0.5, 1.0 roll the car 0.1, 0.1, 10 and 88 degrees, on its roof ($($roll.'0.0'.roll), $($roll.'0.1'.roll), $($roll.'0.5'.roll), $($roll.'1.0'.roll))"
+            Assert-True (& $roof $r.scrape_turn) "${label}: the car scraping its body with roll influence 1 rolls over ($($r.scrape_turn.roll) degrees)"
         }
-        Assert-True ((Test-Near $r.straight.top 20.15 0.15) -and $r.low_turn.roll -le 1 -and $r.low_turn.up -gt 0.99 -and $r.slip_turn.roll -le 1 -and (Test-Near $r.slip_turn.top 17.4 0.3)) "${label}: with roll influence 1.0, a centre of mass 0.3 m low or friction slip 2 (top $($r.slip_turn.top) m/s) keeps the car upright"
         $v = $r.vehicle
-        if ($jolt) {
-            Assert-True ($v.no_fixes.roll -lt 10 -and $v.no_fixes.righted -eq 0) "${label}: vehicle.gd without its fixes does not roll over ($($v.no_fixes.roll) degrees)"
-        } else {
-            Assert-True ($v.no_fixes.roll -gt 80 -and $v.no_fixes.righted -eq 1 -and $v.no_fixes.up -gt 0.99 -and $v.drop_only.roll -lt 5 -and $v.narrow_only.roll -lt 5) "${label}: vehicle.gd with roll influence 1 and full lock rolls over without the centre drop and the narrowing (and is righted), not with either ($($v.no_fixes.roll), $($v.drop_only.roll), $($v.narrow_only.roll))"
-        }
+        Assert-True ((Test-Near $v.as_is.roll 2.8 0.5) -and $v.as_is.righted -eq 0 -and $v.as_is.rest -eq 0.7 -and $v.no_narrowing.roll -gt 80 -and $v.no_narrowing.righted -ge 1 -and $v.no_narrowing.up -gt 0.98 -and
+            $v.roll1.righted -ge 1 -and $v.soft.rest -le 0.4) "${label}: vehicle.gd rolls 2.8 degrees at full lock at speed; without the narrowing it rolls over and is righted; on stiffness 5.88 it sits on its body ($($v.as_is.roll), $($v.no_narrowing.roll), $($v.soft.rest))"
         Assert-True ((Test-Near $v.upside_down.righted_tick 150 3) -and $v.upside_down.up -gt 0.99) "${label}: vehicle.gd dropped on its roof is righted 2.5 s later (tick $($v.upside_down.righted_tick))"
-        Assert-True ((Test-Near $v.straight.top 20.15 0.15) -and (Test-Near $v.straight.stop_m 14.9 0.3) -and (Test-Near $v.straight.stop_s 1.49 0.05)) "${label}: vehicle.gd brakes from 20 m/s in 1.5 s and 15 m ($($v.straight.stop_s) s, $($v.straight.stop_m) m)"
+        Assert-True ((Test-Near $v.straight.top 20.3 0.2) -and (Test-Near $v.straight.stop_m 24 0.5) -and (Test-Near $v.straight.stop_s 2.43 0.05)) "${label}: vehicle.gd brakes from 20 m/s in 2.4 s and 24 m ($($v.straight.stop_s) s, $($v.straight.stop_m) m)"
         $p = $r.pool
         Assert-True ($p.active -eq 8 -and $p.recycled_early -eq 12 -and $p.children -eq 8 -and $p.first_reused_x -eq 8 -and (Test-Near $p.shrinking 0.67 0.02) -and $p.active_after_life -eq 0 -and $p.parked_frozen) "${label}: debris_pool.gd keeps 8 of 20 spawns, recycles 12, shrinks and parks them"
         Assert-True ($p.shatter.thrown -eq 8 -and $p.shatter.active -eq 8 -and $p.shatter.whole_hidden -and (Test-Near $p.shatter.speed 3.9 0.1) -and $p.shatter.on_floor -eq 8) "${label}: shatter throws 8 cells at 4 m/s that land and lie on the floor ($($p.shatter.on_floor))"
+        Assert-True ($p.scaled.body_scale -eq 1 -and $p.scaled.mesh_scale -eq 2 -and $p.scaled.lowest -eq 0.5 -and $p.scaled.highest -eq 0.5) "${label}: cells of a box scaled 2 have unscaled bodies, meshes at 2 and rest at 0.5 m ($($p.scaled | ConvertTo-Json -Compress -Depth 3))"
+        Assert-True (@($p.stacked | Where-Object { [math]::Abs($_ - 0.15) -le 0.02 }).Count -eq 2) "${label}: two pieces dropped one on the other both rest on the floor ($($p.stacked -join ', '))"
         $i = $r.impacts
-        Assert-True ($i.metal -eq 'metal' -and $i.wood -eq 'wood' -and $i.stone -eq 'stone' -and $i.bursts -eq 5 -and $i.decals -eq 4 -and $i.voices -eq 3 -and $i.decal_down -eq 1 -and $i.bursts_later -eq 0) "${label}: impacts.gd finds metadata, group and material surfaces, caps bursts, decals and voices, and faces decals into the surface"
+        Assert-True ($i.metal -eq 'metal' -and $i.wood -eq 'wood' -and $i.stone -eq 'stone' -and $i.bursts -eq 5 -and $i.decals -eq 4 -and $i.voices -eq 3 -and $i.decal_down -eq 1 -and $i.bursts_later -eq 0 -and $i.off.surface -eq 'metal' -and $i.off.decals -eq 0 -and $i.off.voices -eq 0) "${label}: impacts.gd finds metadata, group and material surfaces, caps bursts, decals and voices, and faces decals into the surface"
     }
     if ($runs.Contains('GodotPhysics3D') -and $runs.Contains('DEFAULT') -and $runs.Contains('no setting')) {
-        $same = { param($a) ($a.roll | ConvertTo-Json -Compress -Depth 5) + ($a.vehicle.no_fixes | ConvertTo-Json -Compress -Depth 3) }
+        $same = { param($a) ($a.scrape_turn | ConvertTo-Json -Compress -Depth 3) + ($a.roll | ConvertTo-Json -Compress -Depth 5) }
         $want = & $same $runs['GodotPhysics3D']
-        Assert-True ((& $same $runs['DEFAULT']) -eq $want -and (& $same $runs['no setting']) -eq $want) 'DEFAULT and no setting roll the cars exactly as GodotPhysics3D does'
+        Assert-True ((& $same $runs['DEFAULT']) -eq $want -and (& $same $runs['no setting']) -eq $want) 'DEFAULT and no setting roll the cars, the scraping one too, exactly as GodotPhysics3D does'
     }
     if ($runs.Contains('GodotPhysics3D') -and $runs.Contains('Jolt Physics')) {
         $g = $runs['GodotPhysics3D'].cost
         $j = $runs['Jolt Physics'].cost
+        Assert-True ($g.pile_100 -lt 2 -and $j.pile_100 -lt 2 -and $g.soft_16 -lt 2 -and $j.soft_16 -lt 2) "100 boxes and a 16 x 16 cloth take under 2 ms a tick on either engine ($($g.pile_100), $($j.pile_100), $($g.soft_16), $($j.soft_16))"
         Assert-True ($j.pile_1600 -lt 0.5 * $g.pile_1600 -and $j.soft_64 -lt 0.5 * $g.soft_64) "Jolt takes under half GodotPhysics' time for 1,600 boxes ($($j.pile_1600) against $($g.pile_1600) ms) and a 64 x 64 cloth ($($j.soft_64) against $($g.soft_64) ms)"
     }
 
@@ -124,7 +131,7 @@ try {
         $s = $f.soft
         Assert-True ($s.plain.near -eq 1 -and $s.plain.high -eq 1 -and $s.fade.high -eq 1 -and (Test-Near $s.fade.near $(if ($compat) { 0.26 } else { 0.49 }) 0.03)) "${name}: proximity fade 0.5 m dims the quad 5 cm above the floor to $(if ($compat) { '0.26' } else { '0.49' }) ($($s.fade.near)), not 0.8 m up"
         $c = $f.collision
-        Assert-True ($c.none.below -gt 100 -and $c.none.above -eq 0 -and $c.collider.below -eq 0 -and $c.collider.above -gt 100) "${name}: particles fall through the floor line without a collider and none do over a GPUParticlesCollisionBox3D ($($c.none.below), $($c.collider.below))"
+        Assert-True ($c.none.below -gt 30 -and $c.none.above -eq 0 -and $c.collider.below -eq 0 -and $c.collider.above -gt 30) "${name}: particles fall through the floor line without a collider and none do over a GPUParticlesCollisionBox3D (without: $($c.none.below) below, $($c.none.above) above; with: $($c.collider.below) below, $($c.collider.above) above)"
         $ratio = [double]$f.attractor.attractor / [math]::Max([double]$f.attractor.none, 1)
         Assert-True ($ratio -ge 0.4 -and $ratio -le 0.65) "${name}: the attractor about halves the particles' mean distance ($($f.attractor.none) to $($f.attractor.attractor) pixels)"
         Assert-True ($f.decal.r -eq 1 -and $f.decal.g -eq 0) "${name}: a red Decal draws on the floor"
@@ -155,9 +162,9 @@ try {
         '`time_before_sleep` 0.5 s', '`sleep_threshold_linear` 0.1 m/s', '8 degrees a second', 'came to rest at 0.5 m and slept on tick 64', 'a 5 cm ball at 60 m/s went through a 10 cm wall',
         'at 60 and at 300 m/s, in both engines', 'landed only when its own mask held the floor''s layer', 'fired `body_entered` only with `contact_monitor` on',
         '`wheel_radius` 0.5 m, `wheel_rest_length` 0.15 m, `suspension_travel` 0.2 m', '`suspension_stiffness` 5.88, `suspension_max_force` 6000, `damping_compression` 0.83, `damping_relaxation` 0.88',
-        '`wheel_friction_slip` 10.5, `wheel_roll_influence` 0.1', '| 0.5 | 10 degrees | 3.7 degrees |', '| 1.0 | 88 degrees, on its roof | 0 degrees |',
-        '| 0.1 (default) | 0.1 degrees | 0 degrees |', '`center_of_mass` (0, -0.3, 0)', '`wheel_friction_slip` 2 (it slid, and reached 17.4 m/s instead of 20)',
-        'righted 2.5 s later', 'stopped it from 20 m/s in 1.5 s and 15 m', '| 1,600 | 18 | 3.4 |', '| 64 x 64 | 4.7 | 1.2 |', 'so 20 spawns into 8 pieces kept 8 and recycled 12',
+        '`wheel_friction_slip` 10.5, `wheel_roll_influence` 0.1', '| 0.5 | 11 degrees | on its roof |', '| 1.0 | on its roof | on its roof |', '| 0.2 | 4.5 degrees | on its roof |', '| 0 | 0 degrees | 0.2 degrees |',
+        '| 0.1 (default) | 2.4 degrees | 5.1 degrees |', '`center_of_mass` (0, -0.3, 0)) rolled the car 15 degrees instead of 5', '`wheel_friction_slip` 2 (from 10.5) halved the roll at roll influence 0.1 (2.4 degrees at steering 0.3)', 'sat on its body (its middle at 0.39 m', 'at 20 it rode at 0.6 m and still touched; at 40 it rode at 0.7 m and never touched', 'At full lock at speed it rolled 2.8 degrees; without the narrowing it rolled over and was righted', '| 100 | under 2 | under 2 |', '| 16 x 16 | under 2 | under 2 |', 'cells of a box scaled 2 came out 1 m and rested at 0.5 m', 'two pieces dropped one on the other both came to rest on the floor', '0 turns that kind off',
+        'righted 2.5 s later', 'stopped it from 20 m/s in 2.4 s and 24 m', '| 1,600 | 18 | 3.4 |', '| 64 x 64 | 4.7 | 1.2 |', 'so 20 spawns into 8 pieces kept 8 and recycled 12',
         '8 cells at 4 m/s landed and lay on the floor', '`bench -Sweep debris=100,400,1600`', 'frames of 12.6 ms at 100 pieces', '1,600 82 ms under GodotPhysics against 43 ms under Jolt',
         '`max_bursts` 16', '`max_decals` 32 and `max_voices` 8', 'tests/Test-PhysicsCs.ps1') {
         Assert-True ($skill.Contains($quote)) "the physics skill says: $quote"

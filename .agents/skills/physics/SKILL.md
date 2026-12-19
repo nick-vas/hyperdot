@@ -15,14 +15,16 @@ repeats exactly (lockstep, rollback, replays): the determinism skill, section 3;
 ## 1. Which engine runs
 
 - `physics/3d/physics_engine` in `project.godot` picks it. **No setting, or `DEFAULT`, runs GodotPhysics3D**: a car
-  that rolled over under `"GodotPhysics3D"` rolled over the same way with the setting missing and with `DEFAULT`, and
-  stayed upright under `"Jolt Physics"`. Read the setting before saying which engine a game uses; never assume Jolt
-  because the project is new. `doctor` notes (INFO) a project with 3D bodies and no explicit engine.
+  scraping its body along the floor in a turn rolled over under `"GodotPhysics3D"`, the same way with the setting
+  missing and with `DEFAULT`, and stayed upright under `"Jolt Physics"`. Read the setting before saying which engine a
+  game uses; never assume Jolt because the project is new. `doctor` notes (INFO) a project with 3D bodies and no
+  explicit engine.
 - Set it: Project Settings > Physics > 3D > Physics Engine, `3d/physics_engine="Jolt Physics"` under `[physics]`.
   `"Jolt Physics (Extension)"` is the old add-on, which `doctor` warns about on 4.4 or later (godot-addons skill).
 - At runtime both report `PhysicsServer3D` as their class: tell them apart by the setting, not the server.
-- Where they differed here: Jolt kept every car upright (section 3) and was several times cheaper for heaps of bodies
-  and dense cloth (sections 4 and 5). They agreed on sleeping, continuous collision, layers and contacts.
+- Where they differed here: Jolt took under half the time for a heap of bodies and for dense cloth (sections 4 and 5;
+  3 to 5 times less on the kit's machine). They agreed on sleeping, continuous collision, layers, contacts, and on cars
+  riding on their wheels (`VehicleBody3D` casts its own rays for the suspension).
 
 ## 2. Rigid bodies
 
@@ -53,28 +55,32 @@ Godot's wheel defaults: `wheel_radius` 0.5 m, `wheel_rest_length` 0.15 m, `suspe
 `wheel_friction_slip` 10.5, `wheel_roll_influence` 0.1. Forward is +Z; `engine_force`, `brake` and `steering` (radians)
 are on the body; mark wheels `use_as_traction` and `use_as_steering`.
 
-A 1,200 kg car (a box 1.8 x 0.8 x 4.2 m, wheels of 0.35 m) at 20 m/s, steering 0.3 radians:
+- **Godot's suspension cannot hold a car up.** A 1,200 kg car (a box 1.8 x 0.8 x 4.2 m, wheels of 0.35 m at 0.3 m
+  below its middle) on the default `suspension_stiffness` 5.88 sat on its body (its middle at 0.39 m, the box's
+  half-height 0.4) and touched the ground every tick of a straight run; at 20 it rode at 0.6 m and still touched; at 40
+  it rode at 0.7 m and never touched. The force scales with the mass, so the stiffness does not depend on it.
 
-| `wheel_roll_influence` | GodotPhysics: most roll | Jolt: most roll |
+The car on stiffness 40 at 20 m/s, steering from the fifth second; most roll, the same under both engines:
+
+| `wheel_roll_influence` | Steering 0.15 | Steering 0.3 |
 |---|---|---|
-| 0 | 0.1 degrees | 0 degrees |
-| 0.1 (default) | 0.1 degrees | 0 degrees |
-| 0.5 | 10 degrees | 3.7 degrees |
-| 1.0 | 88 degrees, on its roof | 0 degrees |
+| 0 | 0 degrees | 0.2 degrees |
+| 0.1 (default) | 2.4 degrees | 5.1 degrees |
+| 0.2 | 4.5 degrees | on its roof |
+| 0.5 | 11 degrees | on its roof |
+| 1.0 | on its roof | on its roof |
 
-- **Roll influence works backwards from its name:** raising it towards 1 rolled the car over. Keep 0.1 or lower.
-- What kept the car with roll influence 1.0 upright under GodotPhysics: a centre of mass 0.3 m low
-  (`center_of_mass_mode` custom, `center_of_mass` (0, -0.3, 0)), or `wheel_friction_slip` 2 (it slid, and reached
-  17.4 m/s instead of 20).
-- `vehicle.gd` (`Vehicle`) does it: the centre of mass `centre_drop` 0.3 m low, every wheel at `roll_influence` 0.1,
-  steering that eases in (`steer_speed` 2 radians a second) and narrows to `steer_at_speed` 0.4 of `max_steer` (0.45)
-  at `top_speed` (20 m/s), and a car on its side or roof slower than 1 m/s for `righting_time` 2 s put back on its
-  wheels (`righted`). Under GodotPhysics, with roll influence 1.0 and full lock at speed, the centre drop alone or the
-  narrowing alone kept it upright; with neither it rolled over and was righted. Dropped on its roof, it was righted
-  2.5 s later. Full
-  braking (`brake_strength` 0.03 per kg) stopped it from 20 m/s in 1.5 s and 15 m.
-
-- Arcade cars that must never flip: a `CharacterBody3D` or a ray-cast car of your own instead of `VehicleBody3D`.
+- **Keep roll influence at 0.1 or lower:** raising it rolled the car over, the opposite of what its name suggests.
+- `wheel_friction_slip` 2 (from 10.5) halved the roll at roll influence 0.1 (2.4 degrees at steering 0.3): the tyres
+  slide before the car tips.
+- **Do not lower the centre of mass for stability:** 0.3 m lower (`center_of_mass_mode` custom, `center_of_mass`
+  (0, -0.3, 0)) rolled the car 15 degrees instead of 5.
+- `vehicle.gd` (`Vehicle`) does the rest: every wheel at `stiffness` 40 and `roll_influence` 0.1, steering that eases in
+  (`steer_speed` 2 radians a second) and narrows to `steer_at_speed` 0.4 of `max_steer` (0.45) at `top_speed`
+  (20 m/s), and a car on its side or roof slower than 1 m/s for `righting_time` 2 s put back on its wheels
+  (`righted`). At full lock at speed it rolled 2.8 degrees; without the narrowing it rolled over and was righted.
+  Dropped on its roof, it was righted 2.5 s later. Full braking (`brake_strength` 0.03 per kg) stopped it from 20 m/s
+  in 2.4 s and 24 m.- Arcade cars that must never flip: a `CharacterBody3D` or a ray-cast car of your own instead of `VehicleBody3D`.
 
 ## 4. Debris and destruction
 
@@ -86,22 +92,26 @@ Jolt to under half of GodotPhysics at 1,600):
 
 | Bodies | GodotPhysics | Jolt |
 |---|---|---|
-| 100 | about 1 | about 1 |
+| 100 | under 2 | under 2 |
 | 1,600 | 18 | 3.4 |
 
 - **Cap the pieces.** `debris_pool.gd` (`DebrisPool`) makes `capacity` bodies (64) once; `spawn(mesh, shape, at,
   velocity)` reuses a free one or the oldest in use, so 20 spawns into 8 pieces kept 8 and recycled 12; each lives
   `lifetime` (8 s), shrinking its mesh over the last `shrink` (0.5 s), then is frozen, hidden and taken off every layer.
   `shatter(whole, pieces_scene, from, speed)` hides the whole object and throws each cell outwards (8 cells at 4 m/s
-  landed and lay on the floor). Convex shapes are made once per mesh.
+  landed and lay on the floor). Convex shapes are made once per mesh and size. A scale on the whole object goes to the
+  pieces' meshes and shapes, never their bodies (the physics server puts a scaled body back to scale 1): cells of a box
+  scaled 2 came out 1 m and rested at 0.5 m.
 - Its cost: `bench -Sweep debris=100,400,1600` on `tests/physics/debris_field.tscn` (a steady rain of pieces living
   2 s), on the kit's machine with software rendering: frames of 12.6 ms at 100 pieces with either engine, and at
   1,600 82 ms under GodotPhysics against 43 ms under Jolt. Run the sweep on the game's own scene and keep the cap where
   p99 fits.
 - Thousands of tiny bits (gravel, sparks, glass): GPU particles with collision (godot-shaders-vfx, particles.md), not
   bodies. They cannot push anything.
-- Debris on its own layer (the pool's `collision_layer` 4, mask 1) does not collide with itself or the player.
-- `doctor` notes (INFO) a script that creates `RigidBody3D` nodes at runtime and never frees them: an uncapped pile.
+- Debris on its own layer (the pool's `collision_layer` 4, mask 1) lands on the world and passes through other debris:
+  two pieces dropped one on the other both came to rest on the floor.
+- `doctor` notes (INFO) a script that creates `RigidBody3D` nodes at runtime and never frees them: made more than once,
+  an uncapped pile.
 
 ## 5. Soft bodies (`SoftBody3D`)
 
@@ -110,7 +120,7 @@ Jolt to under half of GodotPhysics at 64 x 64):
 
 | Quads | GodotPhysics | Jolt |
 |---|---|---|
-| 16 x 16 | under 1 | under 1 |
+| 16 x 16 | under 2 | under 2 |
 | 64 x 64 | 4.7 | 1.2 |
 
 Keep cloth coarse (a few hundred points) and pin it (`pinned_points`); a cape or flag on a character is cheaper as a
@@ -123,7 +133,7 @@ audio template (`templates/audio/footsteps.gd`, copy it too), so footsteps and h
 metadata on the collider, a GridMap item's name, one of its groups, or its `PhysicsMaterial`'s `resource_name`, else
 `"default"`. For that surface it plays `particles[surface]` (a one-shot scene, freed when it finishes), puts down
 `decals[surface]` facing out of the surface, and plays `sounds[surface]` at the point. Caps: `max_bursts` 16 (more
-are skipped), `max_decals` 32 and `max_voices` 8 (the oldest is reused). Call it from a ray cast's result or from
+are skipped), `max_decals` 32 and `max_voices` 8 (the oldest is reused); 0 turns that kind off. Call it from a ray cast's result or from
 `_integrate_forces` contacts. Feel and timing (hit-stop, shake): game-juice skill.
 
 ## 7. What Godot 4.8 does not have

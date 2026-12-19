@@ -9,7 +9,7 @@ using static GdUnit4.Assertions;
 
 // The C# twins of the physics templates against the numbers tests/physics/physics.gd gives for the GDScript ones under
 // GodotPhysics (checked by tests/Test-Physics.ps1): DebrisPool's cap, recycling, shrinking, parking and shatter; Impacts'
-// surfaces from the Footsteps table and its caps; Vehicle's fixes for a car that rolls over, its righting and braking.
+// surfaces from the Footsteps table and its caps; Vehicle's stiffness and narrowing, its righting and braking.
 [TestSuite]
 [RequireGodotRuntime]
 public class PhysicsTest
@@ -94,6 +94,33 @@ public class PhysicsTest
         foreach (var child in pool.GetChildren())
             if (child is RigidBody3D body && body.Visible && Mathf.Abs(body.GlobalPosition.Y - 0.25f) < 0.05f) resting++;
         AssertThat(resting).IsEqual(8);
+
+        // The same cut on a box scaled 2: unscaled bodies, meshes at 2, resting at 0.5 m.
+        pool.Free();
+        pool = new DebrisPool { Capacity = 8, Lifetime = 10.0f };
+        world.AddChild(pool);
+        var big = new StaticBody3D { Position = new Vector3(20, 3, 0), Scale = new Vector3(2, 2, 2) };
+        big.AddChild(Box(Vector3.One));
+        world.AddChild(big);
+        pool.Shatter(big, pieces, new Vector3(20, 0, 0), 1.0f);
+        await Ticks(180);
+        foreach (var child in pool.GetChildren())
+        {
+            var body = (RigidBody3D)child;
+            AssertThat(Mathf.Abs(body.GlobalPosition.Y - 0.5f)).IsLess(0.03f);
+            AssertThat(Mathf.Abs(body.GlobalBasis.Scale.X - 1.0f)).IsLess(0.01f);
+            AssertThat(Mathf.Abs(body.GetChild<Node3D>(0).Scale.X - 2.0f)).IsLess(0.01f);
+        }
+
+        // Two pieces dropped one on the other: debris passes through debris.
+        pool.Free();
+        pool = new DebrisPool { Capacity = 2 };
+        world.AddChild(pool);
+        pool.Spawn(mesh, shape, new Transform3D(Basis.Identity, new Vector3(40, 0.5f, 0)));
+        pool.Spawn(mesh, shape, new Transform3D(Basis.Identity, new Vector3(40, 1.5f, 0)));
+        await Ticks(120);
+        foreach (var child in pool.GetChildren())
+            AssertThat(Mathf.Abs(((RigidBody3D)child).GlobalPosition.Y - 0.15f)).IsLess(0.02f);
         world.Free();
     }
 
@@ -132,12 +159,17 @@ public class PhysicsTest
         AssertThat(Mathf.Snapped(-decal!.GlobalBasis.Y.Dot(Vector3.Forward), 0.01f)).IsEqual(1.0f);
         await Ticks(60);
         AssertThat(impacts.BurstCount()).IsEqual(0);
+        var quiet = new Impacts { Decals = impacts.Decals, Sounds = impacts.Sounds, MaxDecals = 0, MaxVoices = 0 };
+        world.AddChild(quiet);
+        AssertThat((string)quiet.Hit(metal, Vector3.Zero, Vector3.Up)).IsEqual("metal");
+        AssertThat(quiet.DecalCount()).IsEqual(0);
+        AssertThat(quiet.VoiceCount()).IsEqual(0);
         world.Free();
     }
 
-    static Vehicle Car(Node3D world, float roll, float drop, float steerAtSpeed = 0.4f)
+    static Vehicle Car(Node3D world, float roll = 0.1f, float stiffness = 40.0f, float steerAtSpeed = 0.4f)
     {
-        var car = new Vehicle { Mass = 1200, RollInfluence = roll, CentreDrop = drop, SteerAtSpeed = steerAtSpeed, Position = new Vector3(0, 1, 0) };
+        var car = new Vehicle { Mass = 1200, RollInfluence = roll, Stiffness = stiffness, SteerAtSpeed = steerAtSpeed, Position = new Vector3(0, 1, 0) };
         car.AddChild(Box(new Vector3(1.8f, 0.8f, 4.2f)));
         foreach (float x in new[] { -0.8f, 0.8f })
             foreach (float z in new[] { -1.4f, 1.4f })
@@ -146,15 +178,16 @@ public class PhysicsTest
         return car;
     }
 
-    // Roll influence 1 and full lock from the fifth second for ten seconds, then fifteen seconds to stop: the most roll,
-    // and how many times it was righted.
-    static async Task<(float Roll, int Righted)> Turn(float drop, float steerAtSpeed)
+    // Full lock from the fifth second to the fifteenth, then rolling to a stop: where it rested, the most roll, and how
+    // many times it was righted.
+    static async Task<(float Height, float Roll, int Righted)> Turn(float stiffness, float steerAtSpeed)
     {
         var world = World();
-        var car = Car(world, 1.0f, drop, steerAtSpeed);
+        var car = Car(world, 0.1f, stiffness, steerAtSpeed);
         int righted = 0;
         car.Righted += () => righted++;
         await Ticks(120);
+        float rest = car.Position.Y;
         float roll = 0;
         for (int i = 0; i < 1200; i++)
         {
@@ -164,22 +197,24 @@ public class PhysicsTest
             roll = Mathf.Max(roll, Mathf.Abs(Mathf.RadToDeg(Mathf.Asin(Mathf.Clamp(car.GlobalBasis.X.Y, -1, 1)))));
         }
         world.Free();
-        return (roll, righted);
+        return (rest, roll, righted);
     }
 
     [TestCase(Timeout = 180000)]
     public async Task VehicleStaysOnItsWheels()
     {
-        var neither = await Turn(0.0f, 1.0f);
-        AssertThat(neither.Roll).IsGreater(80.0f);
-        AssertThat(neither.Righted).IsEqual(1);
-        var dropOnly = await Turn(0.3f, 1.0f);
-        AssertThat(dropOnly.Roll).IsLess(5.0f);
-        var narrowOnly = await Turn(0.0f, 0.4f);
-        AssertThat(narrowOnly.Roll).IsLess(5.0f);
+        var asIs = await Turn(40.0f, 0.4f);
+        AssertThat(Mathf.Abs(asIs.Height - 0.7f)).IsLess(0.01f);
+        AssertThat(Mathf.Abs(asIs.Roll - 2.8f)).IsLess(0.5f);
+        AssertThat(asIs.Righted).IsEqual(0);
+        var noNarrowing = await Turn(40.0f, 1.0f);
+        AssertThat(noNarrowing.Roll).IsGreater(80.0f);
+        AssertThat(noNarrowing.Righted).IsGreaterEqual(1);
+        var soft = await Turn(5.88f, 0.4f);
+        AssertThat(soft.Height).IsLessEqual(0.4f);
 
         var world = World();
-        var upside = Car(world, 0.1f, 0.3f);
+        var upside = Car(world);
         upside.RotateZ(Mathf.Pi);
         upside.Position = new Vector3(0, 1.5f, 0);
         int at = -1;
@@ -195,7 +230,7 @@ public class PhysicsTest
         world.Free();
 
         world = World();
-        var car = Car(world, 0.1f, 0.3f);
+        var car = Car(world);
         await Ticks(120);
         float top = 0;
         for (int i = 0; i < 900; i++)
@@ -217,9 +252,9 @@ public class PhysicsTest
                 break;
             }
         }
-        AssertThat(Mathf.Abs(top - 20.1f)).IsLess(0.2f);
-        AssertThat(Mathf.Abs((car.GlobalPosition - from).Length() - 14.8f)).IsLess(0.3f);
-        AssertThat(Mathf.Abs(stop / 60.0f - 1.48f)).IsLess(0.05f);
+        AssertThat(Mathf.Abs(top - 20.3f)).IsLess(0.2f);
+        AssertThat(Mathf.Abs((car.GlobalPosition - from).Length() - 24.0f)).IsLess(0.5f);
+        AssertThat(Mathf.Abs(stop / 60.0f - 2.43f)).IsLess(0.05f);
         world.Free();
     }
 }

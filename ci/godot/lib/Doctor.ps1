@@ -714,8 +714,9 @@ function Get-PhysicsSources([string]$ProjectDir) {
 }
 
 # A project whose scenes or scripts make 3D rigid, vehicle, soft or ragdoll bodies with physics/3d/physics_engine unset or
-# DEFAULT runs GodotPhysics3D, whatever an agent assumes: a car that rolled over under "GodotPhysics3D" rolled over the
-# same way with the setting missing and with DEFAULT, and stayed upright under "Jolt Physics" (tests/Test-Physics.ps1).
+# DEFAULT runs GodotPhysics3D, whatever an agent assumes: a car scraping its body along the floor that rolled over under
+# "GodotPhysics3D" rolled over the same way with the setting missing and with DEFAULT, and stayed upright under "Jolt
+# Physics"; Jolt took under half the time for a heap of 1,600 boxes and for a cloth (tests/Test-Physics.ps1).
 # INFO: both engines are supported; the note says which one runs.
 function Get-PhysicsEngineProblem([string]$ProjectGodot, $Sources) {
     $engine = if ($ProjectGodot -match '(?m)^3d/physics_engine="(?<v>[^"]*)"') { $Matches.v } else { '' }
@@ -729,18 +730,31 @@ function Get-PhysicsEngineProblem([string]$ProjectGodot, $Sources) {
     $list = (@($found | Select-Object -First 3) -join ', ') + $(if ($found.Count -gt 3) { " and $($found.Count - 3) more" } else { '' })
     return [pscustomobject]@{ Status = 'INFO'
         Message = "3D bodies ($list) run on GodotPhysics3D: physics/3d/physics_engine is $(if ($engine) { 'DEFAULT' } else { 'not set' }), and that is GodotPhysics, not Jolt"
-        Fix = 'Say which engine the game uses: Project Settings > Physics > 3D > Physics Engine, 3d/physics_engine="Jolt Physics" (or "GodotPhysics3D") under [physics]; they differ for vehicles and heaps of bodies (physics skill)' }
+        Fix = 'Say which engine the game uses: Project Settings > Physics > 3D > Physics Engine, 3d/physics_engine="Jolt Physics" (or "GodotPhysics3D") under [physics]; they differ in cost for heaps of bodies and cloth (physics skill)' }
 }
 
 # A script that makes RigidBody3D nodes at runtime (RigidBody3D.new(), new RigidBody3D(), or instancing a scene whose
-# root is one) and never frees anything piles up bodies for as long as the game runs: each keeps costing until it
-# sleeps, and a heap of 1,600 took 18 ms a tick under GodotPhysics (tests/Test-Physics.ps1). INFO, since a script may
-# hand its bodies to another that frees them; a DebrisPool (ci/godot/templates/physics) reuses its bodies and is skipped.
+# root is one, named by path or uid) and never frees anything piles up bodies if it makes them more than once: each
+# keeps costing until it sleeps, and a heap of 1,600 took 18 ms a tick under GodotPhysics (tests/Test-Physics.ps1).
+# A body scene whose own root script frees it (a grenade that queue_frees on impact) does not count. INFO, since a
+# script may make a fixed number once or hand its bodies to another that frees them; a DebrisPool
+# (ci/godot/templates/physics) reuses its bodies and is skipped.
 function Get-UncappedBodyProblem($Sources) {
+    $frees = '\bqueue_free\b|\bQueueFree\b|\.free\(\)|\.Free\(\)'
+    $byPath = @{}
+    foreach ($source in $Sources) { $byPath[$source.Path] = $source }
     $bodyScenes = @(foreach ($source in $Sources) {
         if ($source.Extension -ne '.tscn') { continue }
-        $root = [regex]::Match($source.Text, '(?m)^\[node [^\]]*\]')
-        if ($root.Success -and $root.Value -notmatch '\bparent=' -and $root.Value -match '\btype="RigidBody3D"') { $source.Path }
+        $root = [regex]::Match($source.Text, '(?ms)^\[node (?<head>[^\]]*)\](?<body>.*?)(?=^\[|\z)')
+        if (-not $root.Success -or $root.Groups['head'].Value -match '\bparent=' -or $root.Groups['head'].Value -notmatch '\btype="RigidBody3D"') { continue }
+        $rootScript = [regex]::Match($root.Groups['body'].Value, '(?m)^script = ExtResource\("(?<id>[^"]+)"\)')
+        if ($rootScript.Success) {
+            $id = [regex]::Escape($rootScript.Groups['id'].Value)
+            $ext = [regex]::Match($source.Text, "(?m)^\[ext_resource [^\]]*\bpath=`"(?<path>[^`"]+)`"[^\]]*\bid=`"$id`"")
+            if ($ext.Success -and $byPath.ContainsKey($ext.Groups['path'].Value) -and $byPath[$ext.Groups['path'].Value].Text -match $frees) { continue }
+        }
+        $uid = [regex]::Match($source.Text, '^\[gd_scene [^\]]*\buid="(?<uid>uid://[^"]+)"')
+        @($source.Path) + @(if ($uid.Success) { $uid.Groups['uid'].Value })
     })
     $found = @(foreach ($source in $Sources) {
         if ($source.Extension -eq '.tscn') { continue }
@@ -754,13 +768,13 @@ function Get-UncappedBodyProblem($Sources) {
         }
         if (-not $makes) { continue }
         # queue_free also as a Callable (a timer's timeout.connect(body.queue_free)).
-        if ($text -match '\bqueue_free\b|\bQueueFree\b|\.free\(\)|\.Free\(\)') { continue }
+        if ($text -match $frees) { continue }
         $source.Path
     })
     if (-not $found.Count) { return $null }
     $list = (@($found | Select-Object -First 5) -join ', ') + $(if ($found.Count -gt 5) { " and $($found.Count - 5) more" } else { '' })
     return [pscustomobject]@{ Status = 'INFO'
-        Message = "$($found.Count) script$(if ($found.Count -ne 1) { 's' }) make$(if ($found.Count -eq 1) { 's' }) RigidBody3D nodes at runtime and never free$(if ($found.Count -eq 1) { 's' }) any, so debris piles up without a cap: $list"
+        Message = "$($found.Count) script$(if ($found.Count -ne 1) { 's' }) make$(if ($found.Count -eq 1) { 's' }) RigidBody3D nodes at runtime and free$(if ($found.Count -eq 1) { 's' }) none: made more than once (each hit, shot or wave), they pile up without a cap: $list"
         Fix = 'Reuse a fixed number of bodies (ci/godot/templates/physics/debris_pool.gd, DebrisPool.cs), or free each after a lifetime; measure the count with bench -Sweep (physics skill)' }
 }
 

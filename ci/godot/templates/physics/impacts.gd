@@ -1,8 +1,9 @@
 ## Impact effects as one system (#416): a hit on a surface plays that surface's particles, decal and sound, the surface
 ## found by Footsteps.surface_of, so footsteps and hits read one table (a "surface" metadata, a GridMap item, a group or
 ## a PhysicsMaterial's name). Copy ci/godot/templates/audio/footsteps.gd with it. Every kind of effect is capped: bursts
-## beyond max_bursts are skipped, decals and voices reuse the oldest. Put one in the level, at the origin, and call hit()
-## from a ray's or a contact's result. Impacts.cs is the C# twin. .agents/skills/physics/SKILL.md.
+## beyond max_bursts are skipped, decals and voices reuse the oldest; a cap of 0 turns that kind off. Put one in the
+## level, at the origin, and call hit() from a ray's or a contact's result. Impacts.cs is the C# twin.
+## .agents/skills/physics/SKILL.md.
 class_name Impacts
 extends Node3D
 
@@ -85,6 +86,8 @@ func _burst(scene: PackedScene, at: Transform3D) -> void:
 
 
 func _decal(texture: Texture2D, at: Transform3D) -> void:
+	if max_decals <= 0:
+		return
 	var decal: Decal
 	if _decals.size() < max_decals:
 		decal = Decal.new()
@@ -99,6 +102,8 @@ func _decal(texture: Texture2D, at: Transform3D) -> void:
 
 
 func _sound(stream: AudioStream, point: Vector3) -> void:
+	if max_voices <= 0:
+		return
 	var voice: AudioStreamPlayer3D
 	if _voices.size() < max_voices:
 		voice = AudioStreamPlayer3D.new()

@@ -1,8 +1,8 @@
 #!/usr/bin/env pwsh
 # Self-test of the physics templates' C# twins (ci/godot/templates/physics/DebrisPool.cs, Impacts.cs and Vehicle.cs, #416)
 # on tests/physics-fixture-cs, through gdUnit4 (3 cases): DebrisPool's cap, recycling, shrinking, parking and shatter;
-# Impacts' surfaces from the Footsteps table and its caps; Vehicle's fixes for a car that rolls over under GodotPhysics,
-# its righting and its braking, against the numbers tests/Test-Physics.ps1 checks from the GDScript twins.
+# Impacts' surfaces from the Footsteps table and its caps; Vehicle under GodotPhysics:
+# its stiffness, narrowing, righting and braking, against the numbers tests/Test-Physics.ps1 checks from the GDScript twins.
 # Needs Godot mono (the kit installs it) and .NET.
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'

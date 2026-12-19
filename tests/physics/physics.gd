@@ -14,13 +14,19 @@ func _initialize() -> void:
 	out["sleep"] = await _sleep()
 	out["ccd"] = await _ccd()
 	out["layers"] = await _layers()
+	var stiffness := {}
+	for s in [5.88, 20.0, 40.0]:
+		stiffness[str(s)] = await _car({"stiff": s})
+	out["stiffness"] = stiffness
 	var rolls := {}
-	for r in [0.0, 0.1, 0.5, 1.0]:
-		rolls[str(r)] = await _car({"steer": 0.3, "roll": r})
+	for r in [0.0, 0.1, 0.2, 0.5, 1.0]:
+		for steer in [0.15, 0.3]:
+			rolls["%s_%s" % [r, steer]] = await _car({"steer": steer, "roll": r})
 	out["roll"] = rolls
-	out["straight"] = await _car({})
-	out["low_turn"] = await _car({"steer": 0.3, "roll": 1.0, "low": 0.3})
-	out["slip_turn"] = await _car({"steer": 0.3, "roll": 1.0, "slip": 2.0})
+	out["low_turn"] = await _car({"steer": 0.3, "low": 0.3})
+	out["slip_turn"] = await _car({"steer": 0.3, "slip": 2.0})
+	# The car on Godot's default suspension, its body on the ground, with roll influence 1: the engines part here.
+	out["scrape_turn"] = await _car({"stiff": 5.88, "steer": 0.3, "roll": 1.0})
 	out["vehicle"] = await _vehicle_template()
 	out["cost"] = {"pile_100": await _pile(100), "pile_1600": await _pile(1600), "soft_16": await _soft(16), "soft_64": await _soft(64)}
 	out["pool"] = await _pool()
@@ -152,21 +158,24 @@ func _layers() -> Dictionary:
 	return out
 
 
-## A 1,200 kg car (box 1.8 x 0.8 x 4.2, wheels of 0.35 m at x 0.8, z 1.4, rear drive) on a 2 km floor: 2 s to settle,
-## then 15 s at 6 m/s² up to 20 m/s, steering from the fifth second. Options: steer, roll, slip, low (metres the centre
-## of mass drops), template (a Vehicle from vehicle.gd).
+## A 1,200 kg car (box 1.8 x 0.8 x 4.2, wheels of 0.35 m at x 0.8, y -0.3, z 1.4, rear drive) on a 2 km floor: 2 s to
+## settle, then 15 s at 6 m/s² up to 20 m/s, steering from the fifth second. Options: steer, roll, slip, stiff
+## (suspension_stiffness, 40 unless given: Godot's 5.88 lets the body rest on the floor), low (metres the centre of mass
+## drops), template (a Vehicle from vehicle.gd, which sets its wheels' stiffness and roll influence itself).
 func _build_car(o: Dictionary) -> VehicleBody3D:
 	_fresh()
 	_floor()
-	var car: VehicleBody3D = (load("res://vehicle.gd").new() as VehicleBody3D) if o.get("template", false) else VehicleBody3D.new()
+	var template: bool = o.get("template", false)
+	var car: VehicleBody3D = (load("res://vehicle.gd").new() as VehicleBody3D) if template else VehicleBody3D.new()
 	car.mass = 1200.0
 	car.add_child(_box_shape(Vector3(1.8, 0.8, 4.2)))
-	if o.has("low") and not o.get("template", false):
+	if o.has("low"):
 		car.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 		car.center_of_mass = Vector3(0, -float(o.low), 0)
-	if o.get("template", false):
-		car.set(&"roll_influence", o.get("roll", 0.1))
-		car.set(&"centre_drop", o.get("low", 0.3))
+	if template:
+		for key in ["roll_influence", "stiffness", "steer_at_speed"]:
+			if o.has(key):
+				car.set(key, o[key])
 	for x in [-0.8, 0.8]:
 		for z in [-1.4, 1.4]:
 			var w := VehicleWheel3D.new()
@@ -174,52 +183,58 @@ func _build_car(o: Dictionary) -> VehicleBody3D:
 			w.wheel_radius = 0.35
 			w.wheel_roll_influence = o.get("roll", 0.1)
 			w.wheel_friction_slip = o.get("slip", 10.5)
+			w.suspension_stiffness = o.get("stiff", 40.0)
 			w.use_as_traction = z > 0
 			w.use_as_steering = z < 0
 			car.add_child(w)
 	car.position = Vector3(0, 1.0, 0)
+	car.contact_monitor = true
+	car.max_contacts_reported = 4
 	_world.add_child(car)
 	return car
 
 
+## Where the body rests (its middle; 0.4 is on the floor), the ticks its body touched the floor while driving, the most
+## roll, the top speed and which way is up at the end.
 func _car(o: Dictionary) -> Dictionary:
 	var car := _build_car(o)
 	await _ticks(120)
+	var rest := car.position.y
 	var roll := 0.0
 	var top := 0.0
+	var touched := 0
 	for i in 900:
 		car.engine_force = 1200.0 * 6.0 if car.linear_velocity.length() < 20.0 else 0.0
 		car.steering = o.get("steer", 0.0) if i > 300 else 0.0
 		await physics_frame
+		if car.get_contact_count() > 0:
+			touched += 1
 		top = maxf(top, car.linear_velocity.length())
 		roll = maxf(roll, absf(rad_to_deg(asin(clampf(car.global_basis.x.y, -1, 1)))))
-	return {"roll": snappedf(roll, 0.1), "top": snappedf(top, 0.1), "up": snappedf(car.global_basis.y.y, 0.01)}
+	return {"rest": snappedf(rest, 0.01), "touched": touched, "roll": snappedf(roll, 0.1), "top": snappedf(top, 0.1), "up": snappedf(car.global_basis.y.y, 0.01)}
 
 
-## vehicle.gd with roll influence 1 and full lock from the fifth second: with neither fix (no centre drop, full lock at
-## speed), with only the centre drop, with only the narrowing; then one dropped on its roof, a straight run to top
-## speed and full braking from it.
+## vehicle.gd at full lock from the fifth second to the fifteenth, then rolling to a stop: as it is, without the
+## narrowing (full lock at speed), with roll influence 1 and no narrowing, and on Godot's default stiffness; then one
+## dropped on its roof, a straight run to top speed and full braking from it.
 func _vehicle_template() -> Dictionary:
 	var out := {}
-	for name in ["no_fixes", "drop_only", "narrow_only"]:
-		var car := _build_car({"template": true, "roll": 1.0, "low": 0.3 if name == "drop_only" else 0.0})
-		car.set(&"steer_at_speed", 0.4 if name == "narrow_only" else 1.0)
+	var cases := {"as_is": {}, "no_narrowing": {"steer_at_speed": 1.0}, "roll1": {"roll_influence": 1.0, "steer_at_speed": 1.0}, "soft": {"stiffness": 5.88}}
+	for name in cases:
+		var o: Dictionary = cases[name].duplicate()
+		o["template"] = true
+		var car := _build_car(o)
 		var righted := [0]
 		car.connect(&"righted", func() -> void: righted[0] += 1)
 		await _ticks(120)
+		var rest := car.position.y
 		var roll := 0.0
-		var upset_tick := -1
-		var righted_tick := -1
 		for i in 1200:
 			car.set(&"throttle", 1.0 if i < 900 else 0.0)
 			car.set(&"steer", -1.0 if i > 300 and i < 900 else 0.0)
 			await physics_frame
 			roll = maxf(roll, absf(rad_to_deg(asin(clampf(car.global_basis.x.y, -1, 1)))))
-			if upset_tick < 0 and car.global_basis.y.y < 0.3:
-				upset_tick = i
-			if righted_tick < 0 and righted[0] > 0:
-				righted_tick = i
-		out[name] = {"roll": snappedf(roll, 0.1), "up": snappedf(car.global_basis.y.y, 0.01), "righted": righted[0], "upset_tick": upset_tick, "righted_tick": righted_tick}
+		out[name] = {"rest": snappedf(rest, 0.01), "roll": snappedf(roll, 0.1), "up": snappedf(car.global_basis.y.y, 0.01), "righted": righted[0]}
 	var upside := _build_car({"template": true})
 	upside.rotate_z(PI)
 	upside.position = Vector3(0, 1.5, 0)
@@ -248,7 +263,6 @@ func _vehicle_template() -> Dictionary:
 			break
 	out["straight"] = {"top": snappedf(top, 0.1), "stop_m": snappedf((car.global_position - from).length(), 0.1), "stop_s": snappedf(stop_tick / 60.0, 0.01)}
 	return out
-
 
 ## Milliseconds per tick for n half-metre boxes dropped in a heap, over 60 ticks after 10.
 func _pile(n: int) -> float:
@@ -347,6 +361,42 @@ func _pool() -> Dictionary:
 		if (body as RigidBody3D).visible and absf((body as RigidBody3D).global_position.y - 0.25) < 0.05:
 			resting += 1
 	out["shatter"]["on_floor"] = resting
+
+	# The same cut on a box scaled 2: 1 m pieces, the scale on their meshes, the bodies unscaled, resting at 0.5 m.
+	pool.free()
+	pool = load("res://debris_pool.gd").new()
+	pool.set(&"capacity", 8)
+	pool.set(&"lifetime", 10.0)
+	_world.add_child(pool)
+	var big := StaticBody3D.new()
+	big.add_child(_box_shape(Vector3.ONE))
+	big.position = Vector3(20, 3, 0)
+	big.scale = Vector3(2, 2, 2)
+	_world.add_child(big)
+	pool.call(&"shatter", big, pieces, Vector3(20, 0, 0), 1.0)
+	await _ticks(180)
+	var heights := []
+	var body_scale := 0.0
+	var mesh_scale := 0.0
+	for body: RigidBody3D in pool.get_children():
+		heights.append(snappedf(body.global_position.y, 0.05))
+		body_scale = maxf(body_scale, body.global_basis.get_scale().x)
+		mesh_scale = maxf(mesh_scale, (body.get_child(0) as Node3D).scale.x)
+	heights.sort()
+	out["scaled"] = {"lowest": heights[0], "highest": heights[-1], "body_scale": snappedf(body_scale, 0.01), "mesh_scale": snappedf(mesh_scale, 0.01)}
+
+	# Two pieces dropped one above the other: debris (layer 4, mask 1) does not collide with debris.
+	pool.free()
+	pool = load("res://debris_pool.gd").new()
+	pool.set(&"capacity", 2)
+	_world.add_child(pool)
+	pool.call(&"spawn", mesh, shape, Transform3D(Basis.IDENTITY, Vector3(40, 0.5, 0)))
+	pool.call(&"spawn", mesh, shape, Transform3D(Basis.IDENTITY, Vector3(40, 1.5, 0)))
+	await _ticks(120)
+	var ys := []
+	for body: RigidBody3D in pool.get_children():
+		ys.append(snappedf(body.global_position.y, 0.01))
+	out["stacked"] = ys
 	return out
 
 
@@ -394,4 +444,12 @@ func _impacts() -> Dictionary:
 	out["decal_down"] = snappedf(-decal.global_basis.y.dot(Vector3.FORWARD), 0.01)
 	await _ticks(60)
 	out["bursts_later"] = impacts.call(&"burst_count")
+	# Caps of 0 turn decals and sound off.
+	var quiet: Node3D = load("res://impacts.gd").new()
+	quiet.set(&"decals", decals)
+	quiet.set(&"sounds", sounds)
+	quiet.set(&"max_decals", 0)
+	quiet.set(&"max_voices", 0)
+	_world.add_child(quiet)
+	out["off"] = {"surface": quiet.call(&"hit", metal, Vector3.ZERO, Vector3.UP), "decals": quiet.call(&"decal_count"), "voices": quiet.call(&"voice_count")}
 	return out
