@@ -1,0 +1,12 @@
+; The foliage template's C# twin: tests/Test-FoliageCs.ps1 copies ci/godot/templates/foliage/Scatter.cs into test/ and
+; runs test/ScatterTest.cs with gdUnit4.
+config_version=5
+
+[application]
+
+config/name="foliage-fixture-cs"
+config/features=PackedStringArray("4.8", "C#")
+
+[dotnet]
+
+project/assembly_name="FoliageCs"

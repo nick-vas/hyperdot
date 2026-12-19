@@ -193,6 +193,43 @@ try {
     Add-Content -LiteralPath (Join-Path $forest 'forest.tscn') "`n[node name=`"Crate100`" type=`"MeshInstance3D`" parent=`".`"]`nmesh = SubResource(`"BoxMesh_crate`")`n"
     Assert-True ([bool]((@(Get-DoctorChecks $forest) -match 'MultiMeshInstance3D') -match 'res://forest\.tscn 100 x SubResource\("BoxMesh_crate"\)')) 'the 100th crate crosses the line'
 
+    # Foliage (#413): with MSAA on (the desktop draws with Forward+, phones with Mobile), a leaf material cut by alpha
+    # scissor (leaf.tres) and grass by alpha hash (a sub-resource of meadow.tscn) without alpha to coverage, and spatial
+    # shaders setting ALPHA_SCISSOR_THRESHOLD without render_mode alpha_to_coverage (a file, and one saved in the scene)
+    # are noted; bark.tres with alpha to coverage, a shader with it, a canvas_item shader and an add-on's leaf are not.
+    # Without MSAA nothing is; a .mobile override of msaa_3d counts for phones, a .web one does not (the web draws with
+    # Compatibility, which ignores alpha to coverage), nor does a Compatibility project. The 120 grass blades are also
+    # MultiMesh candidates.
+    $meadow = New-FixtureCopy 'meadow' { param($t) "$t`n[rendering]`n`nanti_aliasing/quality/msaa_3d=2`n" }
+    Set-Content -LiteralPath (Join-Path $meadow 'leaf.tres') "[gd_resource type=`"StandardMaterial3D`" format=3]`n`n[resource]`ntransparency = 2`ncull_mode = 2`n" -NoNewline
+    Set-Content -LiteralPath (Join-Path $meadow 'bark.tres') "[gd_resource type=`"StandardMaterial3D`" format=3]`n`n[resource]`ntransparency = 2`nalpha_antialiasing_mode = 1`n" -NoNewline
+    Set-Content -LiteralPath (Join-Path $meadow 'grass.gdshader') "shader_type spatial;`nrender_mode cull_disabled;`n`nvoid fragment() {`n`tALPHA = 0.5;`n`tALPHA_SCISSOR_THRESHOLD = 0.5;`n}`n" -NoNewline
+    Set-Content -LiteralPath (Join-Path $meadow 'smooth.gdshader') "shader_type spatial;`nrender_mode cull_disabled, alpha_to_coverage;`n`nvoid fragment() {`n`tALPHA = 0.5;`n`tALPHA_SCISSOR_THRESHOLD = 0.5;`n}`n" -NoNewline
+    Set-Content -LiteralPath (Join-Path $meadow 'flat.gdshader') "shader_type canvas_item;`n`nvoid fragment() {`n`tCOLOR.a = 0.5;`n}`n" -NoNewline
+    $grass = [System.Text.StringBuilder]::new()
+    [void]$grass.Append("[gd_scene load_steps=4 format=3]`n`n[sub_resource type=`"StandardMaterial3D`" id=`"StandardMaterial3D_blade`"]`ntransparency = 3`n`n[sub_resource type=`"QuadMesh`" id=`"QuadMesh_blade`"]`nmaterial = SubResource(`"StandardMaterial3D_blade`")`n`n[sub_resource type=`"Shader`" id=`"Shader_fern`"]`ncode = `"shader_type spatial;\nrender_mode cull_disabled;\n\nvoid fragment() {\n\tALPHA = 0.5;\n\tALPHA_SCISSOR_THRESHOLD = 0.5;\n}\n`"`n`n[node name=`"Meadow`" type=`"Node3D`"]`n")
+    foreach ($i in 1..120) { [void]$grass.Append("`n[node name=`"Blade$i`" type=`"MeshInstance3D`" parent=`".`"]`ntransform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, $i, 0, 0)`nmesh = SubResource(`"QuadMesh_blade`")`n") }
+    Set-Content -LiteralPath (Join-Path $meadow 'meadow.tscn') $grass.ToString() -NoNewline
+    New-Item -ItemType Directory (Join-Path $meadow 'addons/trees') | Out-Null
+    Copy-Item -LiteralPath (Join-Path $meadow 'leaf.tres') (Join-Path $meadow 'addons/trees/leaf.tres')
+    $meadowChecks = @(Get-DoctorChecks $meadow)
+    $edges = @($meadowChecks -match 'alpha to coverage')
+    Assert-True ($edges.Count -eq 1 -and $edges[0] -match '^INFO MSAA is on for 3D on the desktop and phones, but 4 materials cut leaves or grass with alpha scissor or hash without alpha to coverage' -and $edges[0] -match 'res://leaf\.tres:1' -and $edges[0] -match 'res://grass\.gdshader' -and $edges[0] -match 'res://meadow\.tscn:3 StandardMaterial3D_blade' -and $edges[0] -match 'res://meadow\.tscn:9 Shader_fern' -and $edges[0] -notmatch 'bark|smooth|flat|addons') "with MSAA on, the leaf, the hashed grass and the shaders without alpha to coverage (a file and one in the scene) are noted, not the bark, the smooth shader, the canvas shader or the add-on: $edges"
+    Assert-True ([bool](($meadowChecks -match 'MultiMeshInstance3D') -match 'res://meadow\.tscn 120 x SubResource\("QuadMesh_blade"\)')) 'the 120 grass blades are MultiMesh candidates'
+    $plainMeadow = Join-Path $work 'meadow-no-msaa'
+    Copy-Item -Recurse -LiteralPath $meadow $plainMeadow
+    $plainGodot = Join-Path $plainMeadow 'project.godot'
+    Set-Content -LiteralPath $plainGodot ((Get-Content -LiteralPath $plainGodot -Raw) -replace '(?m)^anti_aliasing/quality/msaa_3d=2\s*$', '') -NoNewline
+    Assert-True (-not (@(Get-DoctorChecks $plainMeadow) -match 'alpha to coverage')) 'without MSAA the leaves are not noted'
+    Set-Content -LiteralPath $plainGodot ((Get-Content -LiteralPath $plainGodot -Raw) + "anti_aliasing/quality/msaa_3d.web=1`n") -NoNewline
+    Assert-True (-not (@(Get-DoctorChecks $plainMeadow) -match 'alpha to coverage')) 'an msaa_3d.web override does not: the web draws with Compatibility'
+    Set-Content -LiteralPath $plainGodot ((Get-Content -LiteralPath $plainGodot -Raw) + "anti_aliasing/quality/msaa_3d.mobile=1`n") -NoNewline
+    Assert-True ([bool](@(Get-DoctorChecks $plainMeadow) -match '^INFO MSAA is on for 3D on phones, but')) 'an msaa_3d.mobile override turns the note on for phones'
+    $compatMeadow = Join-Path $work 'meadow-compat'
+    Copy-Item -Recurse -LiteralPath $meadow $compatMeadow
+    $compatGodot = Join-Path $compatMeadow 'project.godot'
+    Set-Content -LiteralPath $compatGodot ((Get-Content -LiteralPath $compatGodot -Raw) + "renderer/rendering_method=`"gl_compatibility`"`nrenderer/rendering_method.mobile=`"gl_compatibility`"`n") -NoNewline
+    Assert-True (-not (@(Get-DoctorChecks $compatMeadow) -match 'alpha to coverage')) 'a Compatibility project with MSAA on is not noted: Compatibility ignores alpha to coverage'
     # GODOT_BIN: a project that pins "4.7" (the kit reads it as 4.7.2) accepts Godot 4.7.2, and a 4.6 one is refused (a stand-in that prints its version).
     if (-not $IsWindows) {
         $fake = Join-Path $work 'fake-godot'

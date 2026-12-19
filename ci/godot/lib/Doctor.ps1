@@ -640,6 +640,68 @@ function Get-MultiMeshCandidates([string]$ProjectDir) {
         Fix = 'Scatter static copies with a MultiMeshInstance3D (the editor''s MultiMesh > Populate Surface, or MultiMesh.set_instance_transform in code), with their collision shapes on one StaticBody3D; keep as nodes the copies that collide one by one or break (asset-pipeline skill, geometry.md)' }
 }
 
+# Foliage edges (#413): a StandardMaterial3D or ORMMaterial3D cut by alpha scissor or alpha hash without
+# alpha_antialiasing_mode, or a spatial shader (a file, or one saved inside a scene or resource) that sets
+# ALPHA_SCISSOR_THRESHOLD or ALPHA_HASH_SCALE without render_mode alpha_to_coverage, shimmers as the camera moves where
+# MSAA is on: under Forward+ and Mobile alpha to coverage flipped 4 to 5 times fewer pixels (tests/Test-Foliage.ps1).
+# INFO, and only for a target that draws 3D with MSAA and a renderer that honours it: the desktop (msaa_3d,
+# rendering_method), phones (their .mobile overrides, Mobile by default) and the web (.web, Compatibility by default).
+# Compatibility ignores alpha to coverage, and without MSAA it does nothing.
+function Get-FoliageAlphaProblems([string]$ProjectDir, [string]$ProjectGodot) {
+    $setting = { param([string]$Key) if ($ProjectGodot -match "(?m)^$([regex]::Escape($Key))=(?<v>.*)$") { $Matches.v.Trim().Trim('"') } else { $null } }
+    $targets = @(
+        @{ Name = 'the desktop'; Tag = '' ; Renderer = 'forward_plus' },
+        @{ Name = 'phones'; Tag = '.mobile'; Renderer = 'mobile' },
+        @{ Name = 'the web'; Tag = '.web'; Renderer = 'gl_compatibility' })
+    $plainRenderer = & $setting 'renderer/rendering_method'
+    $plainMsaa = & $setting 'anti_aliasing/quality/msaa_3d'
+    $where = @(foreach ($target in $targets) {
+        $renderer = & $setting "renderer/rendering_method$($target.Tag)"
+        if (-not $renderer) { $renderer = if ($target.Tag) { $target.Renderer } elseif ($plainRenderer) { $plainRenderer } else { $target.Renderer } }
+        $msaa = & $setting "anti_aliasing/quality/msaa_3d$($target.Tag)"
+        if ($null -eq $msaa) { $msaa = $plainMsaa }
+        if ($msaa -match '^[1-9]$' -and $renderer -ne 'gl_compatibility') { $target.Name }
+    })
+    if (-not $where.Count) { return $null }
+    $found = [System.Collections.Generic.List[string]]::new()
+    $cuts = { param([string]$Code) $Code -match '(?m)^\s*shader_type\s+spatial\b' -and $Code -match '\b(ALPHA_SCISSOR_THRESHOLD|ALPHA_HASH_SCALE)\s*=' -and $Code -notmatch '(?m)^\s*render_mode\b[^;]*\balpha_to_coverage' }
+    $files = @(@(Find-ProjectFiles $ProjectDir '*.tres') + @(Find-ProjectFiles $ProjectDir '*.tscn') + @(Find-ProjectFiles $ProjectDir '*.gdshader'))
+    foreach ($file in $files) {
+        if ($file.Length -gt 8MB) { continue }
+        $path = [System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName) -replace '\\', '/'
+        if ($path -match '^(addons|tests?)/') { continue }
+        $text = [System.IO.File]::ReadAllText($file.FullName)
+        if ($file.Extension -eq '.gdshader') {
+            if (& $cuts $text) { $found.Add("res://$path") }
+            continue
+        }
+        $lineOf = { param([int]$Index) 1 + ([regex]::Matches($text.Substring(0, $Index), "`n")).Count }
+        foreach ($m in [regex]::Matches($text, '(?ms)^\[(?<kind>gd_resource|sub_resource)\s[^\]]*\btype="(?<type>StandardMaterial3D|ORMMaterial3D|Shader)"[^\]]*\](?<body>.*?)(?=^\[|\z)')) {
+            $body = $m.Groups['body'].Value
+            # A .tres keeps its values under [resource], after the header and any sub-resources.
+            if ($m.Groups['kind'].Value -eq 'gd_resource') {
+                $resource = [regex]::Match($text, '(?ms)^\[resource\]\s*$(?<body>.*?)(?=^\[|\z)')
+                $body = if ($resource.Success) { $resource.Groups['body'].Value } else { '' }
+            }
+            $id = [regex]::Match($m.Value, '\bid="(?<v>[^"]+)"')
+            $label = "res://${path}:$(& $lineOf $m.Index)$(if ($id.Success) { " $($id.Groups['v'].Value)" })"
+            if ($m.Groups['type'].Value -eq 'Shader') {
+                # A shader saved inside the file: its code is one string with \" and \n escapes.
+                $code = [regex]::Match($body, '(?ms)^code = "(?<c>(?:[^"\\]|\\.)*)"')
+                if ($code.Success -and (& $cuts ([regex]::Unescape($code.Groups['c'].Value)))) { $found.Add($label) }
+                continue
+            }
+            if ($body -notmatch '(?m)^transparency = [23]\s*$') { continue }
+            if ($body -match '(?m)^alpha_antialiasing_mode = [12]\s*$') { continue }
+            $found.Add($label)
+        }
+    }
+    if (-not $found.Count) { return $null }
+    $list = (@($found | Select-Object -First 5) -join '; ') + $(if ($found.Count -gt 5) { " and $($found.Count - 5) more" } else { '' })
+    return [pscustomobject]@{ Status = 'INFO'
+        Message = "MSAA is on for 3D on $($where -join ' and '), but $($found.Count) material$(if ($found.Count -ne 1) { 's' }) cut$(if ($found.Count -eq 1) { 's' }) leaves or grass with alpha scissor or hash without alpha to coverage, so their edges shimmer as the camera moves: $list"
+        Fix = 'Set alpha_antialiasing_mode to Alpha To Coverage (Transparency > Alpha Antialiasing), or add alpha_to_coverage to a shader''s render_mode; Compatibility ignores it (godot-shaders-vfx skill, foliage.md)' }
+}
 # The shader baker (#419, Get-ShaderBakerPresets): a Forward+ or Mobile preset that leaves it off ships a game that
 # compiles each pipeline the first time it is drawn, a hitch bench counts in pipelines.measured (INFO: Godot's ubershaders
 # soften it, and baking costs export time). A preset that turns it on for a Compatibility build gets nothing (INFO).
@@ -891,6 +953,8 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     if ($worldCallbacks) { Add-Check $worldCallbacks.Status $worldCallbacks.Message $worldCallbacks.Fix }
     foreach ($problem in @(Get-DeprecatedAnimationProblems $project)) { Add-Check $problem.Status $problem.Message $problem.Fix }
     foreach ($problem in @(Get-ShaderBakerProblems $project)) { Add-Check $problem.Status $problem.Message $problem.Fix }
+    $foliageAlpha = Get-FoliageAlphaProblems $project $projectGodot
+    if ($foliageAlpha) { Add-Check $foliageAlpha.Status $foliageAlpha.Message $foliageAlpha.Fix }
     $multiMesh = Get-MultiMeshCandidates $project
     if ($multiMesh) { Add-Check $multiMesh.Status $multiMesh.Message $multiMesh.Fix }
     $staticSuites = Get-StaticTestSuiteProblem $project

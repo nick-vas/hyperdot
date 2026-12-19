@@ -579,6 +579,9 @@ jobs:
       - name: The wind and cloud templates' C# twins give the GDScript ones' numbers
         shell: pwsh
         run: ./tests/Test-AtmosphereCs.ps1
+      - name: The scatter template's C# twin gives the GDScript one's points, plants and chunks
+        shell: pwsh
+        run: ./tests/Test-FoliageCs.ps1
       - name: The xr skill's engine names exist, and its XR rig and numbers hold with no headset
         shell: pwsh
         run: ./tests/Test-Xr.ps1
@@ -809,6 +812,11 @@ jobs:
         shell: pwsh
         # Mesa's lavapipe, installed by the step before the shadows one.
         run: ./tests/Test-Atmosphere.ps1
+      - name: The foliage page's leaf edges, backlight, fades, wind, terrain layers, scattering and grass field hold on Forward+, Mobile and Compatibility
+        if: matrix.part == 'screens'
+        shell: pwsh
+        # Mesa's lavapipe, installed by the step before the shadows one.
+        run: ./tests/Test-Foliage.ps1
       - name: bench reports the warm-up, first-use pipelines, the frame by system and each GPU pass under Forward+, Mobile and Compatibility
         if: matrix.part == 'screens'
         shell: pwsh

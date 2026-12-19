@@ -262,6 +262,13 @@ a temporary file deleted in an `always()` step, and passes no secret as a logged
   physics body, a `PathFollow3D`, a node with a script other than the scene's root): each is culled on its own (and drawn on
   its own under Compatibility), where one `MultiMeshInstance3D` is one object; 10,000 such nodes cost over five times its
   render CPU (Godot 4.8, `tests/Test-Geometry.ps1`). Add-ons and tests are skipped.
+- `doctor` notes (INFO) a `StandardMaterial3D` or `ORMMaterial3D` cut by alpha scissor or alpha hash without
+  `alpha_antialiasing_mode`, or a spatial shader that sets `ALPHA_SCISSOR_THRESHOLD` or `ALPHA_HASH_SCALE` without
+  `render_mode alpha_to_coverage` (a shader file, or one saved in a scene or resource), when a target draws 3D with MSAA and a renderer
+  that honours it (the desktop by `msaa_3d` and `rendering_method`, phones and the web by their `.mobile` and `.web` overrides,
+  Mobile and Compatibility by default): under Forward+ and Mobile
+  alpha to coverage flipped about a fifth as many leaf-edge pixels as the camera moved (Godot 4.8, `tests/Test-Foliage.ps1`);
+  Compatibility ignores it. Add-ons and tests are skipped.
 - `doctor` warns when physics interpolation is off (`physics/common/physics_interpolation`, 4.7.2's default) and a script
   on a `CharacterBody2D/3D` or `RigidBody2D/3D` moves it in `_physics_process` / `_PhysicsProcess` (`move_and_slide`,
   `move_and_collide`, forces and impulses, `translate`, or setting the position or linear velocity), so it moves at the

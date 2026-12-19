@@ -348,6 +348,11 @@ In the skills:
   Not built: raymarched volumetric clouds, a weather state machine, screen-space god rays for Mobile and the web, rain
   stopped by a heightfield (atmosphere.md gives these as recipes the kit has not run), and a `doctor` check that a
   shader reads a global uniform no autoload declares. No sky, weather or wind add-on is in `addons-status.json`.
+- Foliage and terrain (#413): measured on lavapipe and llvmpipe, so the cost of alpha to coverage, MSAA and the grass
+  field on a GPU is not (`bench` gives triangles and draw calls; its times are software's). Not built: a grass trail
+  drawn into a `SubViewport` (foliage.md gives it as a recipe), more than four terrain layers, a terrain sculpting tool and
+  a `doctor` check of a mesh's missing vertex-colour weights. Terrain3D, Heightmap terrain, TerraBrush and ProtonScatter
+  are not in `addons-status.json`, so `doctor` says nothing about their Godot versions.
 - Post-processing (#414), `doctor`: it reads the anti-aliasing and scaling settings of the project and the presets, not
   those a `SubViewport` or a script sets, and it reports a `CameraAttributesPractical`'s depth of field under
   Compatibility but not a `CameraAttributesPhysical`'s (whose blur follows its focus distance and aperture).

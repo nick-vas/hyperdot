@@ -1,6 +1,6 @@
 ---
 name: godot-shaders-vfx
-description: Use when writing or reviewing a Godot shader, particle effect, full-screen grade or post-processing setup, when a game needs water (waves, shores, floating objects), when choosing a tonemapper, exposure, anti-aliasing or upscaling, when an effect costs too many frames, or when a game needs graphics quality settings or dynamic resolution.
+description: Use when writing or reviewing a Godot shader, particle effect, full-screen grade or post-processing setup, when a game needs water (waves, shores, floating objects), grass, trees, foliage that sways in the wind or terrain layers, when choosing a tonemapper, exposure, anti-aliasing or upscaling, when an effect costs too many frames, or when a game needs graphics quality settings or dynamic resolution.
 ---
 
 # Shaders, particles and post-processing in Godot 4
@@ -18,6 +18,8 @@ Sources, tests and renderer details: `${CLAUDE_PLUGIN_ROOT}/docs/art.md`. Every 
   `instance uniform` and `SetInstanceShaderParameter("amount", 1f)` per node, or a duplicated material.
 - The C# names of particle classes differ from the editor's: `GpuParticles2D`, `GpuParticles3D`, `CpuParticles2D`,
   `GpuParticlesCollisionBox3D`. `GPUParticles2D` does not compile.
+- Grass, leaves and trees (MultiMesh chunks, leaf edges with alpha to coverage, light through leaves, fades, wind with
+  still roots, bodies pushing grass aside), scattering by biome and terrain layers: [foliage.md](foliage.md).
 
 ## 2. Four shaders worth having
 
