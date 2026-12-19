@@ -306,7 +306,8 @@ function Test-MaxFpsAtTickRate([string]$ProjectDir, [string]$ProjectGodot) {
 #   light_temperature or light_intensity_lux/_lumens written with physical light units off do nothing (Godot 4.8 neither
 #   applies nor saves them then: measured, and their property usage has no storage flag), so someone wrote them by hand;
 #   physical light units on with no CameraAttributes anywhere: lux-scale suns with no exposure, a white screen;
-#   VoxelGI, SDFGI, SSIL, SSR and contact shadows (#408) under Mobile or Compatibility, SSAO under Mobile (INFO), and
+#   VoxelGI, SDFGI, SSIL, SSR, contact shadows (#408) and volumetric fog with its FogVolume nodes (#411: Godot 4.8 warns
+#   and draws neither, and Compatibility cannot compile a fog shader) under Mobile or Compatibility, SSAO under Mobile (INFO), and
 #   light projectors and area-light shadows under Compatibility, which those renderers do not draw: the project's
 #   renderer, and the one an Android, iOS or Web export preset draws with (a Forward+ game draws with Mobile on phones
 #   and Compatibility on the web unless told otherwise);
@@ -374,7 +375,8 @@ function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
         $close = {
             if ($type -eq 'LightmapGI' -and -not $props.ContainsKey('light_data')) { $unbaked.Add("res://${path}:$start $name") }
             if ($type -eq 'VoxelGI') { $forwardOnly.Add("res://${path}:$start VoxelGI $name") }
-            foreach ($p in 'sdfgi_enabled', 'ssil_enabled', 'ssr_enabled') { if ($type -eq 'Environment' -and $props[$p] -eq 'true') { $forwardOnly.Add("res://${path}:$start Environment $p") } }
+            if ($type -eq 'FogVolume') { $forwardOnly.Add("res://${path}:$start FogVolume $name") }
+            foreach ($p in 'sdfgi_enabled', 'ssil_enabled', 'ssr_enabled', 'volumetric_fog_enabled') { if ($type -eq 'Environment' -and $props[$p] -eq 'true') { $forwardOnly.Add("res://${path}:$start Environment $p") } }
             # SSAO: Forward+ and Compatibility draw it, Mobile does not (tests/Test-Shadows.ps1).
             if ($type -eq 'Environment' -and $props['ssao_enabled'] -eq 'true') { $notInMobile.Add("res://${path}:$start Environment ssao_enabled") }
             if ($type -eq 'ReflectionProbe' -and $props['update_mode'] -eq '1') { $fileAlways.Add("res://${path}:$start $name") }
@@ -425,8 +427,8 @@ function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
                 Fix = 'Give the WorldEnvironment (camera_attributes) or the Camera3D (attributes) a CameraAttributesPhysical or CameraAttributesPractical (lighting skill)' })
     }
     if ($notForward.Count -and $forwardOnly.Count) {
-        $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = "VoxelGI, SDFGI, SSIL, SSR and contact shadows are Forward+ only, but $((@($notForward | ForEach-Object { & $describe $_ })) -join ' and '): $(& $list $forwardOnly)"
-                Fix = 'Use LightmapGI and ReflectionProbes (or the kit''s planar reflection template for a floor or water), which every renderer draws, or switch to Forward+ (lighting skill)' })
+        $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = "VoxelGI, SDFGI, SSIL, SSR, contact shadows and volumetric fog (FogVolume too) are Forward+ only, but $((@($notForward | ForEach-Object { & $describe $_ })) -join ' and '): $(& $list $forwardOnly)"
+                Fix = 'Use LightmapGI and ReflectionProbes (or the kit''s planar reflection template for a floor or water), which every renderer draws, and depth or height fog for volumetric fog; or switch to Forward+ (lighting skill, atmosphere.md)' })
     }
     if ($compatibility.Count -and $notInCompatibility.Count) {
         $problems.Add([pscustomobject]@{ Status = 'INFO'; Message = "Compatibility ($((@($compatibility | ForEach-Object Name)) -join ', ')) does not draw light projectors, area-light shadows or area-light textures: $(& $list $notInCompatibility)"

@@ -358,7 +358,7 @@ Shaders, particles, water that things float on, tonemapping, exposure, anti-alia
 StandardMaterial3D values that look real, textures imported for their slot, decals, and shader recipes for wet, worn, snowy and layered surfaces.
 
 ### lighting
-Global illumination by renderer, sun and sky, light units, area lights, time of day, shadows, ambient occlusion and reflections, and what to use where Godot has no ray tracing.
+Global illumination by renderer, sun, sky, fog, god rays, clouds, weather and one wind, light units, area lights, time of day, shadows, ambient occlusion, reflections, and what replaces ray tracing.
 
 ### asset-pipeline
 Bringing in textures, pixel art, models and fonts, far-away and repeated 3D geometry (HLOD, impostors, MultiMesh scattering, modular kits, culling), and crediting others' assets.

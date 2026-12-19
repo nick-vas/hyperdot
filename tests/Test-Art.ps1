@@ -525,6 +525,35 @@ try {
     $quality = @($shadeText | Where-Object { $_ -match 'soft_shadow_quality' })
     Assert-True ($quality.Count -eq 1 -and $quality[0] -match 'project\.godot:1 Project\.positional_soft_shadow_quality is soft low \(fast\) ' -and $shadeAll -notmatch 'contact_shadow') "shadows: the project's written shadow quality passes, the default one fails once at project.godot, contact shadows default off ($($quality -join ' | '))"
 
+    # Atmosphere (#411): fog values written and left to Godot's defaults, two FogVolume nodes (how many, and one
+    # FogMaterial's density and an ellipsoid's shape against the default box), the sun's volumetric fog energy and a
+    # ProceduralSkyMaterial's default curve.
+    $atm = Join-Path $temp 'atmosphere'
+    foreach ($dir in 'levels', 'docs') { New-Item -ItemType Directory -Force (Join-Path $atm $dir) | Out-Null }
+    Set-Content -LiteralPath (Join-Path $atm 'project.godot') -Value 'config_version=5'
+    Set-Content -LiteralPath (Join-Path $atm 'art.json') -Value '{ "groups": { "levels/**": "World a" } }'
+    Set-Content -LiteralPath (Join-Path $atm 'docs/STYLE.md') -Value @('## Grading', '', '| Group | Setting | Allowed | Why |', '|---|---|---|---|',
+        '| World a | Environment.fog_density | 0.01 to 0.03 | |', '| World a | Environment.fog_height_density | 0.1 to 1 | |', '| World a | FogVolume.count | 0 to 1 | |',
+        '| World a | FogVolume.density | 0.5 to 2 | |', '| World a | FogVolume.shape | one of box (local) | |', '| World a | Light3D.light_volumetric_fog_energy | 0.5 to 2 | |',
+        '| World a | ProceduralSkyMaterial.sky_curve | 0.1 to 0.2 | |')
+    Set-Content -LiteralPath (Join-Path $atm 'levels/valley.tscn') -Value @('[gd_scene load_steps=5 format=3]', '',
+        '[sub_resource type="ProceduralSkyMaterial" id="SkyMat"]', '',
+        '[sub_resource type="Sky" id="Sky_1"]', 'sky_material = SubResource("SkyMat")', '',
+        '[sub_resource type="Environment" id="Env"]', 'background_mode = 2', 'sky = SubResource("Sky_1")', 'fog_enabled = true', 'fog_density = 0.05', '',
+        '[sub_resource type="FogMaterial" id="Thick"]', 'density = 3.0', '',
+        '[node name="Level" type="Node3D"]', '',
+        '[node name="WorldEnvironment" type="WorldEnvironment" parent="."]', 'environment = SubResource("Env")', '',
+        '[node name="Sun" type="DirectionalLight3D" parent="."]', '',
+        '[node name="Mist" type="FogVolume" parent="."]', 'material = SubResource("Thick")', '',
+        '[node name="Cloud" type="FogVolume" parent="."]', 'shape = 0')
+    $atmText = @((Get-ArtFindings ([pscustomobject]@{ ProjectDir = $atm }) (Read-ArtConfig $atm).Config).Findings | Where-Object Rule -eq 'environment' | ForEach-Object { "$($_.File):$($_.Line) $($_.Message)" })
+    $atmAll = $atmText -join ' | '
+    Assert-True (@($atmText | Where-Object { $_ -match 'valley\.tscn:12 Environment\.fog_density is 0\.05 ' }).Count -eq 1 -and @($atmText | Where-Object { $_ -match 'Environment\.fog_height_density is 0 ' }).Count -eq 1) "atmosphere: a written fog density at its line, and the default height density (0) ($atmAll)"
+    Assert-True (@($atmText | Where-Object { $_ -match 'FogVolume\.count is 2 ' }).Count -eq 1) 'atmosphere: two FogVolume nodes against a row of at most one'
+    Assert-True (@($atmText | Where-Object { $_ -match 'valley\.tscn:\d+ FogVolume\.density is 3 \(\S+ Mist \(FogVolume\)' }).Count -eq 1 -and $atmAll -notmatch 'FogVolume\.density is 1 ') "atmosphere: the Mist's FogMaterial density 3 fails, the Cloud's default density 1 passes"
+    Assert-True (@($atmText | Where-Object { $_ -match 'FogVolume\.shape is ellipsoid \(local\) \(\S+ Cloud' }).Count -eq 1) 'atmosphere: a FogVolume shape by the name shot records, the default box passing'
+    Assert-True ($atmAll -notmatch 'light_volumetric_fog_energy|sky_curve') 'atmosphere: the sun''s default volumetric fog energy (1) and the procedural sky''s default curve (0.15) pass'
+
     # Post-processing (#414): the colour-correction LUT by its res:// path, the physical camera's default aperture, AgX's
     # default white, and the project's anti-aliasing and 3D scaling (an enum written as a number, a default left out).
     $post = Join-Path $temp 'post'

@@ -219,6 +219,12 @@ function Get-LookSettingValues($Look, [string]$Setting) {
             if (-not $Look.PSObject.Properties['gi']) { return $null }
             foreach ($node in @($Look.gi)) { if ($node.class -eq $class) { & $add "$($node.path) ($($node.class))" $node.values $property } }
         }
+        # FogVolume nodes (#411): each one's values with its FogMaterial's, and count, how many the picture has.
+        '^FogVolume$' {
+            if (-not $Look.PSObject.Properties['fogVolumes']) { return $null }
+            if ($property -eq 'count') { & $add 'FogVolume nodes' ([pscustomobject]@{ count = @($Look.fogVolumes).Count }) 'count' }
+            else { foreach ($node in @($Look.fogVolumes)) { & $add "$($node.path) (FogVolume)" $node.values $property } }
+        }
         '^(Physical|Panorama|Procedural)?SkyMaterial$' {
             if (-not $Look.PSObject.Properties['sky']) { return $null }
             if ($Look.sky -and ($class -eq 'SkyMaterial' -or $class -eq $Look.sky.class)) { & $add $Look.sky.class $Look.sky.values $property }

@@ -1,6 +1,6 @@
 ---
 name: lighting
-description: Use when lighting a 3D scene in Godot (choosing global illumination, a sun and sky, light units or colour temperature, area lights, projectors, time of day, shadows, ambient occlusion or reflections) or when a scene looks flat, washed out, leaks light, has striped or floating shadows, or someone asks for ray tracing, RTGI, path tracing, Lumen or a mirror floor.
+description: Use when lighting a 3D scene in Godot (choosing global illumination, a sun and sky, fog, god rays, clouds, weather or wind, light units or colour temperature, area lights, projectors, time of day, shadows, ambient occlusion or reflections) or when a scene looks flat, washed out, leaks light, has striped or floating shadows, or someone asks for ray tracing, RTGI, path tracing, Lumen or a mirror floor.
 ---
 
 # Lighting in Godot 4
@@ -80,6 +80,9 @@ Off by default, `rendering/lights_and_shadows/use_physical_light_units`. With it
 - **Ambient from the sky:** Environment `ambient_light_source` Sky (or Background, the default) with
   `ambient_light_sky_contribution` 1.0; lower it indoors without GI, and keep it at 1.0 when GI does the work.
 - **Stylised:** `ProceduralSkyMaterial` colours, or a flat background colour with an ambient colour.
+- **Fog, god rays, clouds, night, weather and wind:** [atmosphere.md](atmosphere.md). Volumetric fog and `FogVolume`
+  are Forward+ only (Mobile and Compatibility get exponential, depth and height fog); clouds with shadows that match
+  them, and one `Wind` autoload whose global uniforms grass, water, particles and clouds all read.
 
 ## 5. Lights
 

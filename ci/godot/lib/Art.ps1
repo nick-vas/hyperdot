@@ -37,7 +37,7 @@ $script:ArtRules = [ordered]@{
     'icons'    = 'An icon (art.json classes with "icons": true) used in a scene, Theme or script but not in the Icons table of docs/STYLE.md, one icon listed under two meanings, one meaning in two rows, or a listed icon or region that does not exist (look)'
     'lineup'   = 'A character or prop scene (art.json classes with "lineup": true) not instanced in the lineup scene, so it was never judged beside the others (look)'
 }
-$script:ArtGradingSections = '^(Environment|CameraAttributes(Practical|Physical)?|ShaderMaterial|WorldEnvironment|Camera3D|CanvasModulate|(Directional|Omni|Spot|Area)Light3D|(Directional|Point)Light2D|LightmapGI|VoxelGI|ReflectionProbe|Sky|(Physical|Panorama|Procedural)SkyMaterial)$'
+$script:ArtGradingSections = '^(Environment|CameraAttributes(Practical|Physical)?|ShaderMaterial|WorldEnvironment|Camera3D|CanvasModulate|(Directional|Omni|Spot|Area)Light3D|(Directional|Point)Light2D|LightmapGI|VoxelGI|ReflectionProbe|Sky|(Physical|Panorama|Procedural)SkyMaterial|FogVolume|FogMaterial)$'
 $script:ArtScanExclude = '^(tests?|addons)/|/(tests?)/'
 # BaseMaterial3D's texture slots (Godot 4.8) and the flag that must be on for each to be drawn ($null: always drawn).
 $script:ArtMaterialSlots = [ordered]@{
@@ -1058,9 +1058,16 @@ $script:ArtGradingDefaults = @{
         ssao_ao_channel_affect = 0.0; ssil_radius = 5.0; ssil_intensity = 1.0; ssr_max_steps = 64.0; ssr_fade_in = 0.15; ssr_fade_out = 2.0; ssr_depth_tolerance = 0.5
         # Tonemapping and glow (#414).
         tonemap_agx_white = 16.29; tonemap_agx_contrast = 1.25; glow_intensity = 0.3; glow_strength = 1.0; glow_bloom = 0.0; glow_blend_mode = 'screen'
-        glow_hdr_threshold = 1.0; glow_hdr_scale = 2.0 }
+        glow_hdr_threshold = 1.0; glow_hdr_scale = 2.0
+        # Fog and volumetric fog (#411).
+        fog_mode = 'exponential'; fog_light_color = '#848D9B'; fog_light_energy = 1.0; fog_sun_scatter = 0.0; fog_density = 0.01; fog_aerial_perspective = 0.0
+        fog_sky_affect = 1.0; fog_height = 0.0; fog_height_density = 0.0; fog_depth_curve = 1.0; fog_depth_begin = 10.0; fog_depth_end = 100.0
+        volumetric_fog_density = 0.05; volumetric_fog_albedo = '#FFFFFF'; volumetric_fog_emission = '#000000'; volumetric_fog_emission_energy = 1.0
+        volumetric_fog_gi_inject = 1.0; volumetric_fog_anisotropy = 0.2; volumetric_fog_length = 64.0; volumetric_fog_detail_spread = 2.0
+        volumetric_fog_ambient_inject = 0.0; volumetric_fog_sky_affect = 1.0; volumetric_fog_temporal_reprojection_enabled = $true
+        volumetric_fog_temporal_reprojection_amount = 0.9 }
     Light3D = @{ light_color = '#FFFFFF'; light_energy = 1.0; shadow_enabled = $false; shadow_bias = 0.1; shadow_normal_bias = 2.0; shadow_blur = 1.0
-        shadow_opacity = 1.0; shadow_contact_shadows_allow = $true; shadow_contact_shadows_blur = 1.0 }
+        shadow_opacity = 1.0; shadow_contact_shadows_allow = $true; shadow_contact_shadows_blur = 1.0; light_volumetric_fog_energy = 1.0 }
     # A class's own defaults over its family's (#408): Godot gives spot and omni lights a smaller bias than the sun.
     DirectionalLight3D = @{ directional_shadow_mode = 'pssm 4 splits (slow)'; directional_shadow_max_distance = 100.0; directional_shadow_blend_splits = $false
         directional_shadow_fade_start = 0.8; directional_shadow_pancake_size = 20.0; directional_shadow_split_1 = 0.1; directional_shadow_split_2 = 0.2
@@ -1082,6 +1089,14 @@ $script:ArtGradingDefaults = @{
     LightmapGI = @{ quality = 'medium'; bounces = 3.0; interior = $false; directional = $false; environment_mode = 'scene'; texel_scale = 1.0; use_denoiser = $true }
     VoxelGI = @{ subdiv = '128' }
     SkyMaterial = @{ energy_multiplier = 1.0 }
+    # The sky materials' own defaults and FogVolume with its FogMaterial (#411).
+    PhysicalSkyMaterial = @{ rayleigh_coefficient = 2.0; rayleigh_color = '#4D6799'; mie_coefficient = 0.005; mie_eccentricity = 0.8; mie_color = '#B0BACF'
+        turbidity = 10.0; sun_disk_scale = 1.0; ground_color = '#1A1209'; use_debanding = $true }
+    ProceduralSkyMaterial = @{ sky_top_color = '#62748C'; sky_horizon_color = '#A5A7AB'; sky_curve = 0.15; sky_energy_multiplier = 1.0; sky_cover_modulate = '#FFFFFF'
+        ground_bottom_color = '#332B22'; ground_horizon_color = '#A5A7AB'; ground_curve = 0.02; ground_energy_multiplier = 1.0; sun_angle_max = 30.0; sun_curve = 0.15
+        use_debanding = $true }
+    FogVolume = @{ shape = 'box (local)' }
+    FogMaterial = @{ density = 1.0; albedo = '#FFFFFF'; emission = '#000000'; height_falloff = 0.0; edge_fade = 0.1 }
 }
 $script:ArtGradingEnums = @{
     'Environment.tonemap_mode' = @('linear', 'reinhard', 'filmic', 'aces', 'agx')
@@ -1098,6 +1113,7 @@ $script:ArtGradingEnums = @{
     'LightmapGI.shadowmask_mode' = @('none', 'replace', 'overlay')
     'LightmapGI.generate_probes_subdiv' = @('disabled', '4', '8', '16', '32')
     'VoxelGI.subdiv' = @('64', '128', '256', '512')
+    'FogVolume.shape' = @('ellipsoid (local)', 'cone (local)', 'cylinder (local)', 'box (local)', 'world (global)')
     'DirectionalLight3D.directional_shadow_mode' = @('orthogonal (fast)', 'pssm 2 splits (average)', 'pssm 4 splits (slow)')
     'OmniLight3D.omni_shadow_mode' = @('dual paraboloid', 'cube')
     'Light2D.blend_mode' = @('add', 'subtract', 'mix')
@@ -1417,6 +1433,20 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
                 }
             }
         }
+        # FogVolume nodes (#411), each with its FogMaterial's values, as shot.gd records them; a Grading row's FogVolume.count is how many.
+        $look['fogVolumes'] = @(foreach ($key in @($visible | Where-Object { $nodes[$_].Type -eq 'FogVolume' })) {
+            $n = $nodes[$key]
+            $path = "$(& $at $n.File $n.Line) $($n.Name)"
+            & $remember "$path (FogVolume)" $n.Props
+            $values = Get-ArtGradingValues $n.Props 'FogVolume' 'FogVolume'
+            $material = if ($n.Props.Contains('material')) { & $resolve $n.Props['material'] } else { $null }
+            if ($material -and $material.Section.Type -eq 'FogMaterial') {
+                $fog = Get-ArtGradingValues $material.Section.Props 'FogMaterial' 'FogMaterial'
+                foreach ($p in $fog.PSObject.Properties) { $values | Add-Member -NotePropertyName $p.Name -NotePropertyValue $p.Value -Force }
+                & $remember "$path (FogVolume)" $material.Section.Props
+            }
+            [pscustomobject]@{ class = 'FogVolume'; path = $path; values = $values }
+        })
         $look['project'] = [pscustomobject]@{ values = [pscustomobject]$projectValues }
         # Reported once, at project.godot, not at every scene.
         foreach ($name in $projectLines.Keys) { $lines["project.godot|$name"] = "project.godot|$($projectLines[$name])" }
@@ -1448,7 +1478,7 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
             }
             [pscustomobject]@{ shader = [System.IO.Path]::GetFileNameWithoutExtension($shaderPath); file = "res://$shaderPath"; path = "$(& $at $mat.File.Path $mat.Section.Line) on $($n.Name)"; uniforms = [pscustomobject]$uniforms }
         })
-        if (-not $look.environment -and $look.lights.Count -eq 0 -and $look.canvasModulate.Count -eq 0 -and $look.shaders.Count -eq 0 -and $look.gi.Count -eq 0 -and -not $look.cameraAttributes) { continue }
+        if (-not $look.environment -and $look.lights.Count -eq 0 -and $look.canvasModulate.Count -eq 0 -and $look.shaders.Count -eq 0 -and $look.gi.Count -eq 0 -and $look.fogVolumes.Count -eq 0 -and -not $look.cameraAttributes) { continue }
         if ($embeddedAt -and $isLevel -and $group -and @(Get-GradingRowsFor $grading $group | Where-Object { $_.setting -like 'Environment.*' }).Count) {
             $found.Add([pscustomobject]@{ Rule = 'environment'; File = $embeddedAt.File; Line = $embeddedAt.Line; Message = "$($embeddedAt.Name) in the level res://$($file.Path) embeds its own Environment; save it as a .tres the levels of $group share (or use the project default), so one grade is edited in one place" })
         }

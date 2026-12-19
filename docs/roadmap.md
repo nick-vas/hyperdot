@@ -343,6 +343,11 @@ In the skills:
   measured. Texture streaming (experimental in 4.8) is named, not measured on the game's textures. Not built: the import
   check of mesh authoring the issue designs (triangle counts against a budget per asset class, missing LODs, a model's
   scale and pivot off the kit grid), a multi-view (octahedral) impostor, and a `bench` recipe for occluders.
+- Atmosphere (#411): measured on lavapipe and llvmpipe, so the cost of volumetric fog, a FogVolume, the cloud sky and a
+  Real-Time sky on a GPU is not; nor is the look of a night sky, a moon light or temporal reprojection's smear in motion.
+  Not built: raymarched volumetric clouds, a weather state machine, screen-space god rays for Mobile and the web, rain
+  stopped by a heightfield (atmosphere.md gives these as recipes the kit has not run), and a `doctor` check that a
+  shader reads a global uniform no autoload declares. No sky, weather or wind add-on is in `addons-status.json`.
 - Post-processing (#414), `doctor`: it reads the anti-aliasing and scaling settings of the project and the presets, not
   those a `SubViewport` or a script sets, and it reports a `CameraAttributesPractical`'s depth of field under
   Compatibility but not a `CameraAttributesPhysical`'s (whose blur follows its focus distance and aperture).

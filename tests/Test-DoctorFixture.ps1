@@ -71,7 +71,7 @@ try {
     $lit = @(Get-DoctorChecks $compat)
     Assert-True ([bool]($lit -match '^INFO LightmapGI with no baked lightmap.*res://lit\.tscn:5 Lightmap$')) "an unbaked LightmapGI is noted with its line: $($lit -match 'LightmapGI')"
     Assert-True ([bool]($lit -match '^WARN Physical light units are off, so these do nothing.*res://lit\.tscn:8 Lamp light_temperature$')) "a temperature with physical units off warns: $($lit -match 'units')"
-    Assert-True ([bool]($lit -match '^WARN VoxelGI, SDFGI, SSIL, SSR and contact shadows are Forward\+ only, but the project draws with Compatibility: .*VoxelGI Voxels$')) "VoxelGI under Compatibility warns: $($lit -match 'Forward\+ only')"
+    Assert-True ([bool]($lit -match '^WARN VoxelGI, SDFGI, SSIL, SSR, contact shadows and volumetric fog \(FogVolume too\) are Forward\+ only, but the project draws with Compatibility: .*VoxelGI Voxels$')) "VoxelGI under Compatibility warns: $($lit -match 'Forward\+ only')"
     Assert-True ([bool]($lit -match '^INFO Compatibility \(the project\) does not draw light projectors.*Panel AreaLight3D shadows$')) "an area light's shadows under Compatibility are noted: $($lit -match 'does not draw light')"
     $units = New-FixtureCopy 'units' { param($t) "$t`n[rendering]`n`nlights_and_shadows/use_physical_light_units=true`n" }
     Set-Content -LiteralPath (Join-Path $units 'lit.tscn') $litScene -NoNewline
@@ -82,7 +82,7 @@ try {
     # A Forward+ project exported to Android and the Web draws with Mobile and Compatibility there (Godot's defaults).
     Set-Content -LiteralPath (Join-Path $units 'export_presets.cfg') "[preset.0]`n`nname=`"Android`"`nplatform=`"Android`"`n`n[preset.1]`n`nname=`"Web`"`nplatform=`"Web`"`n" -NoNewline
     $exported = @(Get-DoctorChecks $units)
-    Assert-True ([bool]($exported -match '^WARN VoxelGI, SDFGI, SSIL, SSR and contact shadows are Forward\+ only, but the Android preset draws with Mobile and the Web preset draws with Compatibility: ') -and [bool]($exported -match '^INFO Compatibility \(the Web preset\) does not draw light projectors')) "a Forward+ game's Android and Web presets are named: $($exported -match 'Forward\+ only|does not draw light')"
+    Assert-True ([bool]($exported -match '^WARN VoxelGI, SDFGI, SSIL, SSR, contact shadows and volumetric fog \(FogVolume too\) are Forward\+ only, but the Android preset draws with Mobile and the Web preset draws with Compatibility: ') -and [bool]($exported -match '^INFO Compatibility \(the Web preset\) does not draw light projectors')) "a Forward+ game's Android and Web presets are named: $($exported -match 'Forward\+ only|does not draw light')"
 
     # Shadows, AO and reflections (#408): two probes updated every frame in one scene, SSAO and SSR for a Mobile build, and
     # contact shadows. One Always probe in another scene is fine.
@@ -93,9 +93,19 @@ try {
     $shade = @(Get-DoctorChecks $probes)
     $always = @($shade -match '^WARN More than one ReflectionProbe in a scene file updates every frame')
     Assert-True ($always.Count -eq 1 -and $always[0] -match 'res://garage\.tscn:\d+ Car; res://garage\.tscn:\d+ Hall$') "two Always probes in one scene warn, one in another scene does not: $always"
-    Assert-True ([bool]($shade -match '^WARN VoxelGI, SDFGI, SSIL, SSR and contact shadows are Forward\+ only, but the project draws with Mobile: project\.godot contact shadows; res://garage\.tscn:\d+ Environment ssr_enabled$')) "SSR and contact shadows under Mobile warn: $($shade -match 'Forward\+ only')"
+    Assert-True ([bool]($shade -match '^WARN VoxelGI, SDFGI, SSIL, SSR, contact shadows and volumetric fog \(FogVolume too\) are Forward\+ only, but the project draws with Mobile: project\.godot contact shadows; res://garage\.tscn:\d+ Environment ssr_enabled$')) "SSR and contact shadows under Mobile warn: $($shade -match 'Forward\+ only')"
     Assert-True ([bool]($shade -match '^INFO Mobile \(the project\) does not draw SSAO: res://garage\.tscn:\d+ Environment ssao_enabled$')) "SSAO under Mobile is noted: $($shade -match 'SSAO')"
 
+    # Atmosphere (#411): volumetric fog and a FogVolume under Mobile warn; depth and height fog draw everywhere and do not;
+    # the same scene under Forward+ is quiet.
+    $fogScene = "[gd_scene load_steps=3 format=3]`n`n[sub_resource type=`"Environment`" id=`"Env`"]`nfog_enabled = true`nfog_height_density = 0.2`nvolumetric_fog_enabled = true`n`n[sub_resource type=`"FogMaterial`" id=`"Mist`"]`n`n[node name=`"Valley`" type=`"Node3D`"]`n`n[node name=`"Sky`" type=`"WorldEnvironment`" parent=`".`"]`nenvironment = SubResource(`"Env`")`n`n[node name=`"Mist`" type=`"FogVolume`" parent=`".`"]`nmaterial = SubResource(`"Mist`")`n"
+    $fogMobile = New-FixtureCopy 'fog-mobile' { param($t) "$t`n[rendering]`n`nrenderer/rendering_method=`"mobile`"`n" }
+    Set-Content -LiteralPath (Join-Path $fogMobile 'valley.tscn') $fogScene -NoNewline
+    $fogWarn = @(@(Get-DoctorChecks $fogMobile) -match 'are Forward\+ only')
+    Assert-True ($fogWarn.Count -eq 1 -and $fogWarn[0] -match 'but the project draws with Mobile: res://valley\.tscn:\d+ Environment volumetric_fog_enabled; res://valley\.tscn:\d+ FogVolume Mist$' -and $fogWarn[0] -notmatch 'Environment fog_enabled|fog_height') "volumetric fog and a FogVolume under Mobile warn, depth and height fog do not: $fogWarn"
+    $fogForward = New-FixtureCopy 'fog-forward' { param($t) $t }
+    Set-Content -LiteralPath (Join-Path $fogForward 'valley.tscn') $fogScene -NoNewline
+    Assert-True (-not (@(Get-DoctorChecks $fogForward) -match 'are Forward\+ only')) 'volumetric fog and a FogVolume under Forward+ are fine'
     # Post-processing (#414): TAA and FSR 2.2 in a Forward+ project are fine, and warn once it exports to Android and the
     # Web; FXAA, a CameraAttributesPractical with far blur and glow are noted for the Web (Compatibility) only.
     $post = New-FixtureCopy 'post' { param($t) "$t`n[rendering]`n`nanti_aliasing/quality/use_taa=true`nanti_aliasing/quality/screen_space_aa=1`nscaling_3d/mode=2`n" }

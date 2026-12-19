@@ -503,7 +503,7 @@ Every shot also has `look` ([art-checks.md](art-checks.md) section 7): `file` (`
 when the picture was taken: the Environment that won, from the camera, a WorldEnvironment or, for a 3D view, the project
 default; the camera attributes; the visible lights, a DirectionalLight3D also with `elevation` and `azimuth` in degrees
 (the direction its light comes from: 0 toward -Z, 90 toward +X); the visible LightmapGI, VoxelGI and ReflectionProbe nodes (`gi`); the
-sky's material (`sky`); `project.values`, the project's light, shadow and reflection settings by the names of
+sky's material (`sky`); the visible FogVolume nodes, each with its FogMaterial's values (`fogVolumes`); `project.values`, the project's light, shadow and reflection settings by the names of
 [art-checks.md](art-checks.md) section 7 (`use_physical_light_units`, `contact_shadow`, `directional_soft_shadow_quality` and the rest); CanvasModulate; the uniforms of shaders on Controls covering the
 window, named by the shader's file, or by the node for a shader saved inside a scene; the 3D view is the root's, or the first
 SubViewport with a camera), `environment` (where the Environment came from, or `null`) and `checks[]`, one per Grading
