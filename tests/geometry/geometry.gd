@@ -23,7 +23,7 @@ func _objects() -> int:
 
 
 # Objects and triangles drawn with the building at each distance in turn, out to 56 m and back. The four details are
-# boxes of 12 triangles (48 together), the proxy one of 16.
+# boxes of 12 triangles (48 together), the proxy one of 20.
 func _walk(building: Node3D) -> Array:
 	var seen := []
 	for z in [10, 47, 50, 53, 56, 53, 50, 47, 44, 10]:
@@ -163,6 +163,11 @@ func _impostor(world: Node3D, sun: DirectionalLight3D) -> Dictionary:
 	var box := Impostor.bounds(tree)
 	out["bounds"] = [snappedf(box.position.y, 0.01), snappedf(box.size.x, 0.01), snappedf(box.size.y, 0.01), snappedf(box.size.z, 0.01)]
 	out["view_size"] = Impostor.view_size(box)
+	var lamp := OmniLight3D.new()
+	lamp.omni_range = 10.0
+	tree.add_child(lamp)
+	out["view_size_with_lamp"] = Impostor.view_size(Impostor.bounds(tree))
+	lamp.free()
 	var texture: ImageTexture = await Impostor.bake(tree, world, 256, sun)
 	out["baked"] = texture != null
 	if texture == null:
@@ -198,6 +203,25 @@ func _impostor(world: Node3D, sun: DirectionalLight3D) -> Dictionary:
 	out["sibling"] = quad.get_parent() == world
 	tree.free()
 	quad.free()
+	# A model 30 m wide (two boxes at x -15 and +15) linked at 40 m: its parts follow the quad, so they swap together at
+	# the quad's distance; with ranges of their own both boxes (41.8 m away at 39) would go before the quad came.
+	var wide := Node3D.new()
+	for x in [-15.0, 15.0]:
+		var part := MeshInstance3D.new()
+		part.mesh = BoxMesh.new()
+		part.position = Vector3(x, 0, 0)
+		wide.add_child(part)
+	world.add_child(wide)
+	var wide_quad := Impostor.sprite(texture, Impostor.bounds(wide))
+	Impostor.link(wide, wide_quad, 40.0)
+	var wide_walk := []
+	for z in [20, 39, 41, 60]:
+		wide.position = Vector3(0, 0, -z)
+		wide_quad.position = wide.position
+		wide_walk.append([z, await _objects()])
+	out["wide_walk"] = wide_walk
+	wide.free()
+	wide_quad.free()
 	return out
 
 
@@ -219,6 +243,9 @@ func _names() -> Dictionary:
 	for p in ["visibility_range_begin", "visibility_range_end", "visibility_range_begin_margin", "visibility_range_end_margin", "visibility_range_fade_mode", "visibility_parent", "lod_bias"]:
 		if not ClassDB.class_has_method("GeometryInstance3D", "get_" + p):
 			missing.append("GeometryInstance3D." + p)
+	for m in ["set_instance_transform", "set_instance_color", "set_use_colors"]:
+		if not ClassDB.class_has_method("MultiMesh", m):
+			missing.append("MultiMesh." + m)
 	if not ClassDB.class_has_method("Viewport", "get_mesh_lod_threshold"):
 		missing.append("Viewport.mesh_lod_threshold")
 	var settings := {}
@@ -227,7 +254,10 @@ func _names() -> Dictionary:
 			settings[key] = ProjectSettings.get_setting(key)
 		else:
 			missing.append(key)
-	return {"missing": missing, "settings": settings, "fade": [GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED, GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF, GeometryInstance3D.VISIBILITY_RANGE_FADE_DEPENDENCIES]}
+	var grid := GridMap.new()
+	var cell := grid.cell_size.x
+	grid.free()
+	return {"missing": missing, "settings": settings, "model_front": [Vector3.MODEL_FRONT.x, Vector3.MODEL_FRONT.y, Vector3.MODEL_FRONT.z], "grid_cell": cell, "fade": [GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED, GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF, GeometryInstance3D.VISIBILITY_RANGE_FADE_DEPENDENCIES]}
 
 
 func _initialize() -> void:

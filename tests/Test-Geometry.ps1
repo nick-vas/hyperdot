@@ -61,10 +61,13 @@ try {
         Assert-True ((@($i.bounds) -join ',') -eq '0,4,6.5,4' -and [math]::Abs([double]$i.view_size - 6.5) -lt 0.001 -and [int]$i.billboard -eq 2 -and [bool]$i.sibling) "$($renderer): the tree's box is 4 x 6.5 x 4 m from the ground, the quad turns around Y beside it"
         $model = [int]$i.model_pixels; $quad = [int]$i.quad_pixels
         Assert-True ($model -gt 1000 -and [math]::Abs($quad - $model) / $model -lt 0.01) "$($renderer): at 30 m the quad covers $quad pixels against the model's $model (under 1% apart)"
+        Assert-True ([math]::Abs([double]$i.view_size_with_lamp - 6.5) -lt 0.001) "$($renderer): a lamp of range 10 m in the tree leaves its box alone ($($i.view_size_with_lamp))"
+        Assert-True ((@($i.wide_walk | ForEach-Object { "$($_[0]):$($_[1])" }) -join ' ') -eq '20:2 39:2 41:1 60:1') "$($renderer): a model 30 m wide linked at 40 m swaps as one ($(@($i.wide_walk | ForEach-Object { "$($_[0]):$($_[1])" }) -join ' '))"
+        Assert-True ((@($g.names.model_front) -join ',') -eq '0,0,1' -and [double]$g.names.grid_cell -eq 2) "$($renderer): Vector3.MODEL_FRONT is +Z and GridMap's cell_size 2 m"
         Assert-True ((@($i.walk | ForEach-Object { "$($_[0]):$($_[1])" }) -join ' ') -eq '30:2 41:2 43:1 41:1 37:2 30:2') "$($renderer): linked at 40 m with margin 2, the model draws to 42 m going out and returns at 38 m ($(@($i.walk | ForEach-Object { "$($_[0]):$($_[1])" }) -join ' '))"
         Assert-True ([int]$g.lods.triangles -eq 16640 -and [int]$g.lods.lods -eq 11) "$($renderer): a 16,640-triangle sphere gets 11 LOD levels at run time ($($g.lods.lods))"
         $n = $g.names
-        Assert-True (@($n.missing).Count -eq 0 -and -not [bool]$n.settings.'rendering/textures/streaming/enabled' -and [int]$n.settings.'rendering/textures/streaming/memory_budget_mb' -eq 512 -and [int]$n.settings.'rendering/textures/streaming/max_lod' -eq 3 -and -not [bool]$n.settings.'rendering/occlusion_culling/use_occlusion_culling') "$($renderer): every class, property and setting the page names exists; streaming off, 512 MB, max_lod 3; occlusion culling off$(if (@($n.missing).Count) { ': missing ' + (@($n.missing) -join ', ') })"
+        Assert-True (@($n.missing).Count -eq 0 -and -not [bool]$n.settings.'rendering/textures/streaming/enabled' -and [int]$n.settings.'rendering/textures/streaming/memory_budget_mb' -eq 512 -and [int]$n.settings.'rendering/textures/streaming/max_lod' -eq 3 -and -not [bool]$n.settings.'rendering/occlusion_culling/use_occlusion_culling') "$($renderer): every class, method and setting the page names exists (MultiMesh colours too); streaming off, 512 MB, max_lod 3; occlusion culling off$(if (@($n.missing).Count) { ': missing ' + (@($n.missing) -join ', ') })"
     }
     if ($runs.ContainsKey('forward_plus')) {
         $m = $runs['forward_plus'].multimesh.'10000'
@@ -86,13 +89,13 @@ try {
     }
 
     foreach ($quote in 'visibility_parent', '48', '(20)', '(56)', '(68)', '55 m', '45 m', 'Dependencies', 'Clearing `visibility_parent` at run time',
-        '16,640', '11 levels', '2,860', '2,838', 'under 1%', '42 m', '38 m', 'BILLBOARD_FIXED_Y', 'ALPHA_CUT_DISCARD', '| 10,000 | 1 | 2.7 ms |',
-        '| 1 | 1 | 0.2 ms |', '| 10,000 | 10,000 | about twice the MultiMesh |', '100 or more', 'Populate Surface', '998,400', '4,136', '| 8 | 704 |',
+        '16,640', '11 levels', '2,860', '2,838', 'under 1%', '42 m', '38 m', 'BILLBOARD_FIXED_Y', 'ALPHA_CUT_DISCARD', '| 10,000 | 1 | over 5 times the MultiMesh''s |',
+        '| 10,000 | 10,000 | over 1.5 times the MultiMesh''s |', '41.8 m', 'lamp''s 10 m range', '`Vector3.MODEL_FRONT`', '2 m, `GridMap`''s default `cell_size`', '100 or more', 'Populate Surface', '998,400', '4,136', '| 8 | 704 |',
         '-Sweep lod=0,1,8', '`memory_budget_mb` (512)', '`max_lod` (3)', '`rendering/textures/streaming/enabled` (false)', 'StreamedTexture2D',
         'TextureStreaming', 'ResourceImporterStreamedTexture', 'Nanite', 'Hi-Z', 'Virtual texturing', 'GPU-driven', 'Hierarchical instanced') {
         Assert-True ($page.Contains($quote)) "geometry.md quotes $quote"
     }
-    foreach ($quote in '[geometry.md](geometry.md)', 'visibility_parent', 'within 1%', '2.7 ms', '0.2 for one', '`doctor` notes 100 or more', '-Sweep lod=0,1,8') {
+    foreach ($quote in '[geometry.md](geometry.md)', 'visibility_parent', 'within 1%', 'over five times', '`doctor` notes 100 or more', '-Sweep lod=0,1,8') {
         Assert-True ($skill.Contains($quote)) "the skill quotes $quote"
     }
 } finally {

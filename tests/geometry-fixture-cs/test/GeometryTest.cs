@@ -34,6 +34,9 @@ public class GeometryTest
         AssertFloat(box.Size.Y).IsEqualApprox(6.5f, 0.01f);
         AssertFloat(box.Size.Z).IsEqualApprox(4.0f, 0.01f);
         AssertFloat(Impostor.ViewSize(box)).IsEqualApprox(6.5f, 0.01f);
+        // A lamp's range (10 m) is not the model's size.
+        tree.AddChild(new OmniLight3D { OmniRange = 10.0f, Position = new Vector3(0, 6, 0) });
+        AssertFloat(Impostor.ViewSize(Impostor.Bounds(tree))).IsEqualApprox(6.5f, 0.01f);
         tree.Free();
     }
 
@@ -73,16 +76,16 @@ public class GeometryTest
         world.AddChild(tree);
         Aabb box = Impostor.Bounds(tree);
         Sprite3D quad = Impostor.Sprite(ImageTexture.CreateFromImage(Image.CreateEmpty(64, 64, false, Image.Format.Rgba8)), box);
+        // A hand-made LOD range on the crown is kept.
+        ((GeometryInstance3D)tree.GetChild(1)).VisibilityRangeEnd = 25.0f;
         Impostor.Link(tree, quad, 40.0f, 2.0f);
         AssertThat(quad.GetParent() == world).IsTrue();
         AssertThat(quad.Position.IsEqualApprox(new Vector3(0, 3.25f, -30))).IsTrue();
         AssertFloat(quad.VisibilityRangeBegin).IsEqual(40.0f);
         AssertFloat(quad.VisibilityRangeBeginMargin).IsEqual(2.0f);
-        foreach (Node child in tree.GetChildren())
-        {
-            AssertFloat(((GeometryInstance3D)child).VisibilityRangeEnd).IsEqual(40.0f);
-            AssertFloat(((GeometryInstance3D)child).VisibilityRangeEndMargin).IsEqual(2.0f);
-        }
+        foreach (Node child in tree.GetChildren()) AssertThat(child.GetNode(((GeometryInstance3D)child).VisibilityParent) == quad).IsTrue();
+        AssertFloat(((GeometryInstance3D)tree.GetChild(0)).VisibilityRangeEnd).IsEqual(0.0f);
+        AssertFloat(((GeometryInstance3D)tree.GetChild(1)).VisibilityRangeEnd).IsEqual(25.0f);
         world.Free();
     }
 }

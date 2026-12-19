@@ -13,7 +13,7 @@ using Godot;
 
 public static class Impostor
 {
-    /// <summary>The model's box in its own space: every VisualInstance3D under it (itself included), through their transforms. Needs no tree.</summary>
+    /// <summary>The model's box in its own space: every MeshInstance3D and MultiMeshInstance3D under it (itself included), through their transforms; lights, particles and probes are left out (a lamp's range is not its size). Needs no tree.</summary>
     public static Aabb Bounds(Node3D model)
     {
         var box = new Aabb();
@@ -23,7 +23,7 @@ public static class Impostor
         while (stack.Count > 0)
         {
             var (node, toModel) = stack.Pop();
-            if (node is VisualInstance3D visual)
+            if (node is MeshInstance3D or MultiMeshInstance3D && node is VisualInstance3D visual)
             {
                 Aabb part = toModel * visual.GetAabb();
                 box = first ? part : box.Merge(part);
@@ -41,7 +41,8 @@ public static class Impostor
     public static float ViewSize(Aabb box) => Mathf.Max(Mathf.Max(box.Size.X, box.Size.Z), box.Size.Y);
 
     /// <summary>
-    /// Renders a copy of the model (the model itself is not touched; the copy has no scripts) seen along -Z into a pixels x
+    /// Renders a copy of the model as it is now (the model itself is not touched; the copy has no scripts) seen along -Z, its
+    /// front (+Z, Vector3.ModelFront) to the camera, into a pixels x
     /// pixels texture with a transparent background, lit by a copy of light and drawn with environment when given (without
     /// them it is unlit and dark). Awaits one drawn frame; host is any node in the tree. Returns null where nothing is
     /// drawn (headless).
@@ -58,13 +59,16 @@ public static class Impostor
             OwnWorld3D = true,
             RenderTargetUpdateMode = SubViewport.UpdateMode.Once,
         };
-        var copy = (Node3D)model.Duplicate((int)Node.DuplicateFlags.UseInstantiation);
+        // A plain copy of the nodes as they are (overrides kept), without scripts, signals or groups, which could move or
+        // change it: not re-instantiated from its scene file, which would bring the scene's scripts back.
+        var copy = (Node3D)model.Duplicate(0);
         copy.Transform = Transform3D.Identity;
         viewport.AddChild(copy);
         if (light != null)
         {
             var lamp = (Light3D)light.Duplicate();
-            lamp.Transform = light.IsInsideTree() ? light.GlobalTransform : light.Transform;
+            // Where the light is relative to the model, as the copy stands at the origin.
+            lamp.Transform = light.IsInsideTree() && model.IsInsideTree() ? model.GlobalTransform.AffineInverse() * light.GlobalTransform : light.Transform;
             viewport.AddChild(lamp);
         }
         var camera = new Camera3D
@@ -110,27 +114,25 @@ public static class Impostor
     };
 
     /// <summary>
-    /// Draws the model nearer than distance and the quad beyond it. margin is the hysteresis either side of the switch: a
-    /// camera going out swaps at distance + margin, coming back at distance - margin, so standing on the line does not
-    /// flicker. The quad becomes the model's sibling, placed where the model is.
+    /// Draws the model nearer than distance (from the quad, at the model's centre) and the quad beyond it. margin is the
+    /// hysteresis either side of the switch: a camera going out swaps at distance + margin, coming back at distance - margin,
+    /// so standing on the line does not flicker. Every part of the model follows the quad (VisibilityParent), so the model
+    /// swaps as one, however wide; a part's own ranges (hand-made LODs) still apply within it, and a part that already
+    /// follows another node keeps it. The quad becomes the model's sibling, placed where the model is: the model needs a parent.
     /// </summary>
     public static void Link(Node3D model, Sprite3D quad, float distance, float margin = 0.0f)
     {
+        quad.VisibilityRangeBegin = distance;
+        quad.VisibilityRangeBeginMargin = margin;
+        quad.Transform = model.Transform * quad.Transform;
+        model.AddSibling(quad);
         var stack = new Stack<Node>();
         stack.Push(model);
         while (stack.Count > 0)
         {
             Node node = stack.Pop();
-            if (node is GeometryInstance3D geometry)
-            {
-                geometry.VisibilityRangeEnd = distance;
-                geometry.VisibilityRangeEndMargin = margin;
-            }
+            if (node is GeometryInstance3D geometry && geometry.VisibilityParent.IsEmpty) geometry.VisibilityParent = geometry.GetPathTo(quad);
             foreach (Node child in node.GetChildren()) stack.Push(child);
         }
-        quad.VisibilityRangeBegin = distance;
-        quad.VisibilityRangeBeginMargin = margin;
-        quad.Transform = model.Transform * quad.Transform;
-        model.AddSibling(quad);
     }
 }

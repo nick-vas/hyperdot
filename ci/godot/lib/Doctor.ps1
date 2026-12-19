@@ -558,12 +558,14 @@ function Get-DeprecatedAnimationProblems([string]$ProjectDir) {
 }
 
 # Scattered copies (#410): in one scene file, at least $script:MultiMeshCandidateMin MeshInstance3D nodes with the same
-# mesh and materials, or instances of the same model file (.glb, .gltf, .fbx, .obj, .blend), with no script of their own.
-# Each is culled on its own, and under Compatibility drawn on its own (Forward+ and Mobile merge the draws): measured in
-# Godot 4.8 (tests/Test-Geometry.ps1), 10,000 such nodes cost about 2.7 ms of render CPU a frame where one
-# MultiMeshInstance3D of 10,000 costs 0.2 ms. INFO: copies that move, collide one by one or carry their own script are
-# better as nodes. Copies a scene gets by instancing other scenes are not added up; add-ons and tests are skipped.
+# mesh and materials, or instances of the same model file (.glb, .gltf, .fbx, .obj, .blend), with no script of their own
+# and nothing that moves them above them in the file (a physics body, a PathFollow3D, or a node with a script other than
+# the scene's root). Each is culled on its own, and under Compatibility drawn on its own (Forward+ merges the draws):
+# measured in Godot 4.8 (tests/Test-Geometry.ps1), 10,000 such nodes cost over five times the render CPU of one
+# MultiMeshInstance3D of 10,000. INFO: copies that collide one by one or break are better as nodes. Copies a scene gets
+# by instancing other scenes are not added up; add-ons and tests are skipped.
 $script:MultiMeshCandidateMin = 100
+$script:MovingNodeTypes = '^(RigidBody3D|CharacterBody3D|AnimatableBody3D|VehicleBody3D|PhysicalBone3D|PathFollow3D|SoftBody3D)$'
 function Get-MultiMeshCandidates([string]$ProjectDir) {
     $found = [System.Collections.Generic.List[string]]::new()
     foreach ($file in @(Find-ProjectFiles $ProjectDir '*.tscn')) {
@@ -571,38 +573,42 @@ function Get-MultiMeshCandidates([string]$ProjectDir) {
         $path = [System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName) -replace '\\', '/'
         if ($path -match '^(addons|tests?)/') { continue }
         $ext = @{}       # ext_resource id -> res:// path
-        $counts = [ordered]@{}
-        $key = $null; $props = @{}
+        $copies = [System.Collections.Generic.List[object]]::new()   # @{ Name; Parent }
+        $moving = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        $node = $null; $props = @{}
         $close = {
-            if ($null -ne $key -and -not $props.ContainsKey('script')) {
-                if ($key -eq 'mesh') {
-                    if ($props.ContainsKey('mesh')) {
-                        $mesh = $props['mesh']
-                        $em = [regex]::Match($mesh, '^ExtResource\("(?<id>[^"]+)"\)$')
-                        if ($em.Success -and $ext.ContainsKey($em.Groups['id'].Value)) { $mesh = $ext[$em.Groups['id'].Value] }
-                        $materials = @($props.Keys | Where-Object { $_ -eq 'material_override' -or $_ -like 'surface_material_override/*' } | Sort-Object | ForEach-Object { "$_=$($props[$_])" }) -join ' '
-                        $name = "$mesh$(if ($materials) { " ($materials)" })"
-                        $counts[$name] = 1 + $(if ($counts.Contains($name)) { $counts[$name] } else { 0 })
-                    }
-                } else {
-                    $name = "$key instances"
-                    $counts[$name] = 1 + $(if ($counts.Contains($name)) { $counts[$name] } else { 0 })
-                }
+            if ($null -eq $node) { return }
+            if ($node.Type -match $script:MovingNodeTypes -or ($null -ne $node.Parent -and $props.ContainsKey('script'))) { [void]$moving.Add($node.Path) }
+            if ($null -eq $node.Key -or $props.ContainsKey('script')) { return }
+            if ($node.Key -eq 'mesh') {
+                if (-not $props.ContainsKey('mesh')) { return }
+                $mesh = $props['mesh']
+                $em = [regex]::Match($mesh, '^ExtResource\("(?<id>[^"]+)"\)$')
+                if ($em.Success -and $ext.ContainsKey($em.Groups['id'].Value)) { $mesh = $ext[$em.Groups['id'].Value] }
+                $materials = @($props.Keys | Where-Object { $_ -eq 'material_override' -or $_ -like 'surface_material_override/*' } | Sort-Object | ForEach-Object { "$_=$($props[$_])" }) -join ' '
+                $copies.Add(@{ Name = "$mesh$(if ($materials) { " ($materials)" })"; Parent = $node.Parent })
+            } else {
+                $copies.Add(@{ Name = "$($node.Key) instances"; Parent = $node.Parent })
             }
         }
         foreach ($line in [System.IO.File]::ReadLines($file.FullName)) {
             if ($line.StartsWith('[')) {
                 & $close
-                $key = $null; $props = @{}
+                $node = $null; $props = @{}
                 if ($line.StartsWith('[ext_resource')) {
                     $id = [regex]::Match($line, '\bid="(?<v>[^"]+)"'); $p = [regex]::Match($line, '\bpath="(?<v>[^"]+)"')
                     if ($id.Success -and $p.Success) { $ext[$id.Groups['v'].Value] = $p.Groups['v'].Value }
                 } elseif ($line.StartsWith('[node')) {
+                    $n = [regex]::Match($line, '\bname="(?<v>[^"]+)"'); $pa = [regex]::Match($line, '\bparent="(?<v>[^"]*)"'); $ty = [regex]::Match($line, '\btype="(?<v>[^"]+)"')
+                    $parent = if ($pa.Success) { $pa.Groups['v'].Value } else { $null }
+                    $own = if ($null -eq $parent) { '.' } elseif ($parent -eq '.') { $n.Groups['v'].Value } else { "$parent/$($n.Groups['v'].Value)" }
+                    $key = $null
                     $instance = [regex]::Match($line, '\binstance=ExtResource\("(?<id>[^"]+)"\)')
                     if ($instance.Success) {
                         $model = if ($ext.ContainsKey($instance.Groups['id'].Value)) { $ext[$instance.Groups['id'].Value] } else { '' }
                         if ($model -match '\.(glb|gltf|fbx|obj|blend)$') { $key = $model }
-                    } elseif ($line -match '\btype="MeshInstance3D"') { $key = 'mesh' }
+                    } elseif ($ty.Success -and $ty.Groups['v'].Value -eq 'MeshInstance3D') { $key = 'mesh' }
+                    $node = @{ Path = $own; Parent = $parent; Type = $(if ($ty.Success) { $ty.Groups['v'].Value } else { '' }); Key = $key }
                 }
                 continue
             }
@@ -610,6 +616,17 @@ function Get-MultiMeshCandidates([string]$ProjectDir) {
             if ($eq -gt 0) { $props[$line.Substring(0, $eq)] = $line.Substring($eq + 3) }
         }
         & $close
+        # A copy under something that moves it (its parent, or any node above) moves too.
+        $counts = [ordered]@{}
+        foreach ($copy in $copies) {
+            $above = $copy.Parent; $moves = $false
+            while ($above) {
+                if ($moving.Contains($above)) { $moves = $true; break }
+                $above = if ($above -eq '.') { '' } elseif ($above.Contains('/')) { $above.Substring(0, $above.LastIndexOf('/')) } else { '.' }
+            }
+            if ($moves) { continue }
+            $counts[$copy.Name] = 1 + $(if ($counts.Contains($copy.Name)) { $counts[$copy.Name] } else { 0 })
+        }
         foreach ($entry in $counts.GetEnumerator()) {
             if ($entry.Value -ge $script:MultiMeshCandidateMin) { $found.Add("res://$path $($entry.Value) x $($entry.Key)") }
         }
@@ -618,7 +635,7 @@ function Get-MultiMeshCandidates([string]$ProjectDir) {
     $list = (@($found | Select-Object -First 3) -join '; ') + $(if ($found.Count -gt 3) { " and $($found.Count - 3) more" } else { '' })
     return [pscustomobject]@{ Status = 'INFO'
         Message = "At least $($script:MultiMeshCandidateMin) copies of one mesh in a scene file, each culled on its own (and drawn on its own under Compatibility); one MultiMeshInstance3D culls and draws them as one: $list"
-        Fix = 'Scatter static copies with a MultiMeshInstance3D (the editor''s MultiMesh > Populate Surface, or MultiMesh.set_instance_transform in code), with their collision shapes on one StaticBody3D; keep as nodes the copies that move, break or carry a script (asset-pipeline skill, geometry.md)' }
+        Fix = 'Scatter static copies with a MultiMeshInstance3D (the editor''s MultiMesh > Populate Surface, or MultiMesh.set_instance_transform in code), with their collision shapes on one StaticBody3D; keep as nodes the copies that collide one by one or break (asset-pipeline skill, geometry.md)' }
 }
 
 # The shader baker (#419, Get-ShaderBakerPresets): a Forward+ or Mobile preset that leaves it off ships a game that

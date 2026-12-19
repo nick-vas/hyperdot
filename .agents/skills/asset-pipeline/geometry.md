@@ -24,8 +24,8 @@ A building of four detail meshes (48 triangles) and one proxy block (20 triangle
   its own range: the whole group swaps at once, and the details need no range of their own.
 - **The margin is hysteresis with the fade off**: going out, the swap happens at begin + margin (55 m); coming back, at
   begin - margin (45 m). Standing on the line does not flicker. **With the fade on, the margin is the cross-fade band**:
-  both levels draw from 45 to 55 m, which costs both while it lasts. Self fades a node by its own range; Dependencies on
-  the proxy fades its `visibility_parent` children too.
+  both levels draw from 45 to 55 m, which costs both while it lasts. Dependencies on the proxy fades its
+  `visibility_parent` children with it.
 - Clearing `visibility_parent` at run time leaves the former parent drawn at every distance (measured): set ranges and
   parents in the scene, or rebuild the group, instead of switching them while it plays.
 - An HLOD of HLODs works the same way: a district proxy is the `visibility_parent` of each building's proxy.
@@ -37,11 +37,14 @@ A building of four detail meshes (48 triangles) and one proxy block (20 triangle
 `impostor.gd` (`Impostor.cs`): `bake(model, host, pixels, light, environment)` renders a copy of the model once into a
 texture with a transparent background (it awaits a drawn frame; headless it returns null), `sprite(texture, bounds)`
 makes a `Sprite3D` that turns around Y (`BILLBOARD_FIXED_Y`), cuts its background with `ALPHA_CUT_DISCARD`, is unshaded
-and casts no shadow, and `link(model, quad, distance, margin)` swaps them by distance.
+and casts no shadow, and `link(model, quad, distance, margin)` swaps them by distance: every part of the model follows the
+quad (`visibility_parent`), so the model swaps as one, and a part's own ranges (hand-made LODs) still apply. `bounds`
+counts meshes only: a lamp's 10 m range does not make the quad 20 m wide.
 
 - A tree of 2 meshes 30 m away covered 2,860 pixels; its 256-pixel impostor covered 2,838 (under 1% apart).
 - Linked at 40 m with margin 2: the model draws to 42 m going out, the quad from there; coming back, the model returns
-  at 38 m.
+  at 38 m. A model 30 m wide linked at 40 m drew both its parts at 39 m and only the quad at 41 m: with ranges of their
+  own, both parts (41.8 m away) would have gone before the quad came.
 - The quad shows one view, the model's front, from every side: right for round things (trees, rocks, a distant tower),
   wrong for a long building seen end on. For that, bake 8 views around Y and pick the frame by the camera's angle in a
   shader, or keep a low-poly proxy (section 1). The light is baked in: bake with the scene's sun and environment, and
@@ -51,9 +54,9 @@ and casts no shadow, and `link(model, quad, distance, margin)` swaps them by dis
 
 | 10,000 boxes, one mesh and material | Objects | Draw calls | Render CPU a frame |
 |---|---|---|---|
-| `MeshInstance3D` nodes, Forward+ | 10,000 | 1 | 2.7 ms |
-| One `MultiMeshInstance3D`, Forward+ | 1 | 1 | 0.2 ms |
-| `MeshInstance3D` nodes, Compatibility | 10,000 | 10,000 | about twice the MultiMesh |
+| `MeshInstance3D` nodes, Forward+ | 10,000 | 1 | over 5 times the MultiMesh's |
+| One `MultiMeshInstance3D` | 1 | 1 | the base |
+| `MeshInstance3D` nodes, Compatibility | 10,000 | 10,000 | over 1.5 times the MultiMesh's |
 
 - **Forward+ merges the draws of copies that share a mesh and material, but still culls each node**;
   Compatibility (web and older phones) draws each one. A `MultiMeshInstance3D` is one object either way.
@@ -71,7 +74,7 @@ and casts no shadow, and `link(model, quad, distance, margin)` swaps them by dis
 
 - **One grid for every piece.** Pick the unit first (2 m, `GridMap`'s default `cell_size`, or 4 m) and model walls,
   floors and stairs to whole units, so pieces snap with no gap.
-- **Pivot on a grid corner**, the same corner on every piece, with the piece's front along -Z (Godot's forward): rotating
+- **Pivot on a grid corner**, the same corner on every piece, with the piece's front facing +Z (`Vector3.MODEL_FRONT`, the side`n  `impostor.gd` bakes; a camera looks along -Z): rotating
   by 90 degrees keeps it on the grid.
 - **Walls take their thickness inward from the grid line**, so two rooms back to back do not overlap and z-fight.
 - **One texel density for the kit** (texture pixels per metre, the same on every piece), and trim sheets for edges, so
