@@ -8,7 +8,8 @@
 #     time; and every class and setting the page names;
 #   - the LOD recipe: tests/geometry/lod_field.tscn through `bench -Sweep lod=0,1,8` (triangles at each threshold).
 # tests/Test-GeometryCs.ps1 runs the C# twin; tests/Test-DoctorFixture.ps1 the doctor rule. Every number checked here is
-# one the page or the skill quotes. Needs Godot (GODOT_BIN, or the kit installs it) and a display (DISPLAY on Linux).
+# one the page or the skill quotes. Needs Godot (GODOT_BIN, or the kit installs it), a display (DISPLAY on Linux) and Vulkan
+# for Forward+ (Linux without a GPU: Mesa's lavapipe, apt-get install mesa-vulkan-drivers).
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -40,7 +41,7 @@ try {
 
     $runs = @{}
     foreach ($renderer in 'forward_plus', 'gl_compatibility') {
-        $out = @(& $godot --path $game --rendering-method $renderer -s res://geometry.gd 2>&1 | ForEach-Object { "$_" })
+        $out = @(& $godot --path $game --rendering-method $renderer --rendering-driver $(if ($renderer -eq 'forward_plus') { 'vulkan' } else { 'opengl3' }) --audio-driver Dummy -s res://geometry.gd 2>&1 | ForEach-Object { "$_" })
         $errors = @($out | Where-Object { $_ -match '^ERROR:|SCRIPT ERROR' })
         $line = @($out | Where-Object { $_.StartsWith('GEOMETRY ') })
         Assert-True ($line.Count -eq 1 -and $errors.Count -eq 0) "geometry.gd ran on $renderer without errors$(if ($errors.Count -or -not $line.Count) { ': ' + ((@($errors) + @($out | Select-Object -Last 5)) -join ' | ') })"
@@ -48,7 +49,7 @@ try {
     }
     foreach ($renderer in @($runs.Keys | Sort-Object)) {
         $g = $runs[$renderer]
-        Assert-True ($g.renderer -eq $renderer) "the run drew with $renderer ($($g.renderer))"
+        Assert-True ($g.renderer -eq $renderer) "the run drew with $renderer ($($g.renderer))$(if ($g.renderer -ne $renderer) { ': no Vulkan here? (Linux: apt-get install mesa-vulkan-drivers)' })"
         $h = $g.hlod
         Assert-True ((Join-Walk $h.parent) -eq '10:48 47:48 50:48 53:48 56:20 53:20 50:20 47:20 44:48 10:48') "$($renderer): details following the proxy swap together, at 55 m out and 45 m back ($(Join-Walk $h.parent))"
         Assert-True ((Join-Walk $h.dependencies) -eq '10:48 47:68 50:68 53:68 56:20 53:68 50:68 47:68 44:48 10:48') "$($renderer): the proxy fading its dependencies draws both from 45 to 55 m ($(Join-Walk $h.dependencies))"

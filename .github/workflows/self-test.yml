@@ -729,10 +729,6 @@ jobs:
         if: matrix.part == 'bench'
         shell: pwsh
         run: ./tests/Test-World.ps1
-      - name: The asset-pipeline skill's HLOD, impostor, MultiMesh and LOD numbers hold on Forward+ and Compatibility
-        if: matrix.part == 'bench'
-        shell: pwsh
-        run: ./tests/Test-Geometry.ps1
       - name: bench -Expect proves the run measured its subject
         if: matrix.part == 'bench'
         shell: pwsh
@@ -800,6 +796,11 @@ jobs:
         shell: pwsh
         # Mesa's lavapipe, installed by the step before the shadows one.
         run: ./tests/Test-Water.ps1
+      - name: The asset-pipeline skill's HLOD, impostor, MultiMesh and LOD numbers hold on Forward+ and Compatibility
+        if: matrix.part == 'screens'
+        shell: pwsh
+        # Mesa's lavapipe, installed by the step before the shadows one.
+        run: ./tests/Test-Geometry.ps1
       - name: bench reports the warm-up, first-use pipelines, the frame by system and each GPU pass under Forward+, Mobile and Compatibility
         if: matrix.part == 'screens'
         shell: pwsh
