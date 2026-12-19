@@ -52,6 +52,8 @@ sources: `${CLAUDE_PLUGIN_ROOT}/docs/determinism.md`.
 
 ## 3. Godot's physics
 
+Which engine a project runs, vehicles, debris and their cost: the physics skill. Here, only whether they repeat.
+
 - GodotPhysics and Jolt repeated exactly on one machine, also across 4.6.1 and 4.7.2, mono and standard builds, and with
   a separate physics thread.
 - Adding the same bodies in a different order changed the result in both engines. In GodotPhysics one unrelated body far
