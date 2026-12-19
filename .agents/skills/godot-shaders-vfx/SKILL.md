@@ -1,6 +1,6 @@
 ---
 name: godot-shaders-vfx
-description: Use when writing or reviewing a Godot shader, particle effect, full-screen grade or post-processing setup, when a game needs water (waves, shores, floating objects), grass, trees, foliage that sways in the wind or terrain layers, when choosing a tonemapper, exposure, anti-aliasing or upscaling, when an effect costs too many frames, or when a game needs graphics quality settings or dynamic resolution.
+description: Use when writing or reviewing a Godot shader, particle effect (flipbooks, soft particles, particle collision, decals), full-screen grade or post-processing setup, when a game needs water (waves, shores, floating objects), grass, trees, foliage that sways in the wind or terrain layers, when choosing a tonemapper, exposure, anti-aliasing or upscaling, when an effect costs too many frames, or when a game needs graphics quality settings or dynamic resolution.
 ---
 
 # Shaders, particles and post-processing in Godot 4
@@ -126,6 +126,9 @@ void fragment() {
 ```
 
 ## 4. Particles
+
+Flipbooks, soft particles, GPU particle collision and attractors, decals and impact effects, measured on all three
+renderers: [particles.md](particles.md). Rigid-body debris and destruction: the physics skill.
 
 | | `GpuParticles2D/3D` | `CpuParticles2D/3D` |
 |---|---|---|

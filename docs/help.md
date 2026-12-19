@@ -336,6 +336,9 @@ Headset games in Godot's OpenXR: the player's body, locomotion and comfort, hand
 ### determinism
 The same state from the same inputs, for replays, rewind, rollback and lockstep.
 
+### physics
+Which physics engine runs, rigid bodies that sleep and do not tunnel, cars that stay on their wheels, capped debris and destruction, cloth, and one table for impact effects.
+
 ### godot-addons
 Choose, install, update or remove add-ons and GDExtensions, and call them from C#.
 
@@ -352,7 +355,7 @@ Follow, orbit and side-scrolling cameras that do not clip, jerk or make players 
 Animation states, blending, root motion, IK and feet on slopes, ragdolls, spring-bone hair, blend shapes, and reward callouts that read at a glance.
 
 ### godot-shaders-vfx
-Shaders, particles, water that things float on, grass and trees in the wind, terrain layers, tonemapping, exposure, anti-aliasing, dynamic resolution, screen effects and graphics quality settings.
+Shaders, particles, decals, water that things float on, grass and trees in the wind, terrain layers, tonemapping, exposure, anti-aliasing, dynamic resolution, screen effects and quality settings.
 
 ### materials
 StandardMaterial3D values that look real, textures imported for their slot, decals, and shader recipes for wet, worn, snowy and layered surfaces.
@@ -426,7 +429,7 @@ How the page `help` writes sorts the skills. One bullet per group, in the order 
 - **Session and reviews**: `new-game`, `game`, `requests`, `kit`, `look`, `listen`, `retro`, `weekly-review`, `kit-review`
 - **Test and verify**: `godot-test-loop`, `verify-before-done`, `ui-flows`, `godot-diagnose`, `godot-pitfalls`, `automation-hooks`, `debug-tools`, `godot-editor-bridge`
 - **Plan and design**: `game-plan`, `game-design`, `game-playtest`, `progression`, `narrative`
-- **Code and systems**: `patterns`, `math`, `algorithms`, `procgen`, `world`, `game-ai`, `game-data`, `saves`, `input`, `xr`, `determinism`, `godot-addons`, `llm`
+- **Code and systems**: `patterns`, `math`, `algorithms`, `procgen`, `world`, `game-ai`, `game-data`, `saves`, `input`, `xr`, `determinism`, `physics`, `godot-addons`, `llm`
 - **Look and feel**: `game-juice`, `camera`, `animation`, `godot-shaders-vfx`, `materials`, `lighting`, `asset-pipeline`, `game-audio`, `ui-accessibility`, `typography`, `localization`
 - **Performance and online**: `performance`, `multiplayer`, `servers`, `anti-cheat`, `game-telemetry`, `modding`
 - **Ship and sell**: `godot-export-release`, `release-readiness`, `mobile-web`, `steam`, `store-page`, `calendar`, `legal`, `console-cert`

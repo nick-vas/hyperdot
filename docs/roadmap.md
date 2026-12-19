@@ -353,6 +353,12 @@ In the skills:
   drawn into a `SubViewport` (foliage.md gives it as a recipe), more than four terrain layers, a terrain sculpting tool and
   a `doctor` check of a mesh's missing vertex-colour weights. Terrain3D, Heightmap terrain, TerraBrush and ProtonScatter
   are not in `addons-status.json`, so `doctor` says nothing about their Godot versions.
+- Physics and particles (#416): measured headless on one machine and on lavapipe and llvmpipe, so the physics times are
+  that machine's and the particle and debris frame times are software rendering's; the test holds only their order
+  (Jolt under half of GodotPhysics for a heap and a cloth, more debris costing more). 2D physics, ragdolls with
+  `PhysicalBone3D`, joints, and a compute-shader fluid are not measured; destruction is pre-cut pieces only (no
+  runtime cutting). `doctor`'s rigid-body note reads one script at a time, so bodies handed to another script that frees
+  them are still noted, and a scene instanced through a variable path is missed.
 - Post-processing (#414), `doctor`: it reads the anti-aliasing and scaling settings of the project and the presets, not
   those a `SubViewport` or a script sets, and it reports a `CameraAttributesPractical`'s depth of field under
   Compatibility but not a `CameraAttributesPhysical`'s (whose blur follows its focus distance and aperture).

@@ -269,6 +269,11 @@ a temporary file deleted in an `always()` step, and passes no secret as a logged
   Mobile and Compatibility by default): under Forward+ and Mobile
   alpha to coverage flipped about a fifth as many leaf-edge pixels as the camera moved (Godot 4.8, `tests/Test-Foliage.ps1`);
   Compatibility ignores it. Add-ons and tests are skipped.
+- `doctor` notes (INFO) 3D rigid, vehicle, soft or ragdoll bodies in scenes, or made by scripts, while
+  `physics/3d/physics_engine` is unset or `DEFAULT`: that runs GodotPhysics3D, not Jolt, and the two differed for cars and
+  heaps of bodies (Godot 4.8, `tests/Test-Physics.ps1`). It also notes a script that makes `RigidBody3D` nodes at runtime
+  (`.new()`, or instancing a scene whose root is one) and frees nothing: an uncapped pile of debris (1,600 boxes took
+  18 ms a tick under GodotPhysics). A `DebrisPool`, add-ons and tests are skipped.
 - `doctor` warns when physics interpolation is off (`physics/common/physics_interpolation`, 4.7.2's default) and a script
   on a `CharacterBody2D/3D` or `RigidBody2D/3D` moves it in `_physics_process` / `_PhysicsProcess` (`move_and_slide`,
   `move_and_collide`, forces and impulses, `translate`, or setting the position or linear velocity), so it moves at the
