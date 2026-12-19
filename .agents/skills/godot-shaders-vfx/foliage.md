@@ -104,7 +104,8 @@ camera backing away:
   into a top-down `SubViewport` each frame and read it as a texture instead.
 - Check the wind with a `shot` pair: `shot -Frames 10 -Output a`, then `shot -Frames 70 -Baseline a`. The second
   reports `compare.changedPercent` above 0 and saves `<name>.compare.png`; the changes are at the tops, none at the
-  roots. In `tests/foliage/sway_pair.tscn` half of the top tenth's pixels changed and 3% of the roots'.
+  roots. In `tests/foliage/sway_pair.tscn` 40% to 75% of the top tenth's pixels changed (the wind runs on real time, so
+  it depends on the machine) and under 5% of the roots'.
 
 ## 6. Scattering by biome (seeded)
 
