@@ -339,6 +339,10 @@ In the skills:
   path is the brightest element of a view (the verifier is asked), and silhouettes of a Sprite3D or Label3D drawn flat
   (they keep their own material, so a member coloured like what is behind it loses those pixels). A floating origin
   with physics bodies in motion and an engine built with `precision=double` are not measured.
+- Geometry (#410): the times are render CPU on software renderers (lavapipe, llvmpipe), not a GPU, and Mobile is not
+  measured. Texture streaming (experimental in 4.8) is named, not measured on the game's textures. Not built: the import
+  check of mesh authoring the issue designs (triangle counts against a budget per asset class, missing LODs, a model's
+  scale and pivot off the kit grid), a multi-view (octahedral) impostor, and a `bench` recipe for occluders.
 - Post-processing (#414), `doctor`: it reads the anti-aliasing and scaling settings of the project and the presets, not
   those a `SubViewport` or a script sets, and it reports a `CameraAttributesPractical`'s depth of field under
   Compatibility but not a `CameraAttributesPhysical`'s (whose blur follows its focus distance and aperture).

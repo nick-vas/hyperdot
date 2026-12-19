@@ -157,6 +157,27 @@ try {
     $compatBaker = @(@(Get-DoctorChecks $compatBake) -match 'shader baker')
     Assert-True ($compatBaker.Count -eq 1 -and $compatBaker[0] -match "^INFO The shader baker is on in 'Phone', which draws with Compatibility") "a Compatibility preset with the baker on is told it bakes nothing: $compatBaker"
 
+    # Scattered copies (#410): in forest.tscn 120 rocks share a mesh file and a material, 120 trees are instances of
+    # one .glb; 120 more rocks split over two other materials (60 each), 120 with a script and 99 boxes stay under the line,
+    # and an add-on's scene is not the game's. The fixture itself has none.
+    Assert-True (-not (@(Get-DoctorChecks $fixture) -match 'MultiMeshInstance3D')) 'the fixture has no scattered copies'
+    $forest = New-FixtureCopy 'forest' { param($t) $t }
+    $scene = [System.Text.StringBuilder]::new()
+    [void]$scene.Append("[gd_scene load_steps=7 format=3]`n`n[ext_resource type=`"ArrayMesh`" path=`"res://rock.res`" id=`"1_rock`"]`n[ext_resource type=`"PackedScene`" uid=`"uid://btree`" path=`"res://tree.glb`" id=`"2_tree`"]`n[ext_resource type=`"Script`" path=`"res://wobble.gd`" id=`"3_wobble`"]`n[ext_resource type=`"Material`" path=`"res://moss.tres`" id=`"4_moss`"]`n[ext_resource type=`"Material`" path=`"res://wet.tres`" id=`"5_wet`"]`n[ext_resource type=`"Material`" path=`"res://dry.tres`" id=`"6_dry`"]`n`n[sub_resource type=`"BoxMesh`" id=`"BoxMesh_crate`"]`n`n[node name=`"Forest`" type=`"Node3D`"]`n")
+    foreach ($i in 1..120) { [void]$scene.Append("`n[node name=`"Rock$i`" type=`"MeshInstance3D`" parent=`".`"]`ntransform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, $i, 0, 0)`nmesh = ExtResource(`"1_rock`")`nsurface_material_override/0 = ExtResource(`"4_moss`")`n") }
+    foreach ($i in 1..120) { [void]$scene.Append("`n[node name=`"Tree$i`" parent=`".`" instance=ExtResource(`"2_tree`")]`ntransform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, $i, 0, 5)`n") }
+    foreach ($i in 1..120) { [void]$scene.Append("`n[node name=`"Stone$i`" type=`"MeshInstance3D`" parent=`".`"]`nmesh = ExtResource(`"1_rock`")`nsurface_material_override/0 = ExtResource(`"$(if ($i % 2) { '5_wet' } else { '6_dry' })`")`n") }
+    foreach ($i in 1..120) { [void]$scene.Append("`n[node name=`"Wobbly$i`" type=`"MeshInstance3D`" parent=`".`"]`nmesh = SubResource(`"BoxMesh_crate`")`nscript = ExtResource(`"3_wobble`")`n") }
+    foreach ($i in 1..99) { [void]$scene.Append("`n[node name=`"Crate$i`" type=`"MeshInstance3D`" parent=`".`"]`nmesh = SubResource(`"BoxMesh_crate`")`n") }
+    Set-Content -LiteralPath (Join-Path $forest 'forest.tscn') $scene.ToString() -NoNewline
+    New-Item -ItemType Directory (Join-Path $forest 'addons/scatter') | Out-Null
+    Copy-Item -LiteralPath (Join-Path $forest 'forest.tscn') (Join-Path $forest 'addons/scatter/demo.tscn')
+    $scatter = @(@(Get-DoctorChecks $forest) -match 'MultiMeshInstance3D')
+    Assert-True ($scatter.Count -eq 1 -and $scatter[0] -match '^INFO At least 100 copies of one mesh in a scene file' -and $scatter[0] -match 'res://forest\.tscn 120 x res://rock\.res \(surface_material_override/0=ExtResource\("4_moss"\)\); res://forest\.tscn 120 x res://tree\.glb instances$') "120 rocks with one mesh and material and 120 .glb trees are noted; split materials, scripted copies, 99 boxes and an add-on are not: $scatter"
+    # 100 crates (the line) are noted.
+    Add-Content -LiteralPath (Join-Path $forest 'forest.tscn') "`n[node name=`"Crate100`" type=`"MeshInstance3D`" parent=`".`"]`nmesh = SubResource(`"BoxMesh_crate`")`n"
+    Assert-True ([bool]((@(Get-DoctorChecks $forest) -match 'MultiMeshInstance3D') -match 'res://forest\.tscn 100 x SubResource\("BoxMesh_crate"\)')) 'the 100th crate crosses the line'
+
     # GODOT_BIN: a project that pins "4.7" (the kit reads it as 4.7.2) accepts Godot 4.7.2, and a 4.6 one is refused (a stand-in that prints its version).
     if (-not $IsWindows) {
         $fake = Join-Path $work 'fake-godot'

@@ -557,6 +557,70 @@ function Get-DeprecatedAnimationProblems([string]$ProjectDir) {
     return @($problems)
 }
 
+# Scattered copies (#410): in one scene file, at least $script:MultiMeshCandidateMin MeshInstance3D nodes with the same
+# mesh and materials, or instances of the same model file (.glb, .gltf, .fbx, .obj, .blend), with no script of their own.
+# Each is culled on its own, and under Compatibility drawn on its own (Forward+ and Mobile merge the draws): measured in
+# Godot 4.8 (tests/Test-Geometry.ps1), 10,000 such nodes cost about 2.7 ms of render CPU a frame where one
+# MultiMeshInstance3D of 10,000 costs 0.2 ms. INFO: copies that move, collide one by one or carry their own script are
+# better as nodes. Copies a scene gets by instancing other scenes are not added up; add-ons and tests are skipped.
+$script:MultiMeshCandidateMin = 100
+function Get-MultiMeshCandidates([string]$ProjectDir) {
+    $found = [System.Collections.Generic.List[string]]::new()
+    foreach ($file in @(Find-ProjectFiles $ProjectDir '*.tscn')) {
+        if ($file.Length -gt 8MB) { continue }
+        $path = [System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName) -replace '\\', '/'
+        if ($path -match '^(addons|tests?)/') { continue }
+        $ext = @{}       # ext_resource id -> res:// path
+        $counts = [ordered]@{}
+        $key = $null; $props = @{}
+        $close = {
+            if ($null -ne $key -and -not $props.ContainsKey('script')) {
+                if ($key -eq 'mesh') {
+                    if ($props.ContainsKey('mesh')) {
+                        $mesh = $props['mesh']
+                        $em = [regex]::Match($mesh, '^ExtResource\("(?<id>[^"]+)"\)$')
+                        if ($em.Success -and $ext.ContainsKey($em.Groups['id'].Value)) { $mesh = $ext[$em.Groups['id'].Value] }
+                        $materials = @($props.Keys | Where-Object { $_ -eq 'material_override' -or $_ -like 'surface_material_override/*' } | Sort-Object | ForEach-Object { "$_=$($props[$_])" }) -join ' '
+                        $name = "$mesh$(if ($materials) { " ($materials)" })"
+                        $counts[$name] = 1 + $(if ($counts.Contains($name)) { $counts[$name] } else { 0 })
+                    }
+                } else {
+                    $name = "$key instances"
+                    $counts[$name] = 1 + $(if ($counts.Contains($name)) { $counts[$name] } else { 0 })
+                }
+            }
+        }
+        foreach ($line in [System.IO.File]::ReadLines($file.FullName)) {
+            if ($line.StartsWith('[')) {
+                & $close
+                $key = $null; $props = @{}
+                if ($line.StartsWith('[ext_resource')) {
+                    $id = [regex]::Match($line, '\bid="(?<v>[^"]+)"'); $p = [regex]::Match($line, '\bpath="(?<v>[^"]+)"')
+                    if ($id.Success -and $p.Success) { $ext[$id.Groups['v'].Value] = $p.Groups['v'].Value }
+                } elseif ($line.StartsWith('[node')) {
+                    $instance = [regex]::Match($line, '\binstance=ExtResource\("(?<id>[^"]+)"\)')
+                    if ($instance.Success) {
+                        $model = if ($ext.ContainsKey($instance.Groups['id'].Value)) { $ext[$instance.Groups['id'].Value] } else { '' }
+                        if ($model -match '\.(glb|gltf|fbx|obj|blend)$') { $key = $model }
+                    } elseif ($line -match '\btype="MeshInstance3D"') { $key = 'mesh' }
+                }
+                continue
+            }
+            $eq = $line.IndexOf(' = ')
+            if ($eq -gt 0) { $props[$line.Substring(0, $eq)] = $line.Substring($eq + 3) }
+        }
+        & $close
+        foreach ($entry in $counts.GetEnumerator()) {
+            if ($entry.Value -ge $script:MultiMeshCandidateMin) { $found.Add("res://$path $($entry.Value) x $($entry.Key)") }
+        }
+    }
+    if (-not $found.Count) { return $null }
+    $list = (@($found | Select-Object -First 3) -join '; ') + $(if ($found.Count -gt 3) { " and $($found.Count - 3) more" } else { '' })
+    return [pscustomobject]@{ Status = 'INFO'
+        Message = "At least $($script:MultiMeshCandidateMin) copies of one mesh in a scene file, each culled on its own (and drawn on its own under Compatibility); one MultiMeshInstance3D culls and draws them as one: $list"
+        Fix = 'Scatter static copies with a MultiMeshInstance3D (the editor''s MultiMesh > Populate Surface, or MultiMesh.set_instance_transform in code), with their collision shapes on one StaticBody3D; keep as nodes the copies that move, break or carry a script (asset-pipeline skill, geometry.md)' }
+}
+
 # The shader baker (#419, Get-ShaderBakerPresets): a Forward+ or Mobile preset that leaves it off ships a game that
 # compiles each pipeline the first time it is drawn, a hitch bench counts in pipelines.measured (INFO: Godot's ubershaders
 # soften it, and baking costs export time). A preset that turns it on for a Compatibility build gets nothing (INFO).
@@ -808,6 +872,8 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     if ($worldCallbacks) { Add-Check $worldCallbacks.Status $worldCallbacks.Message $worldCallbacks.Fix }
     foreach ($problem in @(Get-DeprecatedAnimationProblems $project)) { Add-Check $problem.Status $problem.Message $problem.Fix }
     foreach ($problem in @(Get-ShaderBakerProblems $project)) { Add-Check $problem.Status $problem.Message $problem.Fix }
+    $multiMesh = Get-MultiMeshCandidates $project
+    if ($multiMesh) { Add-Check $multiMesh.Status $multiMesh.Message $multiMesh.Fix }
     $staticSuites = Get-StaticTestSuiteProblem $project
     if ($staticSuites) { Add-Check $staticSuites.Status $staticSuites.Message $staticSuites.Fix }
     if ($isCSharp) {

@@ -60,6 +60,6 @@
 
 - Orientation: a position grid answers "where"; facing would need a direction histogram per cell for little gain.
 - A heat-map image or database: `hotspots` is a sorted list an agent reads directly; plotting it is left to the game.
-- Occlusion cards, proxy geometry and impostors, portals: engine-specific techniques (Godot has `OccluderInstance3D`
-  and `VisibilityRange` instead); the skill keeps to rules that do not depend on a renderer's internals.
+- Occlusion cards and portals: engine-specific techniques (Godot has `OccluderInstance3D` and visibility ranges instead).
+  Proxy geometry and impostors are in `asset-pipeline`'s geometry.md (#410): HLOD with `visibility_parent` and an impostor template.
 - Quarter-resolution transparency, PIX workflows, the render-freeze view: no Godot equivalent to test here.

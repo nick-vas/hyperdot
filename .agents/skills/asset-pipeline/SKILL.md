@@ -1,6 +1,6 @@
 ---
 name: asset-pipeline
-description: Use when bringing art into a Godot game (textures, pixel art, Blender models, fonts, compression, LODs, palettes), when using others' assets and owing them credits or licence notices, or when art looks blurry, smeared or costs too much memory.
+description: Use when bringing art into a Godot game (textures, pixel art, Blender models, fonts, compression, LODs, palettes), when far-away or repeated 3D geometry costs too much (HLOD, impostors, scattered copies, modular kits, culling), when using others' assets and owing them credits or licence notices, or when art looks blurry, smeared or costs too much memory.
 ---
 
 # The asset pipeline in Godot 4
@@ -92,9 +92,23 @@ tool or the editor and commit it. Check the result with `bench`: `drawCalls` bef
   9 levels down to 128 triangles, and drew 2,064 triangles near and 258 far, against 66,048 everywhere with LOD off.
 - Tune per object with `GeometryInstance3D.LodBias` (0 forces the lowest level) and globally with
   `Viewport.MeshLodThreshold` (pixels of error allowed; 0 turns LOD off).
-- Hand-made LOD0, LOD1, LOD2 (or a whole far-away group): sibling meshes with `VisibilityRangeBegin` and
-  `VisibilityRangeEnd` set end to end, and `VisibilityRangeFadeMode` to cross-fade.
-- Measure: `bench` reports `primitives`; run it with the camera near and far (`-GameArgs '--camera=far'`).
+- Hand-made LOD0, LOD1, LOD2 of one mesh: sibling meshes with `VisibilityRangeBegin` and `VisibilityRangeEnd` set end
+  to end; the margin is hysteresis, or the cross-fade band with `VisibilityRangeFadeMode` on.
+- Measure: `bench` reports `primitives`; run it with the camera near and far (`-GameArgs '--camera=far'`), or sweep the
+  threshold (`-Sweep lod=0,1,8`).
+
+### Far away and many: HLOD, impostors, scattering, kits, culling
+
+Measured in Godot 4.8, with the templates in `${CLAUDE_PLUGIN_ROOT}/ci/godot/templates/geometry/`:
+[geometry.md](geometry.md). The traps it measures:
+
+- A group (a building's parts) swapped for one proxy: each node's range is measured from its own position, so parts
+  switch one by one and overlap the proxy. Point the parts' `visibility_parent` at the proxy: the group swaps at once.
+- An impostor (`impostor.gd`, `Impostor.cs`) draws a far tree as one quad within 1% of the model's pixels, but shows
+  one view from every side: round things only.
+- Forward+ merges the draws of copies of one mesh and material but culls each node: 10,000 nodes cost 2.7 ms of render
+  CPU a frame against 0.2 for one `MultiMeshInstance3D`, and Compatibility draws each. `doctor` notes 100 or more.
+- Nanite, GPU-driven rendering, Hi-Z occlusion and virtual texturing are not in Godot; geometry.md says what to use.
 
 ## 4. Palettes and fonts
 
