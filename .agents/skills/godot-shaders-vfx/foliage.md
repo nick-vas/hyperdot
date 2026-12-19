@@ -91,15 +91,16 @@ camera backing away:
   (model each plant standing on y = 0; `stiffness` 2 bends a stem near the top), or by the vertex colour's red with
   `weight_from_color` (paint it in Blender: 0 at the trunk and the root, 1 at the leaf tips; a branch then sways on
   its own, the way pivot-painter weights do).
-- Measured from the side, the top vertex leaned within 0.01 m of `sway` times `Wind.velocity_at()` on the CPU, and the
-  root stayed within 0.012 m of still; with red 0.5 at the top it leaned half as far.
+- Measured from the side, the blade stood within 0.01 m of where a top lean of `sway` times `Wind.velocity_at()` on
+  the CPU puts it, and the root stayed within 0.012 m of still; with red 0.5 at the top it leaned half as far.
 - **A mesh with no vertex colours reads `COLOR` as white**: with `weight_from_color` on, its root swayed as far as its
-  top (0.2 m both). Paint the weights, or leave the option off.
-- The top comes down as it leans (by lean squared over twice `plant_height`), so a blade keeps about its length.
-- **Bodies pushing through**: set `pushers` (up to 8, `Vector4(x, y, z, radius)` in world space) and `pusher_count` on
-  the material each frame, from the player and the creatures near the camera. A blade leans away by `push` (0.6 m)
-  times `1 - smoothstep(0, radius, distance)`: 0.37 m at 0.3 m from a pusher of radius 1 m, as computed; the same on a
-  MultiMesh instance (the root is the instance's place). For a trail that stays (flattened grass), draw the bodies
+  top (0.2 m both). Paint the weights, or leave the option off. A MultiMesh with `use_colors` multiplies each
+  instance's colour into `COLOR`: an instance tinted with red 0.3 swayed 0.3 as far, root and all. Tint those another way.- The top comes down as it leans (by lean squared over twice `plant_height`), so a blade keeps about its length.
+- **Bodies pushing through**: set `pushers` (up to 8, `Vector4(x, y, z, radius)` in world space, y the body's feet)
+  and `pusher_count` on the material each frame, from the player and the creatures near the camera. A blade's top
+  leans away by `push` (0.6 m) times `1 - smoothstep(0, radius, distance)`: 0.47 m at 0.3 m from a pusher of radius
+  1 m, and the blade stood where that lean puts it, on a mesh and on a MultiMesh instance alike (the root is the
+  instance's place). A body more than twice its radius above or below the root (a bird, a bridge) pushes nothing. For a trail that stays (flattened grass), draw the bodies
   into a top-down `SubViewport` each frame and read it as a texture instead.
 - Check the wind with a `shot` pair: `shot -Frames 10 -Output a`, then `shot -Frames 70 -Baseline a`. The second
   reports `compare.changedPercent` above 0 and saves `<name>.compare.png`; the changes are at the tops, none at the
@@ -130,7 +131,8 @@ height: each layer's texture holds its height in alpha, and the highest layer wi
 instead of fading over them.
 
 - `blend_depth` sets how far below the highest layer another still shows. Across a painted fade from stones to grass,
-  5% of the ground showed mixed colours with `blend_depth` 0.05 and 81% with 1 (a plain fade).
+  5% of the ground showed mixed colours with `blend_depth` 0.05 and 81% with 1 (a plain fade; 4% and 76% under
+  Compatibility).
 - `terrain.gdshader` draws a mesh's ground in world space (layers meet across chunks without seams). A splat map is a
   texture over the terrain (`splat_area`: its corner and size in metres); paint it in an image editor or write it from
   a script (`Image.set_pixel`, then `ImageTexture.create_from_image`).

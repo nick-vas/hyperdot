@@ -95,11 +95,13 @@ try {
         Assert-True ($leanOff -le 0.01 -and [math]::Abs($s.roots[0]) -le 0.012 -and [math]::Abs($s.roots[1]) -le 0.012) "${name}: the top leans as the CPU's wind says (within $leanOff m of $($s.expected -join ', ')), the root within 0.012 m of still ($($s.roots -join ', '))"
         Assert-True ((Test-Near $s.painted_half[1] $s.painted_expected 0.01) -and [math]::Abs($s.painted_half[0]) -le 0.012) "${name}: red 0.5 at the top leans half as far ($($s.painted_half[1]) against $($s.painted_expected))"
         Assert-True ((Test-Near $s.unpainted[0] $s.unpainted_expected[0] 0.01) -and (Test-Near $s.unpainted[1] 0.2 0.01)) "${name}: with no vertex colours the root sways as far as the top ($($s.unpainted -join ', '))"
-        Assert-True ((Test-Near $s.pushed[1] $s.pushed_expected 0.01) -and (Test-Near $s.pushed_multimesh[1] $s.pushed_expected 0.01) -and (Test-Near $s.pushed_expected 0.37 0.005)) "${name}: a pusher 0.3 m away leans the blade 0.37 m, on a mesh and a MultiMesh instance ($($s.pushed[1]), $($s.pushed_multimesh[1]))"
+        Assert-True ((Test-Near $s.tinted_multimesh[0] $s.tinted_expected 0.01) -and (Test-Near $s.tinted_multimesh[1] $s.tinted_expected 0.01)) "${name}: a MultiMesh instance tinted red 0.3 sways 0.3 as far, root and all ($($s.tinted_multimesh -join ', ') against $($s.tinted_expected))"
+        Assert-True ((Test-Near $s.push_lean 0.47 0.005) -and (Test-Near $s.pushed[1] $s.pushed_expected 0.01) -and (Test-Near $s.pushed_multimesh[1] $s.pushed_expected 0.01)) "${name}: a pusher 0.3 m away leans the top 0.47 m and the blade stands there, on a mesh and a MultiMesh instance ($($s.pushed[1]), $($s.pushed_multimesh[1]) against $($s.pushed_expected))"
+        Assert-True ([math]::Abs($s.pushed_above[1]) -le 0.012) "${name}: the same pusher 2.5 m up pushes nothing ($($s.pushed_above[1]))"
 
         # Terrain layers.
         $t = $f.terrain
-        Assert-True ($t.'0.05'.mixed -le 0.06 -and $t.'1.0'.mixed -ge 0.75 -and $t.'0.05'.red_side -ge 3 -and $t.'0.05'.green_side -ge 3) "${name}: blend_depth 0.05 leaves $($t.'0.05'.mixed) of the fade mixed, 1 leaves $($t.'1.0'.mixed)"
+        Assert-True ((Test-Near $t.'0.05'.mixed $(if ($compat) { 0.04 } else { 0.05 }) 0.01) -and (Test-Near $t.'1.0'.mixed $(if ($compat) { 0.76 } else { 0.81 }) 0.01) -and $t.'0.05'.red_side -ge 3 -and $t.'0.05'.green_side -ge 3) "${name}: blend_depth 0.05 leaves $($t.'0.05'.mixed) of the fade mixed, 1 leaves $($t.'1.0'.mixed) ($(if ($compat) { '4% and 76%' } else { '5% and 81%' }))"
 
         # Scattering.
         $c = $f.scatter
@@ -140,7 +142,7 @@ try {
         Assert-True ($compare -and [double]$compare.changedPercent -gt 1 -and (Test-Path -LiteralPath $compare.image)) "shot -Baseline reports the wind's change ($($compare.changedPercent)%) and saves the compare image"
         $rows = @(& $godot --headless --path $game -s res://compare.gd -- (Join-Path $first 'sway_pair.png') (Join-Path $second 'sway_pair.png') 2>&1 | ForEach-Object { "$_" } | Where-Object { $_.StartsWith('COMPARE ') })
         $r = if ($rows.Count) { $rows[0].Substring(8) | ConvertFrom-Json } else { $null }
-        Assert-True ($r -and [double]$r.top -ge 0.3 -and [double]$r.roots -le 0.06) "the top tenth of the blades changed ($(if ($r) { $r.top })), the roots' tenth hardly ($(if ($r) { $r.roots }))"
+        Assert-True ($r -and [double]$r.top -ge 0.4 -and [double]$r.top -le 0.6 -and [double]$r.roots -le 0.05) "the top tenth of the blades changed ($(if ($r) { $r.top })), the roots' tenth hardly ($(if ($r) { $r.roots }))"
     }
 
     foreach ($quote in '| 10,000 | 6,252 | 41 |', '| 40,000 | 25,002 | 41 |', '| 160,000 | 100,002 | 41 |', '-Sweep count=10000,40000,160000',
@@ -149,7 +151,7 @@ try {
         '`alpha_antialiasing_edge` 0.3', '`alpha_scissor_threshold` (0.5 by default)', '`alpha_hash_scale` 1 by default', '(`msaa_3d`, off by default)',
         '| Lit from the front (for scale) | 0.22 | 0.22 |', '| From behind, no backlight | 0 | 0 |', '| From behind, `backlight` 0.5 grey | 0.045 | 0.11 |', 'as brightly as from the front (0.22)',
         '| 0% | 8% | 39% | 74% | 100% |', '| 100% | 92% | 60% | 25% | 0% |', 'drawn fully to about 35 m', 'to 48 m, gone by 50 m', 'gone at 52 m',
-        'within 0.01 m of', 'within 0.012 m of still', '(0.2 m both)', '0.37 m at 0.3 m', '(0.6 m)', 'half of the top tenth''s pixels changed and 3% of the roots''',
+        'within 0.01 m of', 'within 0.012 m of still', '(0.2 m both)', '0.47 m at 0.3 m', 'swayed 0.3 as far, root and all', 'more than twice its radius above or below', '4% and 76% under Compatibility', '(0.6 m)', 'half of the top tenth''s pixels changed and 3% of the roots''',
         '`shot -Frames 10 -Output a`', '`shot -Frames 70 -Baseline a`', '`compare.changedPercent`', 'gave 1,173 points, none closer than 1.5 m', '(0.8 to 1.2)',
         '5% of the ground showed mixed colours with `blend_depth` 0.05 and 81% with 1', '(0.4 m)', '0.03 by default') {
         Assert-True ($page.Contains($quote)) "foliage.md quotes $quote"

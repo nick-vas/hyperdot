@@ -242,7 +242,7 @@ func _fades() -> Dictionary:
 
 # A blade 1 m tall (its root at y = 0) seen from the side through an orthographic camera 2 m across: the x of its
 # drawn pixels' middle in the bottom and the top rows, in metres.
-func _blade_world(material: ShaderMaterial, as_multimesh := false, blade_colors := PackedColorArray()) -> Array:
+func _blade_world(material: ShaderMaterial, as_multimesh := false, blade_colors := PackedColorArray(), tint := Color.WHITE) -> Array:
 	var world := _world()
 	var sun := DirectionalLight3D.new()
 	world.add_child(sun)
@@ -261,8 +261,11 @@ func _blade_world(material: ShaderMaterial, as_multimesh := false, blade_colors 
 		var multimesh := MultiMesh.new()
 		multimesh.transform_format = MultiMesh.TRANSFORM_3D
 		multimesh.mesh = mesh
+		multimesh.use_colors = tint != Color.WHITE
 		multimesh.instance_count = 1
 		multimesh.set_instance_transform(0, Transform3D.IDENTITY)
+		if multimesh.use_colors:
+			multimesh.set_instance_color(0, tint)
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = multimesh
 		# The node at x = 5, its one instance at its origin: the root is the instance's place in the world.
@@ -340,31 +343,35 @@ func _sway() -> Dictionary:
 	# white, so the root moves too).
 	wind.time = 3.0
 	wind._publish()
-	for name in ["painted_half", "unpainted"]:
+	for name in ["painted_half", "unpainted", "tinted_multimesh"]:
 		var material := _blade_material()
 		material.set_shader_parameter("weight_from_color", true)
 		var colors := PackedColorArray([Color(0, 0, 0), Color(0, 0, 0), Color(0.5, 0, 0), Color(0.5, 0, 0)]) if name == "painted_half" else PackedColorArray()
-		var parts := _blade_world(material, false, colors)
+		# tinted_multimesh: no vertex colours, an instance colour with red 0.3: COLOR.r reads 0.3 everywhere.
+		var parts := _blade_world(material, name == "tinted_multimesh", colors, Color(0.3, 1, 1) if name == "tinted_multimesh" else Color.WHITE)
 		var img := await _frame()
 		out[name] = [snappedf(_blade_x(img, 0.02), 0.001), snappedf(_blade_x(img, 0.7), 0.001)]
 		(parts[0] as Node).free()
 	var top_lean: float = wind.velocity_at(Vector3.ZERO, 3.0).x * 0.02
 	out["painted_expected"] = snappedf(_expected_x(top_lean * 0.5, 0.7), 0.001)
 	out["unpainted_expected"] = [snappedf(top_lean, 0.001), snappedf(top_lean, 0.001)]
+	out["tinted_expected"] = snappedf(top_lean * 0.3, 0.001)
 	# A pusher 0.3 m to the left with a 1 m radius, no wind: the top leans right, push x (1 - smoothstep(0, 1, 0.3)).
 	wind.strength = 0.0
 	wind.gust_strength = 0.0
 	wind._publish()
-	for name in ["pushed", "pushed_multimesh"]:
+	for name in ["pushed", "pushed_multimesh", "pushed_above"]:
 		var material := _blade_material()
 		var origin := Vector3(5, 0, 0) if name == "pushed_multimesh" else Vector3.ZERO
-		material.set_shader_parameter("pushers", PackedVector4Array([Vector4(origin.x - 0.3, 0, 0, 1.0)]))
+		# pushed_above: the same pusher 2.5 m up (more than twice its radius): no lean.
+		material.set_shader_parameter("pushers", PackedVector4Array([Vector4(origin.x - 0.3, 2.5 if name == "pushed_above" else 0.0, 0, 1.0)]))
 		material.set_shader_parameter("pusher_count", 1)
 		var parts := _blade_world(material, name == "pushed_multimesh")
 		var img := await _frame()
 		out[name] = [snappedf(_blade_x(img, 0.02), 0.001), snappedf(_blade_x(img, 0.7), 0.001)]
 		(parts[0] as Node).free()
-	out["pushed_expected"] = snappedf(_expected_x(0.6 * (1.0 - smoothstep(0.0, 1.0, 0.3)), 0.7), 0.001)
+	out["push_lean"] = snappedf(0.6 * (1.0 - smoothstep(0.0, 1.0, 0.3)), 0.001)
+	out["pushed_expected"] = snappedf(_expected_x(out["push_lean"], 0.7), 0.001)
 	return out
 
 

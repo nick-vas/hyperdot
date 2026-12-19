@@ -264,7 +264,9 @@ a temporary file deleted in an `always()` step, and passes no secret as a logged
   render CPU (Godot 4.8, `tests/Test-Geometry.ps1`). Add-ons and tests are skipped.
 - `doctor` notes (INFO) a `StandardMaterial3D` or `ORMMaterial3D` cut by alpha scissor or alpha hash without
   `alpha_antialiasing_mode`, or a spatial shader that sets `ALPHA_SCISSOR_THRESHOLD` or `ALPHA_HASH_SCALE` without
-  `render_mode alpha_to_coverage`, when MSAA is on for 3D (`msaa_3d` or a feature-tag override): under Forward+ and Mobile
+  `render_mode alpha_to_coverage` (a shader file, or one saved in a scene or resource), when a target draws 3D with MSAA and a renderer
+  that honours it (the desktop by `msaa_3d` and `rendering_method`, phones and the web by their `.mobile` and `.web` overrides,
+  Mobile and Compatibility by default): under Forward+ and Mobile
   alpha to coverage flipped about a fifth as many leaf-edge pixels as the camera moved (Godot 4.8, `tests/Test-Foliage.ps1`);
   Compatibility ignores it. Add-ons and tests are skipped.
 - `doctor` warns when physics interpolation is off (`physics/common/physics_interpolation`, 4.7.2's default) and a script

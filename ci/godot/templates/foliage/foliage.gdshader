@@ -25,12 +25,14 @@ uniform float sway = 0.03;
 // How the sway grows with height: 1 a straight lean, 2 a stem that bends near the top.
 uniform float stiffness = 2.0;
 // Off: the sway weight from the height above the root. On: from the vertex colour's red, painted in Blender (0 at the
-// trunk and the root, 1 at the leaf tips): branches then move on their own, the way pivot-painter weights do.
+// trunk and the root, 1 at the leaf tips): branches then move on their own, the way pivot-painter weights do. A
+// MultiMesh with use_colors multiplies each instance's colour into COLOR: tint those instances some other way.
 uniform bool weight_from_color = false;
 // A quick flutter on top of the sway, metres at full weight and 1 m/s of wind.
 uniform float flutter = 0.004;
-// Up to 8 bodies that push the blades aside: xyz a world position, w the radius in metres. Set from a script each
-// frame (pushers, pusher_count); a blade at a pusher's centre leans push metres at the top, none beyond its radius.
+// Up to 8 bodies that push the blades aside: xyz a world position (y the body's feet), w the radius in metres. Set from
+// a script each frame (pushers, pusher_count); a blade at a pusher's centre leans push metres at the top, none beyond its
+// radius, and none from a body more than twice its radius above or below the root.
 uniform vec4 pushers[8];
 uniform int pusher_count = 0;
 uniform float push = 0.6;
@@ -41,10 +43,15 @@ void vertex() {
 	float weight = weight_from_color ? COLOR.r : pow(height, stiffness);
 	vec3 blow = wind_at(root);
 	vec3 offset = blow * sway * weight;
-	offset.xz += sin(wind_time * 9.0 + dot(VERTEX.xz, vec2(3.1, 2.3))) * flutter * length(blow) * weight;
+	// The flutter goes back and forth along the wind.
+	vec2 along = length(blow.xz) > 0.0001 ? normalize(blow.xz) : vec2(0.0);
+	offset.xz += along * sin(wind_time * 9.0 + dot(VERTEX.xz, vec2(3.1, 2.3))) * flutter * length(blow) * weight;
 	for (int i = 0; i < min(pusher_count, 8); i++) {
 		vec2 away = root.xz - pushers[i].xz;
-		float near = 1.0 - smoothstep(0.0, max(pushers[i].w, 0.001), length(away));
+		float radius = max(pushers[i].w, 0.001);
+		float near = 1.0 - smoothstep(0.0, radius, length(away));
+		// A body above or below (a bird, a bridge): full within its radius of the root's height, none past twice it.
+		near *= 1.0 - smoothstep(radius, 2.0 * radius, abs(root.y - pushers[i].y));
 		offset.xz += normalize(away + vec2(0.0001, 0.0)) * push * near * weight;
 	}
 	// A leaning blade keeps about its length: its top comes down as it leans.
