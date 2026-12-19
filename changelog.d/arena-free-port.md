@@ -1,1 +1,0 @@
-Changed: the arena benchmark game's ENet tests (and its hidden one) take a free port each time instead of 24651 and 24652, so copies of the game can be tested at once, and the Self-test's arena pairs grade three tasks at once like the others.
