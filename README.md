@@ -259,7 +259,7 @@ separate, headless tool.
 
 - **Test and verify**: `godot-test-loop`, `verify-before-done`, `ui-flows`, `godot-diagnose`, `godot-pitfalls`, `automation-hooks`, `godot-editor-bridge`, `debug-tools`
 - **Design and plan**: `game-plan`, `game-design`, `game-playtest`, `progression`, `narrative`
-- **Code and systems**: `patterns`, `math`, `algorithms`, `procgen`, `game-ai`, `game-data`, `saves`, `input`, `xr`, `determinism`, `godot-addons`, `llm`
+- **Code and systems**: `patterns`, `math`, `algorithms`, `procgen`, `game-ai`, `game-data`, `saves`, `input`, `xr`, `determinism`, `physics`, `godot-addons`, `llm`
 - **Look, sound and feel**: `game-juice`, `camera`, `animation`, `godot-shaders-vfx`, `asset-pipeline`, `game-audio`, `ui-accessibility`, `typography`, `localization`, `performance`
 - **Online**: `multiplayer`, `servers`, `anti-cheat`, `game-telemetry`, `modding`
 - **Ship**: `godot-export-release`, `release-readiness`, `mobile-web`, `steam`, `store-page`, `legal`, `console-cert`
