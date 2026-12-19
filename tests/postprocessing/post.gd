@@ -567,6 +567,9 @@ func _defaults() -> Dictionary:
 				value = snappedf(value, 0.000001)
 			elif typeof(value) == TYPE_INT and int(property["hint"]) == PROPERTY_HINT_ENUM:
 				value = str(property["hint_string"]).split(",")[value].split(":")[0].strip_edges().to_lower()
+			elif typeof(value) == TYPE_COLOR:
+				# As shot.gd records a colour, and art's defaults hold it.
+				value = "#" + (value as Color).to_html((value as Color).a < 1.0).to_upper()
 			elif typeof(value) not in [TYPE_BOOL, TYPE_INT]:
 				continue
 			values[property["name"]] = value

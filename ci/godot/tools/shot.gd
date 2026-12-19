@@ -531,6 +531,15 @@ func _save_look(file: String) -> void:
 	if environment != null and environment.sky != null and environment.sky.sky_material != null and environment.sky.sky_material.get_class().ends_with("SkyMaterial"):
 		sky_material = environment.sky.sky_material
 	look["sky"] = {"class": sky_material.get_class(), "values": _look_values(sky_material)} if sky_material != null else null
+	# FogVolume nodes (#411), each with its FogMaterial's values (a fog ShaderMaterial has none here).
+	var fog_volumes := []
+	for node in root.find_children("*", "FogVolume", true, false):
+		if (node as Node3D).is_visible_in_tree():
+			var fog_values := _look_values(node)
+			if (node as FogVolume).material is FogMaterial:
+				fog_values.merge(_look_values((node as FogVolume).material), true)
+			fog_volumes.append({"class": "FogVolume", "path": str(root.get_path_to(node)), "values": fog_values})
+	look["fogVolumes"] = fog_volumes
 	var project := {}
 	var hints := {}
 	for property in ProjectSettings.get_property_list():
