@@ -316,7 +316,7 @@ manual-only on purpose: a scheduled prompt can start only skills Claude is allow
   theme and core feel (1), loop (1), must-haves (3), export and submit (2), then 3 days after the jam for the
   retrospective. Scale `timeboxDays` to the jam; an overrun warns in days. Its gates (`jam.*`) follow the day table:
   `jam.platform` first, `jam.gdd`, `jam.feel`, `jam.loop`, `jam.tests`, `jam.musthaves`, `jam.credits`, `jam.export`,
-  `jam.fixes`, `jam.submit`, `jam.retro`. The first question is "browser build?": Godot 4.7 refuses to export C# to the Web
+  `jam.fixes`, `jam.submit`, `jam.retro`. The first question is "browser build?": Godot 4.7 and 4.8 refuse to export C# to the Web
   ([mobile-web.md](mobile-web.md), measured: "Exporting to Web is currently not supported in Godot 4 when using
   C#/.NET"), so a browser jam is made in GDScript.
 - **A risk log** at the concept stage (`docs/RISKS.md`, gate `concept.risks`): the top five risks with likelihood,

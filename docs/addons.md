@@ -78,7 +78,7 @@ the plugin adds only when enabled; the game's code then finds nothing in an expo
 `Get` and `Set`, as Terrain3D's docs show (`var terrain = ClassDB.Instantiate("Terrain3D");
 terrain.AsGodotObject().Call("set_show_region_grid", true);`).
 
-| Add-on | Stars | Licence | Latest (date) | Godot 4.7 | C# | Use it for |
+| Add-on | Stars | Licence | Latest (date) | Godot (checked on 4.7) | C# | Use it for |
 |---|---:|---|---|---|---|---|
 | [GodotSteam](https://codeberg.org/godotsteam/godotsteam) | 3,761 (GitHub, archived) | MIT | v4.23.2-gde (2026-10-20) | 4.4+ | `Call`, or community bindings (`steam`) | Steam; it moved to Codeberg on 2026-10-20 |
 | [Phantom Camera](https://github.com/ramokz/phantom-camera) | 3,609 | MIT | v0.11.0.3 (2026-07-19) | 4.4+ | Wrapper ships (`PhantomCamera2D.cs`, `PhantomCamera3D.cs`) | Cinemachine-style cameras |
@@ -97,7 +97,7 @@ terrain.AsGodotObject().Call("set_show_region_grid", true);`).
 | [EIRTeam.FFmpeg](https://github.com/EIRTeam/EIRTeam.FFmpeg) | 318 | MIT, plus FFmpeg | Auto-build (2026-10-07) | Built against 4.7.2 | Not checked | Video beyond Theora; h264 is "patent-encumbered" |
 | [iree.gd](https://github.com/iree-gd/iree.gd) | 73 | MIT | v0.1.0 (2026-06-13) | Not stated | Not checked | On-device inference of trained models |
 
-Do not use on Godot 4.7:
+Do not use on Godot 4.7 or 4.8:
 
 - **Godot Jolt** ([godot-jolt/godot-jolt](https://github.com/godot-jolt/godot-jolt), 2,580 stars): "As of Godot 4.4, this
   integration of Jolt Physics is built into Godot itself", and "the only supported versions of Godot are between 4.3 and
@@ -221,7 +221,7 @@ applied, a new tag whose zip still matches is applied (`releaseZip.tag`, `checke
 `.gdextension` file, an asset that is gone, or a repository that now has a release and no `releaseZip` is reported. It builds
 the download URL from the repository, tag and asset name, not from the API's answer. Without a token the API allows 60 calls
 an hour, which is enough; an API or download that fails is a note and the entry stays as it was. It opens an issue for what needs a
-person, such as new commits on an add-on that may now support Godot 4.7. Statuses are changed by hand.
+person, such as new commits on an add-on that may now support the kit's Godot. Statuses are changed by hand.
 
 Not add-ons: [gdext](https://github.com/godot-rust/gdext) (Rust, 5,319 stars, MPL-2.0), [graphics.gd](https://github.com/quaadgras/graphics.gd)
 (Go), [godot-cpp-template](https://github.com/godotengine/godot-cpp-template) (the reference for writing a GDExtension;

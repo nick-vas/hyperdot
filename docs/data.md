@@ -207,5 +207,5 @@ landmark ahead on the way back): [Stop Getting Lost: Make Cognitive Maps](gdc/co
 ## Not confirmed
 
 - A `_Set(StringName, Variant)` override mapping a renamed property; whether `CacheMode.Replace` emits `changed`.
-- CastleDB's use in Dead Cells and Northgard; the 4.7 compatibility of CSV Data Importer; neither editor tool was tried.
+- CastleDB's use in Dead Cells and Northgard; whether CSV Data Importer works on the kit's Godot; neither editor tool was tried.
 - The Orbitect, Dungeon Siege, Hades and CastleDB details come from search summaries.
