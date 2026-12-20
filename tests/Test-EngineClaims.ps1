@@ -12,6 +12,11 @@
 # document instead (godot, ok, claims[] with says, holds and files, unquoted[]), for the canary's report on a new Godot.
 param([switch]$QuotesOnly, [switch]$Json)
 Set-StrictMode -Version 3.0
+# With -Json a failure is a document too (error: why), so the canary can say why the claims were not checked.
+trap {
+    if ($Json) { [ordered]@{ godot = $null; ok = $false; error = "$($_.Exception.Message)"; claims = @(); unquoted = @() } | ConvertTo-Json -Depth 4; exit 1 }
+    break
+}
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $kit = Join-Path $root 'ci/godot/hyperdot.ps1'
@@ -97,7 +102,7 @@ try {
         if (-not $env:GODOT_BIN) { throw "Test-EngineClaims: no Godot $kitTag found after setup; set GODOT_BIN" }
     }
     $godot = $env:GODOT_BIN
-    $out = @(& $godot --headless --path $game -s res://claims.gd 2>&1 | ForEach-Object { "$_" })
+    $out = @(& $godot --headless --quit-after 600 --path $game -s res://claims.gd 2>&1 | ForEach-Object { "$_" })  # bounded: an error after its await would leave Godot running
     $log = $out -join "`n"
     $line = @($out | Where-Object { $_.StartsWith('CLAIMS:') }) | Select-Object -First 1
     if (-not $line) { throw "claims.gd printed no facts:`n$log" }

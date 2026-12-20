@@ -97,7 +97,12 @@ jobs:
             if ($reports.versionMentions.PSObject.Properties['error']) { $recheck += "- Version mentions: $($reports.versionMentions.error)" }
             else {
               $found = @($reports.versionMentions.findings)
-              if ($found) { $recheck += '', "**Text that names the old Godot as current** ($($found.Count), ``tests/Test-VersionMentions.ps1``):"; $recheck += @($found | ForEach-Object { "- ``$($_.path):$($_.line)`` $($_.text)" }) }
+              # Each line as code, so an @word mentions nobody and a tag is not HTML; at most 50 in the body.
+              if ($found) {
+                $recheck += '', "**Text that names the old Godot as current** ($($found.Count), ``tests/Test-VersionMentions.ps1``):"
+                $recheck += @($found | Select-Object -First 50 | ForEach-Object { "- ``$($_.path):$($_.line)`` ``$(("$($_.text)" -replace '`', "'"))``" })
+                if ($found.Count -gt 50) { $recheck += "- and $($found.Count - 50) more: run ``pwsh tests/Test-VersionMentions.ps1``" }
+              }
               $recheck += @($reports.versionMentions.staleAllowances | ForEach-Object { "- stale allowance: ``$($_.path)`` $($_.text)" })
             }
           }
