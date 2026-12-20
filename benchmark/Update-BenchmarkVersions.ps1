@@ -40,7 +40,7 @@ function Get-Relative([string]$Path) { [System.IO.Path]::GetRelativePath($Root, 
 function Get-MinorOf([string]$Version) { ($Version -split '\.')[0..1] -join '.' }
 
 if (-not $To) { $To = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $Root 'ci/godot/lib/Detect.ps1')), "KitGodotVersion = '(?<v>[\d.]+)'").Groups['v'].Value }
-if ($To -notmatch '^\d+\.\d+\.\d+$') { throw "Update-BenchmarkVersions: -To '$To' is not a version such as 4.9.0" }
+if ($To -notmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') { throw "Update-BenchmarkVersions: -To '$To' is not a version such as 4.9.0" }
 
 # What the benchmark is on now: the C# games' pins, which must agree.
 $games = Join-Path $Root 'benchmark/games'
