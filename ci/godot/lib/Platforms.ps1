@@ -10,7 +10,7 @@ function Get-PlatformPresetProblems([string]$ProjectDir, [string]$ProjectGodot, 
 
     foreach ($preset in $web) {
         if ($isCSharp) {
-            $problems.Add(@('FAIL', "Export preset '$($preset.Name)' targets the web, but Godot 4 cannot export C# games to the web (4.8 too) (the export stops with an error)",
+            $problems.Add(@('FAIL', "Export preset '$($preset.Name)' targets the web, but Godot 4 cannot export C# games to the web (checked on 4.8) (the export stops with an error)",
                 'Remove the preset; for a web build, the game (or a demo of it) needs to be GDScript only'))
         }
         if ("$($preset.Options['variant/thread_support'])" -eq 'true') {

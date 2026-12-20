@@ -70,6 +70,10 @@ for any genre. One PowerShell 7 script runs locally on Windows and, packed into 
   `pwsh ci/godot/tools/Test-Skills.ps1` and `pwsh tests/Test-SkillFixtures.ps1` must pass. A skill description says only when
   to use it, never how. Commands, flags, error codes and versions quoted in a skill are checked against the real script,
   `docs/json.md` and `examples/csharp`.
+- A Godot version in a skill, doc, template or message is a build ("measured on 4.7.2", a dated line), a range ("4.7 and
+  older", "since 4.7", "4.6+", "4.7 and 4.8") or a fact a test asserts on the kit's Godot; never "in 4.7" or "Godot 4.7's"
+  as if current, which goes stale at the next move. `tests/Test-VersionMentions.ps1` checks it; a third party's own
+  version goes in `tests/version-mentions-allow.txt`.
 - Changelog: add a fragment, `changelog.d/<slug>.md`, whose first line is `Added|Changed|Fixed|Removed|Deprecated|Security: <entry>`,
   instead of editing `CHANGELOG.md` (every pull request would conflict on its top lines); the format is in `changelog.d/README.md`.
 - Commit as the repository owner. Do not add AI attribution trailers to commits or PR descriptions.

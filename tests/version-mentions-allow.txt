@@ -1,0 +1,17 @@
+# Lines that name an older Godot minor on purpose, read by tests/Test-VersionMentions.ps1: "path<TAB>text on the line".
+# Third parties stating the Godot they support or were built for, and sources cited as read. Never a line number.
+.agents/skills/procgen/SKILL.md	built for Godot 4.4
+.agents/skills/game-audio/space.md	built for Godot 4.5
+.agents/skills/ui-flows/SKILL.md	(MIT, GDScript, Godot 4.7)
+.agents/skills/input/SKILL.md	must build on 4.6
+.agents/skills/xr/hands.md	gave Godot 4.4 as the lowest
+docs/addons.md	"works with Godot 4.1
+docs/awesome-lists.md	(MIT, Godot 4.7,
+docs/awesome-lists.md	Godot 4.7 with a Rust GDExtension
+docs/console-cert.md	Godot 4.7 is not listed
+docs/debug-tools.md	(Godot 4.4.X, .NET 8)
+docs/determinism.md	Godot 4.7 `modules/jolt_physics/SCsub`
+docs/dialogue-tools.md	older majors for 4.4 and 4.5 (v3.10) and for 4.3
+docs/telemetry.md	Godot 4.7 [logging documentation]
+README.md	a real Godot 4.7 C# game
+.agents/skills/xr/hands.md	for the 4.5 line

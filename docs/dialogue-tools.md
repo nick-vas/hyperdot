@@ -1,4 +1,4 @@
-# Dialogue tools for Godot 4.7: what each is, read from its repository
+# Dialogue tools for Godot 4: what each is, read from its repository
 
 Checked on 2026-10-29 from a shallow clone of each repository's default branch (files read, nothing built or run).
 Release dates are the date of the tag's commit. **None of them has been tried in a game here**: the trial in a copy of the
