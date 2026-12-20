@@ -154,7 +154,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `BuildSize.ps1` | 4/4 | `Test-BuildSize.ps1`, `Test-SelectJobs.ps1`, `Test-ErrorCodes.ps1` |
 | `Calendar.ps1` | 22/22 | `Test-Calendar.ps1`, `Test-Promo.ps1` |
 | `Clip.ps1` | 3/3 | `Test-Promo.ps1`, `Test-Clip.ps1` |
-| `Common.ps1` | 55/72 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Deck.ps1`, `Test-BenchSweep.ps1`, `Test-GpuValidation.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Flows.ps1` and 65 more |
+| `Common.ps1` | 55/72 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Deck.ps1`, `Test-BenchSweep.ps1`, `Test-GpuValidation.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Flows.ps1` and 66 more |
 | `Content.ps1` | 0/8 | `Test-Plan.ps1` |
 | `Context.ps1` | 10/12 | `Test-Context.ps1`, `Test-Help.ps1`, `Test-DoctorFixture.ps1`, `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-Workflow.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1` and 7 more |
 | `Credits.ps1` | 6/7 | `Test-Credits.ps1`, `Test-ErrorCodes.ps1` |
@@ -204,7 +204,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `flows.gd` | `Test-Deck.ps1`, `Test-ErrorCodes.ps1`, `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-Layout.ps1`, `Test-Localization.ps1`, `Test-MonoAudio.ps1` and 6 more |
 | `glyphs.gd` | `Test-Localization.ps1` |
 | `Heatmap.cs` | `Test-Playtest.ps1` |
-| `Initialize-HyperdotGame.ps1` | `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-InitializeGame.ps1` |
+| `Initialize-HyperdotGame.ps1` | `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-InitializeGame.ps1`, `Test-UpdatePins.ps1` |
 | `Invoke-Canary.ps1` | `Test-UpdatePins.ps1` |
 | `layout.gd` | `Test-Deck.ps1`, `Test-Layout.ps1` |
 | `meshes.gd` | `Test-Art.ps1` |
