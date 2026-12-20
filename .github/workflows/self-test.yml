@@ -92,6 +92,10 @@ jobs:
         if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-DocLinks.ps1
+      - name: Every engine fact the engine-claims test checks is still quoted where it is listed
+        if: matrix.part == 2
+        shell: pwsh
+        run: ./tests/Test-EngineClaims.ps1 -QuotesOnly
       - name: No doc, skill, template or message names an older Godot minor as the current one, and the rule catches its fixture
         if: matrix.part == 2
         shell: pwsh
@@ -592,6 +596,9 @@ jobs:
       - name: The xr skill's engine names exist, and its XR rig and numbers hold with no headset
         shell: pwsh
         run: ./tests/Test-Xr.ps1
+      - name: Every engine fact the skills, docs and doctor state holds on this Godot, with the files to update when one does not
+        shell: pwsh
+        run: ./tests/Test-EngineClaims.ps1
       - name: Bug reports are saved with their place and view and pinned on their scene in the editor
         shell: pwsh
         run: ./tests/Test-ReportPins.ps1
