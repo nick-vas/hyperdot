@@ -255,7 +255,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `godot-diagnose` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `godot-editor-bridge` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `godot-export-release` | `Test-Help.ps1`, `Test-Skills.ps1` |
-| `godot-pitfalls` | `Test-Help.ps1`, `Test-Skills.ps1` |
+| `godot-pitfalls` | `Test-EngineClaims.ps1`, `Test-Help.ps1`, `Test-Skills.ps1` |
 | `godot-shaders-vfx` | `Test-SkillShaders.ps1`, `Test-Foliage.ps1`, `Test-Help.ps1`, `Test-Physics.ps1`, `Test-PostProcessing.ps1`, `Test-Skills.ps1`, `Test-Water.ps1` |
 | `godot-test-loop` | `Test-Help.ps1`, `Test-Skills.ps1`, `Test-UpdatePins.ps1` |
 | `input` | `Test-EngineClaims.ps1`, `Test-Help.ps1`, `Test-Skills.ps1` |

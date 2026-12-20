@@ -19,18 +19,22 @@ function Assert-True([bool]$Condition, [string]$What) {
     if ($Condition) { Write-Host "ok     $What" } else { Write-Host "FAILED $What" -ForegroundColor Red; $failures.Add($What) }
 }
 
-# Each claim: what it says, a check on the facts, and where it is quoted (path, text on one line of it).
+# Each claim: what it says, a check on the facts, and where it is quoted (path, text on one line of it). A check needs
+# the fact to be there: a setting the engine no longer knows is null, an action it no longer has does not exist, so a
+# rename fails instead of passing as "off" or "no gamepad event".
+function Test-Off($Value) { $Value -is [bool] -and -not $Value }
+function Test-UiAction($Action) { $Action.exists -and [int]$Action.keys -gt 0 -and [int]$Action.pad -eq 0 }
 $claims = @(
-    @{ Says = 'physics interpolation is off by default'; Holds = { param($f, $log) -not [bool]$f.'physics/common/physics_interpolation' }
+    @{ Says = 'physics interpolation is off by default'; Holds = { param($f, $log) Test-Off $f.'physics/common/physics_interpolation' }
         Quoted = @(@{ P = 'docs/profiling-and-builds.md'; T = '`physics/common/physics_interpolation`, the default on 4.7.2 and 4.8.0' }) }
-    @{ Says = 'text-to-speech is off by default'; Holds = { param($f, $log) -not [bool]$f.'audio/general/text_to_speech' }
+    @{ Says = 'text-to-speech is off by default'; Holds = { param($f, $log) Test-Off $f.'audio/general/text_to_speech' }
         Quoted = @(@{ P = 'ci/godot/lib/Doctor.ps1'; T = 'with audio/general/text_to_speech off (the default on Godot 4.7.2 and 4.8.0)' }) }
-    @{ Says = 'accessibility support defaults to 0 (Auto)'; Holds = { param($f, $log) [int]$f.'accessibility/general/accessibility_support' -eq 0 }
+    @{ Says = 'accessibility support defaults to 0 (Auto)'; Holds = { param($f, $log) $null -ne $f.'accessibility/general/accessibility_support' -and [int]$f.'accessibility/general/accessibility_support' -eq 0 }
         Quoted = @(@{ P = 'ci/godot/lib/Doctor.ps1'; T = 'accessibility/general/accessibility_support=2 (0 is Auto, the default,' }) }
     @{ Says = 'the keyboard is device 16 and the mouse 32, and a key event starts on 16'; Holds = { param($f, $log) [int]$f.device_id_keyboard -eq 16 -and [int]$f.device_id_mouse -eq 32 -and [int]$f.key_event_device -eq 16 }
         Quoted = @(@{ P = '.agents/skills/input/SKILL.md'; T = 'In 4.7 and 4.8 the keyboard is device 16' }, @{ P = '.agents/skills/input/SKILL.md'; T = 'InputEvent.DeviceIdKeyboard` (16) and mouse to `DeviceIdMouse` (32)' },
             @{ P = 'docs/input.md'; T = 'keyboard (16) and mouse (32) device ids' }) }
-    @{ Says = 'ui_accept and ui_cancel have no gamepad event'; Holds = { param($f, $log) [int]$f.ui_accept_cancel_pad_events -eq 0 }
+    @{ Says = 'ui_accept and ui_cancel have no gamepad event'; Holds = { param($f, $log) (Test-UiAction $f.ui_accept) -and (Test-UiAction $f.ui_cancel) }
         Quoted = @(@{ P = 'ci/godot/lib/Doctor.ps1'; T = 'Godot 4.7 and 4.8''s default ui_accept and ui_cancel have no gamepad button' },
             @{ P = 'docs/wcag-ui.md'; T = 'Godot 4.7 and 4.8''s default `ui_accept` and `ui_cancel` have no gamepad button' },
             @{ P = '.agents/skills/ui-accessibility/SKILL.md'; T = 'Godot 4.7 and 4.8''s default `ui_accept` and `ui_cancel` have no gamepad button' }) }
@@ -38,11 +42,20 @@ $claims = @(
         Quoted = @(@{ P = '.agents/skills/mobile-web/SKILL.md'; T = 'Godot 4.7 and 4.8 have no thermal API' }) }
     @{ Says = 'a blend point added without a name warns'; Holds = { param($f, $log) $log -match 'add_blend_point: No name provided' }
         Quoted = @(@{ P = '.agents/skills/animation/SKILL.md'; T = '4.7 and 4.8 warn with' }) }
-    @{ Says = 'ENet''s create_server takes a channel count as the channel limit (fixed in 4.8; the enet-server-channels rule fires only before)'
-        Holds = { param($f, $log) [int]$f.enet_bytes_no_channels -ge 200000 -and [int]$f.enet_bytes_three_channels -ge 200000 }
+    # 2 MB over loopback: about 50 ms both ways on 4.8.0; on 4.7.2 three channels took 725 to 2100 ms against 45 to 200.
+    @{ Says = 'ENet''s create_server takes a channel count as the channel limit, not the incoming bandwidth (fixed in 4.8; the enet-server-channels rule fires only before)'
+        Holds = { param($f, $log) $no = [int]$f.enet_ms_no_channels; $three = [int]$f.enet_ms_three_channels; $no -gt 0 -and $three -gt 0 -and $three -le 3 * $no + 300 }
         Quoted = @(@{ P = '.agents/skills/multiplayer/SKILL.md'; T = '4.8.0 fixed it' }, @{ P = 'ci/godot/lib/Architecture.ps1'; T = '(4.8 fixed it)' }) }
-    @{ Says = 'the command line has no option to write a translation template (POT)'; Holds = { param($f, $log, $help) $help -notmatch '(?i)\bpot\b|translation template' }
+    @{ Says = 'the command line has no option to write a translation template (POT)'; Holds = { param($f, $log, $help) $help -match '--headless' -and $help -notmatch '(?i)\bpot\b|translation[ _-]template' }
         Quoted = @(@{ P = '.agents/skills/localization/SKILL.md'; T = 'POT generation has no command line in 4.7 or 4.8' }) }
+    @{ Says = 'a GDScript Node3D''s _enter_world/_exit_world are not called, and NOTIFICATION_ENTER_WORLD/EXIT_WORLD are'
+        Holds = { param($f, $log) $null -ne $f.world_callback_calls -and [int]$f.world_callback_calls -eq 0 -and [int]$f.world_notification_calls -eq 2 }
+        Quoted = @(@{ P = '.agents/skills/godot-pitfalls/SKILL.md'; T = '4.8 removed those Node3D callbacks (4.7.2 still calls them)' },
+            @{ P = 'ci/godot/lib/Doctor.ps1'; T = 'Godot 4.8 removed these Node3D callbacks' }, @{ P = 'ci/godot/lib/Doctor.ps1'; T = 'NOTIFICATION_EXIT_WORLD), which works on 4.7 and 4.8' }) }
+    @{ Says = 'the fullscreen shortcut is on by default, as the ui_toggle_fullscreen action with a key'
+        Holds = { param($f, $log) $f.'display/window/size/enable_toggle_fullscreen_shortcut' -is [bool] -and $f.'display/window/size/enable_toggle_fullscreen_shortcut' -and $f.ui_toggle_fullscreen.exists -and [int]$f.ui_toggle_fullscreen.keys -gt 0 }
+        Quoted = @(@{ P = '.agents/skills/godot-pitfalls/SKILL.md'; T = '4.8''s new `ui_toggle_fullscreen`, on by default' },
+            @{ P = '.agents/skills/input/SKILL.md'; T = '4.8: Alt+Enter toggles fullscreen (action `ui_toggle_fullscreen`)' }) }
 )
 
 # Every claim is still quoted where it says, so this list and the text cannot drift apart.
@@ -80,7 +93,8 @@ try {
     Write-Host "Godot $($facts.version)"
     foreach ($claim in $claims) {
         $where = ($claim.Quoted | ForEach-Object { $_.P } | Sort-Object -Unique) -join ', '
-        Assert-True ([bool](& $claim.Holds $facts $log $help)) "on Godot $($facts.version), $($claim.Says)$(if (-not (& $claim.Holds $facts $log $help)) { ": no longer true, re-check and update $where" })"
+        $holds = [bool](& $claim.Holds $facts $log $help)
+        Assert-True $holds "on Godot $($facts.version), $($claim.Says)$(if (-not $holds) { ": no longer true, re-check and update $where" })"
     }
 } finally {
     Remove-Item -LiteralPath $game -Recurse -Force -ErrorAction SilentlyContinue
