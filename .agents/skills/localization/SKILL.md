@@ -49,7 +49,7 @@ port ("At Google, we always try to launch products globally.", Tatsuo Nomura, *U
 - Godot skips a PO entry after any `#` comment containing the word "fuzzy", not only `#, fuzzy` flags.
 - An empty cell or a missing entry falls back to `internationalization/locale/fallback` (default `en`), then shows the
   key itself. Players see `MENU_PLAY`, so the gate below fails on both.
-- The editor's POT generation has no command line in 4.7; the `l10n` runner reads keys from the code itself.
+- The editor's POT generation has no command line in 4.7 or 4.8; the `l10n` runner reads keys from the code itself.
 
 ## 3. The gate: tables complete
 

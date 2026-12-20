@@ -14,7 +14,7 @@ $script:ArchitectureRules = [ordered]@{
     'event-not-unsubscribed' = 'Subscribes to an autoload''s event without unsubscribing; the autoload outlives this node and keeps calling it'
     'too-many-autoloads'     = 'Many autoloads become hidden global state; group state in one autoload or pass dependencies in (patterns: Singleton)'
     'audio-on-master'        = 'Plays on the Master bus, out of reach of the music, voice and effects volume settings; set its Bus (game-audio)'
-    'enet-server-channels'   = 'Passes a channel count to ENet''s create_server: Godot 4.7.x uses it as the server''s incoming bandwidth limit in bytes per second, so every client stalls; pass only the port and the client limit (multiplayer)'
+    'enet-server-channels'   = 'Passes a channel count to ENet''s create_server: Godot 4.7 and older use it as the server''s incoming bandwidth limit in bytes per second, so every client stalls (4.8 fixed it); pass only the port and the client limit (multiplayer)'
     'untrusted-load'         = 'Loads a Godot resource from user://, where players, mods and downloads put files: a .tres or .tscn there runs any script embedded in it; read saves and mod data as JSON or plain files instead (saves, modding)'
     'steam-removed-api'      = 'Calls a Steamworks function that SDK 1.65 removed or deprecated: IsSteamRunningOnSteamDeck (choose defaults with GetSteamHardwareDefaultConfig) or RequestCurrentStats (Steam loads stats before launch) (steam)'
     'steam-env-dotnet'       = 'Sets a Steam variable with .NET''s Environment.SetEnvironmentVariable, which the native Steam API never sees on Linux and macOS; use Godot''s OS.SetEnvironment (steam)'
@@ -175,7 +175,11 @@ function Test-SimulationPath([string]$ResPath, [string[]]$Folders) {
     return $false
 }
 
-function Get-ArchitectureFindings([string]$ProjectDir, $Config) {
+# $GodotVersion is the Godot the project runs on (Get-ProjectInfo); '' when not known, and then version-bound rules fire.
+function Get-ArchitectureFindings([string]$ProjectDir, $Config, [string]$GodotVersion = '') {
+    # ENet's create_server put its channel count in the incoming-bandwidth slot up to Godot 4.7 (read in 4.3 to 4.7-stable's
+    # modules/enet/enet_multiplayer_peer.cpp); 4.8.0 passes it as the channel limit.
+    $enetChannelBug = $GodotVersion -notmatch '^(?<a>\d+)\.(?<b>\d+)' -or [version]::new([int]$Matches.a, [int]$Matches.b) -lt [version]'4.8'
     $projectGodot = Get-Content -LiteralPath (Join-Path $ProjectDir 'project.godot') -Raw
     $autoloads = @(Get-ProjectSectionKeys $projectGodot 'autoload')
     $findings = [System.Collections.Generic.List[object]]::new()
@@ -234,10 +238,10 @@ function Get-ArchitectureFindings([string]$ProjectDir, $Config) {
             if ($line -match 'GetNode(<[^>]*>)?\s*\(\s*"\.\./\.\.|get_node\s*\(\s*"\.\./\.\.|\$"?\.\./\.\.|GetParent\(\)\s*\.\s*GetParent\(\)|get_parent\(\)\s*\.\s*get_parent\(\)') {
                 & $add 'parent-path' $relative $n $line.Trim()
             }
-            # create_server(port, max_clients, max_channels, ...): a third argument that is not 0 (a fixed engine bug in 4.7.2).
+            # create_server(port, max_clients, max_channels, ...): a third argument that is not 0, on Godot 4.7 and older.
             # WebSocketMultiplayerPeer.create_server(port, bind_address, tls_options) has the same shape: its second argument
             # is a string (the bind address) and its third TLS options, so a string literal second or a TLS third is not ENet.
-            if ($line -match '\b(create_server|CreateServer)\s*\(\s*[^,()]+,\s*(?<second>[^,()]+),\s*(?!0\s*[,)])(?<third>[^,()\s][^,()]*)' -and
+            if ($enetChannelBug -and $line -match '\b(create_server|CreateServer)\s*\(\s*[^,()]+,\s*(?<second>[^,()]+),\s*(?!0\s*[,)])(?<third>[^,()\s][^,()]*)' -and
                 $Matches['second'].Trim() -notmatch '^[@$]?["'']' -and $Matches['third'] -notmatch '(?i)\btls') {
                 & $add 'enet-server-channels' $relative $n $line.Trim()
             }
@@ -307,9 +311,9 @@ function Get-ArchitectureFindings([string]$ProjectDir, $Config) {
 }
 
 # Runner: one JUnit case per rule (failed only for rules set to error that found something) and findings.json with every finding.
-function Invoke-ArchitectureRunner([string]$ProjectDir, [string]$ResultsDir) {
+function Invoke-ArchitectureRunner([string]$ProjectDir, [string]$ResultsDir, [string]$GodotVersion = '') {
     $config = Get-ArchitectureConfig $ProjectDir
-    $findings = @(Get-ArchitectureFindings $ProjectDir $config)
+    $findings = @(Get-ArchitectureFindings $ProjectDir $config $GodotVersion)
     $cases = @(foreach ($rule in $script:ArchitectureRules.Keys) {
         $hits = @($findings | Where-Object Rule -eq $rule)
         $failure = if ($config.rules[$rule] -eq 'error' -and $hits.Count -gt 0) {

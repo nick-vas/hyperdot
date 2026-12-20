@@ -224,7 +224,7 @@ function Get-TrackedKeys([string]$ProjectDir) {
 }
 
 # Scenes and scripts that add OccluderInstance3D nodes, as res:// paths. Occluders cull nothing until
-# rendering/occlusion_culling/use_occlusion_culling is on, which is off by default (Godot 4.7.2).
+# rendering/occlusion_culling/use_occlusion_culling is on, which is off by default (Godot 4.7.2 and 4.8.0).
 function Get-OccluderFiles([string]$ProjectDir) {
     $files = @(Find-ProjectFiles $ProjectDir '*.tscn') + @(Find-ProjectFiles $ProjectDir '*.gd') + @(Find-ProjectFiles $ProjectDir '*.cs')
     return @(foreach ($file in $files) {
@@ -1118,7 +1118,7 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     }
 
     # A game playable with a keyboard and with a gamepad needs both kinds of binding on every action (Crashlands
-    # postmortem; Xbox Accessibility Guideline 107). Godot 4.7's default ui_accept and ui_cancel have no gamepad button.
+    # postmortem; Xbox Accessibility Guideline 107). Godot 4.7 and 4.8's default ui_accept and ui_cancel have no gamepad button.
     $actions = Get-InputActionDevices $projectGodot
     $custom = @($actions.Keys | Where-Object { $_ -notlike 'ui_*' })
     $noPad = @($custom | Where-Object { $actions[$_].keyboard -and -not $actions[$_].gamepad -and -not $actions[$_].wheelOnly })
@@ -1148,7 +1148,7 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
         }
     }
 
-    # Text-to-speech: with audio/general/text_to_speech off (Godot 4.7.2's default), the engine starts speech on the first
+    # Text-to-speech: with audio/general/text_to_speech off (the default on Godot 4.7.2 and 4.8.0), the engine starts speech on the first
     # call instead of at launch. Read in 4.7.2's source: Android then waits up to 1 s on the main thread and drops the line
     # if speech is still not ready; Linux opens Speech Dispatcher on a thread that the first line can overtake, which loses it.
     # Narration that is slow or silent the first time breaks the player's trust in it (ui-accessibility).
@@ -1161,7 +1161,7 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     } elseif ($ttsCalls) { Add-Check OK 'Text-to-speech: started at launch (audio/general/text_to_speech)' }
     elseif ($ttsOn) { Add-Check INFO 'audio/general/text_to_speech is on but no script calls tts_speak or TtsSpeak; Godot says it costs idle CPU' 'Turn it off unless an add-on speaks' }
 
-    # Screen readers: Godot 4.7.2 saves Disabled as accessibility/general/accessibility_support=2 (0 is Auto, the default,
+    # Screen readers: Godot 4.7.2 and 4.8.0 save Disabled as accessibility/general/accessibility_support=2 (0 is Auto, the default,
     # 1 Always Active), and the dummy driver has the same effect. Either one hides every menu from blind players
     # (WCAG 4.1.2; a BBC game shipped without VoiceOver because the last build went unchecked,
     # docs/gdc/folds-accessibility.md).

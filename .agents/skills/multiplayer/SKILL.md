@@ -94,8 +94,9 @@ Lobbies, linked state, host migration and crossplay: [sessions.md](sessions.md).
 
 ## 4. Godot specifics
 - `ENetMultiplayerPeer.CreateServer(port, maxClients)`: the client limit defaults to **32**. Do not pass a channel
-  count on 4.7.x: it lands in the incoming-bandwidth slot and the server throttles every client to a few bytes a
-  second (the `architecture` runner warns: `enet-server-channels`). Use transfer channels 1..N on RPCs anyway.
+  count on 4.7 or older: it lands in the incoming-bandwidth slot and the server throttles every client to a few bytes
+  a second (the `architecture` runner warns: `enet-server-channels`); 4.8.0 fixed it. Use transfer channels 1..N on
+  RPCs anyway.
 - RPCs: `[Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.UnreliableOrdered, TransferChannel = 1)]`
   for inputs, reliable for events that must arrive (chat, a goal scored). Call `RpcId(1, MethodName.SendInput, ...)`
   only after `ConnectedToServer`. Check `Multiplayer.GetRemoteSenderId()` on the server: never trust what a client says

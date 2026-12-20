@@ -86,7 +86,7 @@ steps, `ui-flows`), and check text at the smallest aspect ratio in each orientat
 - `input_devices/pointing/emulate_mouse_from_touch` is on by default: the **first** finger also arrives as a mouse,
   so mouse-only code works with one finger and never with two.
 - Track fingers by `InputEventScreenTouch.Index` and `InputEventScreenDrag.Index`.
-- Godot 4.7's buttons track a touch index, so two `Button`s can be held at once, for example move and jump
+- Godot 4.7 and 4.8's buttons track a touch index, so two `Button`s can be held at once, for example move and jump
   (changelog GH-110893; not tried on a device).
 - `TouchScreenButton` (a Node2D with an `Action`, `PassbyPress`, and shown on touchscreens only) still suits on-screen
   game controls.
@@ -129,7 +129,7 @@ steps, `ui-flows`), and check text at the smallest aspect ratio in each orientat
   only helps apps that rarely redraw.
 - `display/window/energy_saving/keep_screen_on` is on by default; turn it off for idle games and menus.
 - Android frame pacing (Swappy) is on by default.
-- Godot 4.7 has no thermal API (Android's thermal headroom needs a plugin).
+- Godot 4.7 and 4.8 have no thermal API (Android's thermal headroom needs a plugin).
 - **Save on `NotificationApplicationPaused`** (Android and iOS only). iOS gives about 5 seconds and then kills the app
   (`saves`). Desktops, Steam Deck and consoles send nothing before a suspend: save often there instead
   (`console-cert`). Pause the game there and resume on `NotificationApplicationResumed`.
@@ -144,7 +144,7 @@ steps, `ui-flows`), and check text at the smallest aspect ratio in each orientat
 - **Tools:** JDK 17 or newer (21 worked), and the SDK's `platform-tools`, `build-tools;35.0.1` and `platforms;android-35`.
   The NDK and CMake were not needed for APK or Gradle builds.
 - **Editor settings:** `ANDROID_HOME` and `JAVA_HOME` only seed **new** editor settings. An existing
-  `editor_settings-4.7.tres` wins ("Invalid Android SDK path"). In CI, point `XDG_CONFIG_HOME` at an empty folder (Linux),
+  `editor_settings-4.8.tres` (one per minor version) wins ("Invalid Android SDK path"). In CI, point `XDG_CONFIG_HOME` at an empty folder (Linux),
   or write `export/android/android_sdk_path` and `java_sdk_path` into it. Set `DOTNET_NOLOGO=1`: .NET's first-run banner
   was read as the target framework.
 - **Required:** `rendering/textures/vram_compression/import_etc2_astc=true` (without it the export refuses), and a
@@ -154,8 +154,8 @@ steps, `ui-flows`), and check text at the smallest aspect ratio in each orientat
   `gradle_build/use_gradle_build=true` and `gradle_build/export_format=1`. It uses about 1.2 GB of Gradle cache, and
   Maven Central can answer 429 on shared runners, so retry once. No keystore yet: `export -Preset Android -DebugBuild`
   makes a debug APK for a first run on a device (without one, `export` fails with `export-no-keystore`).
-- **Google Play:** new apps and updates must target API 36 since 31 August 2026; 4.7's default target is 36, minimum 24.
-  From 1 February 2027, updates must support 16 KB memory pages. 4.7.2's libraries passed `zipalign -c -P 16`.
+- **Google Play:** new apps and updates must target API 36 since 31 August 2026; 4.7 and 4.8 default to target 36, minimum 24.
+  From 1 February 2027, updates must support 16 KB memory pages. 4.7.2's libraries passed `zipalign -c -P 16` (4.8's not checked yet).
 - **Launch tests** need a device or an emulator with KVM (GitHub's Linux runners have it); none ran here.
 
 ## 6. iOS, in concept

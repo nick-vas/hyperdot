@@ -83,7 +83,7 @@ in-engine tests in `${CLAUDE_PLUGIN_ROOT}/examples/csharp/game/test/gdunit4/Cont
 ## 5. Local multiplayer
 
 Per-player actions with the pad's device id (`p1_jump` on device 0, `p2_jump` on device 1), or one set of actions
-and route by `e.Device` in `_UnhandledInput`. In 4.7 the keyboard is device 16, so it never collides with a pad.
+and route by `e.Device` in `_UnhandledInput`. In 4.7 and 4.8 the keyboard is device 16, so it never collides with a pad.
 
 ## 6. Steam Input
 

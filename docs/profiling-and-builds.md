@@ -256,7 +256,7 @@ a temporary file deleted in an `always()` step, and passes no secret as a logged
   exported on its own: compared by size, then SHA-256, outside `addons/` (an add-on keeps its own icons), `.godot/` and
   folders with a `.gdignore`; empty files are skipped.
 - `doctor` warns when a scene or script adds an `OccluderInstance3D` and `rendering/occlusion_culling/use_occlusion_culling`
-  is off (4.7.2's default, read with `ProjectSettings.get_setting`): the occluders cull nothing.
+  is off (the default on 4.7.2 and 4.8.0, read with `ProjectSettings.get_setting`): the occluders cull nothing.
 - `doctor` notes (INFO) a scene file with 100 or more `MeshInstance3D` nodes of one mesh and materials, or instances of one
   model file (`.glb`, `.gltf`, `.fbx`, `.obj`, `.blend`), with no script of their own and nothing above them that moves them (a
   physics body, a `PathFollow3D`, a node with a script other than the scene's root): each is culled on its own (and drawn on
@@ -275,7 +275,7 @@ a temporary file deleted in an `always()` step, and passes no secret as a logged
   `RigidBody3D` nodes at runtime (`.new()`, or instancing a scene whose root is one, by path or uid) and frees nothing:
   made more than once, an uncapped pile of debris (1,600 boxes took 18 ms a tick under GodotPhysics). A body scene whose
   own script frees it, a `DebrisPool`, add-ons and tests are skipped.
-- `doctor` warns when physics interpolation is off (`physics/common/physics_interpolation`, 4.7.2's default) and a script
+- `doctor` warns when physics interpolation is off (`physics/common/physics_interpolation`, the default on 4.7.2 and 4.8.0) and a script
   on a `CharacterBody2D/3D` or `RigidBody2D/3D` moves it in `_physics_process` / `_PhysicsProcess` (`move_and_slide`,
   `move_and_collide`, forces and impulses, `translate`, or setting the position or linear velocity), so it moves at the
   tick rate (60 by default) and judders on a faster screen. It stays quiet when the frame rate is capped at the tick rate

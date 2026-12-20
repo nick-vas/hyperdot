@@ -78,7 +78,7 @@ the scenes and code), `doctor` (a project setting it reads), `proposed` (see the
 
 | SC | Level | Kind | For menus and UI | Godot 4.7 | Checked by |
 |---|---|---|---|---|---|
-| 2.1.1 Keyboard | A | Transformed | Every menu works with keyboard alone and with a gamepad alone | `ui_*` actions. **Godot 4.7's default `ui_accept` and `ui_cancel` have no gamepad button**: add them | flows, proposed |
+| 2.1.1 Keyboard | A | Transformed | Every menu works with keyboard alone and with a gamepad alone | `ui_*` actions. **Godot 4.7 and 4.8's default `ui_accept` and `ui_cancel` have no gamepad button**: add them | flows, proposed |
 | 2.1.2 No Keyboard Trap | A | Applies | Every popup, dialog and sub-menu closes with `ui_cancel` and gives focus back to what opened it | `grab_focus()` on close | flows |
 | 2.1.3 Keyboard (No Exception) | AAA | Transformed | As 2.1.1 for every menu without exception | | flows |
 | 2.1.4 Character Key Shortcuts | A | Applies | Single-key menu shortcuts can be remapped or turned off | `BaseButton.shortcut` from an input action | review |

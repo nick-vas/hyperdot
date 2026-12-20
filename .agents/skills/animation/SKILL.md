@@ -43,8 +43,8 @@ Interruption rules, tested in 4.7.2:
 ## 2. Blending
 
 - `AnimationNodeBlendSpace1D` (speed: idle, walk, run) and `AnimationNodeBlendSpace2D` (strafe), set through
-  `parameters/<Name>/blend_position`. Name each blend point (`AddBlendPoint(node, pos, -1, "walk")`): 4.7 warns without one.
-  `SyncMode = CyclicMutable` keeps footsteps in phase (`Sync` is deprecated in 4.7). `BlendMode = Discrete` for frame-by-frame
+  `parameters/<Name>/blend_position`. Name each blend point (`AddBlendPoint(node, pos, -1, "walk")`): 4.7 and 4.8 warn without one.
+  `SyncMode = CyclicMutable` keeps footsteps in phase (`Sync` is deprecated in 4.7 and 4.8). `BlendMode = Discrete` for frame-by-frame
   2D sprites.
 - In a blend tree: `OneShot` for an upper-body attack or flinch over locomotion
   (`parameters/<Shot>/request` = `(int)AnimationNodeOneShot.OneShotRequest.Fire`), `Transition`, `Blend2`, `TimeScale`.
