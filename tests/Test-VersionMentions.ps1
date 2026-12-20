@@ -1,7 +1,8 @@
 #Requires -Version 7.6
 # Version text that a Godot move would leave behind (#447). Godot minors older than the kit's ($KitGodotVersion in
 # ci/godot/lib/Detect.ps1) may appear in the skills, docs, README, templates and the kit's own messages only as:
-#   - a build, which is history: a patch version (4.7.2) or a dated line ("in October 2026", "2026-10", "since 2025");
+#   - history: what a release did ("4.8 removed ..."), a measurement tagged "(Godot 4.8, `tests/...`)",
+#     a patch version (4.7.2) or a dated line ("in October 2026", "2026-10", "since 2025");
 #   - a measurement: "measured on 4.7", "tested on", "checked on", "read on", "seen on", "verified on";
 #   - a range: "4.7 and older", "4.7 or older", "4.7 and earlier", "before 4.7", "since 4.7", "from 4.7", "new in 4.7",
 #     "up to 4.7", "starting with 4.7", "as of 4.7", "still on 4.7", "4.4 to 4.7", "between 4.3 and 4.6", "4.6+";
@@ -65,6 +66,9 @@ $forms = @(
     '(?i)\b(before|since|from|up to|until|new in|added in|removed in|deprecated in|introduced in|starting with|as of|still on)\s+(Godot\s+)?{v}'
     '(?i)\b\d+\.\d+\s*(to|-|–)\s*{v}\b|\b{v}\s*(to|-|–)\s*\d+\.\d+|\bbetween\s+(Godot\s+)?\d+\.\d+\s+and\s+{v}\b|\bbetween\s+(Godot\s+)?{v}\s+and\s+\d+\.\d+'
     '{v}\+'
+    # History: what a release did ("4.8 removed these callbacks"), and a measurement tagged with its test.
+    '(?i)\b(Godot\s+)?{v}(\.x)?\s+(removed|added|adds|fixed|introduced|deprecated|renamed|changed)\b'
+    '\(Godot\s+{v}(\s+mono)?,\s+`tests/'
 )
 $months = 'January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec'
 $dated = [regex]"(?i)\b($months)\.?\s+(\d{1,2},?\s+)?20\d\d\b|\b20\d\d-\d\d\b|\b(in|since|by|until|from|as of)\s+20\d\d\b"

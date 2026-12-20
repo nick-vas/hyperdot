@@ -24,3 +24,5 @@ A 4.7 kHz cutoff, 4.5 dB louder, 4.3 seconds long.
 Godot 4.7 changed this in March 2026.
 Targets API 36 since 31 August 2026; 4.7's default target is 36.
 Godot 4.8 fixed it; Godot 4.7's pool is shared.
+Godot 4.7 removed the old callbacks.
+It took 3 ms (Godot 4.7, `tests/Test-X.ps1`).
