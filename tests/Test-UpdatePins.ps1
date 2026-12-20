@@ -94,8 +94,9 @@ try {
         foreach ($fixture in $projects) {
             if ($fixture -notin @($r.changed)) { $failures += "$fixture should be updated with Godot: $(@($r.changed) -join ', ')" }
         }
-        # A {minor} pin stays on a patch update.
+        # A {minor} pin stays on a patch update, and so does the .NET.
         if ('tests/Test-Typography.ps1' -in @($r.changed)) { $failures += 'a {minor} pin moved on a patch update' }
+        if ((Get-Content -LiteralPath (Join-Path $whole 'examples/csharp/game/Example.csproj') -Raw) -notmatch '<TargetFramework>net10\.0</TargetFramework>') { $failures += 'a patch update moved the target framework' }
     }
 
     # A package whose newest stable release needs a newer version of another pinned package than that one's newest stable
@@ -120,10 +121,10 @@ try {
     # Setup.ps1 gains the new minor, and the skills still validate afterwards.
     $minor = New-RepoCopy 'minor'
     $latestAll = Join-Path $temp 'latest-all.json'
-    '{"godot":"4.99.0","gut":"v9.99.0","gdUnit4.api":"9.9.9"}' | Set-Content -LiteralPath $latestAll
+    '{"godot":"4.99.0","gut":"v9.99.0","gdUnit4.api":"9.9.9","dotnet":"11.0"}' | Set-Content -LiteralPath $latestAll
     $out = & pwsh -NoProfile -NonInteractive -File $tool -Root $minor -LatestFile $latestAll -Apply -Json 2>&1
     $r = if (-not $LASTEXITCODE) { try { ($out -join "`n") | ConvertFrom-Json } catch { $null } }
-    if (-not $r -or @($r.updates).Count -ne 3 -or @($r.changed).Count -lt 10) { $failures += "a minor, GUT and package update together should apply: $($out -join ' ')" }
+    if (-not $r -or @($r.updates).Count -ne 4 -or @($r.changed).Count -lt 10) { $failures += "a minor, .NET, GUT and package update together should apply: $($out -join ' ')" }
     else {
         $csproj = Get-Content -LiteralPath (Join-Path $minor 'examples/csharp/game/Example.csproj') -Raw
         if ($csproj -notmatch 'Godot\.NET\.Sdk/4\.99\.0' -or $csproj -notmatch '"gdUnit4.api" Version="9\.9\.9"') { $failures += 'the csproj pins were not updated' }
@@ -139,6 +140,18 @@ try {
             $text = Get-Content -LiteralPath (Join-Path $minor $fixture) -Raw
             if ($text -match 'Godot\.NET\.Sdk/' -and $text -notmatch 'Godot\.NET\.Sdk/4\.99\.0') { $failures += "$fixture should move to Godot.NET.Sdk/4.99.0" }
         }
+        # The .NET moves with the Godot that needs it (#447): the mapping gains the minor (and its copy in
+        # Initialize-HyperdotGame.ps1), every project on the old target framework moves, and so do the pins that name it.
+        $channels = & pwsh -NoProfile -NonInteractive -Command ". '$(Join-Path $minor 'ci/godot/lib/Common.ps1')'; (Get-GodotDotnetChannel '4.99.0'), (Get-GodotDotnetChannel '4.8.0'), (Get-GodotDotnetChannel '4.7.2') -join ','" 2>&1
+        if ("$channels" -ne '11.0,10.0,8.0') { $failures += "Godot 4.99, 4.8 and 4.7 should need .NET 11.0, 10.0 and 8.0: $channels" }
+        if ((Get-Content -LiteralPath (Join-Path $minor 'ci/godot/tools/Initialize-HyperdotGame.ps1') -Raw) -notmatch [regex]::Escape("`$dotnetFrom = [ordered]@{ '4.99' = '11.0'; '4.8' = '10.0' }")) { $failures += "Initialize-HyperdotGame.ps1's copy of the .NET table should gain 4.99" }
+        foreach ($project in @(git -C $root ls-files 'examples/*.csproj' 'tests/*.csproj')) {
+            if ((Get-Content -LiteralPath (Join-Path $root $project) -Raw) -notmatch '<TargetFramework>net10\.0</TargetFramework>') { continue }
+            if ((Get-Content -LiteralPath (Join-Path $minor $project) -Raw) -notmatch '<TargetFramework>net11\.0</TargetFramework>') { $failures += "$project should move to net11.0" }
+        }
+        $readme = Get-Content -LiteralPath (Join-Path $minor 'README.md') -Raw
+        if ($readme -notmatch 'badge/\.NET-11-' -or $readme -notmatch 'the \.NET 11 SDK' -or $readme -match '\.NET 10\b') { $failures += "README's .NET pins should all move to 11: $([regex]::Matches($readme, '\.NET[ -]1\d\b[^\r\n]{0,20}').Value -join ' | ')" }
+        if ((Get-Content -LiteralPath (Join-Path $minor 'AGENTS.md') -Raw) -notmatch 'mono, \.NET 11,') { $failures += "AGENTS.md's Targets should name .NET 11" }
         # A {minor} pin moves with the minor.
         if ((Get-Content -LiteralPath (Join-Path $minor 'tests/Test-Typography.ps1') -Raw) -notmatch 'PackedStringArray\(`"4\.99`"\)') { $failures += 'the {minor} pin in tests/Test-Typography.ps1 should move to 4.99' }
         $features = Get-Content -LiteralPath (Join-Path $minor 'examples/gdscript/project.godot') -Raw
@@ -146,6 +159,39 @@ try {
         & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/tools/Test-Skills.ps1') -Root $minor *> $null
         if ($LASTEXITCODE) { $failures += 'the skills no longer validate after the update' }
     }
+
+    # A patch release that needs a newer .NET replaces its minor's row instead of adding a second one, which would not parse.
+    $samePatch = New-RepoCopy 'dotnet-patch'
+    $latestPatchDotnet = Join-Path $temp 'latest-patch-dotnet.json'
+    @{ godot = $next; dotnet = '11.0' } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $latestPatchDotnet
+    $out = & pwsh -NoProfile -NonInteractive -File $tool -Root $samePatch -LatestFile $latestPatchDotnet -Apply -Json 2>&1
+    $patchMinor = ($next -split '\.')[0..1] -join '.'
+    $channel = & pwsh -NoProfile -NonInteractive -Command ". '$(Join-Path $samePatch 'ci/godot/lib/Common.ps1')'; Get-GodotDotnetChannel '$next'" 2>&1
+    $table = [regex]::Match((Get-Content -LiteralPath (Join-Path $samePatch 'ci/godot/lib/Common.ps1') -Raw), 'GodotDotnetFrom = [^\r\n]*').Value
+    if ($LASTEXITCODE -or "$channel" -ne '11.0' -or [regex]::Matches($table, "'$([regex]::Escape($patchMinor))' =").Count -ne 1) { $failures += "a patch needing .NET 11.0 should replace the $patchMinor row: $table -> $channel $($out -join ' ')" }
+
+    # The canary tries the .NET with its Godot. Godot blocked (a new minor with no GUT release): the .NET is not tried
+    # alone, where it would change nothing and pass. A patch with a newer .NET: both pass together and are applied.
+    $latestBlocked = Join-Path $temp 'latest-blocked-dotnet.json'
+    '{"godot":"4.99.0","dotnet":"11.0"}' | Set-Content -LiteralPath $latestBlocked
+    $c = Invoke-CanaryCopy (New-RepoCopy 'canary-dotnet-blocked') $latestBlocked
+    if (-not $c.report -or @($c.report.passing | Where-Object name -eq 'dotnet').Count -or @($c.report.failing | Where-Object name -eq 'dotnet').Count) { $failures += "with Godot blocked, the canary should not try the .NET alone: $($c.text)" }
+    $canaryDotnet = New-RepoCopy 'canary-dotnet'
+    $c = Invoke-CanaryCopy $canaryDotnet $latestPatchDotnet
+    if (-not $c.report -or (@($c.report.passing | ForEach-Object name | Sort-Object) -join ',') -ne 'dotnet,godot' -or
+        (Get-Content -LiteralPath (Join-Path $canaryDotnet 'examples/csharp/game/Example.csproj') -Raw) -notmatch '<TargetFramework>net11\.0</TargetFramework>') {
+        $failures += "the canary should pass and apply Godot and its .NET together: $($c.text)"
+    }
+
+    # The .NET alone does not move: it follows the Godot that needs it, and says so.
+    $dotnetOnly = New-RepoCopy 'dotnet-only'
+    $out = & pwsh -NoProfile -NonInteractive -File $tool -Root $dotnetOnly -LatestFile $latestAll -Apply -Only dotnet -Json 2>&1
+    $r = if (-not $LASTEXITCODE) { try { ($out -join "`n") | ConvertFrom-Json } catch { $null } }
+    if (-not $r -or @($r.changed).Count -ne 0 -or -not @($r.notes | Where-Object { $_ -match '\.NET 11\.0 is for Godot 4\.99\.0: not applied without the Godot update' })) { $failures += "a .NET update without its Godot should change nothing and say why: $($out -join ' ')" }
+    $godotOnly = New-RepoCopy 'godot-only'
+    $out = & pwsh -NoProfile -NonInteractive -File $tool -Root $godotOnly -LatestFile $latestAll -Apply -Only godot -Json 2>&1
+    $r = if (-not $LASTEXITCODE) { try { ($out -join "`n") | ConvertFrom-Json } catch { $null } }
+    if (-not $r -or -not @($r.notes | Where-Object { $_ -match 'Godot 4\.99\.0 needs \.NET 11\.0: apply the dotnet update with it' })) { $failures += "a Godot update without the .NET it needs should say so: $($out -join ' ')" }
 
     # A C# fixture on another Godot.NET.Sdk than the examples' does not move: a note says so, not silence.
     $odd = New-RepoCopy 'odd'

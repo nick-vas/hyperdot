@@ -65,7 +65,7 @@ What the agent reads back when a test fails:
 ## Quick start
 
 You need PowerShell 7.6+ and Git ([Prerequisites](#prerequisites)); Godot is downloaded by the kit on the first run, and C#
-projects need the .NET 10 SDK (.NET 8 for a game still on Godot 4.7).
+projects need the .NET 10 SDK (a game on an older Godot may need an older one: `detect` names it).
 
 **Try it on the examples in this repository** (a GDScript game with GUT, and a C# game with every framework):
 
@@ -107,7 +107,7 @@ found and changes nothing; `doctor -Project <game>` checks the machine and the p
 
 - [PowerShell 7.6+](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows) (`winget install Microsoft.PowerShell`) and Git.
 - Godot: the kit downloads the version your project needs into `~/.hyperdot` on the first run. Set `GODOT_BIN` to use your own.
-- For C# projects, the [.NET 10 SDK](https://dotnet.microsoft.com/download) (Godot 4.8; .NET 8 for a game still on 4.7).
+- For C# projects, the [.NET 10 SDK](https://dotnet.microsoft.com/download) (the kit's Godot; `detect` names the one a game on an older Godot needs).
 
 <details>
 <summary>Only for some commands</summary>
