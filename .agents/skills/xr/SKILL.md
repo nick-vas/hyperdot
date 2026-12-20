@@ -130,7 +130,7 @@ Controllers come through the OpenXR action map (`hands.md`). Read them on the `X
 `${CLAUDE_PLUGIN_ROOT}/tests/Test-Xr.ps1` runs `tests/xr-fixture` with the `gut` runner in `test`, so a game can copy the
 shape (a rig scene, `res://xr_math.gd`, `res://xr_rig.gd`). Held without a headset:
 
-- [ ] every engine name this skill quotes exists in Godot 4.7.2 (`ClassDB`, `ProjectSettings`)
+- [ ] every engine name this skill quotes exists in Godot 4.8.0 (`ClassDB`, `ProjectSettings`)
 - [ ] a scene with an `XROrigin3D` loads and runs with no interface, and `XRServer.primary_interface` is null
 - [ ] a tracker added to `XRServer` moves an `XRController3D` and gives it a velocity
 - [ ] the throw takes the peak of the last ten frames; a lost hand throws nothing

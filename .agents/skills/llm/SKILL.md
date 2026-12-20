@@ -3,7 +3,7 @@ name: llm
 description: Use when a Godot game calls a large language model at run time, such as NPC dialogue, a coach or narrator, generated quests, items or descriptions, or players typing free text that a model answers.
 ---
 
-# A language model inside the game (Godot 4.7, C#)
+# A language model inside a Godot 4 game (C#)
 
 From Google for Games' GenAI-quickstart (an NPC chat with retrieval, a persona chat, Guess-the-Sketch) and homerun (a
 baseball "coach" demo); the provider-specific parts (Vertex, Gemini, Spanner) are left out. Notes:

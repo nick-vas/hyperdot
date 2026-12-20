@@ -108,7 +108,7 @@ range before casting a ray, sample several points on the target, see from the mu
 modifiers with handles, and decide from a `TargetMemory`, not this frame's ray, after a human reaction delay. Rules,
 Godot ray wiring and budgets: [perception.md](perception.md).
 
-## 7. Navigation (Godot 4.7)
+## 7. Navigation
 
 - A path query on a map that has not synchronised returns an empty path, and the agent stands still with no error:
   `IsNavigationFinished()` is false and `GetNextPathPosition()` returns its own position.

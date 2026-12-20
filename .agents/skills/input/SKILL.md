@@ -69,7 +69,7 @@ in-engine tests in `${CLAUDE_PLUGIN_ROOT}/examples/csharp/game/test/gdunit4/Cont
   `input_devices/joypads/ignore_joypad_on_unfocused_application` stops a pad driving a game in the background.
 - Touch (fingers by index, the mouse Godot fakes from the first finger, on-screen sticks, target sizes): `mobile-web`.
 
-## 4. Godot 4.7 specifics
+## 4. Godot 4.7 and 4.8 specifics
 
 - Key events default to `Device = InputEvent.DeviceIdKeyboard` (16) and mouse to `DeviceIdMouse` (32); pads stay 0..N.
   These constants do not exist before 4.7: do not depend on them in code that must build on 4.6.

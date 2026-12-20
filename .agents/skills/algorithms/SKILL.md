@@ -3,7 +3,7 @@ name: algorithms
 description: Use when a Godot game needs paths for many agents at once, fleeing, connected regions, prerequisites that must not loop, a stable per-frame sort, "did you mean" suggestions or an exact puzzle solver, or when about to copy an algorithm from a public repository or textbook.
 ---
 
-# Algorithms for games (Godot 4.7, C#)
+# Algorithms for games in Godot 4 (C#)
 
 Godot's built-ins first, .NET's second, and a small tested helper for each gap. The textbook version of an algorithm is
 written to be read, not to run sixty times a second: the measurements below (.NET 8, Godot 4.7.2, 4 cores, Linux) are
