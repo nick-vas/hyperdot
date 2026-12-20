@@ -42,7 +42,7 @@ the scenes and code), `doctor` (a project setting it reads), `proposed` (see the
 
 ### 1 Perceivable
 
-| SC | Level | Kind | For menus and UI | Godot 4.7 | Checked by |
+| SC | Level | Kind | For menus and UI | In Godot | Checked by |
 |---|---|---|---|---|---|
 | 1.1.1 Non-text Content | A | Transformed | Icon-only buttons, item and status icons have a name; decoration needs none | `accessibility_name`, `tooltip_text` | review, proposed |
 | 1.2.1 Audio-only and Video-only | A | Transformed | Silent trailers get a text description; audio logs get a transcript | | review |
@@ -76,7 +76,7 @@ the scenes and code), `doctor` (a project setting it reads), `proposed` (see the
 
 ### 2 Operable
 
-| SC | Level | Kind | For menus and UI | Godot 4.7 | Checked by |
+| SC | Level | Kind | For menus and UI | In Godot | Checked by |
 |---|---|---|---|---|---|
 | 2.1.1 Keyboard | A | Transformed | Every menu works with keyboard alone and with a gamepad alone | `ui_*` actions. **Godot 4.7 and 4.8's default `ui_accept` and `ui_cancel` have no gamepad button**: add them | flows, proposed |
 | 2.1.2 No Keyboard Trap | A | Applies | Every popup, dialog and sub-menu closes with `ui_cancel` and gives focus back to what opened it | `grab_focus()` on close | flows |
@@ -115,7 +115,7 @@ the scenes and code), `doctor` (a project setting it reads), `proposed` (see the
 
 ### 3 Understandable
 
-| SC | Level | Kind | For menus and UI | Godot 4.7 | Checked by |
+| SC | Level | Kind | For menus and UI | In Godot | Checked by |
 |---|---|---|---|---|---|
 | 3.1.1 Language of Page | A | Transformed | Start in the system language, offer a language setting | `TranslationServer` | review |
 | 3.1.2 Language of Parts | AA | Transformed | The language list names each language in itself ("Deutsch", "Nederlands") | | look |
@@ -141,7 +141,7 @@ the scenes and code), `doctor` (a project setting it reads), `proposed` (see the
 
 ### 4 Robust
 
-| SC | Level | Kind | For menus and UI | Godot 4.7 | Checked by |
+| SC | Level | Kind | For menus and UI | In Godot | Checked by |
 |---|---|---|---|---|---|
 | 4.1.2 Name, Role, Value | A | Transformed | Screen readers can name every control, its kind and its value | Godot's own controls report role and value through AccessKit; set `accessibility_name` on icon-only and custom controls; keep `accessibility/general/accessibility_support` on Auto, not Disabled (`doctor` warns) | review, doctor |
 | 4.1.3 Status Messages | AA | Transformed | Toasts and notices are announced without taking focus | `AccessibilityLive = AccessibilityServer.AccessibilityLiveMode.Polite` (Assertive for errors) | review |
@@ -208,7 +208,7 @@ speech. The site states no licence for its text, so this page summarises and lin
 and intermediate guidelines that concern menus, HUD, input and subtitles are already covered by a WCAG or XAG row above. These
 are not, and the kit adds them:
 
-| Guideline (level) | For menus, HUD and settings | Godot 4.7 |
+| Guideline (level) | For menus, HUD and settings | In Godot |
 |---|---|---|
 | [Adjust the game speed](https://gameaccessibilityguidelines.com/include-an-option-to-adjust-the-game-speed/) (basic) | A game-speed setting, for example 50 to 100% | `Engine.TimeScale` |
 | [Settings are saved](https://gameaccessibilityguidelines.com/ensure-that-all-settings-are-saved-remembered/) (basic) | Every setting survives a restart | `ConfigFile` saved under `user://` |

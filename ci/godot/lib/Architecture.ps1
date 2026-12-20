@@ -175,7 +175,8 @@ function Test-SimulationPath([string]$ResPath, [string[]]$Folders) {
     return $false
 }
 
-# $GodotVersion is the Godot the project runs on (Get-ProjectInfo); '' when not known, and then version-bound rules fire.
+# $GodotVersion is the Godot the project runs on. The runner passes Get-ProjectInfo's, which is never empty (a project that
+# states none runs on the kit's); a direct caller may pass '' for not known, and then version-bound rules fire.
 function Get-ArchitectureFindings([string]$ProjectDir, $Config, [string]$GodotVersion = '') {
     # ENet's create_server put its channel count in the incoming-bandwidth slot up to Godot 4.7 (read in 4.3 to 4.7-stable's
     # modules/enet/enet_multiplayer_peer.cpp); 4.8.0 passes it as the channel limit.

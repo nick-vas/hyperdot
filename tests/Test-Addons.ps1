@@ -242,6 +242,8 @@ try {
                     '/repos/godot-jolt/godot-jolt' { @(200, 'application/json', [System.Text.Encoding]::UTF8.GetBytes('{"archived": true}')) }
                     '/repos/godot-jolt/godot-jolt/releases' { @(200, 'application/json', [System.Text.Encoding]::UTF8.GetBytes('[{"tag_name": "v0.17.0-stable", "assets": [{"name": "godot-jolt_v0.17.0-stable.zip", "size": 200, "browser_download_url": "http://127.0.0.1:1/never-used.zip"}]}]')) }
                     '/godot-jolt/godot-jolt/releases/download/v0.17.0-stable/godot-jolt_v0.17.0-stable.zip' { @(200, 'application/zip', $ZipBytes) }
+                    '/repos/Moonzel/Godot-PerfBullets' { @(200, 'application/json', [System.Text.Encoding]::UTF8.GetBytes('{"archived": false}')) }
+                    '/repos/Moonzel/Godot-PerfBullets/releases' { @(200, 'application/json', [System.Text.Encoding]::UTF8.GetBytes('[]')) }
                     '/stop' { $null }
                     default { @(403, 'application/json', [System.Text.Encoding]::UTF8.GetBytes('{"message": "rate limit exceeded"}')) }
                 }
@@ -258,6 +260,7 @@ try {
     foreach ($a in $statusList.addons) { $hs[$a.repo] = @{ head = $a.head; archived = $a.archived; files = @{ $a.entrySymbolSource = "entry_symbol = `"$($a.entrySymbol)`"" } } }
     $hs['godot-jolt/godot-jolt'].api = $true
     $hs['stechyo/godot-steam-audio'].api = $true
+    $hs['Moonzel/Godot-PerfBullets'].api = $true
     $hsFile = Join-Path $known 'hs.json'
     $hs | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $hsFile
     $tempBefore = @(Get-ChildItem -LiteralPath ([System.IO.Path]::GetTempPath()) -Directory -Filter 'addon-zip-*' | ForEach-Object Name)
@@ -272,6 +275,7 @@ try {
     $hUpdates = @($h.updates | ForEach-Object { "$($_.id).$($_.field)=$($_.new)" } | Sort-Object)
     Assert-True (($hUpdates -join ',') -eq 'godot-jolt.archived=True,godot-jolt.releaseZip.tag=v0.17.0-stable') "archived and the new tag are read from the stand-in API and its zip: $($hUpdates -join ',')"
     Assert-True (@($h.notes | Where-Object { $_ -match '^godot-steam-audio: GitHub''s API could not be read for archived' }).Count -eq 1 -and @($h.notes | Where-Object { $_ -match '^godot-steam-audio: the newest release of stechyo/godot-steam-audio could not be checked' }).Count -eq 1) "an API that answers 403 is a note for archived and for the release, not a failure: $(@($h.notes) -join ' | ')"
+    Assert-True (@($h.notes | Where-Object { $_ -match '^godot-perfbullets' }).Count -eq 0 -and @($h.review | Where-Object { $_.id -eq 'godot-perfbullets' }).Count -eq 0) "a repository whose API lists no release ([]) has none, with no note: $(@($h.notes) -join ' | ')"
     $tempAfter = @(Get-ChildItem -LiteralPath ([System.IO.Path]::GetTempPath()) -Directory -Filter 'addon-zip-*' | ForEach-Object Name)
     Assert-True (@($tempAfter | Where-Object { $tempBefore -notcontains $_ }).Count -eq 0) 'the downloaded zip is deleted'
 } finally {

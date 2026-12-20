@@ -82,7 +82,9 @@ function Get-RepoRelease([string]$Repo) {
     }
     $headers = @{ 'User-Agent' = 'hyperdot' }
     if ($env:GITHUB_TOKEN) { $headers['Authorization'] = "Bearer $env:GITHUB_TOKEN" }
-    $releases = @(Invoke-RestMethod -Uri "$ApiBase/repos/$Repo/releases?per_page=1" -Headers $headers)
+    # Invoke-RestMethod hands an empty JSON array ([], a repository with no release) on as one empty array, not as nothing:
+    # sent down the pipeline it unrolls, so no release counts zero.
+    $releases = @((Invoke-RestMethod -Uri "$ApiBase/repos/$Repo/releases?per_page=1" -Headers $headers) | ForEach-Object { $_ })
     if ($releases.Count -eq 0) { return $null }
     return [pscustomobject]@{ tag = [string]$releases[0].tag_name; assets = @($releases[0].assets | ForEach-Object { [pscustomobject]@{ name = [string]$_.name; size = [long]$_.size; path = $null; stub = $false } }) }
 }
