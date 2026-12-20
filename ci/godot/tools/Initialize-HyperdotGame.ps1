@@ -5,7 +5,7 @@
     Sets up Hyperdot for a Godot game and makes a second working copy for a parallel Claude chat.
 
 .DESCRIPTION
-    Does, in order: checks the game's Git repository; checks git, .NET (10 for a Godot 4.8 C# game, 8 for 4.7) and PowerShell; finds the Hyperdot kit;
+    Does, in order: checks the game's Git repository; checks git, the .NET SDK a C# game's Godot needs and PowerShell; finds the Hyperdot kit;
     finds a Godot of the game's version; runs `doctor`; adds the kit to the game on a branch (`init -Plugin`), runs the
     tests, commits and merges the branch; makes a Git worktree on a new branch for the chat.
 
@@ -133,12 +133,20 @@ Write-Info "Game: $Game (branch $mainBranch, $(if ($isCSharp) { 'C#' } else { 'G
 Write-Step '2. Tools: PowerShell, .NET'
 Write-Info "PowerShell $($PSVersionTable.PSVersion): ok"
 if ($isCSharp) {
-    # The .NET the game needs: the SDK of its Godot's runtime, 10 for Godot 4.8 (Godot.NET.Sdk/4.8 or later) and 8 before,
+    # The .NET the game needs: the SDK of its Godot's runtime ($dotnetFrom, a copy of $GodotDotnetFrom in lib/Common.ps1
+    # that Update-Versions.ps1 keeps in step: from each Godot minor its .NET major, 8 before the first),
     # and, when the game's csproj targets a newer netN.0 (an Android condition too; a commented-out one not), that SDK or a
     # newer one to build it. As Get-DotnetChannels for the game's own csproj (this script cannot load the kit's libs).
     $gameCsproj = Get-Content -LiteralPath (@(Get-ChildItem -LiteralPath $Game -File -Filter '*.csproj')[0].FullName) -Raw
+    $dotnetFrom = [ordered]@{ '4.8' = '10.0' }
     $dotnetMajor = 8
-    if ($gameCsproj -match 'Godot\.NET\.Sdk/(?<a>\d+)\.(?<b>\d+)' -and [version]::new([int]$Matches.a, [int]$Matches.b) -ge [version]'4.8') { $dotnetMajor = 10 }
+    if ($gameCsproj -match 'Godot\.NET\.Sdk/(?<a>\d+)\.(?<b>\d+)') {
+        $sdkMinor = [version]::new([int]$Matches.a, [int]$Matches.b)
+        $from = [version]'0.0'
+        foreach ($minor in $dotnetFrom.Keys) {
+            if ($sdkMinor -ge [version]$minor -and [version]$minor -ge $from) { $from = [version]$minor; $dotnetMajor = [int]$dotnetFrom[$minor].Split('.')[0] }
+        }
+    }
     $buildMajor = $dotnetMajor
     foreach ($m in [regex]::Matches([regex]::Replace($gameCsproj, '(?s)<!--.*?-->', ''), '<TargetFrameworks?(?:\s[^>]*)?>(?<f>[^<]+)</TargetFrameworks?>')) {
         foreach ($framework in $m.Groups['f'].Value.Split(';')) {
