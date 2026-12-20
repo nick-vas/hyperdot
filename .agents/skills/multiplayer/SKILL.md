@@ -24,7 +24,7 @@ draining servers, join tokens, matchmaking and chat moderation are `servers`.
 ## 2. Client-server, step by step (Gambetta; Valve's Source networking)
 
 - **Fixed tick.** Server and clients simulate in fixed steps with the same code (`Sim.Move`); rendering interpolates
-  between steps. Valve uses 66 ticks a second, Valorant 128; 30 to 60 suits most games. In Godot 4.7 that is physics
+  between steps. Valve uses 66 ticks a second, Valorant 128; 30 to 60 suits most games. In Godot that is physics
   interpolation, off by default (turning it on and resetting it after a spawn or teleport: `performance`; TRIBES
   "tweens" frames between ticks the same way).
 - **Inputs, not positions.** Each client sends numbered inputs, every packet repeating the last 3 unconfirmed ones: at
@@ -64,7 +64,7 @@ blend corrections in (projective velocity blending) instead of snapping. Numbers
 Starsiege TRIBES (1998) ran 128 players over modems by sorting data by what its delivery needs, and sending each
 player only what matters to them, as partial updates. The C# example's `Net/Replication.cs` is that model, tested.
 
-| Data | Needs | Example | In Godot 4.7 |
+| Data | Needs | Example | In Godot |
 |---|---|---|---|
 | Not guaranteed | Nothing; late is useless | an effect, a footstep | `Unreliable` RPC |
 | Guaranteed | Every one, in order | chat, a goal, a spawn, a kill | `Reliable` RPC, `MultiplayerSpawner`; in the state packets when it names an object (below) |
@@ -92,7 +92,7 @@ Halo: Reach's rules for each mechanic (predict the look and let the host decide 
 hidden; change the mechanic when that hides it; warp the logic and blend the look): [halo-reach.md](halo-reach.md).
 Lobbies, linked state, host migration and crossplay: [sessions.md](sessions.md).
 
-## 4. Godot 4.7 specifics
+## 4. Godot specifics
 - `ENetMultiplayerPeer.CreateServer(port, maxClients)`: the client limit defaults to **32**. Do not pass a channel
   count on 4.7.x: it lands in the incoming-bandwidth slot and the server throttles every client to a few bytes a
   second (the `architecture` runner warns: `enet-server-channels`). Use transfer channels 1..N on RPCs anyway.

@@ -6,7 +6,7 @@ description: Use when writing or reviewing a Godot shader, particle effect (flip
 # Shaders, particles and post-processing in Godot 4
 
 Sources, tests and renderer details: `${CLAUDE_PLUGIN_ROOT}/docs/art.md`. Every shader below compiles and renders in Godot
-4.7.2 (the kit compiles them in CI). Feel and timing of effects live in `game-juice`; this skill is how to build them.
+4.8.0 (the kit compiles them in CI). Feel and timing of effects live in `game-juice`; this skill is how to build them.
 
 ## 1. Shader basics
 

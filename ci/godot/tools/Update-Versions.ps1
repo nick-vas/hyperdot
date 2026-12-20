@@ -207,6 +207,9 @@ $godotPins = @(
     @{ File = '.github/actions/godot/action.yml'; Pattern = 'else {v}\)' }
     @{ File = '.github/workflows/godot.yml'; Pattern = 'else {v}\)' }
     @{ File = 'docs/reference.md'; Pattern = 'else `{v}`' }
+    @{ File = '.agents/skills/godot-shaders-vfx/SKILL.md'; Pattern = 'compiles and renders in Godot\s+{v}' }
+    @{ File = '.agents/skills/xr/SKILL.md'; Pattern = 'quotes exists in Godot {v}' }
+    @{ File = '.agents/skills/typography/godot.md'; Pattern = 'checked against Godot {v}' }
     @{ File = 'docs/godot-pipelines.md'; Pattern = 'work with Godot\s+{v}|verified on Godot {v}' }
     @{ File = 'AGENTS.md'; Pattern = 'Godot {v} mono' }
     @{ File = 'ci/godot/templates/AGENTS.md'; Pattern = 'Godot {v} game' }

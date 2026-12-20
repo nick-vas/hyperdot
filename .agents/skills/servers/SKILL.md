@@ -3,7 +3,7 @@ name: servers
 description: "Use when a Godot game hosts dedicated servers or its own matchmaker: running, stopping and health checks, join tokens, packet floods, matchmaking queues or chat moderation."
 ---
 
-# Dedicated servers and matchmaking (Godot 4.7, C#)
+# Dedicated servers and matchmaking in Godot 4 (C#)
 
 What Google for Games' open-source Agones, Open Match, Quilkin and clean-chat (Apache-2.0) teach, without their cloud
 setup, as tested C# in `${CLAUDE_PLUGIN_ROOT}/examples/csharp/src/Example.Core/Net/` (tests next to the C# example's other

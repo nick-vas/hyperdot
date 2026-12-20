@@ -3,7 +3,7 @@ name: performance
 description: Use when a Godot game stutters, hitches, drops frames, runs hot, or before a milestone or release where frame rate matters.
 ---
 
-# Frame pacing and performance (Godot 4.7, C#)
+# Frame pacing and performance in Godot 4 (C#)
 
 Budget, measure, change one thing, measure again. Average FPS hides what players feel; the numbers that matter are
 per-frame times, the slowest frames, and when and where they happen. Sources for the C# measurements:

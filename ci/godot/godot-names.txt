@@ -1,5 +1,5 @@
-# Godot 4.7.2's class, built-in type and singleton names (ClassDB.get_class_list), and the C# API's static classes: the
-# palette command keeps the classes it writes clear of them. One name per line.
+# Godot 4.8.0's class, built-in type and singleton names (ClassDB.get_class_list), and the C# API's static classes: the
+# palette command keeps the classes it writes clear of them. Names Godot 4.7.2 had and 4.8.0 dropped stay. One name per line.
 AABB
 AESContext
 AStar2D
@@ -26,6 +26,10 @@ AnimationNodeBlendSpace1D
 AnimationNodeBlendSpace2D
 AnimationNodeBlendTree
 AnimationNodeExtension
+AnimationNodeObserver
+AnimationNodeObserverBlendSpace
+AnimationNodeObserverOneShot
+AnimationNodeObserverTransition
 AnimationNodeOneShot
 AnimationNodeOutput
 AnimationNodeStateMachine
@@ -116,6 +120,7 @@ Bone2D
 BoneAttachment3D
 BoneConstraint3D
 BoneMap
+BoneSpaceAdjuster3D
 BoneTwistDisperser3D
 BoxContainer
 BoxMesh
@@ -297,6 +302,8 @@ Font
 FontFile
 FontVariation
 FramebufferCacheRD
+FuzzySearch
+FuzzySearchMatch
 GD
 GDExtension
 GDExtensionManager
@@ -435,6 +442,7 @@ Lightmapper
 LightmapperRD
 LimitAngularVelocityModifier3D
 Line2D
+LineBase3D
 LineEdit
 LinkButton
 Logger
@@ -532,6 +540,7 @@ OpenXRCompositionLayerQuad
 OpenXRDpadBindingModifier
 OpenXRExtensionWrapper
 OpenXRExtensionWrapperExtension
+OpenXRFoveatedInsetViewport
 OpenXRFrameSynthesisExtension
 OpenXRFutureExtension
 OpenXRFutureResult
@@ -570,6 +579,9 @@ OpenXRSpatialComponentPersistenceList
 OpenXRSpatialComponentPlaneAlignmentList
 OpenXRSpatialComponentPlaneSemanticLabelList
 OpenXRSpatialComponentPolygon2DList
+OpenXRSpatialContainerExtension
+OpenXRSpatialContainerSelfRenderingExtension
+OpenXRSpatialContainerState
 OpenXRSpatialContextPersistenceConfig
 OpenXRSpatialEntityExtension
 OpenXRSpatialEntityTracker
@@ -618,6 +630,10 @@ PhysicalBoneSimulator3D
 PhysicalSkyMaterial
 PhysicsBody2D
 PhysicsBody3D
+PhysicsCastMotionResult2D
+PhysicsCastMotionResult3D
+PhysicsCollideShapeResult2D
+PhysicsCollideShapeResult3D
 PhysicsDirectBodyState2D
 PhysicsDirectBodyState2DExtension
 PhysicsDirectBodyState3D
@@ -626,6 +642,14 @@ PhysicsDirectSpaceState2D
 PhysicsDirectSpaceState2DExtension
 PhysicsDirectSpaceState3D
 PhysicsDirectSpaceState3DExtension
+PhysicsGetRestInfoResult2D
+PhysicsGetRestInfoResult3D
+PhysicsIntersectPointResult2D
+PhysicsIntersectPointResult3D
+PhysicsIntersectRayResult2D
+PhysicsIntersectRayResult3D
+PhysicsIntersectShapeResult2D
+PhysicsIntersectShapeResult3D
 PhysicsMaterial
 PhysicsPointQueryParameters2D
 PhysicsPointQueryParameters3D
@@ -740,6 +764,7 @@ ResourceImporterOggVorbis
 ResourceImporterSVG
 ResourceImporterScene
 ResourceImporterShaderFile
+ResourceImporterStreamedTexture
 ResourceImporterTexture
 ResourceImporterTextureAtlas
 ResourceImporterWAV
@@ -756,6 +781,7 @@ RigidBody3D
 RootMotionView
 SceneCacheInterface
 SceneMultiplayer
+ScenePaint2DEditor
 SceneRPCInterface
 SceneReplicationConfig
 SceneReplicationInterface
@@ -779,6 +805,7 @@ SeparationRayShape3D
 Separator
 Shader
 ShaderGlobalsOverride
+ShaderGraph
 ShaderInclude
 ShaderIncludeDB
 ShaderMaterial
@@ -839,6 +866,7 @@ StreamPeerSocket
 StreamPeerTCP
 StreamPeerTLS
 StreamPeerUDS
+StreamedTexture2D
 String
 StringName
 StyleBox
@@ -879,6 +907,7 @@ TextureLayered
 TextureLayeredRD
 TextureProgressBar
 TextureRect
+TextureStreaming
 Theme
 ThemeContext
 ThemeDB
@@ -895,6 +924,7 @@ Time
 Timer
 TorusMesh
 TouchScreenButton
+Trail3D
 Transform2D
 Transform3D
 Translation
@@ -941,6 +971,7 @@ VisibleOnScreenNotifier2D
 VisibleOnScreenNotifier3D
 VisualInstance3D
 VisualShader
+VisualShaderGroup
 VisualShaderNode
 VisualShaderNodeBillboard
 VisualShaderNodeBooleanConstant
@@ -971,7 +1002,10 @@ VisualShaderNodeFloatParameter
 VisualShaderNodeFrame
 VisualShaderNodeFresnel
 VisualShaderNodeGlobalExpression
+VisualShaderNodeGroup
 VisualShaderNodeGroupBase
+VisualShaderNodeGroupInput
+VisualShaderNodeGroupOutput
 VisualShaderNodeIf
 VisualShaderNodeInput
 VisualShaderNodeIntConstant

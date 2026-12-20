@@ -60,7 +60,7 @@ $flowGame = Join-Path ([IO.Path]::GetTempPath()) "typography-flows-$([guid]::New
 try {
     New-Item -ItemType Directory -Force (Join-Path $flowGame 'test/flows/good'), (Join-Path $flowGame 'test/flows/bad') | Out-Null
     $nbsp = [string][char]0x00A0
-    [IO.File]::WriteAllText((Join-Path $flowGame 'project.godot'), "config_version=5`n`n[application]`n`nconfig/name=`"typography-flows`"`nrun/main_scene=`"res://text.tscn`"`nconfig/features=PackedStringArray(`"4.7`")`n")
+    [IO.File]::WriteAllText((Join-Path $flowGame 'project.godot'), "config_version=5`n`n[application]`n`nconfig/name=`"typography-flows`"`nrun/main_scene=`"res://text.tscn`"`nconfig/features=PackedStringArray(`"4.8`")`n")
     [IO.File]::WriteAllText((Join-Path $flowGame 'text.tscn'), "[gd_scene format=3]`n`n[node name=`"Root`" type=`"Control`"]`n`n[node name=`"Label`" type=`"Label`" parent=`".`"]`ntext = `"Don$([char]0x2019)t stop$([char]0x2026)${nbsp}now`"`n")
     $flow = { param($Equals) (@{ scene = 'res://text.tscn'; steps = @(@{ wait = 2 }, @{ assert = @{ node = 'Label'; prop = 'text'; equals = $Equals } }) } | ConvertTo-Json -Depth 6) }
     [IO.File]::WriteAllText((Join-Path $flowGame 'test/flows/good/real_marks.flow.json'), (& $flow "Don$([char]0x2019)t stop$([char]0x2026)${nbsp}now"))

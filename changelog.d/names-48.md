@@ -1,0 +1,1 @@
+Changed: skill titles and headings no longer name Godot 4.7 as the target, the shader, XR and typography checks say they run on 4.8.0 (and `Update-Versions.ps1` moves those lines with the next version), and `ci/godot/godot-names.txt`, the names `palette` keeps clear of, now holds Godot 4.8.0's 34 new classes (#439)
