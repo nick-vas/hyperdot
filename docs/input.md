@@ -8,7 +8,7 @@ class reference and source, Valve's Steam Input documentation and the accessibil
 
 | Source | What it gave |
 |---|---|
-| Godot 4.7.2 `InputMap.xml`, `InputEvent.xml`, `InputEventKey.xml`, `Input.xml`, `input_map.cpp`, `input_event.cpp` | The remapping API, which key field to store, `IsMatch` comparing the receiver's own field, 4.7's keyboard (16) and mouse (32) device ids |
+| Godot 4.7.2 `InputMap.xml`, `InputEvent.xml`, `InputEventKey.xml`, `Input.xml`, `input_map.cpp`, `input_event.cpp` | The remapping API, which key field to store, `IsMatch` comparing the receiver's own field, the keyboard (16) and mouse (32) device ids of 4.7 and 4.8 |
 | [Controllers, gamepads and joysticks](https://docs.godotengine.org/en/stable/tutorials/inputs/controllers_gamepads_joysticks.html), `drivers/sdl/joypad_sdl.cpp` | SDL3 for desktop controllers since 4.5; `GetJoyInfo` keys, ids as strings; no repeat events from controllers |
 | `@GlobalScope.xml` `JoyButton`, SDL's `controller_list.h` | Buttons by position (A is the bottom button, Nintendo's "B"); Microsoft, Sony, Nintendo and Valve vendor ids, Steam Deck's product id |
 | [Steam Input](https://partner.steamgames.com/doc/features/steam_controller) (concepts, action sets and layers, activators, mode shifting, IGA file, action manifest), [ISteamInput](https://partner.steamgames.com/doc/api/isteaminput), [gamepad emulation best practices](https://partner.steamgames.com/doc/features/steam_controller/steam_input_gamepad_emulation_bestpractices), [Steam Deck recommendations](https://partner.steamgames.com/doc/steamdeck/recommendations) | Actions instead of buttons, glyph functions, a virtual pad that looks like an Xbox pad, switching prompts only on a click or key, Deck Verified requirements |

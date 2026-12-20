@@ -11,7 +11,7 @@ was measured on Godot 4.7.2.
 ## 1. Choose
 
 - Prefer what the engine has: Godot 4.4+ has Jolt built in (`3d/physics_engine="Jolt Physics"`), so the Godot Jolt
-  extension ("only supported versions of Godot are between 4.3 and 4.6") never goes into a 4.7 game.
+  extension ("only supported versions of Godot are between 4.3 and 4.6") never goes into a game on a newer Godot.
 - Check the add-on says it supports the project's Godot (its README, release notes, `compatibility_minimum` and
   `compatibility_maximum` in the `.gdextension`) and has shipped a release this year. Archived, alpha or "4.1 and
   4.2" add-ons (godot-steam-audio, PerfBullets, py4godot) are prototypes, not dependencies; `doctor` warns when one of

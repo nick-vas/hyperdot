@@ -55,7 +55,7 @@ so a change is caught without Node.js.
 
 ## Middleware ideas in Godot
 
-| Middleware | Godot 4.7 |
+| Middleware | In Godot |
 |---|---|
 | Group bus | An `AudioServer` bus; every player's `Bus` |
 | Return bus and send | A bus that other buses send to, holding a shared reverb; an `Area3D` with a reverb bus sends a room's sounds to it |

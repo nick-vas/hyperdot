@@ -1,0 +1,3 @@
+# Allowed on purpose in the fixture.
+docs/page.md	(MIT, Godot 4.7)
+docs/page.md	a line that is gone
