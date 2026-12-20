@@ -336,7 +336,9 @@ for the right kind of reason, `doctor-green` on a copy whose `doctor` fails, and
   2026-12-20, and on 4.8.0 and .NET 10 since (their `config/features`, `Godot.NET.Sdk` pins and prompts moved together;
   the C# games' third-party notices were rebuilt with `credits`). Runs from before then measured another engine, and in the
   arena the `enet-server-channels` rule could still fire: compare them with later runs as a different baseline, not as the
-  same one.
+  same one. The next move is `pwsh benchmark/Update-BenchmarkVersions.ps1 -Notices -Godot <the new Godot's .NET build>`
+  (`-DryRun` first), run by hand, never by the canary: it moves the games' pins, framework and prompts to the kit's Godot,
+  rebuilds the notices with `credits`, lists the lines a person must read (`review`) and adds its dated line here.
 
 ## Reference runs (October 2026)
 

@@ -152,6 +152,7 @@ try {
         $readme = Get-Content -LiteralPath (Join-Path $minor 'README.md') -Raw
         if ($readme -notmatch 'badge/\.NET-11-' -or $readme -notmatch 'the \.NET 11 SDK' -or $readme -match '\.NET 10\b') { $failures += "README's .NET pins should all move to 11: $([regex]::Matches($readme, '\.NET[ -]1\d\b[^\r\n]{0,20}').Value -join ' | ')" }
         if ((Get-Content -LiteralPath (Join-Path $minor 'AGENTS.md') -Raw) -notmatch 'mono, \.NET 11,') { $failures += "AGENTS.md's Targets should name .NET 11" }
+        if ((Get-Content -LiteralPath (Join-Path $minor 'docs/ci-cache.md') -Raw) -notmatch 'pins Godot 4\.99\.0 mono, \.NET 11,') { $failures += "docs/ci-cache.md should name Godot 4.99.0 and .NET 11" }
         # A {minor} pin moves with the minor.
         if ((Get-Content -LiteralPath (Join-Path $minor 'tests/Test-Typography.ps1') -Raw) -notmatch 'PackedStringArray\(`"4\.99`"\)') { $failures += 'the {minor} pin in tests/Test-Typography.ps1 should move to 4.99' }
         $features = Get-Content -LiteralPath (Join-Path $minor 'examples/gdscript/project.godot') -Raw
