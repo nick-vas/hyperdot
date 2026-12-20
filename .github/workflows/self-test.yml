@@ -286,6 +286,10 @@ jobs:
         if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-TokenBenchmark.ps1
+      - name: The benchmark moves to a new Godot in one step, and lists what a person must read
+        if: matrix.part == 3
+        shell: pwsh
+        run: ./tests/Test-BenchmarkRepin.ps1
       - name: sfx makes bfxr's sounds from a seed, as WAV and .bfxr
         if: matrix.part == 2
         shell: pwsh
