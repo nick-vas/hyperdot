@@ -10,7 +10,7 @@ secondary source.
 
 | Source | What it gave |
 |---|---|
-| [Godot: high-level multiplayer, secure multiplayer design](https://github.com/godotengine/godot-docs/blob/master/tutorials/networking/high_level_multiplayer.rst) (master; may be newer than the 4.7 docs) | "treat all client input as untrusted"; server-authoritative logic; validate RPC arguments; rate limits |
+| [Godot: high-level multiplayer, secure multiplayer design](https://github.com/godotengine/godot-docs/blob/master/tutorials/networking/high_level_multiplayer.rst) (master; may be newer than the docs of the kit's Godot) | "treat all client input as untrusted"; server-authoritative logic; validate RPC arguments; rate limits |
 | Godot 4.7.2 `SceneMultiplayer.xml` | `allow_object_decoding` can run code; an empty `auth_callback` accepts every peer; `server_relay` defaults to true |
 | Riot, [Demolishing wallhacks with VALORANT's fog of war](https://technology.riotgames.com/news/demolishing-wallhacks-valorants-fog-war) | Withhold enemy positions until the client needs to draw them |
 | [Steamworks anti-cheat](https://partner.steamgames.com/doc/features/anticheat), [VAC and Game Bans](https://partner.steamgames.com/doc/features/anticheat/vac_integration) | Servers should be authoritative; Game Bans; "Cheat detection is performed by you or your agents" |

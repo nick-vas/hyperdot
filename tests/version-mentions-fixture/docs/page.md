@@ -15,3 +15,12 @@ WCAG 2.4.7 asks for visible focus.
 A run of 4.7 s at 4.7% CPU.
 See [Godot 4.7, the docs](https://docs.godotengine.org/en/4.7/index.html).
 Maaack's Game Template (MIT, Godot 4.7) brings menus.
+Measured on 4.7.2; in 4.7 the keyboard is device 16.
+A 2026 survey: the 4.7 importer is the default.
+Godot 4.7 and 4.6 differ here.
+The `4.7`’s default target is net9.0.
+Under **Godot 4.7** the shortcut is on.
+A 4.7 kHz cutoff, 4.5 dB louder, 4.3 seconds long.
+Godot 4.7 changed this in March 2026.
+Targets API 36 since 31 August 2026; 4.7's default target is 36.
+Godot 4.8 fixed it; Godot 4.7's pool is shared.

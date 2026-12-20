@@ -14,3 +14,4 @@ docs/determinism.md	Godot 4.7 `modules/jolt_physics/SCsub`
 docs/dialogue-tools.md	older majors for 4.4 and 4.5 (v3.10) and for 4.3
 docs/telemetry.md	Godot 4.7 [logging documentation]
 README.md	a real Godot 4.7 C# game
+.agents/skills/xr/hands.md	for the 4.5 line

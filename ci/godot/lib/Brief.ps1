@@ -166,7 +166,7 @@ function Get-BriefConflicts($Answers) {
         $conflicts.Add([ordered]@{ rule = 'fun-at-least-one'; message = 'No kind of fun was chosen in either question'; fix = 'Answer funA or funB again with at least one kind' })
     }
     if ('C#' -in (Get-BriefAnswerValues $Answers 'language') -and 'Web' -in (Get-BriefAnswerValues $Answers 'platforms')) {
-        $conflicts.Add([ordered]@{ rule = 'csharp-web'; message = 'C# with the Web platform: Godot 4 (4.8 too) cannot export C# to the Web'; fix = 'Answer language with GDScript, or platforms without Web' })
+        $conflicts.Add([ordered]@{ rule = 'csharp-web'; message = 'C# with the Web platform: Godot 4 (checked on 4.8) cannot export C# to the Web'; fix = 'Answer language with GDScript, or platforms without Web' })
     }
     $platforms = @(Get-BriefAnswerValues $Answers 'platforms')
     if ('Touch' -in (Get-BriefAnswerValues $Answers 'input') -and $platforms.Count -and 'Mobile' -notin $platforms -and 'Web' -notin $platforms) {

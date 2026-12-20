@@ -1,13 +1,16 @@
 #Requires -Version 7.6
 # Version text that a Godot move would leave behind (#447). Godot minors older than the kit's ($KitGodotVersion in
 # ci/godot/lib/Detect.ps1) may appear in the skills, docs, README, templates and the kit's own messages only as:
-#   - a build, which is history: a patch version (4.7.2) or a dated line (a year on the line: "in October 2026 ...");
+#   - a build, which is history: a patch version (4.7.2) or a dated line ("in October 2026", "2026-10", "since 2025");
 #   - a measurement: "measured on 4.7", "tested on", "checked on", "read on", "seen on", "verified on";
 #   - a range: "4.7 and older", "4.7 or older", "4.7 and earlier", "before 4.7", "since 4.7", "from 4.7", "new in 4.7",
-#     "up to 4.7", "starting with 4.7", "as of 4.7", "still on 4.7", "4.4 to 4.7";
-#   - beside the kit's own minor on the same line ("4.7 and 4.8", "10 for Godot 4.8, 8 for 4.7"), which compares them.
-#   - a range written with "+" (4.6+) or two versions ("between 4.3 and 4.6", "4.1 and 4.2").
-# Only a minor that reads as Godot counts: after "Godot", after "in", "on", "for" or "at", or followed by "'s".
+#     "up to 4.7", "starting with 4.7", "as of 4.7", "still on 4.7", "4.4 to 4.7", "between 4.3 and 4.6", "4.6+";
+#   - beside the kit's own minor in the same clause ("4.7 and 4.8", "10 for Godot 4.8, 8 for 4.7"), which compares them
+#     (and is flagged at the next move, when neither is the kit's).
+# Each form must contain the mention itself: "measured on 4.7.2; in 4.7 the keyboard ..." still flags the second, and a
+# date or the kit's minor counts in the mention's clause only ("since August 2026; 4.7's default ..." is flagged).
+# Only a minor that reads as Godot counts: after "Godot" (also "Godot v", "Godot-"), after "in", "on", "for", "at",
+# "a", "the", "with" or "under", or followed by "'s" (either apostrophe); backticks and bold around it do not matter.
 # "In 4.7 the keyboard is device 16", "## 4. Godot 4.7 specifics" or "4.7's default" read as the current engine and go
 # stale at the next move; "4.5:1", "CC BY 4.0" and "vec2(4.0)" are not Godot. Also not versions: one after "d." (WCAG
 # 2.4.7), before "%", ":", " s", " ms" or a digit, and inside a URL or a Markdown link (its text names a source). In ci/godot/lib only string literals are read (comments are notes).
@@ -23,9 +26,11 @@ if (-not $PSBoundParameters.ContainsKey('Root')) {
     $out = & pwsh -NoProfile -NonInteractive -File $PSCommandPath -Root $fixture -Json
     $r = ($out -join "`n") | ConvertFrom-Json
     $got = @($r.findings | ForEach-Object { "$($_.path):$($_.line)" } | Sort-Object)
-    $want = @('ci/godot/lib/Messages.ps1:3', 'docs/page.md:1', 'docs/page.md:2', 'docs/page.md:3', 'docs/page.md:4')
-    if (($got -join ',') -ne ($want -join ',') -or @($r.staleAllowances).Count -ne 1) {
-        Write-Host "FAIL the fixture should flag $($want -join ', ') and one stale allowance; got $($got -join ', ') and $(@($r.staleAllowances).Count)"
+    $want = @('ci/godot/lib/Messages.ps1:3', 'ci/godot/lib/Messages.ps1:7', 'docs/page.md:1', 'docs/page.md:18', 'docs/page.md:19', 'docs/page.md:2',
+        'docs/page.md:20', 'docs/page.md:21', 'docs/page.md:22', 'docs/page.md:25', 'docs/page.md:26', 'docs/page.md:3', 'docs/page.md:4')
+    $staleText = @($r.staleAllowances | ForEach-Object { $_.text })
+    if (($got -join ',') -ne ($want -join ',') -or ($staleText -join '|') -ne 'a line that is gone') {
+        Write-Host "FAIL the fixture should flag $($want -join ', ') and the stale allowance 'a line that is gone'; got $($got -join ', ') and '$($staleText -join '|')'"
         exit 1
     }
     Write-Host 'fixture  present-tense mentions flagged; dated, ranges, comparisons, non-versions, links, comments and allowed lines pass'
@@ -51,18 +56,19 @@ $allow = @(if (Test-Path -LiteralPath $allowFile) {
 
 $older = ($(0..($kitMinor - 1)) | ForEach-Object { "$_" }) -join '|'
 $mention = [regex]"(?<![\d.])$major\.(?<m>$older)(?:\.x)?(?![\d])(?!\.\d)"
-$notVersion = [regex]'^(?:\s?%|:\d|\s?(?:s|ms|fps|MB|GB|KB|px|m|cm|x|degrees|frames|rooms)\b|×|\d)'
-$asGodotBefore = [regex]'(?i)(\bGodot(\s+Engine)?|\b(in|on|for|at))\s+$'
-$asGodotAfter = [regex]"^(\.x)?'s\b"
+$notVersion = [regex]'^(?:\s?%|:\d|\s?(?:s|ms|fps|MB|GB|KB|px|m|cm|x|degrees|frames|rooms|kHz|Hz|dB|seconds?|metres?|meters?|units?|steps?)\b|×|\d)'
+$asGodotBefore = [regex]'(?i)(\bGodot(\s+Engine)?(\s+v|\s+|-)|\b(in|on|for|at|a|the|with|under)\s+)[`*_]*$'
+$asGodotAfter = [regex]'^(\.x)?[`*_]*[''\u2019]s\b'
 $forms = @(
     '(?i)\b(measured|tested|checked|read|seen|verified|built|run|ran|written|made)\s+(on|with|in|against)\s+(Godot\s+)?{v}'
     '(?i){v}(\.x)?\s+(and|or)\s+(older|earlier|before|newer|later)'
     '(?i)\b(before|since|from|up to|until|new in|added in|removed in|deprecated in|introduced in|starting with|as of|still on)\s+(Godot\s+)?{v}'
-    '(?i)\b\d+\.\d+\s+(to|-|–|and|or)\s+{v}\b|\b{v}\s*(to|-|–|and|or)\s*\d+\.\d+'
+    '(?i)\b\d+\.\d+\s*(to|-|–)\s*{v}\b|\b{v}\s*(to|-|–)\s*\d+\.\d+|\bbetween\s+(Godot\s+)?\d+\.\d+\s+and\s+{v}\b|\bbetween\s+(Godot\s+)?{v}\s+and\s+\d+\.\d+'
     '{v}\+'
 )
-$dated = [regex]'\b20\d\d\b'
-$kitOnLine = [regex]"(?<![\d.])$([regex]::Escape($kitText))(?![\d])"
+$months = 'January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec'
+$dated = [regex]"(?i)\b($months)\.?\s+(\d{1,2},?\s+)?20\d\d\b|\b20\d\d-\d\d\b|\b(in|since|by|until|from|as of)\s+20\d\d\b"
+$kitOnLine = [regex]"(?<![\d.])$([regex]::Escape($kitText))(?![\d]|\.\d|:\d)"
 
 function Test-Accepted([string]$Line, [System.Text.RegularExpressions.Match]$Hit) {
     $after = $Line.Substring($Hit.Index + $Hit.Length)
@@ -71,16 +77,26 @@ function Test-Accepted([string]$Line, [System.Text.RegularExpressions.Match]$Hit
     foreach ($url in [regex]::Matches($Line, '(https?://\S+|\[[^\]]*\]\([^)]*\))')) {
         if ($Hit.Index -ge $url.Index -and $Hit.Index -lt $url.Index + $url.Length) { return $true }
     }
-    if ($dated.IsMatch($Line) -or $kitOnLine.IsMatch($Line)) { return $true }
+    # A date or the kit's minor counts only in the clause of the mention (up to ";", "|", ". " or ": ").
+    $start = 0; $end = $Line.Length
+    foreach ($b in [regex]::Matches($Line, '[;|]|[.:]\s')) {
+        if ($b.Index + $b.Length -le $Hit.Index) { $start = $b.Index + $b.Length } elseif ($b.Index -ge $Hit.Index + $Hit.Length -and $b.Index -lt $end) { $end = $b.Index }
+    }
+    $clause = $Line.Substring($start, $end - $start)
+    if ($dated.IsMatch($clause) -or $kitOnLine.IsMatch($clause)) { return $true }
     $v = [regex]::Escape(($Hit.Value -replace '\.x$', ''))
-    foreach ($form in $forms) { if ([regex]::IsMatch($Line, $form.Replace('{v}', $v))) { return $true } }
+    foreach ($form in $forms) {
+        foreach ($m in [regex]::Matches($Line, $form.Replace('{v}', $v))) {
+            if ($Hit.Index -ge $m.Index -and $Hit.Index + $Hit.Length -le $m.Index + $m.Length) { return $true }
+        }
+    }
     return $false
 }
 
 # The text to read, as (path, line number, line): Markdown, JSON, text and scripts whole; the kit's PowerShell
 # libraries as their string literals only.
 function Get-Lines {
-    $files = @(foreach ($dir in '.agents/skills', 'docs', 'ci/godot/templates') {
+    $files = @(foreach ($dir in '.agents/skills', 'agents', 'docs', 'ci/godot/templates') {
             $full = Join-Path $Root $dir
             if (Test-Path -LiteralPath $full) { Get-ChildItem -LiteralPath $full -Recurse -File | Where-Object { $_.Extension -in '.md', '.json', '.txt', '.gd', '.cs', '.cfg', '.yml' } }
         })
@@ -92,8 +108,11 @@ function Get-Lines {
         $n = 0
         foreach ($line in [System.IO.File]::ReadAllLines($file.FullName)) { $n++; [pscustomobject]@{ Path = $relative; Line = $n; Text = $line } }
     }
-    $lib = Join-Path $Root 'ci/godot/lib'
-    foreach ($file in @(Get-ChildItem -LiteralPath $lib -File -Filter '*.ps1' -ErrorAction SilentlyContinue)) {
+    $scripts = @(foreach ($dir in 'ci/godot/lib', 'ci/godot/tools') {
+            $full = Join-Path $Root $dir
+            if (Test-Path -LiteralPath $full) { Get-ChildItem -LiteralPath $full -File -Filter '*.ps1' }
+        })
+    foreach ($file in $scripts) {
         $relative = [System.IO.Path]::GetRelativePath($Root, $file.FullName) -replace '\\', '/'
         $tokens = $null; $errors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)

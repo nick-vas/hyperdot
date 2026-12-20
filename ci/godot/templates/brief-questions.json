@@ -229,7 +229,7 @@
         },
         {
           "label": "C#",
-          "description": ".NET; no Web export in Godot 4 (4.8 too)"
+          "description": ".NET; no Web export in Godot 4 (checked on 4.8)"
         }
       ],
       "target": "project setup"
@@ -685,7 +685,7 @@
     },
     {
       "id": "csharp-web",
-      "check": "language C# with platform Web: Godot 4 (4.8 too) cannot export C# to the Web, so change one"
+      "check": "language C# with platform Web: Godot 4 (checked on 4.8) cannot export C# to the Web, so change one"
     },
     {
       "id": "touch-needs-mobile",
