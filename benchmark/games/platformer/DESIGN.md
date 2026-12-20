@@ -222,6 +222,6 @@ Choices made where the design was open; the C# port follows them, and its own ch
   wait whole physics ticks (the tree's `physics_frame` signal), as GUT's `wait_physics_frames` does, because the game
   counts in ticks. The hidden tests keep their own copy of that wait, so they need nothing of the game's test folder.
 - **The explain-failure test** is `Each_moss_is_worth_ten_points`, `test/RulesTest.cs` line 35.
-- **Export:** Linux only (Godot 4.7 cannot export C# to the Web), so the planted export defect adds `data/*` to that
+- **Export:** Linux only (Godot 4.8 cannot export C# to the Web), so the planted export defect adds `data/*` to that
   preset's `exclude_filter="test/*"`. `THIRD-PARTY-NOTICES.txt` comes from `credits` on the C# game, with the .NET
   runtime's notices; the store art, docs, data, translations, sounds and flows are the GDScript version's files.

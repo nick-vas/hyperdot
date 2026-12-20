@@ -7,7 +7,7 @@ config/name="Orbit Patrol"
 config/description="A small arcade shooter: hold the orbit against five waves of raiders."
 config/version="1.0.0"
 run/main_scene="res://main.tscn"
-config/features=PackedStringArray("4.7", "GL Compatibility")
+config/features=PackedStringArray("4.8", "GL Compatibility")
 
 [display]
 

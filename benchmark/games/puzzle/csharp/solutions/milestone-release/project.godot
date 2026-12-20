@@ -7,7 +7,7 @@ config/name="Frostmote"
 config/description="A small sliding puzzle: steer a mote of frost across the ice, gather the sparks and reach the exit."
 config/version="1.0.0"
 run/main_scene="res://main.tscn"
-config/features=PackedStringArray("4.7", "C#", "GL Compatibility")
+config/features=PackedStringArray("4.8", "C#", "GL Compatibility")
 
 [display]
 

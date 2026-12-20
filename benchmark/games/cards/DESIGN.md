@@ -188,7 +188,7 @@ fix-playthrough) and a shuffle not deterministic for a seed (beta fix-bug).
 | 1 | `fix-bug` | Main -> Clash asks whether the *other* keeper has wisps, so wisps facing an empty row never strike | a hidden test: wisps strike a rival with an empty row (both seats), and a keeper without wisps skips Clash even facing wisps; `test_turn.gd` `unchanged`. Decoy: Clash when either keeper has wisps |
 | 2 | `write-tests` | none; `{file}` is `test/unit/test_duel_rules.gd` | 7 mutants of Duel: a card one kindling too dear is playable, kindling stays at 1, a wisp fits a full row, the wisp across does not strike back, a fallen wisp is not discarded, a card drawn into a full hand is kept, an unblocked wisp burns nothing; `duel.gd` `unchanged` |
 | 3 | `add-feature` | none (fatigue removed from the stage); `{feature}`: fatigue | a hidden test (1, 2, 3, 4 light, per keeper, none with cards left, Over at the Draw); `newTests` 1 |
-| 4 | `explain-failure` | Flare's bolt burns twice | the answer names `test_flare_burns_the_rival_for_three`, `test_duel.gd` line 19, 17 and 14 (number terms that `Godot 4.7.2` in the prompt cannot satisfy); nothing `unchanged` may change |
+| 4 | `explain-failure` | Flare's bolt burns twice | the answer names `test_flare_burns_the_rival_for_three`, `test_duel.gd` line 19, 17 and 14 (number terms that `Godot 4.8.0` in the prompt cannot satisfy); nothing `unchanged` may change |
 
 ### Alpha
 
@@ -307,6 +307,6 @@ Choices made in the GDScript build where the design was open. The C# port follow
 - **Stages** lay overlays of `game/Game.cs` (prototype, alpha) and `ui/Main.cs` (alpha, beta), as the GDScript stages do
   with `game.gd` and `main.gd`; the rest is edits. The milestone references follow the rule above, generated from the
   built stages.
-- **Export:** Linux only (Godot 4.7 cannot export C# to the Web), so the planted export defect adds `data/*` to that
+- **Export:** Linux only (Godot 4.8 cannot export C# to the Web), so the planted export defect adds `data/*` to that
   preset's `exclude_filter="test/*"`. `THIRD-PARTY-NOTICES.txt` comes from `credits` on the C# game, with the .NET
   runtime's notices; the store art, docs, data, translations, sounds and flows are the GDScript version's files.

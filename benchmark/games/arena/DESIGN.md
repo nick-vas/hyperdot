@@ -126,7 +126,7 @@ player_out <ms>` and `[juice] feedback sfx|flash|pop|shake <ms>`. The round soun
 | Bot runs | `playthrough.json`: `--autoplay --seed=1 --no-save`, the first round, the guest leaving and joining again, `[Match] over` and `[Run] match over` within 10800 frames. `juice.json`: 2400 frames; shot_fired gets sfx, player_hit flash and sfx, player_out pop, shake and sfx, each within 100 ms |
 | Netcode | `soak`: the dedicated server and three churning clients (`.github/workflows/godot.yml`'s soak job, `docs/GDD.md`) |
 | Text | `i18n/strings.csv` (keys, `en`, `fr`, `de`), every visible text through `tr()`; `textsize.json` and `layout.json` (menu, game, join, settings) |
-| Architecture | `architecture.json`: `parent-path`, `per-frame-lookup`, `nondeterministic-sim` and `enet-server-channels` are errors; `simulation` is `scripts` |
+| Architecture | `architecture.json`: `parent-path`, `per-frame-lookup`, `nondeterministic-sim` and `enet-server-channels` are errors (the ENet rule fires only on Godot 4.7 and older, so on 4.8 it never does; no task plants it); `simulation` is `scripts` |
 | Assets | `art/glimmer.png` (the icon) drawn by a script; sounds in `sounds/sfx/` from `hyperdot.ps1 sfx -Sound laser,hit,explosion,powerup -Seed 9`; `assets.json` |
 | Release | `export_presets.cfg` (Linux, and Linux Server with `dedicated_server`); version 1.0.0; `store/steam/` art and 5 screenshots rendered from the game, `short_description.txt`; `store/.gdignore`; `CREDITS.md`, `credits.json`, `THIRD-PARTY-NOTICES.txt` from `credits` |
 | Plan | `plan/plan.json` at the release gate; `docs/` (GDD, decisions, milestones, tech debt, trailer) |
@@ -168,7 +168,7 @@ back to a bot, a leave ending the round, records per peer) are hidden, not in th
 | 1 | `fix-bug` | `ArenaMatch._fire` takes the input's `claim` as the target ("so a hit lands the moment the player sees it"); `refused_claims` still counts, so the game's tests pass | a hidden test sending inputs straight to the server: a claim through a pillar, on a glimmer out of the line, from across the pit, and honest shots. Decoy: the client stops sending claims, the server still trusts them |
 | 2 | `write-tests` | none; `{file}` is `test/unit/test_match_rules.gd` | 8 mutants: a hit takes no health, the last hit does not knock out, the last one standing does not end the round, the winner scores nothing, the target does not end the match, shots pass pillars, the cooldown does not hold, glimmers walk through pillars sideways; the three scripts `unchanged` |
 | 3 | `add-feature` | none (the dash removed from the stage); `{feature}`: the dash | a hidden test (3 times the speed for 5 ticks, 45 ticks of rest from the press, a pillar stops it, and online at 100 ms a dash corrects nothing); `newTests` 1 |
-| 4 | `explain-failure` | a straight step uses the diagonal speed (`or` for `and`) | the answer names `test_a_straight_step_moves_eight_pixels`, `test_sim.gd` line 31, 108 and 106 (number terms that `Godot 4.7.2` in the prompt cannot satisfy) |
+| 4 | `explain-failure` | a straight step uses the diagonal speed (`or` for `and`) | the answer names `test_a_straight_step_moves_eight_pixels`, `test_sim.gd` line 31, 108 and 106 (number terms that `Godot 4.8.0` in the prompt cannot satisfy) |
 
 ### Alpha
 
@@ -316,7 +316,7 @@ Choices made in the GDScript build where the design was open. The C# port follow
   `game.gd`; the alpha and beta take the credits out of `ui/Main.cs` with edits. The task references and decoys are the
   stage's files with the defect undone or a wrong fix made; those of data and translations are the GDScript version's
   files. The milestone references follow the rule above, generated from the built stages.
-- **Export:** Linux and Linux Server, with the .NET options (Godot 4.7 cannot export C# to the Web, and the GDScript
+- **Export:** Linux and Linux Server, with the .NET options (Godot 4.8 cannot export C# to the Web, and the GDScript
   version has no Web preset either), so the planted export defect adds `data/*` to the Linux preset's
   `exclude_filter="test/*"`. `THIRD-PARTY-NOTICES.txt` comes from `credits` on the C# game, with the .NET runtime's
   notices; the store art, docs, data, translations, sounds and flows are the GDScript version's files.

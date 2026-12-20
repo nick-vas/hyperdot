@@ -2,7 +2,7 @@ Third-party notices for Bramblegate
 Copyright notices and licence texts of software, fonts and other material included in this game.
 
 ==============================================================================
-Godot Engine 4.7.2-stable (official)
+Godot Engine 4.8-stable (official)
 Licence: MIT (Expat)
 ------------------------------------------------------------------------------
 Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md).
@@ -38,9 +38,10 @@ Godot Engine includes third-party components:
 - Jolt Physics: 2021, Jorrit Rouwe; 2014-present, Godot Engine contributors; 2007-2014, Juan Linietsky, Ariel Manzur (Expat)
 - Jolt Physics: 2021, Jorrit Rouwe (Expat)
 - Joint Non-Local Means (JNLM) denoiser: 2020, Manuel Prandini; 2014-present, Godot Engine contributors; 2007-2014, Juan Linietsky, Ariel Manzur (Expat)
-- The Android Open Source Project: 2008-2016, The Android Open Source Project; 2002, Google, Inc. (Apache-2.0)
+- The Android Open Source Project: 2016-2020, The Android Open Source Project (Apache-2.0)
 - ProcessPhoenix: 2015, Jake Wharton (Apache-2.0)
 - Robert Penner's Easing Functions: 2001, Robert Penner; 2014-present, Godot Engine contributors; 2007-2014, Juan Linietsky, Ariel Manzur (Expat)
+- CozyCubeGames' trail and lines plugin: 2024, CozyCubeGames (Expat)
 - NVidia's FXAA 3.11, simplified by Simon Rodriguez: 2014-2015, NVIDIA CORPORATION; 2017 Simon Rodriguez (BSD-3-clause and Expat)
 - Intel ASSAO and related files: 2016, Intel Corporation (Expat)
 - Temporal Anti-Aliasing resolve implementation: 2016, Panos Karabelas (Expat)
@@ -55,48 +56,47 @@ Godot Engine includes third-party components:
 - CA certificates: Mozilla Contributors (MPL-2.0)
 - Clipper2: 2010-2025, Angus Johnson (BSL-1.0)
 - Convection Texture Tools Stand-Alone Kernels: 2018, Eric Lasota; 2018, Microsoft Corp. (Expat)
-- D3D12 Memory Allocator: 2019-2022 Advanced Micro Devices, Inc. (Expat)
+- D3D12 Memory Allocator: 2019-2026, Advanced Micro Devices, Inc. (Expat)
 - DirectX Headers: Microsoft Corporation (Expat)
 - doctest: 2016-2023, Viktor Kirilov (Expat)
 - dr_libs: 2020, David Reid (Unlicense or MIT-0)
 - Embree: 2009-2021 Intel Corporation (Apache-2.0)
 - ENet: 2002-2024, Lee Salzman (Expat)
-- etcpak: 2013-2022, Bartosz Taudul (BSD-3-clause)
+- etcpak: 2013-2026, Bartosz Taudul (BSD-3-clause)
 - DroidSans font: 2008, The Android Open Source Project (Apache-2.0)
 - Inter font: 2016, The Inter Project Authors (OFL-1.1)
 - JetBrains Mono font: 2020, JetBrains s.r.o. (OFL-1.1)
 - Noto Sans font: 2012, Google Inc. (OFL-1.1)
 - Open Sans font: 2020, The Open Sans Project Authors (OFL-1.1)
 - Vazirmatn font: 2015, The Vazirmatn Project Authors. (OFL-1.1)
-- The FreeType Project: 1996-2025, David Turner, Robert Wilhelm, and Werner Lemberg. (FTL)
+- The FreeType Project: 1996-2026, David Turner, Robert Wilhelm, and Werner Lemberg. (FTL)
 - GamepadMotionHelpers: 2020-2023, Julian "Jibb" Smart (Expat)
 - glad: 2013-2022, David Herberth; 2013-2020, The Khronos Group Inc. (CC0-1.0 and Apache-2.0)
 - glslang: 2015-2020, Google, Inc.; 2014-2020, The Khronos Group Inc; 2002, NVIDIA Corporation. (glslang)
 - Graphite engine: 2010, SIL International (Expat)
 - Grisu2 float serialization algorithm: 2009, Florian Loitsch; 2018-2023, The simdjson authors (Expat and Apache-2.0)
 - HarfBuzz text shaping library: 2010-2022, Google, Inc.; 2015-2020, Ebrahim Byagowi; 2019,2020, Facebook, Inc.; 2012, 2015, Mozilla Foundation; 2011, Codethink Limited; 2008, 2010, Nokia Corporation and/or its subsidiary(-ies); 2009, Keith Stribley; 2011, Martin Hosken and SIL International; 2007, Chris Wilson; 2005-2006, 2020-2023, Behdad Esfahbod; 2004, 2007-2010, 2013, 2021-2023, Red Hat, Inc.; 1998-2005, David Turner and Werner Lemberg; 2016, Igalia, S.L.; 2022, Matthias Clasen; 2018, 2021, Khaled Hosny; 2018-2020, Adobe, Inc.; 2013-2015, Alexei Podtelezhnikov (HarfBuzz)
-- International Components for Unicode: 2016-2024, Unicode, Inc. (Unicode)
+- International Components for Unicode: 1991-2026, Unicode, Inc. (Unicode)
 - libbacktrace: 2012-2021, Free Software Foundation, Inc. (BSD-3-clause)
 - libjpeg-turbo: 2009-2025, D. R. Commander; 2015, Viktor Szathmáry.; 1991-2020, Thomas G. Lane, Guido Vollbeding (BSD-3-clause and IJG)
 - KTX: 2013-2020, Mark Callow; 2010-2020 The Khronos Group, Inc. (Apache-2.0)
 - OggVorbis: 2002, Xiph.org Foundation (BSD-3-clause)
-- OggVorbis: 2002-2015, Xiph.org Foundation (BSD-3-clause)
+- OggVorbis: 2002-2020, Xiph.org Foundation (BSD-3-clause)
 - libpng: 1995-2026, The PNG Reference Library Authors.; 2018-2026, Cosmin Truta.; 2000-2002, 2004, 2006-2018 Glenn Randers-Pehrson.; 1996-1997, Andreas Dilger.; 1995-1996, Guy Eric Schalnat, Group 42, Inc. (Zlib)
 - OggTheora: 2002-2009, Xiph.org Foundation (BSD-3-clause)
 - WebP codec: 2010, Google Inc. (BSD-3-clause)
-- Manifold: 2020-2025, The Manifold Authors (Apache-2.0)
+- Manifold: 2020-2026, The Manifold Authors (Apache-2.0)
 - Mbed TLS: The Mbed TLS Contributors (Apache-2.0)
 - meshoptimizer: 2016-2026, Arseny Kapoulkine (Expat)
 - metal-cpp: 2024, Apple Inc. (Apache-2.0)
 - mingw-std-threads: 2016, Mega Limited (BSD-2-clause)
 - MiniUPnP Project: 2005-2025, Thomas Bernard (BSD-3-clause)
 - MiniZip: 1998-2026, Gilles Vollant; 2007-2008, Even Rouault; 2009-2010, Mathias Svensson (Zlib)
-- bcdec: 2022, Sergii Kudlai (Expat)
+- bcdec: 2022, Sergii Kudlai (Unlicense or Expat)
 - Fast Filtering of Reflection Probes: 2016, Activision Publishing, Inc. (Expat)
 - FastLZ: 2005-2020, Ariya Hidayat (Expat)
 - FastNoise Lite: 2023, Jordan Peck and contributors (Expat)
 - libjingle: 2012-2013, Google Inc. (BSD-3-clause)
-- Tangent Space Normal Maps implementation: 2011, Morten S. Mikkelsen (Zlib)
 - NVIDIA NVAPI (minimal excerpt): 2019-2022, NVIDIA Corporation (Expat)
 - OK Lab color space: 2021, Björn Ottosson (Expat)
 - Minimal PCG32 implementation: 2014, M.E. O'Neill (Apache-2.0)
@@ -108,11 +108,13 @@ Godot Engine includes third-party components:
 - stb libraries: Sean Barrett (Unlicense or Expat)
 - YUV2RGB: 2008-2011, Robin Watts (BSD-2-clause)
 - Multi-channel signed distance field generator: 2014-2025, Viktor Chlumsky (Expat)
-- OpenXR Loader: 2020-2025, The Khronos Group Inc. (Apache-2.0)
-- PCRE2: 1997-2024, University of Cambridge; 2009-2024, Zoltan Herczeg (BSD-3-clause)
+- OffsetAllocator: 2023, Sebastian Aaltonen (Expat)
+- OpenXR Loader: 2020-2026, The Khronos Group Inc. (Apache-2.0)
+- PCRE2: 1997-2007, University of Cambridge; 2007-2024, Philip Hazel; 2009-2024, Zoltan Herczeg (BSD-3-clause)
+- re-spirv: 2024, renderbag and contributors (Expat)
 - Recast: 2009, Mikko Mononen (Zlib)
 - RVO2: 2016, University of North Carolina at Chapel Hill (Apache-2.0)
-- SDL: 1997-2025, Sam Lantinga (Zlib)
+- SDL: 1997-2026, Sam Lantinga (Zlib)
 - hidapi: 2010, Alan Ott, Signal 11 Software (BSD-3-clause)
 - SPIRV-Cross: 2015-2021, Arm Limited (Apache-2.0 or Expat)
 - SPIRV-Headers: 2015-2024, The Khronos Group Inc. (Expat)
@@ -1718,39 +1720,45 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE.
 
 ----- Licence text: Unicode -----
-COPYRIGHT AND PERMISSION NOTICE (ICU 58 and later)
+UNICODE LICENSE V3
 
-Copyright (C) 1991-2020 Unicode, Inc. All rights reserved.
-Distributed under the Terms of Use in https://www.unicode.org/copyright.html.
+COPYRIGHT AND PERMISSION NOTICE
 
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of the Unicode data files and any associated documentation
-(the "Data Files") or Unicode software and any associated documentation
-(the "Software") to deal in the Data Files or Software
-without restriction, including without limitation the rights to use,
-copy, modify, merge, publish, distribute, and/or sell copies of
-the Data Files or Software, and to permit persons to whom the Data Files
-or Software are furnished to do so, provided that either
-(a) this copyright and permission notice appear with all copies
-of the Data Files or Software, or
-(b) this copyright and permission notice appear in associated
-Documentation.
+Copyright Â© 1991-2026 Unicode, Inc.
 
-THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
-WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-NONINFRINGEMENT OF THIRD PARTY RIGHTS.
-IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS
-NOTICE BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL
-DAMAGES, OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE,
-DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
-TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
-PERFORMANCE OF THE DATA FILES OR SOFTWARE.
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
 
-Except as contained in this notice, the name of a copyright holder
-shall not be used in advertising or otherwise to promote the sale,
-use or other dealings in these Data Files or Software without prior
-written authorization of the copyright holder.
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
 
 ----- Licence text: Unlicense -----
 This is free and unencumbered software released into the public domain.

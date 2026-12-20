@@ -128,7 +128,7 @@
         ]
       }
     },
-    "promptSuffix": "Godot 4.7.2 is at the path in the environment variable GODOT_BIN; the game's tests use {tests}.",
+    "promptSuffix": "Godot 4.8.0 is at the path in the environment variable GODOT_BIN; the game's tests use {tests}.",
     "gamesDir": "benchmark/games",
     "templatesDir": "benchmark/templates",
     "costModel": "benchmark/cost-model.json",

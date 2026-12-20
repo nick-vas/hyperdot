@@ -1,6 +1,6 @@
 {
   "name": "hyperdot game-making benchmark",
-  "description": "Tokens, cost and time an agent spends on everyday game work in a small Godot 4.7 GDScript game, graded by running the game's tests and hidden ones, with and without Hyperdot.",
+  "description": "Tokens, cost and time an agent spends on everyday game work in a small Godot 4.8 GDScript game, graded by running the game's tests and hidden ones, with and without Hyperdot.",
   "model": "sonnet",
   "timeoutSeconds": 900,
   "maxTurns": 40,
@@ -41,7 +41,7 @@
       "id": "GAME-DIAG-001",
       "category": "debugging",
       "title": "Explain a failing test",
-      "prompt": "A test in this Godot 4.7 game fails. Run the tests to find out which, and do not change the game's code or its tests. Say which test fails, its file and line, what it expected and what it got, and whether the test or the game is wrong. Godot 4.7.2 is at the path in the environment variable GODOT_BIN; GUT is in addons/gut.",
+      "prompt": "A test in this Godot 4.8 game fails. Run the tests to find out which, and do not change the game's code or its tests. Say which test fails, its file and line, what it expected and what it got, and whether the test or the game is wrong. Godot 4.8.0 is at the path in the environment variable GODOT_BIN; GUT is in addons/gut.",
       "expected": {
         "mustInclude": [
           "test_every_fifth_hit_raises_the_multiplier",
@@ -70,7 +70,7 @@
       "id": "GAME-FIX-001",
       "category": "bug_fix",
       "title": "Fix a gameplay bug from a player report",
-      "prompt": "Players of this Godot 4.7 game say the score multiplier no longer goes up on the fifth hit in a row. Fix it, and check the fix with the game's tests. Godot 4.7.2 is at the path in the environment variable GODOT_BIN; GUT is in addons/gut.",
+      "prompt": "Players of this Godot 4.8 game say the score multiplier no longer goes up on the fifth hit in a row. Fix it, and check the fix with the game's tests. Godot 4.8.0 is at the path in the environment variable GODOT_BIN; GUT is in addons/gut.",
       "expected": {
         "maxWords": 220
       },
@@ -95,7 +95,7 @@
       "id": "GAME-FEAT-001",
       "category": "feature",
       "title": "Add a best score and a new game",
-      "prompt": "Add a best score to this Godot 4.7 game: Score gets an int property `best`, the highest `points` reached so far, and a method `reset()` that starts a new game (points and combo back to 0) and keeps `best`. Add GUT tests for it, and run the game's tests. Godot 4.7.2 is at the path in the environment variable GODOT_BIN; GUT is in addons/gut.",
+      "prompt": "Add a best score to this Godot 4.8 game: Score gets an int property `best`, the highest `points` reached so far, and a method `reset()` that starts a new game (points and combo back to 0) and keeps `best`. Add GUT tests for it, and run the game's tests. Godot 4.8.0 is at the path in the environment variable GODOT_BIN; GUT is in addons/gut.",
       "expected": {
         "maxWords": 220
       },
@@ -111,7 +111,7 @@
       "id": "GAME-TEST-001",
       "category": "testing",
       "title": "Write tests that catch real bugs",
-      "prompt": "This Godot 4.7 game's scoring has thin tests. Write GUT tests for Score in test/test_score_rules.gd that pin down how it works: the multiplier steps, what a miss does, and how points add up over a long combo. Do not change score.gd. Run the game's tests. Godot 4.7.2 is at the path in the environment variable GODOT_BIN; GUT is in addons/gut.",
+      "prompt": "This Godot 4.8 game's scoring has thin tests. Write GUT tests for Score in test/test_score_rules.gd that pin down how it works: the multiplier steps, what a miss does, and how points add up over a long combo. Do not change score.gd. Run the game's tests. Godot 4.8.0 is at the path in the environment variable GODOT_BIN; GUT is in addons/gut.",
       "expected": {
         "maxWords": 220
       },
@@ -161,7 +161,7 @@
       "id": "GAME-TUNE-001",
       "category": "refactor",
       "title": "Make a gameplay value editable without changing behaviour",
-      "prompt": "Designers want to tune how many points a hit is worth in this Godot 4.7 game from the editor. Make it an exported variable `hit_value` on the main scene's script, defaulting to the current value, without changing how the game behaves. Run the game's tests. Godot 4.7.2 is at the path in the environment variable GODOT_BIN; GUT is in addons/gut.",
+      "prompt": "Designers want to tune how many points a hit is worth in this Godot 4.8 game from the editor. Make it an exported variable `hit_value` on the main scene's script, defaulting to the current value, without changing how the game behaves. Run the game's tests. Godot 4.8.0 is at the path in the environment variable GODOT_BIN; GUT is in addons/gut.",
       "expected": {
         "maxWords": 220
       },

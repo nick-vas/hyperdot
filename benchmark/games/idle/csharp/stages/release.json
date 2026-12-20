@@ -83,7 +83,7 @@
   ],
   "milestone": {
     "vars": {
-      "goal": "export presets for Linux and Android (the Android one with the project settings it needs, an icon and ETC2/ASTC textures, and the .NET 9 target framework Godot 4.7's prebuilt Android template needs) whose Linux build starts without errors (export -Preset Linux -Run), Steam store art in store/steam at the sizes the kit's doctor checks with five screenshots, a short description and a privacy policy, credits and third-party notices built from assets.json by the kit's credits command and shown from a Credits button on the settings screen (Settings/Safe/Box/CreditsButton opens a child of Main named Credits whose Safe/Box/Text lists them, and Safe/Box/BackButton returns to the settings), French as a third language, and version 1.0.0 in the project settings with a CHANGELOG.md"
+      "goal": "export presets for Linux and Android (the Android one with the project settings it needs, an icon and ETC2/ASTC textures) whose Linux build starts without errors (export -Preset Linux -Run), Steam store art in store/steam at the sizes the kit's doctor checks with five screenshots, a short description and a privacy policy, credits and third-party notices built from assets.json by the kit's credits command and shown from a Credits button on the settings screen (Settings/Safe/Box/CreditsButton opens a child of Main named Credits whose Safe/Box/Text lists them, and Safe/Box/BackButton returns to the settings), French as a third language, and version 1.0.0 in the project settings with a CHANGELOG.md"
     },
     "kit": [
       {

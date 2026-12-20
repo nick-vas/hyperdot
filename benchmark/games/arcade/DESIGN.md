@@ -50,7 +50,7 @@ Five levels, the fifth ending in a boss. Clearing level 5 is victory.
 | Text | `i18n/strings.csv` (keys, `en`, `fr`, `de`), every visible text through `tr()`; `textsize.json` (menu, HUD, game over at 1280x800); `layout.json` (menu and HUD on `phone_landscape` and `ultrawide`) |
 | Architecture | `architecture.json` with `parent-path` and `per-frame-lookup` set to `error` |
 | Assets | generated sounds in `sounds/` (from `hyperdot.ps1 sfx`), generated PNGs in `art/`; `assets.json` with each source and licence (`CC0-1.0` or `proprietary` for the game's own) |
-| Release | `export_presets.cfg` (Linux, Web; C# has Linux only, as Godot 4.7 cannot export C# to the Web); `application/config/version="1.0.0"`; `store/steam/` art at the sizes `doctor` checks, generated, plus 5 screenshots and `short_description.txt`; `store/.gdignore`; `CREDITS.md` and `THIRD-PARTY-NOTICES.txt` from `credits` |
+| Release | `export_presets.cfg` (Linux, Web; C# has Linux only, as Godot 4.8 cannot export C# to the Web); `application/config/version="1.0.0"`; `store/steam/` art at the sizes `doctor` checks, generated, plus 5 screenshots and `short_description.txt`; `store/.gdignore`; `CREDITS.md` and `THIRD-PARTY-NOTICES.txt` from `credits` |
 | Plan | `plan.json` at the release gate, its gates met |
 
 The whole game must pass the kit's `test` (every runner it detects) and `doctor` with no FAIL. Its `export -Preset

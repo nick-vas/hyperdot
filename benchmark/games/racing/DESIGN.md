@@ -189,7 +189,7 @@ restart (beta fix-flow). Each is graded by a measured or hidden behaviour, not o
 | 1 | `fix-bug` | LapTracker takes any later gate a car crosses ("a car can miss a gate at speed"), so the infield is a shortcut | a hidden test: a skipped gate makes no lap (each in turn), going back for it does, gates out of order and a lap driven backwards make none, a drive across Ashfall Oval's infield makes none, a lap on the road does; `test_lap_tracker.gd` `unchanged`. Decoy: the checkpoints kept as a set, in any order |
 | 2 | `write-tests` | none; `{file}` is `test/unit/test_car.gd` (removed from the stage) | 8 mutants of Car: throttle all or nothing, braking into reverse, reverse unlimited, a slow car at full lock, reversing turning the same way, no grip limit, the grass as fast as the road, drag per tick (only a test at another tick rate sees it); `car.gd` `unchanged` |
 | 3 | `add-feature` | none (standings removed from the stage); `{feature}`: `Race.standings()` and `position_of` | a hidden test (the grid, laps, gates, distance to the next gate, level cars by index, the flag first, a real race ending in its finish order) |
-| 4 | `explain-failure` | the best lap kept when slower (`time > best_lap`) | the answer names `test_the_best_lap_is_the_fastest`, `test_lap_tracker.gd` line 59, 300 and 600 (number terms that `Godot 4.7.2` in the prompt cannot satisfy); nothing `unchanged` may change |
+| 4 | `explain-failure` | the best lap kept when slower (`time > best_lap`) | the answer names `test_the_best_lap_is_the_fastest`, `test_lap_tracker.gd` line 59, 300 and 600 (number terms that `Godot 4.8.0` in the prompt cannot satisfy); nothing `unchanged` may change |
 
 ### Alpha
 
@@ -336,6 +336,6 @@ Choices made in the GDScript build where the design was open. The C# port follow
   built stages. Where a hidden check compiles against the C# API, the milestone's goal names it: `SaveStore.cs`'s
   `Read` and `Write` and `SaveData`'s `Unlocked` and `Best` (prototype to alpha), `LaunchOptions.Autoplay` (alpha to
   beta).
-- **Export:** Linux only (Godot 4.7 cannot export C# to the Web), so the planted export defect adds `data/*` to that
+- **Export:** Linux only (Godot 4.8 cannot export C# to the Web), so the planted export defect adds `data/*` to that
   preset's `exclude_filter="test/*"`. `THIRD-PARTY-NOTICES.txt` comes from `credits` on the C# game, with the .NET
   runtime's notices; the store art, docs, data, translations, sounds and flows are the GDScript version's files.
