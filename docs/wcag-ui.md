@@ -2,7 +2,7 @@
 
 W3C's Web Content Accessibility Guidelines 2.2 (a W3C Recommendation) are written for web pages. Most of them describe
 problems that game menus, HUDs, dialogs and settings screens have too. This page reads every success criterion as a rule
-for Godot UI, says how Godot 4.7 meets it, and where the kit checks it. The `ui-accessibility` skill is the short,
+for Godot UI, says how Godot meets it, and where the kit checks it. The `ui-accessibility` skill is the short,
 working version of this page. Microsoft's Xbox Accessibility Guidelines, written for games, are mapped onto it near the end.
 
 Sources: the criterion texts and the contrast and flash formulas come from W3C's machine-readable `wcag.json`. Every
