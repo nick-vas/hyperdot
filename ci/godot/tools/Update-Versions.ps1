@@ -29,7 +29,7 @@
 param(
     [string]$Root = (Join-Path $PSScriptRoot '../../..'),
     [switch]$Apply,
-    # Update names to apply (godot, gut, or a NuGet package id). Default: every update found.
+    # Update names to apply (godot, dotnet, gut, or a NuGet package id). Default: every update found.
     [string[]]$Only,
     [string]$LatestFile,
     [string]$DependencyFile,
@@ -56,6 +56,7 @@ foreach ($file in $csprojs) {
 $minor = { param($v) ($v -split '\.')[0..1] -join '.' }
 # The .NET the kit's Godot needs: the examples' target framework (net10.0 is 10.0). A new Godot can need a newer one.
 $current['dotnet'] = [regex]::Match((Read-Text 'examples/csharp/game/Example.csproj'), '<TargetFramework>net(?<v>\d+\.\d+)</TargetFramework>').Groups['v'].Value
+if (-not $current['dotnet']) { throw 'Update-Versions: no unconditioned <TargetFramework>netN.0</TargetFramework> found in examples/csharp/game/Example.csproj' }
 $gutLine = [regex]::Match((Read-Text 'ci/godot/lib/Setup.ps1'), "'\^4\\\.(?<m>\d+)' \{ '(?<t>v[\d.]+)' \}")
 $current['gut'] = $gutLine.Groups['t'].Value
 # init -McpAseprite's pins (lib/Init.ps1): a git commit of aseprite-mcp and the MCP SDK it runs with.
@@ -113,16 +114,17 @@ function Get-NuGetNeeds([string]$Id, [string]$Version) {
     }
     return $needs
 }
-# Whether version $Want (a lower bound, maybe a pre-release) is above $Have: the numbers decide; 5.1.0-rc6 is above 5.0.0 and
-# is met by 5.1.0, and a pre-release of the number we have does not count as above it.
-# The .NET a Godot's C# needs: the newest target framework in GodotSharp's .nuspec (net10.0 for 4.8.0), as 10.0.
+# The .NET a Godot's C# needs: the lowest target framework in GodotSharp's .nuspec (net10.0 for 4.8.0, net8.0 for 4.7.x;
+# each names one), as 10.0. A game must target at least that.
 function Get-GodotDotnet([string]$GodotVersion) {
     $spec = (Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/godotsharp/$GodotVersion/godotsharp.nuspec" -Headers @{ 'User-Agent' = 'hyperdot-update-versions' }).Content
     $found = @([regex]::Matches($spec, 'targetFramework="net(?<v>\d+\.\d+)"') | ForEach-Object { [version]$_.Groups['v'].Value } | Sort-Object)
     if ($found.Count -eq 0) { throw "GodotSharp $GodotVersion's .nuspec names no netN.0 target framework" }
-    return $found[-1].ToString()
+    return $found[0].ToString()
 }
 
+# Whether version $Want (a lower bound, maybe a pre-release) is above $Have: the numbers decide; 5.1.0-rc6 is above 5.0.0 and
+# is met by 5.1.0, and a pre-release of the number we have does not count as above it.
 function Test-VersionAbove([string]$Want, [string]$Have) {
     $number = { param($v) [version]([regex]::Match($v, '^\d+(\.\d+){0,3}').Value -replace '^(\d+)$', '$1.0') }
     return (& $number $Want) -gt (& $number $Have)
@@ -340,10 +342,17 @@ if ($Apply) {
                 if (-not $godot) { $notes.Add(".NET $($u.latest) is for Godot $($latest['godot']): not applied without the Godot update"); continue }
                 $newMinor = & $minor $godot[0].latest
                 # The mapping gains the new minor, in lib/Common.ps1 and its copy in Initialize-HyperdotGame.ps1.
+                # A minor already in it (a patch release that needs a newer .NET) has its row replaced: a second key would
+                # not parse.
                 foreach ($file in @(@{ F = 'ci/godot/lib/Common.ps1'; P = '(?<head>\$script:GodotDotnetFrom = \[ordered\]@\{ )' }, @{ F = 'ci/godot/tools/Initialize-HyperdotGame.ps1'; P = '(?<head>\$dotnetFrom = \[ordered\]@\{ )' })) {
                     $text = Read-Text $file.F
                     if (-not [regex]::IsMatch($text, $file.P)) { throw "Update-Versions: the Godot-to-.NET table is not in $($file.F)" }
-                    $updated = [regex]::Replace($text, $file.P, { param($m) "$($m.Groups['head'].Value)'$newMinor' = '$($u.latest)'; " }, 'None', [timespan]::FromSeconds(5))
+                    $row = "'$([regex]::Escape($newMinor))' = '[\d.]+'"
+                    $updated = if ([regex]::IsMatch($text, "$($file.P)(?:'[\d.]+' = '[\d.]+'; )*$row")) {
+                        [regex]::Replace($text, $row, "'$newMinor' = '$($u.latest)'", 'None', [timespan]::FromSeconds(5))
+                    } else {
+                        [regex]::Replace($text, $file.P, { param($m) "$($m.Groups['head'].Value)'$newMinor' = '$($u.latest)'; " }, 'None', [timespan]::FromSeconds(5))
+                    }
                     Write-Text $file.F $updated; [void]$changed.Add($file.F)
                 }
                 # Every C# project of the examples and fixtures on the old target framework moves; one on another stays.

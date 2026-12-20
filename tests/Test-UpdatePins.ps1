@@ -160,6 +160,29 @@ try {
         if ($LASTEXITCODE) { $failures += 'the skills no longer validate after the update' }
     }
 
+    # A patch release that needs a newer .NET replaces its minor's row instead of adding a second one, which would not parse.
+    $samePatch = New-RepoCopy 'dotnet-patch'
+    $latestPatchDotnet = Join-Path $temp 'latest-patch-dotnet.json'
+    @{ godot = $next; dotnet = '11.0' } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $latestPatchDotnet
+    $out = & pwsh -NoProfile -NonInteractive -File $tool -Root $samePatch -LatestFile $latestPatchDotnet -Apply -Json 2>&1
+    $patchMinor = ($next -split '\.')[0..1] -join '.'
+    $channel = & pwsh -NoProfile -NonInteractive -Command ". '$(Join-Path $samePatch 'ci/godot/lib/Common.ps1')'; Get-GodotDotnetChannel '$next'" 2>&1
+    $table = [regex]::Match((Get-Content -LiteralPath (Join-Path $samePatch 'ci/godot/lib/Common.ps1') -Raw), 'GodotDotnetFrom = [^\r\n]*').Value
+    if ($LASTEXITCODE -or "$channel" -ne '11.0' -or [regex]::Matches($table, "'$([regex]::Escape($patchMinor))' =").Count -ne 1) { $failures += "a patch needing .NET 11.0 should replace the $patchMinor row: $table -> $channel $($out -join ' ')" }
+
+    # The canary tries the .NET with its Godot. Godot blocked (a new minor with no GUT release): the .NET is not tried
+    # alone, where it would change nothing and pass. A patch with a newer .NET: both pass together and are applied.
+    $latestBlocked = Join-Path $temp 'latest-blocked-dotnet.json'
+    '{"godot":"4.99.0","dotnet":"11.0"}' | Set-Content -LiteralPath $latestBlocked
+    $c = Invoke-CanaryCopy (New-RepoCopy 'canary-dotnet-blocked') $latestBlocked
+    if (-not $c.report -or @($c.report.passing | Where-Object name -eq 'dotnet').Count -or @($c.report.failing | Where-Object name -eq 'dotnet').Count) { $failures += "with Godot blocked, the canary should not try the .NET alone: $($c.text)" }
+    $canaryDotnet = New-RepoCopy 'canary-dotnet'
+    $c = Invoke-CanaryCopy $canaryDotnet $latestPatchDotnet
+    if (-not $c.report -or (@($c.report.passing | ForEach-Object name | Sort-Object) -join ',') -ne 'dotnet,godot' -or
+        (Get-Content -LiteralPath (Join-Path $canaryDotnet 'examples/csharp/game/Example.csproj') -Raw) -notmatch '<TargetFramework>net11\.0</TargetFramework>') {
+        $failures += "the canary should pass and apply Godot and its .NET together: $($c.text)"
+    }
+
     # The .NET alone does not move: it follows the Godot that needs it, and says so.
     $dotnetOnly = New-RepoCopy 'dotnet-only'
     $out = & pwsh -NoProfile -NonInteractive -File $tool -Root $dotnetOnly -LatestFile $latestAll -Apply -Only dotnet -Json 2>&1
