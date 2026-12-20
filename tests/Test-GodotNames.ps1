@@ -10,15 +10,29 @@ $failures = [System.Collections.Generic.List[string]]::new()
 function Assert-True([bool]$Condition, [string]$What) {
     if ($Condition) { Write-Host "ok     $What" } else { Write-Host "FAILED $What" -ForegroundColor Red; $failures.Add($What) }
 }
-if (-not $env:GODOT_BIN -or -not (Test-Path -LiteralPath $env:GODOT_BIN)) {
-    # The C# example's setup installs the .NET build, whose GodotSharp.dll has the C# names.
-    $null = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') setup -Json -Quiet -Project (Join-Path $root 'examples/csharp/game') 2>$null
+# The kit's Godot, its .NET build when there is one: GodotSharp.dll beside it has the C# names. A GODOT_BIN without it
+# (CI sets the standard build) gives way to the .NET build of the same version, set up from the C# example if need be.
+function Find-KitGodot([switch]$NetOnly) {
     $kit = [regex]::Match((Get-Content -LiteralPath (Join-Path $root 'ci/godot/lib/Detect.ps1') -Raw), "KitGodotVersion = '(?<v>[\d.]+)'").Groups['v'].Value -replace '\.0$', ''
-    $env:GODOT_BIN = @(Get-ChildItem -LiteralPath $(if ($env:GODOT_TOOLS_DIR) { $env:GODOT_TOOLS_DIR } else { Join-Path $HOME '.hyperdot' }) -Recurse -File |
-        Where-Object { $_.Name -match "^Godot_v$([regex]::Escape($kit))-stable(_mono)?_(linux\.x86_64|linux\.arm64|win64_console\.exe)$" } |
+    $dir = if ($env:GODOT_TOOLS_DIR) { $env:GODOT_TOOLS_DIR } else { Join-Path $HOME '.hyperdot' }
+    if (-not (Test-Path -LiteralPath $dir)) { return $null }
+    return @(Get-ChildItem -LiteralPath $dir -Recurse -File |
+        Where-Object { $_.Name -match "^Godot_v$([regex]::Escape($kit))-stable(_mono)?_(linux\.x86_64|linux\.arm64|win64_console\.exe)$" -and (-not $NetOnly -or $_.Name -match '_mono') } |
         Sort-Object { $_.Name -notmatch '_mono' } | ForEach-Object FullName) | Select-Object -First 1
 }
-
+function Test-HasCSharp([string]$Godot) { $Godot -and (Test-Path -LiteralPath (Join-Path (Split-Path $Godot) 'GodotSharp/Api/Release/GodotSharp.dll')) }
+$godot = $env:GODOT_BIN
+if (-not $godot -or -not (Test-Path -LiteralPath $godot) -or -not (Test-HasCSharp $godot)) {
+    $net = Find-KitGodot -NetOnly
+    if (-not $net) {
+        $null = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') setup -Json -Quiet -Project (Join-Path $root 'examples/csharp/game') 2>$null
+        $net = Find-KitGodot -NetOnly
+    }
+    if ($net) { $godot = $net }
+    elseif (-not $godot -or -not (Test-Path -LiteralPath $godot)) { $godot = Find-KitGodot }
+}
+if (-not $godot) { throw 'Test-GodotNames: no Godot of the kit''s version found; set GODOT_BIN' }
+$env:GODOT_BIN = $godot
 $copy = Join-Path ([System.IO.Path]::GetTempPath()) "godot-names-test-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
 New-Item -ItemType Directory (Join-Path $copy 'ci/godot') | Out-Null
 try {
