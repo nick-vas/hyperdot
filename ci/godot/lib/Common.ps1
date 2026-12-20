@@ -853,11 +853,20 @@ function Get-GitRoot([string]$Dir) {
     return $git.Lines[0]
 }
 
-# The .NET a Godot's C# needs (GodotSharp/Api/*/GodotPlugins.runtimeconfig.json): 10.0 from Godot 4.8 (its upgrade guide:
-# "The new minimum required .NET version is 10.0"), 8.0 before.
+# The .NET a Godot's C# needs, from the first minor that needs it (the target framework of GodotSharp's .nuspec on NuGet,
+# and GodotSharp/Api/*/GodotPlugins.runtimeconfig.json): 10.0 from Godot 4.8 (its upgrade guide: "The new minimum required
+# .NET version is 10.0"), 8.0 before. ci/godot/tools/Update-Versions.ps1 adds a row when a new Godot needs a newer .NET,
+# here and in Initialize-HyperdotGame.ps1, which keeps a copy as it cannot load the kit's libs.
+$script:GodotDotnetFrom = [ordered]@{ '4.8' = '10.0' }
 function Get-GodotDotnetChannel([string]$GodotVersion) {
-    if ($GodotVersion -match '^(?<a>\d+)\.(?<b>\d+)' -and [version]::new([int]$Matches.a, [int]$Matches.b) -ge [version]'4.8') { return '10.0' }
-    return '8.0'
+    $channel = '8.0'
+    if ($GodotVersion -notmatch '^(?<a>\d+)\.(?<b>\d+)') { return $channel }
+    $version = [version]::new([int]$Matches.a, [int]$Matches.b)
+    $from = [version]'0.0'
+    foreach ($minor in $script:GodotDotnetFrom.Keys) {
+        if ($version -ge [version]$minor -and [version]$minor -ge $from) { $from = [version]$minor; $channel = $script:GodotDotnetFrom[$minor] }
+    }
+    return $channel
 }
 
 # The .NET majors a csproj targets: every netN.0 in <TargetFramework> and <TargetFrameworks>, an Android or other condition

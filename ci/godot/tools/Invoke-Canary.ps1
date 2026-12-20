@@ -36,15 +36,17 @@ if ($LASTEXITCODE) { throw "Update-Versions.ps1 failed ($LASTEXITCODE)" }
 $names = @($report.updates | ForEach-Object name)
 # A Godot minor without a GUT release cannot pass the GDScript example; report it instead of trying.
 if ($report.blocked.Count -gt 0) { $names = @($names | Where-Object { $_ -ne 'godot' }) }
+# The .NET a new Godot needs is part of that Godot's update: alone it changes nothing (Update-Versions.ps1 applies it only
+# with Godot), and Godot without it cannot restore its C# example.
+if ('godot' -notin $names) { $names = @($names | Where-Object { $_ -ne 'dotnet' }) }
 # Updates tried as one: a new Godot minor and its GUT release only work together (Update-Versions.ps1 will not apply
 # that GUT release alone), so they pass or fail as a pair.
 $minor = { param($v) ($v -split '\.')[0..1] -join '.' }
 $newMinor = @($report.updates | Where-Object { $_.name -eq 'godot' -and (& $minor $_.latest) -ne (& $minor $_.current) }).Count -gt 0
+$withGodot = @(if ('godot' -in $names) { @(@('gut') | Where-Object { $newMinor -and $_ -in $names }) + @(@('dotnet') | Where-Object { $_ -in $names }) })
 $units = @(foreach ($name in $names) {
-    if ($newMinor -and 'godot' -in $names -and 'gut' -in $names) {
-        if ($name -eq 'godot') { , @('godot', 'gut') }
-        elseif ($name -ne 'gut') { , @($name) }
-    } else { , @($name) }
+    if ($name -eq 'godot') { , @(@('godot') + $withGodot) }
+    elseif ($name -notin $withGodot) { , @($name) }
 })
 
 # Starts aseprite-mcp from the pins now in lib/Init.ps1, through uvx as init -McpAseprite's .mcp.json entry does, and lists
