@@ -12,6 +12,8 @@
     touch no game: they are tried by starting the server through uvx with the new pins and listing its tools (-Uvx names
     the uvx to run, for tests), not on the example projects. The Claude Code CLI and uv pins of the workflows and the pins of the two npx MCP servers are not tried at all
     (the job has no token to run the CLI, and the servers need an editor): the pull request that proposes them is where a bump is read.
+    After a Godot update passes, ci/godot/godot-names.txt is refreshed from the new Godot the example tests installed
+    (Update-GodotNames.ps1; -GodotDir is where to look, default GODOT_TOOLS_DIR or ~/.hyperdot).
 #>
 [CmdletBinding()]
 param(
@@ -21,7 +23,8 @@ param(
     [string[]]$Projects = @('examples/gdscript', 'examples/csharp/game'),
     # The uv tool runner that starts aseprite-mcp (init -McpAseprite writes uvx into .mcp.json).
     [string]$Uvx = 'uvx',
-    [string]$AddonSource
+    [string]$AddonSource,
+    [string]$GodotDir = $(if ($env:GODOT_TOOLS_DIR) { $env:GODOT_TOOLS_DIR } else { Join-Path $HOME '.hyperdot' })
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
@@ -126,13 +129,37 @@ if ($passing.Count -gt 0) {
     $changed = @(($applied | ConvertFrom-Json).changed)
 }
 
+# The kit's Godot as installed (the example tests set it up): the .NET build when there is one, as it has the C# API.
+# Godot's release tags drop a .0 patch (4.9.0 is Godot_v4.9-stable).
+function Find-KitGodot {
+    $kit = [regex]::Match((Get-Content -LiteralPath (Join-Path $Root 'ci/godot/lib/Detect.ps1') -Raw), "KitGodotVersion = '(?<v>[\d.]+)'").Groups['v'].Value
+    $tag = [regex]::Escape(($kit -replace '\.0$', ''))
+    if (-not (Test-Path -LiteralPath $GodotDir)) { return $null }
+    return @(Get-ChildItem -LiteralPath $GodotDir -Recurse -File | Where-Object { $_.Name -match "^Godot_v$tag-stable(_mono)?_(linux\.x86_64|linux\.arm64|win64\.exe)$" } |
+            Sort-Object { $_.Name -notmatch '_mono' } | ForEach-Object FullName) | Select-Object -First 1
+}
+
+$notes = @($report.notes)
+if ('godot' -in $passing) {
+    $godotBin = Find-KitGodot
+    if (-not $godotBin) { $notes += "The new Godot was not found under $GodotDir, so ci/godot/godot-names.txt was not refreshed: run ci/godot/tools/Update-GodotNames.ps1 with it" }
+    else {
+        $namesOut = & pwsh -NoProfile -NonInteractive -File (Join-Path $tools 'Update-GodotNames.ps1') -Root $Root -Godot $godotBin -Json 2>&1
+        $names = if (-not $LASTEXITCODE) { try { ($namesOut -join "`n") | ConvertFrom-Json } catch { $null } }
+        if (-not $names) { $notes += "Update-GodotNames.ps1 failed ($LASTEXITCODE): $(@($namesOut | Select-Object -Last 3) -join ' ')" }
+        else {
+            if ($names.changed) { $changed = @($changed) + 'ci/godot/godot-names.txt' }
+            if (-not $names.csharp) { $notes += "Godot $($names.godot) was found without its .NET build, so godot-names.txt has no new C# names" }
+        }
+    }
+}
+
 # The add-on status list: what moved (newest commit, archived) is applied beside the version updates; what needs a person
 # (a new commit on an add-on doctor warns about, a file that moved) is reported for an issue.
 $statusArgs = @('-NoProfile', '-File', (Join-Path $tools 'Update-AddonStatus.ps1'), '-Root', $Root, '-Apply', '-Json')
 if ($AddonSource) { $statusArgs += '-Source', $AddonSource }
 $addonOut = & pwsh @statusArgs
 $addons = if (-not $LASTEXITCODE) { try { ($addonOut -join "`n") | ConvertFrom-Json } catch { $null } }
-$notes = @($report.notes)
 if ($addons) { $changed = @($changed) + @($addons.changed) }
 else { $notes += "Update-AddonStatus.ps1 failed ($LASTEXITCODE): $($addonOut -join ' ')" }
 

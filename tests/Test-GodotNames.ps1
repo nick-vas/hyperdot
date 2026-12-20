@@ -1,0 +1,47 @@
+#!/usr/bin/env pwsh
+# ci/godot/tools/Update-GodotNames.ps1 on the kit's Godot, in a copy: the names a Godot has come back when missing, a name
+# the file had stays (an older Godot's), the header names the version, and a second run changes nothing. The checked-in
+# file is current: the script adds nothing to it. Needs Godot (GODOT_BIN, or the kit installs it); no display.
+Set-StrictMode -Version 3.0
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot
+$tool = Join-Path $root 'ci/godot/tools/Update-GodotNames.ps1'
+$failures = [System.Collections.Generic.List[string]]::new()
+function Assert-True([bool]$Condition, [string]$What) {
+    if ($Condition) { Write-Host "ok     $What" } else { Write-Host "FAILED $What" -ForegroundColor Red; $failures.Add($What) }
+}
+if (-not $env:GODOT_BIN -or -not (Test-Path -LiteralPath $env:GODOT_BIN)) {
+    $null = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') setup -Json -Quiet -Project (Join-Path $root 'examples/gdscript') 2>$null
+    $kit = [regex]::Match((Get-Content -LiteralPath (Join-Path $root 'ci/godot/lib/Detect.ps1') -Raw), "KitGodotVersion = '(?<v>[\d.]+)'").Groups['v'].Value -replace '\.0$', ''
+    $env:GODOT_BIN = @(Get-ChildItem -LiteralPath $(if ($env:GODOT_TOOLS_DIR) { $env:GODOT_TOOLS_DIR } else { Join-Path $HOME '.hyperdot' }) -Recurse -File |
+        Where-Object { $_.Name -match "^Godot_v$([regex]::Escape($kit))-stable(_mono)?_(linux\.x86_64|linux\.arm64|win64\.exe)$" } | ForEach-Object FullName) | Select-Object -First 1
+}
+
+$copy = Join-Path ([System.IO.Path]::GetTempPath()) "godot-names-test-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
+New-Item -ItemType Directory (Join-Path $copy 'ci/godot') | Out-Null
+try {
+    $real = Join-Path $root 'ci/godot/godot-names.txt'
+    $names = @([System.IO.File]::ReadAllLines($real) | Where-Object { $_ -and -not $_.StartsWith('#') })
+    # Node and Vector2 gone (they must come back), and an old name only this file has (it must stay).
+    $kept = @($names | Where-Object { $_ -cnotin 'Node', 'Vector2' }) + 'OldGodotOnlyClass'
+    [System.IO.File]::WriteAllText((Join-Path $copy 'ci/godot/godot-names.txt'), "# old header`n$($kept -join "`n")`n")
+    $r = & pwsh -NoProfile -NonInteractive -File $tool -Root $copy -Godot $env:GODOT_BIN -Json | ConvertFrom-Json
+    $text = [System.IO.File]::ReadAllText((Join-Path $copy 'ci/godot/godot-names.txt'))
+    $lines = @($text -split "`n" | Where-Object { $_ -and -not $_.StartsWith('#') })
+    Assert-True ('Node' -cin @($r.added) -and 'Vector2' -cin @($r.added)) "a class and a built-in type missing from the file come back: $(@($r.added) -join ', ')"
+    Assert-True ('OldGodotOnlyClass' -cin $lines) 'a name the file had, which this Godot lacks, stays'
+    Assert-True ($text.StartsWith("# Godot $($r.godot)'s class")) "the header names Godot $($r.godot)"
+    $sorted = [System.Collections.Generic.List[string]]::new([string[]]$lines); $sorted.Sort([System.StringComparer]::Ordinal)
+    Assert-True (($sorted -join ',') -ceq ($lines -join ',')) 'the names are in ordinal order, one per line'
+    if ($r.csharp) { Assert-True ('GD' -cin $lines -and 'Mathf' -cin $lines) 'the C# static classes are there (GodotSharp.dll read)' }
+    $again = & pwsh -NoProfile -NonInteractive -File $tool -Root $copy -Godot $env:GODOT_BIN -Json | ConvertFrom-Json
+    Assert-True (-not $again.changed -and @($again.added).Count -eq 0) 'a second run changes nothing'
+    # The checked-in file: nothing this Godot has is missing from it.
+    $known = [System.Collections.Generic.HashSet[string]]::new([string[]]$names, [System.StringComparer]::Ordinal)
+    $missing = @($lines | Where-Object { $_ -cne 'OldGodotOnlyClass' -and -not $known.Contains($_) })
+    Assert-True ($missing.Count -eq 0) "ci/godot/godot-names.txt has every name of Godot $($r.godot)$(if ($missing) { "; run Update-GodotNames.ps1, missing: $($missing -join ', ')" })"
+} finally {
+    Remove-Item -LiteralPath $copy -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($failures.Count) { Write-Host "$($failures.Count) godot-names check(s) failed"; exit 1 }
+Write-Host 'Update-GodotNames.ps1 restores missing names, keeps older ones, and the checked-in list is current'

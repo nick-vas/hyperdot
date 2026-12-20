@@ -225,6 +225,18 @@ try {
         }
     }
 
+    # The canary with a Godot update that passes: godot-names.txt comes from the new Godot, and without one installed a
+    # note says the file was not refreshed (no Godot here: -GodotDir is empty).
+    $canaryNames = New-RepoCopy 'canary-names'
+    $emptyGodots = Join-Path $temp 'no-godots'
+    New-Item -ItemType Directory -Force $emptyGodots | Out-Null
+    $errFile = Join-Path $temp 'canary-names.err'
+    $out = & pwsh -NoProfile -NonInteractive -Command "& '$canary' -Root '$canaryNames' -LatestFile '$latest' -Projects @() -AddonSource '$script:AddonSource' -GodotDir '$emptyGodots'" 2>$errFile
+    $report = try { ($out -join "`n") | ConvertFrom-Json } catch { $null }
+    if (-not $report -or 'godot' -notin @($report.passing | ForEach-Object name) -or -not (@($report.notes) -match 'godot-names\.txt was not refreshed')) {
+        $failures += "a passing Godot update with no Godot installed should say godot-names.txt was not refreshed: $($out -join ' ') $(Get-Content -LiteralPath $errFile -Raw)"
+    }
+
     # The canary with a new minor, its GUT release and a package update. The Godot rewrite fails (a Godot-only pin is
     # gone): GUT fails with it, as a pair, instead of passing alone, and only the package is applied.
     $canaryNoGodot = New-RepoCopy 'canary-no-godot'

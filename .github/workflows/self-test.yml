@@ -592,6 +592,9 @@ jobs:
       - name: The xr skill's engine names exist, and its XR rig and numbers hold with no headset
         shell: pwsh
         run: ./tests/Test-Xr.ps1
+      - name: The names palette keeps clear of are refreshed from Godot, older ones kept, and the checked-in list is current
+        shell: pwsh
+        run: ./tests/Test-GodotNames.ps1
       - name: Bug reports are saved with their place and view and pinned on their scene in the editor
         shell: pwsh
         run: ./tests/Test-ReportPins.ps1
