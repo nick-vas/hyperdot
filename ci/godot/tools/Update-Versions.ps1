@@ -196,11 +196,8 @@ if ($godotUpdate -and (& $minor $godotUpdate[0].latest) -ne (& $minor $godotUpda
 
 # --- Rewrite the pins --------------------------------------------------------------------------------------------
 # Every place a version is a promise, not history: each pattern names the context, so notes such as "seen on 4.7.2" stay.
+# {v} is the full version (4.8.0 to 4.9.0); {minor} is the minor (4.8 to 4.9) and moves only when the minor does.
 $godotPins = @(
-    @{ File = 'examples/csharp/game/Example.csproj'; Pattern = 'Godot\.NET\.Sdk/{v}' }
-    # The C# fixtures the self-tests build: an older SDK would have the kit fetch and test them on the old Godot.
-    @{ File = 'tests/capture-fixture/CaptureFixture.csproj'; Pattern = 'Godot\.NET\.Sdk/{v}' }
-    @{ File = 'tests/soak-fixture-cs/SoakCs.csproj'; Pattern = 'Godot\.NET\.Sdk/{v}' }
     @{ File = '.agents/skills/godot-test-loop/SKILL.md'; Pattern = 'Godot\.NET\.Sdk/{v}|verified on Godot {v}' }
     @{ File = 'ci/godot/lib/Detect.ps1'; Pattern = "KitGodotVersion = '{v}'" }
     @{ File = 'ci/godot/hyperdot.ps1'; Pattern = 'else {v}\.' }
@@ -219,7 +216,18 @@ $godotPins = @(
     @{ File = 'evals/startup-total/prompt.md'; Pattern = 'Godot {v} is installed' }
     @{ File = 'evals/ship-check/prompt.md'; Pattern = 'Godot {v} is installed' }
     @{ File = 'evals/batch-requests/prompt.md'; Pattern = 'Godot {v} is installed' }
+    # A test that writes a project for the kit's own minor, so it runs on the kit's Godot.
+    @{ File = 'tests/Test-Typography.ps1'; Pattern = 'config/features=PackedStringArray\(`"{minor}`"\)' }
 )
+# Every C# project the kit builds (the examples and the self-test fixtures) moves with Godot: an older Godot.NET.Sdk would
+# have the kit fetch and test it on the old Godot. Found by search, so a new fixture needs no entry here (#447).
+foreach ($dir in 'examples', 'tests') {
+    foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $Root $dir) -Recurse -File -Filter '*.csproj' -ErrorAction SilentlyContinue)) {
+        if ($file.FullName -match '[\\/](bin|obj)[\\/]') { continue }
+        if ([System.IO.File]::ReadAllText($file.FullName) -notmatch 'Godot\.NET\.Sdk/') { continue }
+        $godotPins += @{ File = ([System.IO.Path]::GetRelativePath($Root, $file.FullName) -replace '\\', '/'); Pattern = 'Godot\.NET\.Sdk/{v}' }
+    }
+}
 $packageFiles = @($csprojs) + @('ci/godot/lib/Init.ps1', '.agents/skills/godot-test-loop/SKILL.md', 'docs/godot-pipelines.md')
 
 $changed = [System.Collections.Generic.HashSet[string]]::new()
@@ -238,9 +246,13 @@ if ($Apply) {
     foreach ($u in $selected) {
         switch ($u.name) {
             'godot' {
-                foreach ($pin in $godotPins) { Update-Pin $pin.File $pin.Pattern $u.current $u.latest }
-                # A new minor: a GDScript game still saved by the old one keeps the old version (Get-GodotVersionFromFeatures).
                 $oldMinor = & $minor $u.current
+                foreach ($pin in $godotPins) {
+                    if ($pin.Pattern.Contains('{minor}')) {
+                        if ($oldMinor -ne (& $minor $u.latest)) { Update-Pin $pin.File $pin.Pattern.Replace('{minor}', '{v}') $oldMinor (& $minor $u.latest) }
+                    } else { Update-Pin $pin.File $pin.Pattern $u.current $u.latest }
+                }
+                # A new minor: a GDScript game still saved by the old one keeps the old version (Get-GodotVersionFromFeatures).
                 if ($oldMinor -ne (& $minor $u.latest)) {
                     $detect = Read-Text 'ci/godot/lib/Detect.ps1'
                     $table = [regex]::Match($detect, 'GodotPatchByMinor = @\{(?<e>[^}]*)\}')
