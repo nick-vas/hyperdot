@@ -130,12 +130,12 @@ if ($passing.Count -gt 0) {
 }
 
 # The kit's Godot as installed (the example tests set it up): the .NET build when there is one, as it has the C# API.
-# Godot's release tags drop a .0 patch (4.9.0 is Godot_v4.9-stable).
+# Godot's release tags drop a .0 patch (4.9.0 is Godot_v4.9-stable). On Windows the _console build, which writes to stdout.
 function Find-KitGodot {
     $kit = [regex]::Match((Get-Content -LiteralPath (Join-Path $Root 'ci/godot/lib/Detect.ps1') -Raw), "KitGodotVersion = '(?<v>[\d.]+)'").Groups['v'].Value
     $tag = [regex]::Escape(($kit -replace '\.0$', ''))
     if (-not (Test-Path -LiteralPath $GodotDir)) { return $null }
-    return @(Get-ChildItem -LiteralPath $GodotDir -Recurse -File | Where-Object { $_.Name -match "^Godot_v$tag-stable(_mono)?_(linux\.x86_64|linux\.arm64|win64\.exe)$" } |
+    return @(Get-ChildItem -LiteralPath $GodotDir -Recurse -File | Where-Object { $_.Name -match "^Godot_v$tag-stable(_mono)?_(linux\.x86_64|linux\.arm64|win64_console\.exe)$" } |
             Sort-Object { $_.Name -notmatch '_mono' } | ForEach-Object FullName) | Select-Object -First 1
 }
 
@@ -145,11 +145,11 @@ if ('godot' -in $passing) {
     if (-not $godotBin) { $notes += "The new Godot was not found under $GodotDir, so ci/godot/godot-names.txt was not refreshed: run ci/godot/tools/Update-GodotNames.ps1 with it" }
     else {
         $namesOut = & pwsh -NoProfile -NonInteractive -File (Join-Path $tools 'Update-GodotNames.ps1') -Root $Root -Godot $godotBin -Json 2>&1
-        $names = if (-not $LASTEXITCODE) { try { ($namesOut -join "`n") | ConvertFrom-Json } catch { $null } }
-        if (-not $names) { $notes += "Update-GodotNames.ps1 failed ($LASTEXITCODE): $(@($namesOut | Select-Object -Last 3) -join ' ')" }
+        $refresh = if (-not $LASTEXITCODE) { try { ($namesOut -join "`n") | ConvertFrom-Json } catch { $null } }
+        if (-not $refresh) { $notes += "Update-GodotNames.ps1 failed ($LASTEXITCODE): $(@($namesOut | Select-Object -Last 3) -join ' ')" }
         else {
-            if ($names.changed) { $changed = @($changed) + 'ci/godot/godot-names.txt' }
-            if (-not $names.csharp) { $notes += "Godot $($names.godot) was found without its .NET build, so godot-names.txt has no new C# names" }
+            if ($refresh.changed) { $changed = @($changed) + 'ci/godot/godot-names.txt' }
+            if (-not $refresh.csharp) { $notes += "Godot $($refresh.godot): $($refresh.csharpNote); godot-names.txt has no new C# names" }
         }
     }
 }

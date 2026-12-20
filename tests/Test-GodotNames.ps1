@@ -11,10 +11,12 @@ function Assert-True([bool]$Condition, [string]$What) {
     if ($Condition) { Write-Host "ok     $What" } else { Write-Host "FAILED $What" -ForegroundColor Red; $failures.Add($What) }
 }
 if (-not $env:GODOT_BIN -or -not (Test-Path -LiteralPath $env:GODOT_BIN)) {
-    $null = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') setup -Json -Quiet -Project (Join-Path $root 'examples/gdscript') 2>$null
+    # The C# example's setup installs the .NET build, whose GodotSharp.dll has the C# names.
+    $null = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') setup -Json -Quiet -Project (Join-Path $root 'examples/csharp/game') 2>$null
     $kit = [regex]::Match((Get-Content -LiteralPath (Join-Path $root 'ci/godot/lib/Detect.ps1') -Raw), "KitGodotVersion = '(?<v>[\d.]+)'").Groups['v'].Value -replace '\.0$', ''
     $env:GODOT_BIN = @(Get-ChildItem -LiteralPath $(if ($env:GODOT_TOOLS_DIR) { $env:GODOT_TOOLS_DIR } else { Join-Path $HOME '.hyperdot' }) -Recurse -File |
-        Where-Object { $_.Name -match "^Godot_v$([regex]::Escape($kit))-stable(_mono)?_(linux\.x86_64|linux\.arm64|win64\.exe)$" } | ForEach-Object FullName) | Select-Object -First 1
+        Where-Object { $_.Name -match "^Godot_v$([regex]::Escape($kit))-stable(_mono)?_(linux\.x86_64|linux\.arm64|win64_console\.exe)$" } |
+        Sort-Object { $_.Name -notmatch '_mono' } | ForEach-Object FullName) | Select-Object -First 1
 }
 
 $copy = Join-Path ([System.IO.Path]::GetTempPath()) "godot-names-test-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
@@ -22,8 +24,8 @@ New-Item -ItemType Directory (Join-Path $copy 'ci/godot') | Out-Null
 try {
     $real = Join-Path $root 'ci/godot/godot-names.txt'
     $names = @([System.IO.File]::ReadAllLines($real) | Where-Object { $_ -and -not $_.StartsWith('#') })
-    # Node and Vector2 gone (they must come back), and an old name only this file has (it must stay).
-    $kept = @($names | Where-Object { $_ -cnotin 'Node', 'Vector2' }) + 'OldGodotOnlyClass'
+    # Node, Vector2 and the C# Mathf gone (they must come back), and an old name only this file has (it must stay).
+    $kept = @($names | Where-Object { $_ -cnotin 'Node', 'Vector2', 'Mathf' }) + 'OldGodotOnlyClass'
     [System.IO.File]::WriteAllText((Join-Path $copy 'ci/godot/godot-names.txt'), "# old header`n$($kept -join "`n")`n")
     $r = & pwsh -NoProfile -NonInteractive -File $tool -Root $copy -Godot $env:GODOT_BIN -Json | ConvertFrom-Json
     $text = [System.IO.File]::ReadAllText((Join-Path $copy 'ci/godot/godot-names.txt'))
@@ -33,7 +35,10 @@ try {
     Assert-True ($text.StartsWith("# Godot $($r.godot)'s class")) "the header names Godot $($r.godot)"
     $sorted = [System.Collections.Generic.List[string]]::new([string[]]$lines); $sorted.Sort([System.StringComparer]::Ordinal)
     Assert-True (($sorted -join ',') -ceq ($lines -join ',')) 'the names are in ordinal order, one per line'
-    if ($r.csharp) { Assert-True ('GD' -cin $lines -and 'Mathf' -cin $lines) 'the C# static classes are there (GodotSharp.dll read)' }
+    # In CI the .NET build is set up, so the C# names must be read; locally a standard build may stand in.
+    if ($r.csharp) { Assert-True ('Mathf' -cin @($r.added)) 'a C# static class missing from the file comes back (GodotSharp.dll read)' }
+    elseif ($env:CI) { Assert-True $false "the C# names were read: $($r.csharpNote)" }
+    else { Write-Host "note   $($r.csharpNote)" }
     $again = & pwsh -NoProfile -NonInteractive -File $tool -Root $copy -Godot $env:GODOT_BIN -Json | ConvertFrom-Json
     Assert-True (-not $again.changed -and @($again.added).Count -eq 0) 'a second run changes nothing'
     # The checked-in file: nothing this Godot has is missing from it.
