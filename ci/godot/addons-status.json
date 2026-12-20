@@ -24,7 +24,7 @@
         "prefix": "",
         "checked": "2026-10-29"
       },
-      "confirmed": "2026-10-23 from the repository at 7f22589 (2026-02-14): folder addons/godot-jolt (CMakeLists.txt, addon_dir), file godot-jolt.gdextension (cmake/GodotJoltUtilities.cmake), entry_symbol godot_jolt_main and Godot 4.3 to 4.6 (cmake/GodotJoltVersionInfo.cmake); newest tag v0.16.0-stable. 2026-10-29 from the release zip godot-jolt_v0.16.0-stable.zip (listed, not run): addons/godot-jolt/ holds godot-jolt.gdextension (entry_symbol godot_jolt_main, compatibility 4.3 to 4.6). archived not read: GitHub's API and repository pages answered 403 from the sandbox that checked"
+      "confirmed": "2026-10-23 from the repository at 7f22589 (2026-02-14): folder addons/godot-jolt (CMakeLists.txt, addon_dir), file godot-jolt.gdextension (cmake/GodotJoltUtilities.cmake), entry_symbol godot_jolt_main and Godot 4.3 to 4.6 (cmake/GodotJoltVersionInfo.cmake); newest tag v0.16.0-stable. 2026-10-29 from the release zip godot-jolt_v0.16.0-stable.zip (listed, not run): addons/godot-jolt/ holds godot-jolt.gdextension (entry_symbol godot_jolt_main, compatibility 4.3 to 4.6). archived not read: GitHub's API and repository pages answered 403 from the sandbox that checked. 2026-12-20: archived read from GitHub's API (Update-AddonStatus.ps1): false"
     },
     {
       "id": "godot-steam-audio",
@@ -66,7 +66,7 @@
       "fix": "Draw bullets with a MultiMeshInstance2D in the game's own code, and remove addons/PerfBullets (docs/addons.md)",
       "archived": false,
       "head": "80829fb0cf4152d21380e622443cca69b8b59e66",
-      "confirmed": "2026-10-23 from the repository at 80829fb (2025-03-05), which has no tags or releases: folder addons/PerfBullets (with plugin.cfg), file spawner.gdextension and entry_symbol spawner_library_init (compatibility_minimum 4.1) from addons/PerfBullets/bin/spawner.gdextension. No release zip exists to check (no tags or releases on 2026-10-29), so there is no releaseZip. archived not read: GitHub's API and repository pages answered 403 from the sandbox that checked"
+      "confirmed": "2026-10-23 from the repository at 80829fb (2025-03-05), which has no tags or releases: folder addons/PerfBullets (with plugin.cfg), file spawner.gdextension and entry_symbol spawner_library_init (compatibility_minimum 4.1) from addons/PerfBullets/bin/spawner.gdextension. No release zip exists to check (no tags or releases on 2026-10-29), so there is no releaseZip. archived not read: GitHub's API and repository pages answered 403 from the sandbox that checked. 2026-12-20: archived read from GitHub's API (Update-AddonStatus.ps1): false, and still no release"
     },
     {
       "id": "py4godot",

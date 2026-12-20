@@ -1,0 +1,1 @@
+Fixed: `Update-AddonStatus.ps1` no longer notes "could not be checked" for a repository with no release (GitHub's `[]` was read as one release with no tag); and follow-ups to the 4.8 moves: the WCAG tables' Godot column, the ENet note in docs/multiplayer.md, and the archived state recorded for Godot Jolt and Godot-PerfBullets

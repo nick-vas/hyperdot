@@ -86,7 +86,7 @@ Off by default, `rendering/lights_and_shadows/use_physical_light_units`. With it
 
 ## 5. Lights
 
-- **Area lights** (`AreaLight3D`, Godot 4.7): a rectangle of `area_size` (1 x 1 m), `area_range` 5 m, `area_attenuation`
+- **Area lights** (`AreaLight3D`, new in Godot 4.7): a rectangle of `area_size` (1 x 1 m), `area_range` 5 m, `area_attenuation`
   1.0, with `area_normalize_energy` on so resizing keeps the total light. `area_texture` paints the light (a window, a
   TV). Under Compatibility it casts no shadow and takes no texture (doctor notes it). Godot's documentation says that
   under Forward+ one area light in view adds a cost to every object, so use them for hero lights, not ambience.

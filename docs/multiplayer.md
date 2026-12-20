@@ -28,7 +28,7 @@ The research behind the `multiplayer` skill, the C# example's `Net/` model, the 
 
 | What | Result |
 |---|---|
-| `ENetMultiplayerPeer.CreateServer(port, 256, 3)` on 4.7.2 | Inputs stalled about 350 ms at a time, 13 to 17 sequence gaps in 3 s, reliable RPCs included; `(port, 256)` had none. The source passes `max_channels + 2` as the incoming bandwidth limit; Godot's master branch has the arguments in the right order |
+| `ENetMultiplayerPeer.CreateServer(port, 256, 3)` on 4.7.2 | Inputs stalled about 350 ms at a time, 13 to 17 sequence gaps in 3 s, reliable RPCs included; `(port, 256)` had none. The source passes `max_channels + 2` as the incoming bandwidth limit; 4.8.0 has the arguments in the right order (read at 4.8-stable), so the `architecture` rule fires only before 4.8 |
 | Headless Godot with no frame cap | About 144 frames a second; `Engine.MaxFps = 60` used 30 to 40% less CPU |
 | `tc qdisc ... netem` in this container | Not available (the kernel lacks `sch_netem`); bandwidth shaping only |
 | A lag-simulating `MultiplayerPeerExtension` around ENet, server and 4 clients, 15 s | RTT 0.25, 76, 132 and 297 ms at the four settings; 0 corrections with inputs repeated three times, 144 (up to two steps) with one copy at 5% loss; 0 checksum mismatches |

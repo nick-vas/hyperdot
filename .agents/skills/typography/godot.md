@@ -1,7 +1,7 @@
 # Typography in Godot 4: properties and measured numbers
 
-Names below are checked against Godot 4.8.0 (`tests/Test-Typography.ps1`, which first ran on 4.7.2). Numbers were measured with the engine's bundled
-fallback font (Open Sans SemiBold, `ThemeDB.fallback_font`) at 32 px; other fonts differ, so measure yours the same way. In C#
+Names below are checked against Godot 4.8.0 (`tests/Test-Typography.ps1`, which first ran on 4.7.2). Numbers were
+measured with the engine's bundled fallback font (Open Sans SemiBold, `ThemeDB.fallback_font`) at 32 px; other fonts differ, so measure yours the same way. In C#
 the names are PascalCase (`SpacingGlyph`, `OpentypeFeatures`, `LineSpacing`).
 
 ## Roles in the theme
