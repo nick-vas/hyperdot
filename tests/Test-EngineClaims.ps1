@@ -8,16 +8,23 @@
 # engine's source, not run here, say so where they are stated: the Android SDK defaults and the editor-settings file name
 # (mobile-web), buttons tracking a touch index, `Sync` being deprecated (animation).
 # Needs Godot (GODOT_BIN, or the kit installs it); no display. -QuotesOnly checks only that every claim is still quoted
-# where it is listed (no Godot): the lint job runs that, as a docs-only change does not run the init job.
-param([switch]$QuotesOnly)
+# where it is listed (no Godot): the lint job runs that, as a docs-only change does not run the init job. -Json prints one
+# document instead (godot, ok, claims[] with says, holds and files, unquoted[]), for the canary's report on a new Godot.
+param([switch]$QuotesOnly, [switch]$Json)
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $kit = Join-Path $root 'ci/godot/hyperdot.ps1'
 $failures = [System.Collections.Generic.List[string]]::new()
 function Assert-True([bool]$Condition, [string]$What) {
-    if ($Condition) { Write-Host "ok     $What" } else { Write-Host "FAILED $What" -ForegroundColor Red; $failures.Add($What) }
+    if (-not $Condition) { $failures.Add($What) }
+    if ($Json) { return }
+    if ($Condition) { Write-Host "ok     $What" } else { Write-Host "FAILED $What" -ForegroundColor Red }
 }
+# In -Json mode nothing but the document reaches stdout (in a child pwsh, Write-Host does).
+function Write-Line([string]$Text) { if (-not $Json) { Write-Host $Text } }
+$unquoted = [System.Collections.Generic.List[string]]::new()
+$results = [System.Collections.Generic.List[object]]::new()
 
 # Each claim: what it says, a check on the facts, and where it is quoted (path, text on one line of it). A check needs
 # the fact to be there: a setting the engine no longer knows is null, an action it no longer has does not exist, so a
@@ -63,10 +70,12 @@ foreach ($claim in $claims) {
     foreach ($q in $claim.Quoted) {
         $text = [System.IO.File]::ReadAllText((Join-Path $root $q.P)) -replace '\s+', ' '
         Assert-True ($text.Contains($q.T)) "$($q.P) still quotes '$($q.T)' ($($claim.Says))"
+        if (-not $text.Contains($q.T)) { $unquoted.Add("$($q.P) no longer quotes '$($q.T)' ($($claim.Says))") }
     }
 }
 
 if ($QuotesOnly) {
+    if ($Json) { [ordered]@{ godot = $null; ok = ($failures.Count -eq 0); claims = @(); unquoted = @($unquoted) } | ConvertTo-Json -Depth 4; exit ($failures.Count -gt 0 ? 1 : 0) }
     if ($failures.Count) { Write-Host "$($failures.Count) engine claim(s) no longer quoted where listed"; exit 1 }
     Write-Host 'every engine claim is still quoted where it is listed'
     exit 0
@@ -79,9 +88,13 @@ try {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'engine-claims/claims.gd') -Destination $game
     if (-not $env:GODOT_BIN -or -not (Test-Path -LiteralPath $env:GODOT_BIN)) {
         $null = & pwsh -NoProfile -NonInteractive -File $kit setup -Json -Quiet -Project (Join-Path $root 'examples/gdscript') 2>$null
+        # The kit's own Godot (Godot's tags drop a .0 patch: 4.8.0 is Godot_v4.8-stable), not another version the tools
+        # folder also holds; on Windows the _console build, which writes to stdout.
+        $kitTag = [regex]::Escape(([regex]::Match((Get-Content -LiteralPath (Join-Path $root 'ci/godot/lib/Detect.ps1') -Raw), "KitGodotVersion = '(?<v>[\d.]+)'").Groups['v'].Value -replace '\.0$', ''))
         $env:GODOT_BIN = @(Get-ChildItem -LiteralPath $(if ($env:GODOT_TOOLS_DIR) { $env:GODOT_TOOLS_DIR } else { Join-Path $HOME '.hyperdot' }) -Recurse -File |
-            Where-Object { $_.Name -match '^Godot_v[\d.]+-stable(_mono)?_(linux\.x86_64|linux\.arm64|win64\.exe)$' } | Sort-Object { $_.Name -match '_mono' } |
+            Where-Object { $_.Name -match "^Godot_v$kitTag-stable(_mono)?_(linux\.x86_64|linux\.arm64|win64_console\.exe)$" } | Sort-Object { $_.Name -match '_mono' } |
             Select-Object -First 1 | ForEach-Object FullName) | Select-Object -First 1
+        if (-not $env:GODOT_BIN) { throw "Test-EngineClaims: no Godot $kitTag found after setup; set GODOT_BIN" }
     }
     $godot = $env:GODOT_BIN
     $out = @(& $godot --headless --path $game -s res://claims.gd 2>&1 | ForEach-Object { "$_" })
@@ -90,15 +103,20 @@ try {
     if (-not $line) { throw "claims.gd printed no facts:`n$log" }
     $facts = $line.Substring(7) | ConvertFrom-Json
     $help = (@(& $godot --headless --help 2>&1 | ForEach-Object { "$_" })) -join "`n"
-    Write-Host "Godot $($facts.version)"
+    Write-Line "Godot $($facts.version)"
     foreach ($claim in $claims) {
         $where = ($claim.Quoted | ForEach-Object { $_.P } | Sort-Object -Unique) -join ', '
         $holds = [bool](& $claim.Holds $facts $log $help)
+        $results.Add([ordered]@{ says = $claim.Says; holds = $holds; files = @($claim.Quoted | ForEach-Object { $_.P } | Sort-Object -Unique) })
         Assert-True $holds "on Godot $($facts.version), $($claim.Says)$(if (-not $holds) { ": no longer true, re-check and update $where" })"
     }
 } finally {
     Remove-Item -LiteralPath $game -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+if ($Json) {
+    [ordered]@{ godot = "$($facts.version)"; ok = ($failures.Count -eq 0); claims = @($results); unquoted = @($unquoted) } | ConvertTo-Json -Depth 4
+    exit ($failures.Count -gt 0 ? 1 : 0)
+}
 if ($failures.Count) { Write-Host "$($failures.Count) engine claim check(s) failed"; exit 1 }
 Write-Host 'every engine fact the kit states holds on this Godot, and each is still quoted where it is listed'

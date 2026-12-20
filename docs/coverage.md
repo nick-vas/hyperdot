@@ -15,7 +15,7 @@ gives the percentages and the floors CI holds them to.
 | [Tools](#tools) | 28 | 28 |
 | [Skills](#skills) | 61 | 61 |
 | [Subagents](#subagents) | 2 | 2 |
-| [Workflow jobs, actions and hooks](#workflow-jobs-actions-and-hooks) | 37 | 33 |
+| [Workflow jobs, actions and hooks](#workflow-jobs-actions-and-hooks) | 37 | 34 |
 
 ## Commands
 
@@ -160,7 +160,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Credits.ps1` | 6/7 | `Test-Credits.ps1`, `Test-ErrorCodes.ps1` |
 | `Data.ps1` | 0/20 | `Test-Data.ps1` |
 | `Deck.ps1` | 3/5 | `Test-Deck.ps1` |
-| `Detect.ps1` | 11/15 | `Test-Addons.ps1`, `Test-BuildSize.ps1`, `Test-Plan.ps1`, `Test-Steam.ps1`, `Test-Detect.ps1`, `Test-GodotNames.ps1`, `Test-Platforms.ps1`, `Test-ReportPins.ps1` and 47 more |
+| `Detect.ps1` | 11/15 | `Test-Addons.ps1`, `Test-BuildSize.ps1`, `Test-Plan.ps1`, `Test-Steam.ps1`, `Test-Detect.ps1`, `Test-EngineClaims.ps1`, `Test-GodotNames.ps1`, `Test-Platforms.ps1` and 48 more |
 | `Doctor.ps1` | 13/27 | `Test-Addons.ps1`, `Test-RepoHygiene.ps1`, `Test-Steam.ps1`, `Test-EngineClaims.ps1`, `Test-SelectJobs.ps1`, `Test-DoctorFixture.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1` and 9 more |
 | `Help.ps1` | 9/11 | `Test-Help.ps1`, `Test-ErrorCodes.ps1` |
 | `Init.ps1` | 13/17 | `Test-Promo.ps1`, `Test-KitPaths.ps1`, `Test-UpdatePins.ps1`, `Test-Plan.ps1`, `Test-ErrorCodes.ps1`, `Test-OldState.ps1` |
@@ -312,7 +312,7 @@ A job of `self-test.yml` is a test itself (it lists what it runs); another workf
 | Job | Covered by |
 |---|---|
 | canary.yml/try | `Test-UpdatePins.ps1`; weekly against new releases; `Test-UpdatePins.ps1` checks its exit checks and pairing; `Test-WorkflowLint.ps1` checks that it has no write permission or token |
-| canary.yml/propose | **none**; opens the pull request and the issues with the write token, from the patch `try` made; `Test-WorkflowLint.ps1` checks that it runs no upstream code; the rest needs the real repository |
+| canary.yml/propose | `Test-EngineClaims.ps1`, `Test-VersionMentions.ps1`; opens the pull request and the issues with the write token, from the patch `try` made; `Test-WorkflowLint.ps1` checks that it runs no upstream code; the rest needs the real repository |
 | evals.yml/evals | `Test-ClaudeAuth.ps1`; runs `claude plugin eval`, which costs money; started by hand |
 | godot.yml/test | `Test-PrComment.ps1`, self-test.yml csharp, self-test.yml explicit-runners, self-test.yml zero-config |
 | godot.yml/export | self-test.yml csharp, self-test.yml explicit-runners, self-test.yml zero-config |
@@ -356,7 +356,6 @@ A job of `self-test.yml` is a test itself (it lists what it runs); another workf
 - Code `checksum-mismatch`
 - File `SoundStyle.ps1`
 - File `SoundUsage.ps1`
-- Job `canary.yml/propose`: opens the pull request and the issues with the write token, from the patch `try` made; `Test-WorkflowLint.ps1` checks that it runs no upstream code; the rest needs the real repository
 - Job `pages.yml/deploy`: publishes the site the build job made and `Test-Site.ps1` checked; runs on main only
 - Job `promo.yml/promo`
 - Job `promo.yml/clips`

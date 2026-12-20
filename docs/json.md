@@ -910,3 +910,18 @@ over `.godot/hyperdot-history.jsonl`, the data the kit already keeps. `telemetry
     next is fixed, not flaky; outside git (no `commit`) only retries count.
 - `recurringErrors[]`: as `status`'s (the same function, over the window): up to 10 error keys that were in at least one
   failed run, with `key`, `count`, `failedRuns`, `firstSeen`, `lastSeen` and `commands[]`.
+
+## The canary's document
+
+`ci/godot/tools/Invoke-Canary.ps1` prints one document, `schema` `godot-canary/1`, which `.github/workflows/canary.yml`
+turns into its pull request, issues and step summary:
+
+- `passing[]`, `failing[]` (`name`, `current`, `latest`, `problem`), `blocked[]` and `notes[]`: the updates tried on both
+  examples, as `Update-Versions.ps1` names them (`godot`, `gut`, a NuGet package id, the tool pins).
+- `addons`: `updates[]`, `review[]` and `notes[]` of `Update-AddonStatus.ps1`. `changed[]`: the files the passing
+  updates rewrote (`ci/godot/godot-names.txt` too after a Godot update, refreshed from the new Godot).
+- `reports`: what a passing Godot update leaves for a person, never a reason to fail it (#447); both `null` without one.
+  - `versionMentions`: `findings[]` (`path`, `line`, `text`) of `tests/Test-VersionMentions.ps1`, lines that name the
+    old minor as the current one, and `staleAllowances[]`; or `error`.
+  - `engineClaims`: `godot`, `changed[]` (`says`, `files[]`) for each claim of `tests/Test-EngineClaims.ps1` that no
+    longer holds on the new Godot, and `unquoted[]`; or `error` (the new Godot was not found, or the test printed nothing).
