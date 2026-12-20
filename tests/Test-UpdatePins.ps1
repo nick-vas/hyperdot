@@ -88,9 +88,14 @@ try {
     else {
         $r = ($out -join "`n") | ConvertFrom-Json
         if ('evals/fix-score-bug/prompt.md' -notin @($r.changed)) { $failures += "evals/fix-score-bug/prompt.md should be updated: $(@($r.changed) -join ', ')" }
-        foreach ($fixture in 'tests/capture-fixture/CaptureFixture.csproj', 'tests/soak-fixture-cs/SoakCs.csproj') {
+        # Every C# project under examples/ and tests/, found by search, not listed (#447).
+        $projects = @(git -C $root ls-files 'examples/*.csproj' 'tests/*.csproj' | Where-Object { (Get-Content -LiteralPath (Join-Path $root $_) -Raw) -match 'Godot\.NET\.Sdk/' })
+        if ($projects.Count -lt 10) { $failures += "expected the examples' and fixtures' C# projects, found $($projects.Count)" }
+        foreach ($fixture in $projects) {
             if ($fixture -notin @($r.changed)) { $failures += "$fixture should be updated with Godot: $(@($r.changed) -join ', ')" }
         }
+        # A {minor} pin stays on a patch update.
+        if ('tests/Test-Typography.ps1' -in @($r.changed)) { $failures += 'a {minor} pin moved on a patch update' }
     }
 
     # A package whose newest stable release needs a newer version of another pinned package than that one's newest stable
@@ -130,11 +135,25 @@ try {
         if ($detect -notmatch "KitGodotVersion = '4\.99\.0'" -or $detect -notmatch "GodotPatchByMinor = @\{ '$([regex]::Escape($wasMinor))' = '$([regex]::Escape($was))';") {
             $failures += "the kit's default Godot should move to 4.99.0 and keep $wasMinor at ${was}: $([regex]::Match($detect, 'GodotPatchByMinor = [^\r\n]*').Value)"
         }
+        foreach ($fixture in @(git -C $root ls-files 'tests/*.csproj')) {
+            $text = Get-Content -LiteralPath (Join-Path $minor $fixture) -Raw
+            if ($text -match 'Godot\.NET\.Sdk/' -and $text -notmatch 'Godot\.NET\.Sdk/4\.99\.0') { $failures += "$fixture should move to Godot.NET.Sdk/4.99.0" }
+        }
+        # A {minor} pin moves with the minor.
+        if ((Get-Content -LiteralPath (Join-Path $minor 'tests/Test-Typography.ps1') -Raw) -notmatch 'PackedStringArray\(`"4\.99`"\)') { $failures += 'the {minor} pin in tests/Test-Typography.ps1 should move to 4.99' }
         $features = Get-Content -LiteralPath (Join-Path $minor 'examples/gdscript/project.godot') -Raw
         if ($features -notmatch '(?m)^config/features=PackedStringArray\("4\.99"') { $failures += "the examples' config/features should move to 4.99: $([regex]::Match($features, '(?m)^config/features=.*$').Value)" }
         & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/tools/Test-Skills.ps1') -Root $minor *> $null
         if ($LASTEXITCODE) { $failures += 'the skills no longer validate after the update' }
     }
+
+    # A C# fixture on another Godot.NET.Sdk than the examples' does not move: a note says so, not silence.
+    $odd = New-RepoCopy 'odd'
+    $oddFile = Join-Path $odd 'tests/water-fixture-cs/WaterCs.csproj'
+    [System.IO.File]::WriteAllText($oddFile, ([System.IO.File]::ReadAllText($oddFile) -replace 'Godot\.NET\.Sdk/[\d.]+', 'Godot.NET.Sdk/4.1.0'))
+    $out = & pwsh -NoProfile -NonInteractive -File $tool -Root $odd -LatestFile $latest -Json 2>&1
+    $r = try { ($out -join "`n") | ConvertFrom-Json } catch { $null }
+    if (-not $r -or @($r.notes | Where-Object { $_ -match '^tests/water-fixture-cs/WaterCs\.csproj pins Godot\.NET\.Sdk/4\.1\.0' }).Count -ne 1) { $failures += "a fixture on another SDK should be noted: $($out -join ' ')" }
 
     # One pinned file moved away: a loud failure that names it.
     $broken = New-RepoCopy 'broken'
