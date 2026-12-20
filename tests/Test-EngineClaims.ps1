@@ -1,0 +1,90 @@
+#!/usr/bin/env pwsh
+# The facts about Godot that the kit's skills, docs and doctor state, checked on the Godot the kit runs (#447). Each claim
+# names the files that quote it and the text they quote: when the canary tries a new Godot and a fact changed, this fails
+# with the files to update; when a file stops quoting it, this fails too, so a claim nobody states is dropped here.
+# tests/engine-claims/claims.gd reads the engine (headless, no project of its own beyond an empty one).
+# Facts checked elsewhere are not repeated: the occlusion-culling default (tests/Test-Geometry.ps1), the class and setting
+# names the typography, XR and shader pages quote (Test-Typography, Test-Xr, Test-SkillShaders). Facts read from the
+# engine's source, not run here, say so where they are stated: the Android SDK defaults and the editor-settings file name
+# (mobile-web), buttons tracking a touch index, `Sync` being deprecated (animation).
+# Needs Godot (GODOT_BIN, or the kit installs it); no display. -QuotesOnly checks only that every claim is still quoted
+# where it is listed (no Godot): the lint job runs that, as a docs-only change does not run the init job.
+param([switch]$QuotesOnly)
+Set-StrictMode -Version 3.0
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot
+$kit = Join-Path $root 'ci/godot/hyperdot.ps1'
+$failures = [System.Collections.Generic.List[string]]::new()
+function Assert-True([bool]$Condition, [string]$What) {
+    if ($Condition) { Write-Host "ok     $What" } else { Write-Host "FAILED $What" -ForegroundColor Red; $failures.Add($What) }
+}
+
+# Each claim: what it says, a check on the facts, and where it is quoted (path, text on one line of it).
+$claims = @(
+    @{ Says = 'physics interpolation is off by default'; Holds = { param($f, $log) -not [bool]$f.'physics/common/physics_interpolation' }
+        Quoted = @(@{ P = 'docs/profiling-and-builds.md'; T = '`physics/common/physics_interpolation`, the default on 4.7.2 and 4.8.0' }) }
+    @{ Says = 'text-to-speech is off by default'; Holds = { param($f, $log) -not [bool]$f.'audio/general/text_to_speech' }
+        Quoted = @(@{ P = 'ci/godot/lib/Doctor.ps1'; T = 'with audio/general/text_to_speech off (the default on Godot 4.7.2 and 4.8.0)' }) }
+    @{ Says = 'accessibility support defaults to 0 (Auto)'; Holds = { param($f, $log) [int]$f.'accessibility/general/accessibility_support' -eq 0 }
+        Quoted = @(@{ P = 'ci/godot/lib/Doctor.ps1'; T = 'accessibility/general/accessibility_support=2 (0 is Auto, the default,' }) }
+    @{ Says = 'the keyboard is device 16 and the mouse 32, and a key event starts on 16'; Holds = { param($f, $log) [int]$f.device_id_keyboard -eq 16 -and [int]$f.device_id_mouse -eq 32 -and [int]$f.key_event_device -eq 16 }
+        Quoted = @(@{ P = '.agents/skills/input/SKILL.md'; T = 'In 4.7 and 4.8 the keyboard is device 16' }, @{ P = '.agents/skills/input/SKILL.md'; T = 'InputEvent.DeviceIdKeyboard` (16) and mouse to `DeviceIdMouse` (32)' },
+            @{ P = 'docs/input.md'; T = 'keyboard (16) and mouse (32) device ids' }) }
+    @{ Says = 'ui_accept and ui_cancel have no gamepad event'; Holds = { param($f, $log) [int]$f.ui_accept_cancel_pad_events -eq 0 }
+        Quoted = @(@{ P = 'ci/godot/lib/Doctor.ps1'; T = 'Godot 4.7 and 4.8''s default ui_accept and ui_cancel have no gamepad button' },
+            @{ P = 'docs/wcag-ui.md'; T = 'Godot 4.7 and 4.8''s default `ui_accept` and `ui_cancel` have no gamepad button' },
+            @{ P = '.agents/skills/ui-accessibility/SKILL.md'; T = 'Godot 4.7 and 4.8''s default `ui_accept` and `ui_cancel` have no gamepad button' }) }
+    @{ Says = 'no engine method reads the device''s thermal state'; Holds = { param($f, $log) @($f.thermal_methods).Count -eq 0 }
+        Quoted = @(@{ P = '.agents/skills/mobile-web/SKILL.md'; T = 'Godot 4.7 and 4.8 have no thermal API' }) }
+    @{ Says = 'a blend point added without a name warns'; Holds = { param($f, $log) $log -match 'add_blend_point: No name provided' }
+        Quoted = @(@{ P = '.agents/skills/animation/SKILL.md'; T = '4.7 and 4.8 warn with' }) }
+    @{ Says = 'ENet''s create_server takes a channel count as the channel limit (fixed in 4.8; the enet-server-channels rule fires only before)'
+        Holds = { param($f, $log) [int]$f.enet_bytes_no_channels -ge 200000 -and [int]$f.enet_bytes_three_channels -ge 200000 }
+        Quoted = @(@{ P = '.agents/skills/multiplayer/SKILL.md'; T = '4.8.0 fixed it' }, @{ P = 'ci/godot/lib/Architecture.ps1'; T = '(4.8 fixed it)' }) }
+    @{ Says = 'the command line has no option to write a translation template (POT)'; Holds = { param($f, $log, $help) $help -notmatch '(?i)\bpot\b|translation template' }
+        Quoted = @(@{ P = '.agents/skills/localization/SKILL.md'; T = 'POT generation has no command line in 4.7 or 4.8' }) }
+)
+
+# Every claim is still quoted where it says, so this list and the text cannot drift apart.
+foreach ($claim in $claims) {
+    foreach ($q in $claim.Quoted) {
+        $text = [System.IO.File]::ReadAllText((Join-Path $root $q.P)) -replace '\s+', ' '
+        Assert-True ($text.Contains($q.T)) "$($q.P) still quotes '$($q.T)' ($($claim.Says))"
+    }
+}
+
+if ($QuotesOnly) {
+    if ($failures.Count) { Write-Host "$($failures.Count) engine claim(s) no longer quoted where listed"; exit 1 }
+    Write-Host 'every engine claim is still quoted where it is listed'
+    exit 0
+}
+
+$game = Join-Path ([System.IO.Path]::GetTempPath()) "engine-claims-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
+New-Item -ItemType Directory $game | Out-Null
+try {
+    [System.IO.File]::WriteAllText((Join-Path $game 'project.godot'), "config_version=5`n`n[application]`n`nconfig/name=`"engine-claims`"`n")
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'engine-claims/claims.gd') -Destination $game
+    if (-not $env:GODOT_BIN -or -not (Test-Path -LiteralPath $env:GODOT_BIN)) {
+        $null = & pwsh -NoProfile -NonInteractive -File $kit setup -Json -Quiet -Project (Join-Path $root 'examples/gdscript') 2>$null
+        $env:GODOT_BIN = @(Get-ChildItem -LiteralPath $(if ($env:GODOT_TOOLS_DIR) { $env:GODOT_TOOLS_DIR } else { Join-Path $HOME '.hyperdot' }) -Recurse -File |
+            Where-Object { $_.Name -match '^Godot_v[\d.]+-stable(_mono)?_(linux\.x86_64|linux\.arm64|win64\.exe)$' } | Sort-Object { $_.Name -match '_mono' } |
+            Select-Object -First 1 | ForEach-Object FullName) | Select-Object -First 1
+    }
+    $godot = $env:GODOT_BIN
+    $out = @(& $godot --headless --path $game -s res://claims.gd 2>&1 | ForEach-Object { "$_" })
+    $log = $out -join "`n"
+    $line = @($out | Where-Object { $_.StartsWith('CLAIMS:') }) | Select-Object -First 1
+    if (-not $line) { throw "claims.gd printed no facts:`n$log" }
+    $facts = $line.Substring(7) | ConvertFrom-Json
+    $help = (@(& $godot --headless --help 2>&1 | ForEach-Object { "$_" })) -join "`n"
+    Write-Host "Godot $($facts.version)"
+    foreach ($claim in $claims) {
+        $where = ($claim.Quoted | ForEach-Object { $_.P } | Sort-Object -Unique) -join ', '
+        Assert-True ([bool](& $claim.Holds $facts $log $help)) "on Godot $($facts.version), $($claim.Says)$(if (-not (& $claim.Holds $facts $log $help)) { ": no longer true, re-check and update $where" })"
+    }
+} finally {
+    Remove-Item -LiteralPath $game -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+if ($failures.Count) { Write-Host "$($failures.Count) engine claim check(s) failed"; exit 1 }
+Write-Host 'every engine fact the kit states holds on this Godot, and each is still quoted where it is listed'
