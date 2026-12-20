@@ -227,6 +227,7 @@ $godotPins = @(
     @{ File = '.agents/skills/typography/godot.md'; Pattern = 'checked against Godot {v}' }
     @{ File = 'docs/godot-pipelines.md'; Pattern = 'work with Godot\s+{v}|verified on Godot {v}' }
     @{ File = 'AGENTS.md'; Pattern = 'Godot {v} mono' }
+    @{ File = 'docs/ci-cache.md'; Pattern = 'pins Godot {v} mono' }
     @{ File = 'ci/godot/templates/AGENTS.md'; Pattern = 'Godot {v} game' }
     @{ File = 'README.md'; Pattern = 'Verified on Godot {v}|pass on Godot {v}|badge/Godot-{v}-|alt="Godot {v}"' }
     @{ File = 'evals/fix-score-bug/prompt.md'; Pattern = 'Godot {v} is installed' }
@@ -366,6 +367,7 @@ if ($Apply) {
                 $old = $u.current.Split('.')[0]; $new = $u.latest.Split('.')[0]
                 Update-Pin 'README.md' 'badge/\.NET-{v}-|alt="\.NET {v}"|the \.NET {v} SDK|\[\.NET {v} SDK\]|and \.NET {v}\.' $old $new
                 Update-Pin 'AGENTS.md' 'mono, \.NET {v},' $old $new
+                Update-Pin 'docs/ci-cache.md' 'mono, \.NET {v},' $old $new
                 Update-Pin '.agents/skills/godot-test-loop/SKILL.md' ' / \.NET {v}' $old $new
                 Update-Pin 'docs/godot-pipelines.md' 'and \.NET {v}:' $old $new
             }
