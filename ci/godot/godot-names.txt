@@ -1,5 +1,6 @@
 # Godot 4.8.0's class, built-in type and singleton names (ClassDB.get_class_list), and the C# API's static classes: the
-# palette command keeps the classes it writes clear of them. Names Godot 4.7.2 had and 4.8.0 dropped stay. One name per line.
+# palette command keeps the classes it writes clear of them. Names older Godots had stay. One name per line. Written by
+# ci/godot/tools/Update-GodotNames.ps1.
 AABB
 AESContext
 AStar2D
@@ -140,6 +141,7 @@ CSGPrimitive3D
 CSGShape3D
 CSGSphere3D
 CSGTorus3D
+CSharpScript
 Callable
 CallbackTweener
 Camera2D
@@ -210,6 +212,7 @@ Curve2D
 Curve3D
 CurveTexture
 CurveXYZTexture
+CustomGCHandle
 CylinderMesh
 CylinderShape3D
 DPITexture
@@ -220,6 +223,7 @@ Dictionary
 DirAccess
 DirectionalLight2D
 DirectionalLight3D
+Dispatcher
 DisplayServer
 DrawableTexture2D
 ENetConnection
@@ -356,6 +360,7 @@ GodotInstance
 GodotNavigationServer2D
 GodotPhysicsServer2D
 GodotPhysicsServer3D
+GodotSharp
 Gradient
 GradientTexture1D
 GradientTexture2D
@@ -448,6 +453,7 @@ LinkButton
 Logger
 LookAtModifier3D
 MainLoop
+ManagedCallableMiddleman
 MarginContainer
 Marker2D
 Marker3D
@@ -772,6 +778,7 @@ ResourceLoader
 ResourcePreloader
 ResourceSaver
 ResourceUID
+ResourceUid
 RetargetModifier3D
 RibbonTrailMesh
 RichTextEffect
@@ -868,6 +875,7 @@ StreamPeerTLS
 StreamPeerUDS
 StreamedTexture2D
 String
+StringExtensions
 StringName
 StyleBox
 StyleBoxEmpty
