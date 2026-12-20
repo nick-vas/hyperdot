@@ -147,6 +147,14 @@ try {
         if ($LASTEXITCODE) { $failures += 'the skills no longer validate after the update' }
     }
 
+    # A C# fixture on another Godot.NET.Sdk than the examples' does not move: a note says so, not silence.
+    $odd = New-RepoCopy 'odd'
+    $oddFile = Join-Path $odd 'tests/water-fixture-cs/WaterCs.csproj'
+    [System.IO.File]::WriteAllText($oddFile, ([System.IO.File]::ReadAllText($oddFile) -replace 'Godot\.NET\.Sdk/[\d.]+', 'Godot.NET.Sdk/4.1.0'))
+    $out = & pwsh -NoProfile -NonInteractive -File $tool -Root $odd -LatestFile $latest -Json 2>&1
+    $r = try { ($out -join "`n") | ConvertFrom-Json } catch { $null }
+    if (-not $r -or @($r.notes | Where-Object { $_ -match '^tests/water-fixture-cs/WaterCs\.csproj pins Godot\.NET\.Sdk/4\.1\.0' }).Count -ne 1) { $failures += "a fixture on another SDK should be noted: $($out -join ' ')" }
+
     # One pinned file moved away: a loud failure that names it.
     $broken = New-RepoCopy 'broken'
     Remove-Item -LiteralPath (Join-Path $broken 'evals/fix-score-bug/prompt.md')

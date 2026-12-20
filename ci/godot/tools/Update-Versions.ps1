@@ -196,7 +196,8 @@ if ($godotUpdate -and (& $minor $godotUpdate[0].latest) -ne (& $minor $godotUpda
 
 # --- Rewrite the pins --------------------------------------------------------------------------------------------
 # Every place a version is a promise, not history: each pattern names the context, so notes such as "seen on 4.7.2" stay.
-# {v} is the full version (4.8.0 to 4.9.0); {minor} is the minor (4.8 to 4.9) and moves only when the minor does.
+# {v} is the full version (4.8.0 to 4.9.0); {minor} is the minor (4.8 to 4.9) and moves only when the minor does. A
+# pattern uses one or the other, never both.
 $godotPins = @(
     @{ File = '.agents/skills/godot-test-loop/SKILL.md'; Pattern = 'Godot\.NET\.Sdk/{v}|verified on Godot {v}' }
     @{ File = 'ci/godot/lib/Detect.ps1'; Pattern = "KitGodotVersion = '{v}'" }
@@ -222,10 +223,16 @@ $godotPins = @(
 # Every C# project the kit builds (the examples and the self-test fixtures) moves with Godot: an older Godot.NET.Sdk would
 # have the kit fetch and test it on the old Godot. Found by search, so a new fixture needs no entry here (#447).
 foreach ($dir in 'examples', 'tests') {
-    foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $Root $dir) -Recurse -File -Filter '*.csproj' -ErrorAction SilentlyContinue)) {
+    foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $Root $dir) -Recurse -File -Filter '*.csproj')) {
         if ($file.FullName -match '[\\/](bin|obj)[\\/]') { continue }
-        if ([System.IO.File]::ReadAllText($file.FullName) -notmatch 'Godot\.NET\.Sdk/') { continue }
-        $godotPins += @{ File = ([System.IO.Path]::GetRelativePath($Root, $file.FullName) -replace '\\', '/'); Pattern = 'Godot\.NET\.Sdk/{v}' }
+        $text = [System.IO.File]::ReadAllText($file.FullName)
+        if ($text -notmatch 'Godot\.NET\.Sdk/') { continue }
+        $relative = [System.IO.Path]::GetRelativePath($Root, $file.FullName) -replace '\\', '/'
+        # One on another version would not move with the rest: say so, as it is not left behind on purpose.
+        if ($text -notmatch "Godot\.NET\.Sdk/$([regex]::Escape($current['godot']))\b") {
+            $notes.Add("$relative pins $([regex]::Match($text, 'Godot\.NET\.Sdk/[^"]+').Value), not Godot.NET.Sdk/$($current['godot']) like examples/csharp: it does not move with Godot")
+        }
+        $godotPins += @{ File = $relative; Pattern = 'Godot\.NET\.Sdk/{v}' }
     }
 }
 $packageFiles = @($csprojs) + @('ci/godot/lib/Init.ps1', '.agents/skills/godot-test-loop/SKILL.md', 'docs/godot-pipelines.md')
