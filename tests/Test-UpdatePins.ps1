@@ -282,6 +282,32 @@ try {
     $report = try { ($out -join "`n") | ConvertFrom-Json } catch { $null }
     if (-not $report -or 'godot' -notin @($report.passing | ForEach-Object name) -or -not (@($report.notes) -match 'godot-names\.txt was not refreshed')) {
         $failures += "a passing Godot update with no Godot installed should say godot-names.txt was not refreshed: $($out -join ' ') $(Get-Content -LiteralPath $errFile -Raw)"
+    } elseif (-not $report.reports.versionMentions -or $report.reports.versionMentions.PSObject.Properties['error'] -or @($report.reports.versionMentions.findings).Count -ne 0 -or
+        $report.reports.engineClaims.error -notmatch 'engine claims were not checked') {
+        $failures += "a passing Godot patch should report no version mentions, and engine claims not checked without the Godot: $($report.reports | ConvertTo-Json -Depth 6 -Compress)"
+    }
+
+    # A new minor that passes (with its GUT release) reports what it leaves for a person, without failing for it: the
+    # lint finds the text that names the old minor as current. On Linux a stand-in "Godot 4.99" that prints nothing makes
+    # the claims step itself fail: the update still passes, and the report says why.
+    $canaryReports = New-RepoCopy 'canary-reports'
+    $latestMinorGut = Join-Path $temp 'latest-minor-gut.json'
+    '{"godot":"4.99.0","gut":"v9.99.0"}' | Set-Content -LiteralPath $latestMinorGut
+    $stubGodots = $emptyGodots
+    if ($IsLinux) {
+        $stubGodots = Join-Path $temp 'stub-godots'
+        New-Item -ItemType Directory -Force $stubGodots | Out-Null
+        $stub = Join-Path $stubGodots 'Godot_v4.99-stable_linux.x86_64'
+        [System.IO.File]::WriteAllText($stub, "#!/bin/sh`necho not a Godot`n")
+        & chmod +x $stub
+    }
+    $out = & pwsh -NoProfile -NonInteractive -Command "& '$canary' -Root '$canaryReports' -LatestFile '$latestMinorGut' -Projects @() -AddonSource '$script:AddonSource' -GodotDir '$stubGodots'" 2>$errFile
+    $report = try { ($out -join "`n") | ConvertFrom-Json } catch { $null }
+    $mentions = if ($report -and $report.reports.versionMentions -and $report.reports.versionMentions.PSObject.Properties['findings']) { @($report.reports.versionMentions.findings) } else { @() }
+    if (-not $report -or 'godot' -notin @($report.passing | ForEach-Object name) -or $mentions.Count -lt 10 -or -not $mentions[0].path -or -not $mentions[0].line) {
+        $failures += "a new minor should pass and report the text naming the old minor ($($mentions.Count) findings): $(($out -join ' ').Substring(0, [Math]::Min(600, ($out -join ' ').Length)))"
+    } elseif ($IsLinux -and "$($report.reports.engineClaims.error)" -notmatch 'could not check the claims: claims\.gd printed no facts') {
+        $failures += "with a Godot that prints nothing, the update should still pass and the report say why: $($report.reports.engineClaims | ConvertTo-Json -Compress -Depth 4)"
     }
 
     # The canary with a new minor, its GUT release and a package update. The Godot rewrite fails (a Godot-only pin is

@@ -3,7 +3,7 @@
 .SYNOPSIS
     The weekly canary: finds newer Godot, test-framework and GUT releases, tries them against both example projects, and
     leaves the ones that pass applied to the working tree. Prints one JSON document (schema godot-canary/1) with what
-    passed, what failed and why, and what is blocked.
+    passed, what failed and why, and what is blocked; after a Godot update, what it leaves for a person to re-check (reports).
 
 .DESCRIPTION
     All updates are tried together first. If that fails, each is tried alone and the passing ones are tried together
@@ -165,6 +165,31 @@ $addons = if (-not $LASTEXITCODE) { try { ($addonOut -join "`n") | ConvertFrom-J
 if ($addons) { $changed = @($changed) + @($addons.changed) }
 else { $notes += "Update-AddonStatus.ps1 failed ($LASTEXITCODE): $($addonOut -join ' ')" }
 
+# What the Godot update leaves for a person, reported and never gating (#447): the lint's findings (text that names the
+# old minor as current) and the engine claims that no longer hold on the new Godot, each with the files to update.
+$reports = [ordered]@{ versionMentions = $null; engineClaims = $null }
+if ('godot' -in $passing) {
+    $reportErr = [System.IO.Path]::GetTempFileName()
+    # stdout is the document; stderr is kept apart, for the reason when there is none.
+    $lintOut = & pwsh -NoProfile -NonInteractive -File (Join-Path $Root 'tests/Test-VersionMentions.ps1') -Root $Root -Json 2>$reportErr
+    $lint = try { ($lintOut -join "`n") | ConvertFrom-Json } catch { $null }
+    $reports.versionMentions = if ($lint) {
+        [ordered]@{ findings = @($lint.findings | ForEach-Object { [ordered]@{ path = $_.path; line = $_.line; text = $_.text } }); staleAllowances = @($lint.staleAllowances) }
+    } else { [ordered]@{ error = "Test-VersionMentions.ps1 printed no result: $(@(Get-Content -LiteralPath $reportErr -Tail 3) -join ' ')" } }
+    $godotBin = Find-KitGodot
+    $reports.engineClaims = if (-not $godotBin) { [ordered]@{ error = "the new Godot was not found under $GodotDir, so the engine claims were not checked" } } else {
+        $previous = $env:GODOT_BIN
+        $env:GODOT_BIN = $godotBin
+        try { $claimsOut = & pwsh -NoProfile -NonInteractive -File (Join-Path $Root 'tests/Test-EngineClaims.ps1') -Json 2>$reportErr } finally { $env:GODOT_BIN = $previous }
+        $claims = try { ($claimsOut -join "`n") | ConvertFrom-Json } catch { $null }
+        if ($claims -and $claims.PSObject.Properties['error']) { [ordered]@{ error = "Test-EngineClaims.ps1 could not check the claims: $($claims.error)" } }
+        elseif ($claims) {
+            [ordered]@{ godot = $claims.godot; changed = @($claims.claims | Where-Object { -not $_.holds } | ForEach-Object { [ordered]@{ says = $_.says; files = @($_.files) } }); unquoted = @($claims.unquoted) }
+        } else { [ordered]@{ error = "Test-EngineClaims.ps1 printed no result: $(@(Get-Content -LiteralPath $reportErr -Tail 3) -join ' ')" } }
+    }
+    Remove-Item -LiteralPath $reportErr -ErrorAction SilentlyContinue
+}
+
 $byName = @{}; foreach ($u in $report.updates) { $byName[$u.name] = $u }
 [ordered]@{
     schema = 'godot-canary/1'
@@ -174,4 +199,5 @@ $byName = @{}; foreach ($u in $report.updates) { $byName[$u.name] = $u }
     notes = $notes
     addons = [ordered]@{ updates = @(if ($addons) { $addons.updates }); review = @(if ($addons) { $addons.review }); notes = @(if ($addons) { $addons.notes }) }
     changed = $changed
-} | ConvertTo-Json -Depth 5
+    reports = $reports
+} | ConvertTo-Json -Depth 8

@@ -88,6 +88,34 @@ jobs:
           $summary += @($c.addons.updates | ForEach-Object { "| add-on $($_.id) $($_.field) | $($_.old) -> $($_.new) |" })
           $summary += @($c.addons.review | ForEach-Object { "| add-on $($_.id) | needs a look |" })
           $summary += @(@($c.notes) + @($c.addons.notes) | ForEach-Object { '', "Note: $_" })
+
+          # What a Godot update leaves for a person (never gating): text naming the old minor as current, and engine claims
+          # that changed, each with the files to update.
+          $recheck = @()
+          $reports = if ($c.PSObject.Properties['reports']) { $c.reports } else { $null }
+          if ($reports -and $reports.versionMentions) {
+            if ($reports.versionMentions.PSObject.Properties['error']) { $recheck += "- Version mentions: $($reports.versionMentions.error)" }
+            else {
+              $found = @($reports.versionMentions.findings)
+              # Each line as code, so an @word mentions nobody and a tag is not HTML; at most 50 in the body.
+              if ($found) {
+                $recheck += '', "**Text that names the old Godot as current** ($($found.Count), ``tests/Test-VersionMentions.ps1``):"
+                $recheck += @($found | Select-Object -First 50 | ForEach-Object { "- ``$($_.path):$($_.line)`` ``$(("$($_.text)" -replace '`', "'"))``" })
+                if ($found.Count -gt 50) { $recheck += "- and $($found.Count - 50) more: run ``pwsh tests/Test-VersionMentions.ps1``" }
+              }
+              $recheck += @($reports.versionMentions.staleAllowances | ForEach-Object { "- stale allowance: ``$($_.path)`` $($_.text)" })
+            }
+          }
+          if ($reports -and $reports.engineClaims) {
+            if ($reports.engineClaims.PSObject.Properties['error']) { $recheck += "- Engine claims: $($reports.engineClaims.error)" }
+            else {
+              $claimsChanged = @($reports.engineClaims.changed)
+              if ($claimsChanged) { $recheck += '', "**Engine claims that no longer hold on $($reports.engineClaims.godot)** (``tests/Test-EngineClaims.ps1``):"; $recheck += @($claimsChanged | ForEach-Object { "- $($_.says): update $(@($_.files) -join ', ')" }) }
+              $recheck += @($reports.engineClaims.unquoted | ForEach-Object { "- $_" })
+            }
+          }
+          if ($recheck) { $recheck = @('', '### To re-check after the Godot update') + $recheck }
+          $summary += $recheck
           $summary | Add-Content $env:GITHUB_STEP_SUMMARY
 
           # The add-on status list (ci/godot/addons-status.json) rides along with the version updates.
@@ -111,7 +139,9 @@ jobs:
               $body = @('Newer releases that pass both example projects (`examples/gdscript`, `examples/csharp/game`) and the skill validator:', '')
               $body += @($c.passing | ForEach-Object { "- $($_.name): $($_.current) -> $($_.latest)" })
               $body += @($c.addons.updates | ForEach-Object { "- add-on $($_.id) $($_.field): $($_.old) -> $($_.new) (ci/godot/addons-status.json)" })
-              $body += '', "Files: $(@($c.changed) -join ', ')", '', "Canary run: $run"
+              $body += '', "Files: $(@($c.changed) -join ', ')"
+              $body += $recheck
+              $body += '', "Canary run: $run"
               if ($c.failing) { $body += '', 'Not included (see the canary issues):'; $body += @($c.failing | ForEach-Object { "- $($_.name) $($_.latest)" }) }
               gh pr create --base main --head $branch --title $title --body ($body -join "`n")
             }
