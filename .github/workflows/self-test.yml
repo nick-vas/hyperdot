@@ -92,6 +92,10 @@ jobs:
         if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-DocLinks.ps1
+      - name: Every engine fact the engine-claims test checks is still quoted where it is listed
+        if: matrix.part == 2
+        shell: pwsh
+        run: ./tests/Test-EngineClaims.ps1 -QuotesOnly
       - name: No doc, skill, template or message names an older Godot minor as the current one, and the rule catches its fixture
         if: matrix.part == 2
         shell: pwsh
@@ -595,6 +599,9 @@ jobs:
       - name: The names palette keeps clear of are refreshed from Godot, older ones kept, and the checked-in list is current
         shell: pwsh
         run: ./tests/Test-GodotNames.ps1
+      - name: Every engine fact the skills, docs and doctor state holds on this Godot, with the files to update when one does not
+        shell: pwsh
+        run: ./tests/Test-EngineClaims.ps1
       - name: Bug reports are saved with their place and view and pinned on their scene in the editor
         shell: pwsh
         run: ./tests/Test-ReportPins.ps1
