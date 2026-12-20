@@ -7,6 +7,11 @@ Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $failures = [System.Collections.Generic.List[string]]::new()
+# One fingerprint for the whole copy: a run that must write nothing leaves it as it was.
+function Get-TreePrint([string]$Dir) {
+    $all = foreach ($file in @(Get-ChildItem -LiteralPath $Dir -Recurse -File | Sort-Object FullName)) { "$($file.FullName)=$((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash)" }
+    return ($all -join "`n").GetHashCode()
+}
 function Assert-True([bool]$Condition, [string]$What) {
     if ($Condition) { Write-Host "ok     $What" } else { Write-Host "FAILED $What" -ForegroundColor Red; $failures.Add($What) }
 }
@@ -31,10 +36,22 @@ try {
     $tfm = [regex]::Match($text, '(?m)^(?<i>[ \t]*)<TargetFramework>')
     [System.IO.File]::WriteAllText($csproj.FullName, $text.Insert($tfm.Index + $tfm.Length - '<TargetFramework>'.Length - $tfm.Groups['i'].Length,
         "$($tfm.Groups['i'].Value)<!-- The prebuilt Android template runs .NET 9. -->`n$($tfm.Groups['i'].Value)<TargetFramework Condition=`" '`$(GodotTargetPlatform)' == 'android' `">net9.0</TargetFramework>`n"))
-    $runsBefore = @(Get-ChildItem -LiteralPath (Join-Path $copy 'benchmark/reference-runs') -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join ''
+    # A recorded run that names the kit's Godot as a prompt does: history, which must not move.
+    $runs = Join-Path $copy 'benchmark/reference-runs'
+    New-Item -ItemType Directory -Force $runs | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $runs 'planted.json'), "{ `"prompt`": `"A test in this Godot $kitMinor game fails. Godot $kit is at the path.`" }")
+    $runsBefore = @(Get-ChildItem -LiteralPath $runs -Recurse -File | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join ''
 
+    $print = Get-TreePrint $copy
     $dry = & pwsh -NoProfile -NonInteractive -File $tool -Root $copy -To 4.99.0 -DryRun -Json | ConvertFrom-Json
-    Assert-True (@($dry.changed).Count -gt 20 -and [System.IO.File]::ReadAllText($csproj.FullName).Contains("Godot.NET.Sdk/$kit")) "a dry run lists $(@($dry.changed).Count) files and writes none"
+    Assert-True (@($dry.changed).Count -gt 20 -and (Get-TreePrint $copy) -eq $print) "a dry run lists $(@($dry.changed).Count) files and writes none"
+
+    # A version whose digits are one of a programme's required terms ("Godot 4.20" and the term 20) is refused, and so
+    # is -Notices without a Godot: both before anything is written.
+    $out = & pwsh -NoProfile -NonInteractive -File $tool -Root $copy -To 4.20.0 -Json 2>&1
+    Assert-True ($LASTEXITCODE -ne 0 -and ($out -join ' ') -match "requires '20'" -and (Get-TreePrint $copy) -eq $print) 'a move whose prompt would hold a required term (4.20) stops and writes nothing'
+    $out = & pwsh -NoProfile -NonInteractive -File $tool -Root $copy -To 4.99.0 -Notices -Godot (Join-Path $copy 'no-such-godot') -Json 2>&1
+    Assert-True ($LASTEXITCODE -ne 0 -and ($out -join ' ') -match 'needs Godot' -and (Get-TreePrint $copy) -eq $print) '-Notices without a Godot stops and writes nothing'
 
     $r = & pwsh -NoProfile -NonInteractive -File $tool -Root $copy -To 4.99.0 -Json | ConvertFrom-Json
     $moved = [System.IO.File]::ReadAllText($csproj.FullName)
@@ -48,7 +65,9 @@ try {
     Assert-True ($stale.Count -eq 0) "no game's project, csproj or stage still names $kitMinor$(if ($stale) { ': ' + (($stale | Select-Object -First 3) -join ', ') })"
     $prompts = [System.IO.File]::ReadAllText((Join-Path $copy 'benchmark/game-benchmark.json'))
     Assert-True ($prompts.Contains('Godot 4.99.0 is at the path') -and $prompts.Contains('Godot 4.99 ')) 'the prompts name 4.99.0 and 4.99'
-    $runsAfter = @(Get-ChildItem -LiteralPath (Join-Path $copy 'benchmark/reference-runs') -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join ''
+    $fixture = @(Get-ChildItem -LiteralPath (Join-Path $copy 'tests/game-benchmark') -Recurse -File -Filter '*.json' | Where-Object { [System.IO.File]::ReadAllText($_.FullName) -match 'Godot 4\.99' })
+    Assert-True ($fixture.Count -gt 0 -and @(Get-ChildItem -LiteralPath (Join-Path $copy 'tests/game-benchmark') -Recurse -File -Filter '*.json' | Where-Object { [System.IO.File]::ReadAllText($_.FullName) -match "Godot $([regex]::Escape($kitMinor))(?![\d.])" }).Count -eq 0) "the benchmark's own test fixtures move too ($($fixture.Count) files)"
+    $runsAfter = @(Get-ChildItem -LiteralPath $runs -Recurse -File | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join ''
     Assert-True ($runsAfter -ceq $runsBefore) 'recorded runs are left as they were'
     Assert-True (@($r.review | Where-Object { $_ -match 'THIRD-PARTY-NOTICES\.txt is from Godot' }).Count -gt 0) 'the notices are listed as stale without -Notices'
     Assert-True (@($r.review | Where-Object { $_ -match 'DESIGN\.md:\d+ .*Godot 4\.99 cannot export C# to the Web' }).Count -gt 0) 'a rewritten line that states a platform fact is listed for a person'

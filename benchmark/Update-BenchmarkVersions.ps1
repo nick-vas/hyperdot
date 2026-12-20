@@ -56,11 +56,28 @@ $fromMinor = Get-MinorOf $from; $toMinor = Get-MinorOf $To
 
 $changed = [System.Collections.Generic.List[string]]::new()
 $review = [System.Collections.Generic.List[string]]::new()
-function Set-Text([System.IO.FileInfo]$File, [string]$Before, [string]$After) {
+# Rewrites are staged and written together once every check passed: a failed check leaves the tree as it was, and a
+# rerun starts from the same place.
+$pending = [ordered]@{}
+function Set-Text([string]$Path, [string]$Before, [string]$After) {
     if ($After -ceq $Before) { return }
-    if (-not $DryRun) { [System.IO.File]::WriteAllText($File.FullName, $After) }
-    $changed.Add((Get-Relative $File.FullName))
+    $pending[$Path] = $After
+    $changed.Add((Get-Relative $Path))
 }
+# As Invoke-TokenBenchmark's Test-BenchmarkTerm: a term the prompt itself holds is passed by echoing the question.
+function Test-Term([string]$Text, [string]$Term) {
+    if ($Term.StartsWith('re:')) { return [regex]::IsMatch($Text, $Term.Substring(3), 'IgnoreCase') }
+    $pattern = $(if ($Term -match '^[A-Za-z0-9]') { '(?<![A-Za-z0-9])' }) + [regex]::Escape($Term) + $(if ($Term -match '[A-Za-z0-9]$') { '(?![A-Za-z0-9])' })
+    return [regex]::IsMatch($Text, $pattern, 'IgnoreCase')
+}
+# Every file credits writes, and a fingerprint, so `changed` lists only what moved.
+function Get-Fingerprint([string]$Path) { if (Test-Path -LiteralPath $Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash } else { '' } }
+
+# -Notices needs the new Godot: checked before anything is written.
+if ($Notices -and -not $DryRun -and (-not $Godot -or -not (Test-Path -LiteralPath $Godot -PathType Leaf))) {
+    throw "Update-BenchmarkVersions: -Notices needs Godot $To (-Godot or GODOT_BIN), its .NET build for the C# games; nothing was written"
+}
+$noticeGames = @(Get-ChildItem -LiteralPath $games -Recurse -File -Filter 'THIRD-PARTY-NOTICES.txt' | Where-Object { $_.Directory.Name -eq 'game' } | ForEach-Object Directory)
 
 if ($from -ne $To) {
     # The benchmark's own text and projects; recorded runs and calibration data are history.
@@ -86,12 +103,28 @@ if ($from -ne $To) {
                 }
             }
             '\.(json|md)$' {
-                # Prompts, stage goals and designs: "Godot 4.8.0 is at the path", "this Godot 4.8 game".
-                $after = [regex]::Replace($after, "Godot(\s+)$fromFull(?![\d.])", { param($m) "Godot$($m.Groups[1].Value)$To" })
-                $after = [regex]::Replace($after, "Godot(\s+)$fromMinorRe(?![\d.])", { param($m) "Godot$($m.Groups[1].Value)$toMinor" })
+                # Prompts, stage goals and designs: "Godot 4.8.0 is at the path", "this Godot 4.8 game" (also at a sentence's end).
+                $after = [regex]::Replace($after, "Godot(\s+)$fromFull(?!\d|\.\d)", { param($m) "Godot$($m.Groups[1].Value)$To" })
+                $after = [regex]::Replace($after, "Godot(\s+)$fromMinorRe(?!\d|\.\d)", { param($m) "Godot$($m.Groups[1].Value)$toMinor" })
             }
         }
-        Set-Text $file $before $after
+        Set-Text $file.FullName $before $after
+        # A programme whose prompt now holds one of its own required terms ("Godot 4.20" and the term 20) would not load,
+        # and an answer could pass the term by echoing the prompt: the move stops before writing anything.
+        if ($file.Name -match '\.json$' -and $after -cne $before) {
+            $spec = try { $after | ConvertFrom-Json -AsHashtable } catch { $null }
+            foreach ($task in @(if ($spec -is [System.Collections.IDictionary] -and $spec.Contains('tasks')) { $spec['tasks'] })) {
+                if ($task -isnot [System.Collections.IDictionary] -or -not $task.Contains('prompt') -or -not $task.Contains('expected') -or -not $task['expected']) { continue }
+                foreach ($key in 'mustInclude', 'mustAdd') {
+                    if (-not $task['expected'].Contains($key)) { continue }
+                    foreach ($term in @($task['expected'][$key])) {
+                        if (Test-Term "$($task['title']) $($task['prompt'])" "$term") {
+                            throw "Update-BenchmarkVersions: in $(Get-Relative $file.FullName), task '$($task['id'])' requires '$term', which its prompt holds once it names Godot $To; anchor the term (re:(?<![\d.])$term(?!\d)) first; nothing was written"
+                        }
+                    }
+                }
+            }
+        }
         # For a person to read (generated notices are rebuilt below): what still names the old version another way, and a
         # rewritten line that also states a fact tied to the version (.NET, a target framework, a template, a platform),
         # which may no longer hold ("the .NET 9 target framework Godot 4.8's prebuilt Android template needs").
@@ -109,44 +142,6 @@ if ($from -ne $To) {
         }
     }
 
-    # The third-party notices name the engine's and the runtime's versions: rebuilt by `credits`, or reported as stale.
-    $noticeGames = @(Get-ChildItem -LiteralPath $games -Recurse -File -Filter 'THIRD-PARTY-NOTICES.txt' | Where-Object { $_.Directory.Name -eq 'game' } | ForEach-Object Directory)
-    if (-not $Notices) {
-        foreach ($dir in $noticeGames) { $review.Add("$(Get-Relative (Join-Path $dir.FullName 'THIRD-PARTY-NOTICES.txt')) is from Godot ${from}: rerun with -Notices") }
-    } elseif (-not $DryRun) {
-        if (-not $Godot -or -not (Test-Path -LiteralPath $Godot)) { throw "Update-BenchmarkVersions: -Notices needs Godot $To (-Godot or GODOT_BIN), its .NET build for the C# games" }
-        $env:GODOT_BIN = (Resolve-Path -LiteralPath $Godot).Path
-        # `credits` reads the .NET runtime's notices from its runtime pack in the NuGet cache, which a plain restore does
-        # not fetch: a self-contained restore of an empty project does.
-        $nuget = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $HOME '.nuget/packages' }
-        $major = $toDotnet.Split('.')[0]
-        if ($csprojs.Count -gt 0 -and @(Get-ChildItem -Path (Join-Path $nuget "microsoft.netcore.app.runtime.*/$major.*/THIRD-PARTY-NOTICES.TXT") -ErrorAction SilentlyContinue).Count -eq 0) {
-            $pack = Join-Path ([System.IO.Path]::GetTempPath()) "runtime-pack-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
-            New-Item -ItemType Directory $pack | Out-Null
-            try {
-                $rid = [System.Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier
-                [System.IO.File]::WriteAllText((Join-Path $pack 'pack.csproj'), "<Project Sdk=`"Microsoft.NET.Sdk`"><PropertyGroup><TargetFramework>net$toDotnet</TargetFramework><RuntimeIdentifier>$rid</RuntimeIdentifier><SelfContained>true</SelfContained></PropertyGroup></Project>")
-                $null = & dotnet restore (Join-Path $pack 'pack.csproj') 2>&1
-                if ($LASTEXITCODE) { throw "Update-BenchmarkVersions: dotnet restore of the .NET $toDotnet runtime pack failed ($LASTEXITCODE)" }
-            } finally { Remove-Item -LiteralPath $pack -Recurse -Force -ErrorAction SilentlyContinue }
-        }
-        $kit = Join-Path $Root 'ci/godot/hyperdot.ps1'
-        foreach ($dir in $noticeGames) {
-            $out = & pwsh -NoProfile -NonInteractive -File $kit credits -Json -Quiet -Project $dir.FullName -Output $dir.FullName 2>$null
-            $r = try { ($out -join "`n") | ConvertFrom-Json } catch { $null }
-            if (-not $r -or -not $r.ok) { throw "Update-BenchmarkVersions: credits failed on $(Get-Relative $dir.FullName): $($out -join ' ')" }
-            foreach ($name in 'THIRD-PARTY-NOTICES.txt', 'CREDITS.md', 'credits.json') { if (Test-Path -LiteralPath (Join-Path $dir.FullName $name)) { $changed.Add((Get-Relative (Join-Path $dir.FullName $name))) } }
-            # The solutions that ship notices ship the game's.
-            $solutions = Join-Path $dir.Parent.FullName 'solutions'
-            if (Test-Path -LiteralPath $solutions) {
-                foreach ($copy in @(Get-ChildItem -LiteralPath $solutions -Recurse -File -Filter 'THIRD-PARTY-NOTICES.txt')) {
-                    Copy-Item -LiteralPath (Join-Path $dir.FullName 'THIRD-PARTY-NOTICES.txt') -Destination $copy.FullName -Force
-                    $changed.Add((Get-Relative $copy.FullName))
-                }
-            }
-        }
-    }
-
     # A dated line: runs before and after measured different engines.
     $doc = Join-Path $Root 'docs/token-benchmark.md'
     $text = [System.IO.File]::ReadAllText($doc)
@@ -157,11 +152,60 @@ if ($from -ne $To) {
         # The item gains a line; a page without it gets it, at the end.
         $updated = if ($anchor.Success) { $text.Insert($anchor.Index + $anchor.Length, "`n  $moved") }
             else { $text.TrimEnd() + "`n`n- **Godot version.** The games under ``benchmark/games`` and the programme's game. $moved`n" }
-        if (-not $DryRun) { [System.IO.File]::WriteAllText($doc, $updated) }
-        $changed.Add('docs/token-benchmark.md')
+        Set-Text $doc $text $updated
+    }
+    if (-not $DryRun) { foreach ($path in $pending.Keys) { [System.IO.File]::WriteAllText($path, $pending[$path]) } }
+    if (-not $Notices) {
+        foreach ($dir in $noticeGames) { $review.Add("$(Get-Relative (Join-Path $dir.FullName 'THIRD-PARTY-NOTICES.txt')) is from Godot ${from}: rerun with -Notices") }
     }
 }
 
+# The third-party notices name the engine's and the runtime's versions: -Notices rebuilds them from the Godot given,
+# whether or not the pins moved in this run (a move made without -Notices is finished by a second run with it).
+if ($Notices -and -not $DryRun) {
+    $env:GODOT_BIN = (Resolve-Path -LiteralPath $Godot).Path
+    # `credits` reads the .NET runtime's notices from its runtime pack in the NuGet cache, which a plain restore does
+    # not fetch: a self-contained restore of an empty project does.
+    $nuget = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $HOME '.nuget/packages' }
+    $major = $toDotnet.Split('.')[0]
+    if ($csprojs.Count -gt 0 -and @(Get-ChildItem -Path (Join-Path $nuget "microsoft.netcore.app.runtime.*/$major.*/THIRD-PARTY-NOTICES.TXT") -ErrorAction SilentlyContinue).Count -eq 0) {
+        $pack = Join-Path ([System.IO.Path]::GetTempPath()) "runtime-pack-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
+        New-Item -ItemType Directory $pack | Out-Null
+        try {
+            $rid = [System.Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier
+            [System.IO.File]::WriteAllText((Join-Path $pack 'pack.csproj'), "<Project Sdk=`"Microsoft.NET.Sdk`"><PropertyGroup><TargetFramework>net$toDotnet</TargetFramework><RuntimeIdentifier>$rid</RuntimeIdentifier><SelfContained>true</SelfContained></PropertyGroup></Project>")
+            $null = & dotnet restore (Join-Path $pack 'pack.csproj') 2>&1
+            if ($LASTEXITCODE) { throw "Update-BenchmarkVersions: dotnet restore of the .NET $toDotnet runtime pack failed ($LASTEXITCODE)" }
+        } finally { Remove-Item -LiteralPath $pack -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    $kit = Join-Path $Root 'ci/godot/hyperdot.ps1'
+    $written = @('THIRD-PARTY-NOTICES.txt', 'CREDITS.md', 'credits.json')
+    foreach ($dir in $noticeGames) {
+        $prints = @{}; foreach ($name in $written) { $prints[$name] = Get-Fingerprint (Join-Path $dir.FullName $name) }
+        $out = & pwsh -NoProfile -NonInteractive -File $kit credits -Json -Quiet -Project $dir.FullName -Output $dir.FullName 2>$null
+        $r = try { ($out -join "`n") | ConvertFrom-Json } catch { $null }
+        if (-not $r -or -not $r.ok) { throw "Update-BenchmarkVersions: credits failed on $(Get-Relative $dir.FullName): $($out -join ' ')" }
+        # A C# game's notices without the .NET runtime's are incomplete: credits only warns, this stops.
+        $warnings = @(if ($r.PSObject.Properties['credits'] -and $r.credits.PSObject.Properties['warnings']) { $r.credits.warnings })
+        $missing = @($warnings | Where-Object { $_.code -eq 'dotnet-notices-missing' })
+        if ($missing.Count) { throw "Update-BenchmarkVersions: credits found no .NET $toDotnet runtime notices for $(Get-Relative $dir.FullName): $($missing[0].message)" }
+        foreach ($name in $written) {
+            $path = Join-Path $dir.FullName $name
+            if ((Get-Fingerprint $path) -ne $prints[$name]) { $changed.Add((Get-Relative $path)) }
+        }
+        # The solutions that ship the credits files ship the game's.
+        $solutions = Join-Path $dir.Parent.FullName 'solutions'
+        if (Test-Path -LiteralPath $solutions) {
+            foreach ($name in $written) {
+                foreach ($copy in @(Get-ChildItem -LiteralPath $solutions -Recurse -File -Filter $name)) {
+                    if ((Get-Fingerprint $copy.FullName) -eq (Get-Fingerprint (Join-Path $dir.FullName $name))) { continue }
+                    Copy-Item -LiteralPath (Join-Path $dir.FullName $name) -Destination $copy.FullName -Force
+                    $changed.Add((Get-Relative $copy.FullName))
+                }
+            }
+        }
+    }
+}
 $result = [ordered]@{
     from = $from; to = $To; dotnet = [ordered]@{ from = $fromDotnet; to = $toDotnet }; dryRun = [bool]$DryRun
     changed = @($changed | Sort-Object -Unique); review = @($review)
