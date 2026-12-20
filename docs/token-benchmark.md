@@ -332,6 +332,11 @@ for the right kind of reason, `doctor-green` on a copy whose `doctor` fails, and
 - `successesPerDollar` and `successesPer1kTokens` combine the two: a profile that saves tokens by failing does not win.
 - **Turns**: `--max-turns 6` did not stop a session that reported 10 turns (Claude Code 2.1.306), so the turn limit is not
   a hard cap; the time limit and `--max-budget-usd` are.
+- **Godot version.** The games under `benchmark/games` and the programme's game ran on Godot 4.7.2 and .NET 8 until
+  2026-12-20, and on 4.8.0 and .NET 10 since (their `config/features`, `Godot.NET.Sdk` pins and prompts moved together;
+  the C# games' third-party notices were rebuilt with `credits`). Runs from before then measured another engine, and in the
+  arena the `enet-server-channels` rule could still fire: compare them with later runs as a different baseline, not as the
+  same one.
 
 ## Reference runs (October 2026)
 

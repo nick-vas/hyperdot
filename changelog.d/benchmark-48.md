@@ -1,0 +1,1 @@
+Changed: the benchmark games and the programme's game move from Godot 4.7.2 and .NET 8 to 4.8.0 and .NET 10 (`config/features`, `Godot.NET.Sdk/4.8.0`, `net10.0`, the prompts and goals that name the version, and third-party notices rebuilt by `credits`); runs from before are a different baseline (docs/token-benchmark.md) (#441)

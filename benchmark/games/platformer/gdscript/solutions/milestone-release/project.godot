@@ -7,7 +7,7 @@ config/name="Glowmoss Ridge"
 config/description="A small platformer: climb five stretches of the ridge, gather glowmoss and light the beacons."
 config/version="1.0.0"
 run/main_scene="res://main.tscn"
-config/features=PackedStringArray("4.7", "GL Compatibility")
+config/features=PackedStringArray("4.8", "GL Compatibility")
 
 [display]
 

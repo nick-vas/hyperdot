@@ -80,7 +80,7 @@
   ],
   "milestone": {
     "vars": {
-      "goal": "an export preset for Linux whose build starts without errors (export -Preset Linux -Run; Godot 4.7 cannot export C# games to the Web), Steam store art in store/steam at the sizes the kit's doctor checks with five screenshots and a short description, credits and third-party notices built from assets.json by the kit's credits command and shown from a Credits button on the menu, German as a third language, and version 1.0.0 in the project settings"
+      "goal": "an export preset for Linux whose build starts without errors (export -Preset Linux -Run; Godot 4.8 cannot export C# games to the Web), Steam store art in store/steam at the sizes the kit's doctor checks with five screenshots and a short description, credits and third-party notices built from assets.json by the kit's credits command and shown from a Credits button on the menu, German as a third language, and version 1.0.0 in the project settings"
     },
     "kit": [
       {

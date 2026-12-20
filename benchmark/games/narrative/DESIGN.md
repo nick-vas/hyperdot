@@ -165,7 +165,7 @@ fix-bug).
 | 1 | `fix-bug` | `ask_cargo` leads to `cargo_bag`, a node the story does not have: the text goes blank and no choice is offered | a hidden test: the question is offered at the crossing and leads to a node whose line is `N_CARGO`, and on to the crossing; every choice leads to a node; every node is reached; `test_story.gd` `unchanged`. Decoy: never offer a choice into a missing node |
 | 2 | `write-tests` | none; `{file}` is `test/unit/test_story_rules.gd` | 7 mutants of Story: needs ignored, raise adds two, set and clear leave the flag, the history not kept, the story not moved, a choice not offered taken; `story.gd` `unchanged` |
 | 3 | `add-feature` | none (once removed from the stage); `{feature}`: once-only choices, and the two questions made once-only | a hidden test (a small story: offered until taken, others repeat, a new story offers it again, a story carried on remembers it; the game's questions); `newTests` 1 |
-| 4 | `explain-failure` | every raise applied twice | the answer names `test_three_kind_words_give_three_trust`, `test_story.gd` line 32, 3 and 6 (number terms that `Godot 4.7.2` in the prompt cannot satisfy); nothing `unchanged` may change |
+| 4 | `explain-failure` | every raise applied twice | the answer names `test_three_kind_words_give_three_trust`, `test_story.gd` line 32, 3 and 6 (number terms that `Godot 4.8.0` in the prompt cannot satisfy); nothing `unchanged` may change |
 
 ### Alpha
 
@@ -292,6 +292,6 @@ Choices made in the GDScript build where the design was open. The C# port follow
 - **Stages** lay overlays of `story/StoryScene.cs` (prototype, alpha) and `ui/Main.cs` (alpha, beta), as the GDScript
   stages do with `story.gd` and `main.gd`; the prototype also leaves out `scripts/TextFormat.cs`. The milestone
   references follow the rule above, generated from the built stages.
-- **Export:** Linux only (Godot 4.7 cannot export C# to the Web), so the planted export defect adds `data/*` to that
+- **Export:** Linux only (Godot 4.8 cannot export C# to the Web), so the planted export defect adds `data/*` to that
   preset's `exclude_filter="test/*"`. `THIRD-PARTY-NOTICES.txt` comes from `credits` on the C# game, with the .NET
   runtime's notices; the store art, docs, data, translations, sounds and flows are the GDScript version's files.

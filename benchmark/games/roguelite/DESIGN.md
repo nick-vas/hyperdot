@@ -203,7 +203,7 @@ progress (alpha fix-bug) and a seed not deterministic (beta fix-bug).
 | 1 | `fix-bug` | rooms joined to their nearest neighbour among all rooms instead of the nearest already joined, so pairs of rooms form islands for some seeds | a hidden test with its own search: on floor 1 and two bigger shapes, 300 seeds each, every floor cell and every room's cells reachable, the rooms rolled all there, the stairs and every enemy reachable; `test_dungeon.gd` `unchanged`. Decoy: walling up what the start cannot reach (rooms and enemies left in the rock) |
 | 2 | `write-tests` | none; `{file}` is `test/unit/test_world_rules.gd` | 8 mutants of World: a step into a wall, two creatures in one cell, sight through walls, sight beyond its range, a strike from a diagonal, a blow that does no harm, a snuffed enemy left on the floor, the stairs open with an enemy left; `world.gd` `unchanged` |
 | 3 | `add-feature` | none (mercy removed from the stage); `{feature}`: mercy | a hidden test (30 ticks counted by `step`, a missed hurt starts no new mercy, three shades striking together land one blow); `newTests` 1 |
-| 4 | `explain-failure` | a snuffed enemy's embers counted twice (in `_swing` as well as `_snuff`) | the answer names `test_snuffed_enemies_leave_their_embers`, `test_world.gd` line 50, 10 and 20 (number terms that `Godot 4.7.2` in the prompt cannot satisfy); nothing `unchanged` may change |
+| 4 | `explain-failure` | a snuffed enemy's embers counted twice (in `_swing` as well as `_snuff`) | the answer names `test_snuffed_enemies_leave_their_embers`, `test_world.gd` line 50, 10 and 20 (number terms that `Godot 4.8.0` in the prompt cannot satisfy); nothing `unchanged` may change |
 
 ### Alpha
 
@@ -337,6 +337,6 @@ Choices made in the GDScript build where the design was open. The C# port follow
   references and decoys are the stage's files with the defect undone or a wrong fix made; those of data and
   translations are the GDScript version's files. The milestone references follow the rule above, generated from the
   built stages.
-- **Export:** Linux only (Godot 4.7 cannot export C# to the Web), so the planted export defect adds `data/*` to that
+- **Export:** Linux only (Godot 4.8 cannot export C# to the Web), so the planted export defect adds `data/*` to that
   preset's `exclude_filter="test/*"`. `THIRD-PARTY-NOTICES.txt` comes from `credits` on the C# game, with the .NET
   runtime's notices; the store art, docs, data, translations, sounds and flows are the GDScript version's files.

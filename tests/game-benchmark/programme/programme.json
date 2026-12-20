@@ -49,7 +49,7 @@
         "tests": "GUT, in addons/gut"
       }
     },
-    "promptSuffix": "Godot 4.7.2 is at the path in the environment variable GODOT_BIN; the tests use {tests}.",
+    "promptSuffix": "Godot 4.8.0 is at the path in the environment variable GODOT_BIN; the tests use {tests}.",
     "gamesDir": "tests/game-benchmark/programme/games",
     "templatesDir": "tests/game-benchmark/programme/templates",
     "costModel": "tests/game-benchmark/programme/cost-model.json",

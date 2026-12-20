@@ -207,6 +207,6 @@ Choices made in `csharp/` where the GDScript build left C# open.
   `float` constant would round the thresholds differently and could move a tile. `GeneratorTest.Seed_7_is_pinned` holds
   the same rows as `test_generator.gd`. The beta's defect uses `GD.RandRange`, its decoy `GD.Seed(runSeed)`.
 - **The prototype's failing test** is `A_slide_stops_before_the_wall`, `test/BoardTest.cs` line 16, with the same 4 and 5.
-- **Export:** Linux only (Godot 4.7 cannot export C# to the Web), with `exclude_filter="test/*"`; the release's export
+- **Export:** Linux only (Godot 4.8 cannot export C# to the Web), with `exclude_filter="test/*"`; the release's export
   defect adds `data/*` to it. `THIRD-PARTY-NOTICES.txt` carries the .NET runtime's notices, from `credits`.
 - **Milestone references** are the next stage's files that differ from the earlier stage's, as in GDScript.

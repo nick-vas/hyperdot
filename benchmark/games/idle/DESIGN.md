@@ -323,8 +323,9 @@ Choices made in the GDScript build where the design was open. The C# port follow
   The task references and decoys are the stage's files with the defect undone or a wrong fix made; those of data and
   translations are the GDScript version's files. The milestone references follow the rule above, generated from the
   built stages.
-- **Export:** Linux and Android (Godot 4.7 cannot export C# to the Web). The Android preset builds without Gradle, so
-  the project targets `net9.0` when `GodotTargetPlatform` is `android`, as `doctor` asks; the planted export defect
+- **Export:** Linux and Android (Godot 4.8 cannot export C# to the Web). The Android preset builds without Gradle; on Godot
+  4.8 the prebuilt template takes the game's own `net10.0`, so no Android-only target is needed (4.7's wanted `net9.0`,
+  under a `GodotTargetPlatform` condition, until the move on 2026-12-20); the planted export defect
   adds `data/*` to the Linux preset's `exclude_filter="test/*"`. `THIRD-PARTY-NOTICES.txt` comes from `credits` on the
   C# game, with the .NET runtime's notices; the store art, docs, data, translations, sounds and flows are the GDScript
   version's files, and `CHANGELOG.md` names the builds this version has. `doctor` wants the .NET build of Godot in

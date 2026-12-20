@@ -193,7 +193,7 @@ progress (beta fix-bug).
 | 1 | `fix-bug` | `can_place` no longer asks `map.blocks`, so a tower may shut the way and the pests stand still for ever | a hidden test: the last gap refused (sap kept), a route cell with a way round allowed, a wall across keeps a gap, a pest in a corner never cut off, the wave still ends; `test_battle.gd` and `test_path_map.gd` `unchanged`. Decoy: refuse every cell of the current route |
 | 2 | `write-tests` | none; `{file}` is `test/unit/test_battle_rules.gd` | 7 mutants of Battle: a tower costs nothing, one dearer than the sap left can be placed, a fallen pest pays nothing, every pest takes one seed, the map goes on with no seed left, towers shoot past their range, towers shoot the newest pest in range; `battle.gd` `unchanged` |
 | 3 | `add-feature` | none (selling removed from the stage); `{feature}`: `Battle.sell(cell)` | a hidden test (35 back for a thorn, upgrades counted, never a profit, the route and the pests take the opened way, nothing without a tower or once over); `newTests` 1 |
-| 4 | `explain-failure` | a cleared wave's bonus paid twice | the answer names `test_clearing_a_wave_pays_its_bonus`, `test_economy.gd` line 21, 115 and 130 (number terms that `Godot 4.7.2` in the prompt cannot satisfy); nothing `unchanged` may change |
+| 4 | `explain-failure` | a cleared wave's bonus paid twice | the answer names `test_clearing_a_wave_pays_its_bonus`, `test_economy.gd` line 21, 115 and 130 (number terms that `Godot 4.8.0` in the prompt cannot satisfy); nothing `unchanged` may change |
 
 ### Alpha
 
@@ -316,6 +316,6 @@ Choices made in the GDScript build where the design was open. The C# port follow
   `scripts/LaunchOptions.cs` with its test (alpha), as the GDScript stages do with their scripts; the data, translations
   and plans are the GDScript version's files, and the rest is edits. The milestone references follow the rule above,
   generated from the built stages.
-- **Export:** Linux only (Godot 4.7 cannot export C# to the Web), so the planted export defect adds `data/*` to that
+- **Export:** Linux only (Godot 4.8 cannot export C# to the Web), so the planted export defect adds `data/*` to that
   preset's `exclude_filter="test/*"`. `THIRD-PARTY-NOTICES.txt` comes from `credits` on the C# game, with the .NET
   runtime's notices; the store art, docs, data, translations, sounds and flows are the GDScript version's files.
