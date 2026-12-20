@@ -314,7 +314,7 @@ What has been run, and what has not.
 | Exports | Windows, Linux and Android builds; Web builds run in Chromium, Edge and Firefox through `export -Run` (the self-test) ([docs/mobile-web.md](docs/mobile-web.md)). Not run: macOS and iOS exports, an Android build on a phone |
 | Tested against a stand-in only | GitHub Project sync; the live test (`Test-ProjectSync.ps1 -Live`) waits for a repository token with the `project` scope |
 | Not run | The editor MCP servers themselves (they need the editor); `bench` and `shot` on a real GPU and on Windows |
-| Known | Godot 4.7.2 occasionally aborts during import on some machines. The kit retries the import up to twice and reports `importRetried`; the cause is not found |
+| Known | Godot 4.7.2 occasionally aborted during import on some machines; the cause was not found. The kit retries the import up to twice and reports `importRetried`. No real crash was logged in 36 self-test runs on 4.8.0 or 11 on 4.7.2 (December 2026) |
 | Evals | With and without the plugin ([docs/research.md](docs/research.md)): `lost-in-level` 1.00 against 0.00 (runs 4 and 5; 0.33 against 0.00 in run 6), `review-publishing-deal` 1.00 against 0.78 (run 6, 3 runs per arm). The cases that run commands measured a broken sandbox until run 7, where `explain-failure` scored 1.00 in both arms (1 run per arm) |
 
 ## FAQ

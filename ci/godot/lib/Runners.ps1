@@ -386,7 +386,7 @@ function Invoke-TestRunner {
             $code = Invoke-PlaythroughRunner $Info $ResultsDir $GameArgs
         }
         'architecture' {
-            $code = Invoke-ArchitectureRunner $project $ResultsDir
+            $code = Invoke-ArchitectureRunner $project $ResultsDir $Info.GodotVersion
         }
         'l10n' {
             $code = Invoke-LocalizationRunner $project $ResultsDir

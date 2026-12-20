@@ -30,6 +30,14 @@ foreach ($fixture in $expected.Keys) {
     }
 }
 
+# The ENet channel bug is 4.7 and older: the same call is caught there and left alone on 4.8.
+$enet = Join-Path $fixtures 'enet-server-channels'
+foreach ($case in @(@{ Version = '4.7.2'; Want = 1 }, @{ Version = '4.6.3'; Want = 1 }, @{ Version = '4.8.0'; Want = 0 }, @{ Version = '4.9-beta1'; Want = 0 })) {
+    $hits = @(Get-ArchitectureFindings $enet (Get-ArchitectureConfig $enet) $case.Version | Where-Object Rule -eq 'enet-server-channels')
+    if ($hits.Count -ne $case.Want) { Write-Host "VERSION  enet-server-channels on Godot $($case.Version): $($hits.Count) finding(s), expected $($case.Want)" -ForegroundColor Red; $failed++ }
+    else { Write-Host "version  enet-server-channels on Godot $($case.Version): $($case.Want) finding(s)" }
+}
+
 $clean = Join-Path $fixtures 'clean'
 $noise = @(Get-ArchitectureFindings $clean (Get-ArchitectureConfig $clean))
 if ($noise.Count -gt 0) { Write-Host "NOISE    clean fixture: $(($noise | ForEach-Object { "$($_.Rule) $($_.File):$($_.Line)" }) -join '; ')" -ForegroundColor Red; $failed++ }

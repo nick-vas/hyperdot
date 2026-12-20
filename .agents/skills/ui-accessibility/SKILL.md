@@ -83,7 +83,7 @@ Phones, notches and safe areas: `mobile-web`.
 
 ## Screen readers (1.1.1, 1.3.1, 2.5.3, 4.1.2, 4.1.3)
 
-Godot 4.7 talks to screen readers through AccessKit; its own controls report their kind and value.
+Godot 4.7 and 4.8 talk to screen readers through AccessKit; its own controls report their kind and value.
 
 - Use real controls (`Button`, `CheckBox`, `HSlider`, `OptionButton`, `TabContainer`), not ones drawn by hand.
 - Icon-only and custom controls get `AccessibilityName` (containing any visible text) and a `TooltipText`.
