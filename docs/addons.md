@@ -204,13 +204,14 @@ On 2026-10-29 the names were checked again against the newest release zip of eac
 `zipfile`, never extracted or run; the `releaseZip` field of each entry records the tag, the asset, the folder prefix
 inside the zip and the date): `godot-jolt_v0.16.0-stable.zip` holds `addons/godot-jolt/godot-jolt.gdextension`,
 `godot-steam-audio-v0.3.1.zip` holds `addons/godot-steam-audio/bin/libgodot-steam-audio.gdextension`, and `py4godot.zip`
-(4.7-alpha21, 243 MB) holds `install_dir/addons/py4godot/python.gdextension`, so the folder to copy sits under a wrapper
+(4.7-alpha21, 243 MB; again on 2026-12-20 for 4.8-alpha22, 238 MB) holds `install_dir/addons/py4godot/python.gdextension`, so the folder to copy sits under a wrapper
 folder (`prefix` is `install_dir/`). Each `entry_symbol` read from the zip's `.gdextension` is the recorded one. Godot-PerfBullets
 has no tags or releases, so its names stay those of the repository.
 
-Not confirmed: whether Godot Jolt, Godot-PerfBullets and py4godot are archived. From the sandbox that ran the check GitHub's
-API and the repository pages answered 403 (only `raw.githubusercontent.com`, `git` and release downloads by their exact URL
-were reachable), so `archived` is `null` until the canary reads it. Nor could the newest release be looked up there: the
+Whether Godot Jolt, Godot-PerfBullets and py4godot are archived could not be read on 2026-10-29: from the sandbox that ran the
+check GitHub's API and the repository pages answered 403 (only `raw.githubusercontent.com`, `git` and release downloads by
+their exact URL were reachable). `Update-AddonStatus.ps1` read it from the API on 2026-12-20: none of the three is archived,
+and godot-luaAPI is. Nor could the newest release be looked up there: the
 asset names above were found by trying the names the repositories' own workflows suggest.
 
 The weekly canary runs `ci/godot/tools/Update-AddonStatus.ps1`: it records each repository's newest commit (`head`) and
