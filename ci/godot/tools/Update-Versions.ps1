@@ -12,6 +12,8 @@
     ls-remote, no API), and the MCP SDK (the mcp package on PyPI) moves within its pinned major only, because SDK 2.x
     renamed the FastMCP class the server imports (docs/mcp.md); a newer major is reported in notes. The weekly canary
     workflow tries each update (aseprite-mcp's by starting the server through uvx) and proposes the ones that pass.
+    The .NET follows Godot: a new Godot whose GodotSharp .nuspec targets a newer netN.0 is a dotnet update, applied only with it
+    (the Godot-to-.NET table in lib/Common.ps1, every example and fixture on the old target framework, the pins naming it).
     -LatestFile replaces the lookups with a JSON file (name -> version), for tests and offline runs.
     A package whose newest stable release depends on a newer version of another pinned package than that package's newest
     stable (gdUnit4.test.adapter 3.2.0 wants a pre-release gdUnit4.api) is not proposed: it cannot restore with the pins as
@@ -52,6 +54,8 @@ foreach ($file in $csprojs) {
     }
 }
 $minor = { param($v) ($v -split '\.')[0..1] -join '.' }
+# The .NET the kit's Godot needs: the examples' target framework (net10.0 is 10.0). A new Godot can need a newer one.
+$current['dotnet'] = [regex]::Match((Read-Text 'examples/csharp/game/Example.csproj'), '<TargetFramework>net(?<v>\d+\.\d+)</TargetFramework>').Groups['v'].Value
 $gutLine = [regex]::Match((Read-Text 'ci/godot/lib/Setup.ps1'), "'\^4\\\.(?<m>\d+)' \{ '(?<t>v[\d.]+)' \}")
 $current['gut'] = $gutLine.Groups['t'].Value
 # init -McpAseprite's pins (lib/Init.ps1): a git commit of aseprite-mcp and the MCP SDK it runs with.
@@ -80,7 +84,7 @@ foreach ($pin in $toolPins) {
     if (-not $current[$pin.Name]) { throw "Update-Versions: no pinned $($pin.Name) found in $($pin.Read); update the pattern in Update-Versions.ps1" }
 }
 # Pins that are not NuGet packages.
-$nonNuGet = @('godot', 'gut', 'aseprite-mcp', 'mcp') + @($toolPins | ForEach-Object { $_.Name })
+$nonNuGet = @('godot', 'gut', 'aseprite-mcp', 'mcp', 'dotnet') + @($toolPins | ForEach-Object { $_.Name })
 
 # --- What is newest ----------------------------------------------------------------------------------------------
 function Get-Json([string]$Url) {
@@ -111,6 +115,14 @@ function Get-NuGetNeeds([string]$Id, [string]$Version) {
 }
 # Whether version $Want (a lower bound, maybe a pre-release) is above $Have: the numbers decide; 5.1.0-rc6 is above 5.0.0 and
 # is met by 5.1.0, and a pre-release of the number we have does not count as above it.
+# The .NET a Godot's C# needs: the newest target framework in GodotSharp's .nuspec (net10.0 for 4.8.0), as 10.0.
+function Get-GodotDotnet([string]$GodotVersion) {
+    $spec = (Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/godotsharp/$GodotVersion/godotsharp.nuspec" -Headers @{ 'User-Agent' = 'hyperdot-update-versions' }).Content
+    $found = @([regex]::Matches($spec, 'targetFramework="net(?<v>\d+\.\d+)"') | ForEach-Object { [version]$_.Groups['v'].Value } | Sort-Object)
+    if ($found.Count -eq 0) { throw "GodotSharp $GodotVersion's .nuspec names no netN.0 target framework" }
+    return $found[-1].ToString()
+}
+
 function Test-VersionAbove([string]$Want, [string]$Have) {
     $number = { param($v) [version]([regex]::Match($v, '^\d+(\.\d+){0,3}').Value -replace '^(\d+)$', '$1.0') }
     return (& $number $Want) -gt (& $number $Have)
@@ -163,6 +175,9 @@ if ($LatestFile) {
             if ($version -notmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') { throw "'$version' is not a stable release number" }
             $version
         } catch { $notes.Add("Could not read the newest $($pin.Name): $($_.Exception.Message)"); $current[$pin.Name] }
+    }
+    $latest['dotnet'] = if ($latest['godot'] -eq $current['godot']) { $current['dotnet'] } else {
+        try { Get-GodotDotnet $latest['godot'] } catch { $notes.Add("Could not read the .NET Godot $($latest['godot']) needs: $($_.Exception.Message)"); $current['dotnet'] }
     }
     $gut = try { Get-GutFor (& $minor $latest['godot']) } catch { $notes.Add("Could not read GUT releases: $($_.Exception.Message)"); $null }
     $latest['gut'] = if ($gut) { $gut } else { $current['gut'] }
@@ -254,6 +269,9 @@ if ($Apply) {
         switch ($u.name) {
             'godot' {
                 $oldMinor = & $minor $u.current
+                if (@($updates | Where-Object { $_.name -eq 'dotnet' }) -and -not @($selected | Where-Object { $_.name -eq 'dotnet' })) {
+                    $notes.Add("Godot $($u.latest) needs .NET $($latest['dotnet']): apply the dotnet update with it, or the C# examples will not restore")
+                }
                 foreach ($pin in $godotPins) {
                     if ($pin.Pattern.Contains('{minor}')) {
                         if ($oldMinor -ne (& $minor $u.latest)) { Update-Pin $pin.File $pin.Pattern.Replace('{minor}', '{v}') $oldMinor (& $minor $u.latest) }
@@ -315,6 +333,32 @@ if ($Apply) {
                 Update-Pin '.agents/skills/godot-test-loop/SKILL.md' 'GUT: {v} for' $u.current $u.latest
                 Update-Pin 'AGENTS.md' 'GUT {v}' $u.current $u.latest
                 Update-Pin 'docs/godot-pipelines.md' 'v9\.4\.0\u2013{v}' $u.current $u.latest
+            }
+            'dotnet' {
+                # The .NET follows the Godot that needs it: alone it would build the examples for a runtime their Godot lacks.
+                $godot = @($selected | Where-Object { $_.name -eq 'godot' })
+                if (-not $godot) { $notes.Add(".NET $($u.latest) is for Godot $($latest['godot']): not applied without the Godot update"); continue }
+                $newMinor = & $minor $godot[0].latest
+                # The mapping gains the new minor, in lib/Common.ps1 and its copy in Initialize-HyperdotGame.ps1.
+                foreach ($file in @(@{ F = 'ci/godot/lib/Common.ps1'; P = '(?<head>\$script:GodotDotnetFrom = \[ordered\]@\{ )' }, @{ F = 'ci/godot/tools/Initialize-HyperdotGame.ps1'; P = '(?<head>\$dotnetFrom = \[ordered\]@\{ )' })) {
+                    $text = Read-Text $file.F
+                    if (-not [regex]::IsMatch($text, $file.P)) { throw "Update-Versions: the Godot-to-.NET table is not in $($file.F)" }
+                    $updated = [regex]::Replace($text, $file.P, { param($m) "$($m.Groups['head'].Value)'$newMinor' = '$($u.latest)'; " }, 'None', [timespan]::FromSeconds(5))
+                    Write-Text $file.F $updated; [void]$changed.Add($file.F)
+                }
+                # Every C# project of the examples and fixtures on the old target framework moves; one on another stays.
+                foreach ($dir in 'examples', 'tests') {
+                    foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $Root $dir) -Recurse -File -Filter '*.csproj')) {
+                        if ($file.FullName -match '[\\/](bin|obj)[\\/]') { continue }
+                        Update-Pin ([System.IO.Path]::GetRelativePath($Root, $file.FullName) -replace '\\', '/') '<TargetFramework>net{v}</TargetFramework>' $u.current $u.latest
+                    }
+                }
+                # The places that name the kit's .NET major (10, not 10.0).
+                $old = $u.current.Split('.')[0]; $new = $u.latest.Split('.')[0]
+                Update-Pin 'README.md' 'badge/\.NET-{v}-|alt="\.NET {v}"|the \.NET {v} SDK|\[\.NET {v} SDK\]|and \.NET {v}\.' $old $new
+                Update-Pin 'AGENTS.md' 'mono, \.NET {v},' $old $new
+                Update-Pin '.agents/skills/godot-test-loop/SKILL.md' ' / \.NET {v}' $old $new
+                Update-Pin 'docs/godot-pipelines.md' 'and \.NET {v}:' $old $new
             }
             # init -McpAseprite's .mcp.json entry and the copy of it in docs/mcp.md.
             'aseprite-mcp' {
