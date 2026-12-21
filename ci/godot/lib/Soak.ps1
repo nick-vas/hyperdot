@@ -69,8 +69,10 @@ $socket.Dispose()
     # Keep the child's streams off the parent's stdout so a -Json run stays one clean document (the flood prints nothing).
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
+    $tie = Open-KitTie
+    $script:SoakTies.Add($tie)
     $process = [System.Diagnostics.Process]::Start($info)
-    $null = Register-KitChild $process
+    Register-KitChild $tie $process
     return [pscustomobject]@{ Process = $process; CountFile = $countFile }
 }
 
@@ -151,6 +153,8 @@ function Get-SoakLeakText($Process) {
     return $text
 }
 
+# The ties of the soak's processes to the kit (#462), undone once the soak has stopped them.
+$script:SoakTies = [System.Collections.Generic.List[object]]::new()
 function Start-SoakProcess([string]$ProjectDir, [string]$Log, [string[]]$UserArgs) {
     $info = [System.Diagnostics.ProcessStartInfo]::new($env:GODOT_BIN)
     foreach ($a in @('--headless', '--path', $ProjectDir, '--log-file', $Log, '--') + @($UserArgs)) { $info.ArgumentList.Add($a) }
@@ -159,9 +163,11 @@ function Start-SoakProcess([string]$ProjectDir, [string]$Log, [string[]]$UserArg
     # The log file holds the output; the pipes are drained and discarded so a chatty process never blocks on a full pipe.
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
+    # Ended with the kit if the kit is killed (#462); the soak stops its processes itself on every other way out, then unties them.
+    $tie = Open-KitTie
+    $script:SoakTies.Add($tie)
     $process = [System.Diagnostics.Process]::Start($info)
-    # Ended with the kit if the kit is killed (#462); the soak stops its processes itself on every other way out.
-    $null = Register-KitChild $process
+    Register-KitChild $tie $process
     $process.BeginOutputReadLine()
     $process.BeginErrorReadLine()
     return $process
@@ -316,6 +322,8 @@ function Invoke-Soak {
             try { $server.Kill($true) } catch [System.InvalidOperationException] { Write-Verbose 'already gone' }   # Windows: no SIGTERM to send
             $server.WaitForExit(5000) | Out-Null
         }
+        foreach ($tie in $script:SoakTies) { Unregister-KitChild $tie }
+        $script:SoakTies.Clear()
         Stop-LogGroup
     }
 

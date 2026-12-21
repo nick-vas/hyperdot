@@ -254,49 +254,56 @@ function Set-KitRunEnvironment([System.Diagnostics.ProcessStartInfo]$StartInfo) 
     $StartInfo.Environment[$script:KitRunVariable] = '1'
 }
 
-# Ties a process the kit started to the kit's own life (#462): when the kit's pwsh ends in a way that skips its finally blocks
-# (an agent stopping it with TaskStop, a kill), the process and its children end too, instead of holding memory and the
-# display. Windows: the process joins a job object that ends everything in it when the kit's process ends (tools/KitJob.cs).
-# Linux and macOS: a small sh watchdog polls the kit's PID each second and kills the process's tree once the kit is gone; it
-# exits by itself when the process does. Returns the tie (a job or a watchdog, $null for none) for Unregister-KitChild.
-# Never fails the run.
-$script:KitJobNoted = $false
-function Register-KitChild([System.Diagnostics.Process]$Process) {
-    if ($IsWindows) {
+# Ties the programs the kit starts to the kit's own life (#462): when the kit's pwsh ends in a way that skips its finally
+# blocks (an agent stopping it with TaskStop, a kill), they and their children end too, instead of holding memory and the
+# display. Open-KitTie before the program starts, Register-KitChild once it has, Unregister-KitChild after it has ended.
+# Windows: the kit's own process is in a job that ends everything in it when the kit's process ends, while a tied program
+# runs (tools/KitJob.cs); a child is in the job from its creation, so none of its children can start outside it.
+# Linux and macOS: a small sh watchdog polls the kit's PID each second and kills the program's tree once the kit is gone, and
+# exits by itself when the program does. None of this ever fails the run: without it, a NOTE says so once.
+$script:KitTieNoted = $false
+function Write-KitTieNote([string]$Reason) {
+    if ($script:KitTieNoted) { return }
+    $script:KitTieNoted = $true
+    Write-CiLog "NOTE: the programs the kit starts are not tied to its life ($Reason): if the kit is killed, end them by hand"
+}
+function Open-KitTie {
+    $tie = [pscustomobject]@{ Job = $false; Watch = $null }
+    if (-not $IsWindows) { return $tie }
+    try {
         if (-not ('GodotCi.KitJob' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot '../tools/KitJob.cs') }
-        $reason = $null
-        $job = [GodotCi.KitJob]::Add($Process.Handle, [ref]$reason)
-        if ($job -eq [IntPtr]::Zero -and -not $script:KitJobNoted) {
-            $script:KitJobNoted = $true
-            Write-CiLog "NOTE: the programs the kit starts are not tied to its life ($reason): if the kit is killed, end them by hand"
-        }
-        return [pscustomobject]@{ Job = $job; Watch = $null }
-    }
-    # The tree is killed children first, so none is handed to init before it is found.
-    $watch = 'end() { for c in $(pgrep -P "$1" 2>/dev/null); do end "$c"; done; kill -9 "$1" 2>/dev/null; }
+        $reason = [GodotCi.KitJob]::Enter()
+        if ($reason) { Write-KitTieNote $reason } else { $tie.Job = $true }
+    } catch { Write-KitTieNote $_.Exception.Message }
+    return $tie
+}
+function Register-KitChild($Tie, [System.Diagnostics.Process]$Process) {
+    if ($null -eq $Tie -or $IsWindows) { return }
+    # The tree is killed children first, so none is handed to init before it is found; without pgrep (a minimal container),
+    # Linux lists a process's children in /proc.
+    $watch = 'end() { for c in $(pgrep -P "$1" 2>/dev/null || cat /proc/"$1"/task/*/children 2>/dev/null); do end "$c"; done; kill -9 "$1" 2>/dev/null; }
 while kill -0 "$1" 2>/dev/null; do kill -0 "$2" 2>/dev/null || exit 0; sleep 1; done
 end "$2"'
-    $info = [System.Diagnostics.ProcessStartInfo]::new('/bin/sh')
-    foreach ($argument in @('-c', $watch, 'hyperdot-watch', "$PID", "$($Process.Id)")) { $info.ArgumentList.Add($argument) }
-    $info.UseShellExecute = $false
-    # Its own pipes, never the kit's stdout: an inherited one would keep a -Json reader waiting after the kit is gone.
-    $info.RedirectStandardInput = $true
-    $info.RedirectStandardOutput = $true
-    $info.RedirectStandardError = $true
-    try { return [pscustomobject]@{ Job = [IntPtr]::Zero; Watch = [System.Diagnostics.Process]::Start($info) } }
-    catch [System.ComponentModel.Win32Exception] {
-        if (-not $script:KitJobNoted) { $script:KitJobNoted = $true; Write-CiLog "NOTE: the programs the kit starts are not tied to its life (no /bin/sh: $($_.Exception.Message))" }
-        return $null
-    }
+    try {
+        $info = [System.Diagnostics.ProcessStartInfo]::new('/bin/sh')
+        foreach ($argument in @('-c', $watch, 'hyperdot-watch', "$PID", "$($Process.Id)")) { $info.ArgumentList.Add($argument) }
+        $info.UseShellExecute = $false
+        # Its own pipes, never the kit's stdout: an inherited one would keep a -Json reader waiting after the kit is gone.
+        $info.RedirectStandardInput = $true
+        $info.RedirectStandardOutput = $true
+        $info.RedirectStandardError = $true
+        $Tie.Watch = [System.Diagnostics.Process]::Start($info)
+    } catch { Write-KitTieNote "no watchdog: $($_.Exception.Message)" }
 }
-# Unties a process that has ended: on Windows what it left running on purpose (a build server) lives on, as without the job;
-# elsewhere the watchdog ends (it would within a second anyway; this keeps a reused PID out of its reach).
+# Unties a program that has ended: on Windows, once no tied program runs, what one left running on purpose (a build server)
+# lives on; elsewhere the watchdog ends (it would within a second anyway; this keeps a reused PID out of its reach). Once only.
 function Unregister-KitChild($Tie) {
     if ($null -eq $Tie) { return }
-    if ($Tie.Job -ne [IntPtr]::Zero) { [GodotCi.KitJob]::Release($Tie.Job) }
+    if ($Tie.Job) { $Tie.Job = $false; [GodotCi.KitJob]::Leave() }
     if ($Tie.Watch) {
         try { if (-not $Tie.Watch.HasExited) { $Tie.Watch.Kill() } } catch [System.InvalidOperationException] { Write-Verbose 'It exited meanwhile.' }
         $Tie.Watch.Dispose()
+        $Tie.Watch = $null
     }
 }
 
@@ -322,8 +329,11 @@ function Invoke-Logged {
     $info.StandardErrorEncoding = [System.Text.UTF8Encoding]::new($false)
     $timeout = Get-ProcessTimeout
     $writer = if ($LogFile) { [System.IO.StreamWriter]::new($LogFile, $false, [System.Text.UTF8Encoding]::new($false)) }
-    $process = [System.Diagnostics.Process]::Start($info)
-    $tie = Register-KitChild $process
+    # Tied before it starts: on Windows the job is ready, so the program and anything it starts are in it from the first instant.
+    $tie = Open-KitTie
+    try { $process = [System.Diagnostics.Process]::Start($info) }
+    catch { Unregister-KitChild $tie; if ($writer) { $writer.Dispose() }; throw }
+    Register-KitChild $tie $process
     $run = [pscustomobject]@{ Pid = $process.Id; DoneSeen = $false; StoppedAfterDone = $false; GraceSec = $DoneGraceSec }
     $script:LastLoggedRun = $run
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
