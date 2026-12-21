@@ -628,12 +628,12 @@ function Invoke-Shot {
         $hide = @()
     }
     foreach ($group in $hide) {
-        if ($group -match '[=\s]') { Stop-GodotCi "-HideGroup takes group names, without '=' or spaces: '$group'" 'invalid-arguments' }
+        if ($group -match '[=|\s]') { Stop-GodotCi "-HideGroup takes group names, without '=', '|' or spaces: '$group'" 'invalid-arguments' }
         if ($group -ceq $art.Config.foreground -or ($Subject -and $group -ceq $Subject)) {
             Stop-GodotCi "-HideGroup $group is the group shot measures (foreground or subject): hiding it would leave nothing to measure" 'invalid-arguments'
         }
     }
-    if ($Wait -lt 0 -or $Wait -gt 600) { Stop-GodotCi "-Wait is seconds of real time after the frames, 0 to 600, not $Wait" 'invalid-arguments' }
+    if ([double]::IsNaN($Wait) -or $Wait -lt 0 -or $Wait -gt 600) { Stop-GodotCi "-Wait is seconds of real time after the frames, 0 to 600, not $Wait" 'invalid-arguments' }
     Assert-Display 'shot'
     $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/shot.gd')).Path -replace '\\', '/'
     $dir = [System.IO.Path]::GetFullPath($OutputDir)
@@ -690,9 +690,15 @@ function Invoke-Shot {
             $shots += [ordered]@{ scene = $Matches.scene; file = [System.IO.Path]::GetFullPath($Matches.file); width = [int]$Matches.w; height = [int]$Matches.h
                 locale = $Matches.locale ? $Matches.locale : $null; text = @() }
             if ($hide) { $shots[-1]['hidden'] = [ordered]@{} }
-        } elseif ($line -match '^@@shot hidden (?<group>[^|]+)\|(?<n>\d+)$' -and $shots -and $shots[-1].Contains('hidden')) {
-            # Printed right after its picture: how many visible nodes of each -HideGroup group were hidden for it.
+        } elseif ($line -match '^@@shot hidden (?<group>[^|]+)\|(?<n>\d+)\|(?<again>\d+)$' -and $shots -and $shots[-1].Contains('hidden')) {
+            # Printed right after its picture: how many nodes of each -HideGroup group were still hidden when it was drawn, and
+            # how many the game showed again first (it sets visible every frame: those are in the picture).
             $shots[-1].hidden[$Matches.group] = [int]$Matches.n
+            if ([int]$Matches.again -gt 0) {
+                if (-not $shots[-1].Contains('shownAgain')) { $shots[-1]['shownAgain'] = [ordered]@{} }
+                $shots[-1].shownAgain[$Matches.group] = [int]$Matches.again
+                Write-CiLog "WARN: $(Split-Path $shots[-1].file -Leaf): the game showed $($Matches.again) node(s) of group $($Matches.group) again before the picture (it sets visible every frame), so they are in it; hide them in the game when HYPERDOT_RUN is set, or leave them out of the group"
+            }
         } elseif ($line -match '^@@shot text (?<node>[^|]+)\|(?<kind>[^|]+)\|(?<detail>.*)$' -and $shots) {
             # Printed right after the picture it belongs to.
             $shots[-1].text += [ordered]@{ node = $Matches.node; problem = $Matches.kind; detail = $Matches.detail }
