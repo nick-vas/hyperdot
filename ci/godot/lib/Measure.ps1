@@ -951,14 +951,17 @@ function Resolve-ShotOptions {
         if ($scenes.Count -gt 1) { Stop-GodotCi "-Options $($parsed.Name)=... shoots one scene once per value; give one -Scene (or -Options scenes for one option per scene)" 'invalid-arguments' }
         $name = $parsed.Name; $values = @($parsed.Values)
         # The game would get the flag twice, and one that reads the first would show the same option every time.
-        $already = @($GameArgs | ForEach-Object { $_ -split ',' } | Where-Object { $_.Trim() -like "--$name=*" -or $_.Trim() -eq "--$name" })
+        $already = @($GameArgs | ForEach-Object { $_ -split ',' } | Where-Object { $_.Trim() -clike "--$name=*" -or $_.Trim() -ceq "--$name" })
         if ($already) { Stop-GodotCi "-GameArgs already sets $($already[0].Trim()); -Options $name=... gives the game --$name=<value> itself" 'invalid-arguments' }
     }
     $stems = @(foreach ($value in $values) { if ($name) { $value } else { $value -replace '^res://', '' -replace '\.t?scn$', '' } })
     $files = @(foreach ($stem in $stems) { Split-Path $stem -Leaf })
     $used = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $list = @(for ($i = 0; $i -lt $values.Count; $i++) {
-        $label = if ($name) { "$name=$($values[$i])" } elseif (@($files | Where-Object { $_ -eq $files[$i] }).Count -gt 1) { $stems[$i] } else { $files[$i] }
+        $label = if ($name) { "$name=$($values[$i])" }
+            elseif (@($stems | Where-Object { $_ -eq $stems[$i] }).Count -gt 1) { $values[$i] }
+            elseif (@($files | Where-Object { $_ -eq $files[$i] }).Count -gt 1) { $stems[$i] }
+            else { $files[$i] }
         $folder = ConvertTo-SafeName $stems[$i]
         if ($folder -match '^\.*$' -or -not $used.Add($folder)) { $folder = "$($i + 1)-$folder".TrimEnd('-', '.'); [void]$used.Add($folder) }
         [pscustomobject]@{ Value = $values[$i]; Label = $label; Folder = $folder }

@@ -36,6 +36,8 @@ $plan = Resolve-ShotOptions -Options 'x=+,..,a' -Scene @() -GameArgs @()
 Assert-True (@($plan.Options | Where-Object { $_.Folder -match '^\.*$' }).Count -eq 0) "no option writes into -Output itself or its parent ($(@($plan.Options | ForEach-Object { $_.Folder }) -join ', '))"
 $plan = Resolve-ShotOptions -Options 'scenes' -Scene 'res://a/floor.tscn,res://b/floor.tscn' -GameArgs @()
 Assert-True ((@($plan.Options | ForEach-Object { $_.Label }) -join ' ') -eq 'a/floor b/floor') 'two scenes named floor are labelled by their path'
+$plan = Resolve-ShotOptions -Options 'scenes' -Scene 'res://floor.tscn,res://floor.scn' -GameArgs @()
+Assert-True ((@($plan.Options | ForEach-Object { $_.Label }) -join ' ') -eq 'res://floor.tscn res://floor.scn') 'two scenes differing only in extension are labelled by the whole path'
 $code = $null
 try { [void](Resolve-ShotOptions -Options 'floor=a,b' -Scene @() -GameArgs '--view=close,--floor=z') } catch { $code = $_.Exception.Data['HyperdotCode'] }
 Assert-True ($code -eq 'invalid-arguments') "a -GameArgs that already sets --floor is refused ($code)"

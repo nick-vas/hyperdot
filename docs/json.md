@@ -508,9 +508,11 @@ pixels, as for `foreground`. A member nested under another is its own: the outer
 `shot -Options` (#459) shoots several versions of one asset and checks them against each other: `-Options name=a,b,c`
 runs the one `-Scene` once per value with `--name=value` added to `-GameArgs`, and `-Options scenes` runs each `-Scene` as
 one option. Each option's pictures go in their own folder under `-Output`, named after the value (or the scene's path),
-with the option's number in front when two values make one name (`-15` and `15`). It cannot be combined with
+with the option's number in front when two values make one name (`-15` and `15`), or the number alone for a value
+with no letters or digits (`+`). It cannot be combined with
 `-Baseline`, `-MaxChangedPercent`, `-Locale` or `-Pseudo`, nor with a `-GameArgs` that already sets `--name`; these
-are checked before setup and build. Each shot has `option` (its label: `name=value`, or the scene's file name)
+are checked before setup and build. Each shot has `option` (its label: `name=value`, or the scene's file name; its path when two scenes share the file
+name, and the whole value when two differ only in extension)
 and `subject`: `group` (`hyperdot_subject`), `nodes`, `pixels`, `percent` (of the picture), `lightness` (the median CIE
 L* of its pixels, rounded down; `null` with none), `image` (`<name>.subject.png`, with `<name>.subject-without.png` beside
 it: two frames back to back, paused, with and without what the group draws, as for `foreground`) and `missing`. The
