@@ -15,24 +15,27 @@ pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 test -Json -Quiet   # failures 
 
 ## What to test
 
-The loop below is for behaviour. What a change needs depends on what it is and on the plan's phase (`plan -Json`,
-`currentPhase.id`; stage 0-1 is concept, prototype, jam-concept and jam-loop, stage 2 on is the rest, and a game
-without a plan):
+The loop below is for behaviour. What a change needs depends on what it is and on the plan's phase (the phase `/game`
+reports, or `plan -Json` `currentPhase.id`). Stage 0-1 is concept, prototype, jam-concept and jam-loop; stage 2 on is the
+rest. A game without a plan, or with a phase not in `workflow.json`'s `stages`, follows the stage 2 column.
 
 | Change | Stage 0-1 | Stage 2 on |
 |---|---|---|
 | **Behaviour** (a mechanic, AI, saves, the economy) | Tests for pure logic and rules that will not change (damage rules, a save that loads back, no duplicated items, no soft-lock); the rest rides on `validate`, `smoke` and `flows` | The loop below |
 | **Tuning** (speeds, timings, windows) | No test; an exported value the user tunes in the editor (`game-design`) | No test that copies the number; a balance rule the design fixes on purpose is tested, reading the value from the code |
-| **Content** (levels, props, layout) | No test per level; `test -Runners content` | The same, plus `playthrough` once a bot exists |
-| **Looks** (palette, lighting, UI style) | `art` | `art`, and screenshot baselines (`shot -Baseline`) once the look is settled |
+| **Content** (levels, props, layout) | No test per level; `test -Runners content` (with `placement.json`, every level's placed objects are checked) | The same, plus `playthrough` once a bot exists (`playthrough.json`) |
+| **Looks** (palette, lighting, UI style) | `art` (with `art.json`) | `art`, and screenshot baselines (`shot -Baseline`) once the look is settled |
 
 - A test reads a tuned value from the gameplay code (`Player.JumpVelocity`, `player.gd`'s const), as
   `placement_check.gd` reads its limits; it never writes the number again. A test that breaks on every tuning pass
   checks nothing.
 - When the prototype's verdict is PROCEED, the mechanics that stayed get their tests first, in the vertical slice.
-- `test -Runners content` runs every check but the game's own tests. The Stop hook accepts it when only scenes and
-  resources changed and none embeds a script, has a resource with a script, is an autoload, or changes a signal
-  connection, a node's script or a method track; otherwise it asks for the full run.
+- `test -Runners content` runs every check but the game's own tests. The Stop hook accepts it when only `.tscn` and
+  `.tres` files changed and none embeds a script, has a resource with a script, is an autoload, or changes a signal
+  connection, a node's script or a method track; otherwise it asks for the full run. A look that touches a shader, a
+  `.json` palette or a script, or a new level with a root script, needs the full run.
+- A fixed bug gets its regression test at every stage. A level bug gets it in the check that covers every level
+  (`placement.json`, `playthrough`), not in a test for that one level.
 - A looser rule decides what gets written, never what may fail.
 
 ## The loop
