@@ -98,6 +98,25 @@ EndProject
     Set-Content -LiteralPath (Join-Path $repo 'Template/addons/project.godot') "config_version=5`n"
     $info = Get-ProjectInfo -Project $repo -Solution '' -GodotVersion '' -Runners @()
     if ((Split-Path -Leaf $info.ProjectDir) -ne 'Template') { $failures += "-Project at a repository root should find Template/, got '$($info.ProjectDir)'" }
+    # -Runners content: what detection selects, without the game's own tests, and only on its own.
+    $gutDir = Join-Path $repo 'Template/test'
+    New-Item -ItemType Directory -Force -Path $gutDir | Out-Null
+    Set-Content -LiteralPath (Join-Path $gutDir 'test_a.gd') "extends GutTest`nfunc test_a():`n`tpass`n"
+    $all = Get-ProjectInfo -Project $repo -Solution '' -GodotVersion '' -Runners @()
+    $content = Get-ProjectInfo -Project $repo -Solution '' -GodotVersion '' -Runners @('content')
+    if ($all.Runners -notcontains 'gut') { $failures += "a GUT test file should select gut, got '$($all.Runners -join ',')'" }
+    $expected = @($all.Runners | Where-Object { $_ -notin 'dotnet', 'gdunit4', 'godottest', 'gut' }) -join ','
+    if (($content.Runners -join ',') -ne $expected -or -not $content.ContentRun -or $all.ContentRun) {
+        $failures += "-Runners content should select '$expected' and mark ContentRun, got '$($content.Runners -join ',')' ($($content.ContentRun))"
+    }
+    $script:CatchStops = $true
+    try { $null = Get-ProjectInfo -Project $repo -Solution '' -GodotVersion '' -Runners @('content,gut'); $failures += '-Runners content,gut should be refused' }
+    catch { if ($_.Exception.Data['HyperdotCode'] -ne 'invalid-arguments') { $failures += "-Runners content,gut: wrong error: $_" } }
+    finally { $script:CatchStops = $false }
+    Remove-Item -LiteralPath $gutDir -Recurse -Force
+    # Without tests of its own nothing is left out: a content run is a full run, and is not marked as content.
+    $plain = Get-ProjectInfo -Project $repo -Solution '' -GodotVersion '' -Runners @('content')
+    if ($plain.ContentRun) { $failures += "-Runners content on a game without tests should not be marked as a content run ($($plain.Runners -join ','))" }
     $light = Get-ProjectInfo -Project $repo -Solution '' -GodotVersion '' -Runners @() -SkipRunners
     if (@($light.Runners).Count -ne 0 -or $light.GoDotTestScene) { $failures += "-SkipRunners should leave runners and the GoDotTest scene out, got '$($light.Runners -join ',')'" }
     $none = Join-Path $dir 'empty-repo'

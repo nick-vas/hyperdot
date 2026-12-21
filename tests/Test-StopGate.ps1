@@ -3,7 +3,11 @@
 # copies of examples/gdscript. Only a passing full test run lets changed code through: not `-Runners none`, `-Runners
 # validate` or a `-Filter` run. Changes count when a script was deleted, when they were committed after the run, when
 # Claude works in a folder below the project, when a name is not ASCII, and for data files (.json); empty hook input
-# still gates. Needs git, not Godot (the hook asks `detect` which runners a project has).
+# still gates. A `-Runners content` run covers changes to scenes and resources that add no behaviour, and only those: not
+# scripts, embedded scripts, autoloads (by path or uid), scripted resources, changed signal connections or node scripts, nor
+# method tracks, nor wiring removed since the tested tree or committed when no full run is on record, whatever the user's
+# diff settings; a file copied in with an old date is still a change. Needs git, not Godot (the hook asks
+# `detect` which runners a project has).
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -32,10 +36,11 @@ function Get-Commit([string]$Game) { return "$(@(& git -C $Game rev-parse --shor
 
 # One passing test line as the kit writes it; -NoScope is a run that reached no runner (`-Runners none`).
 function Add-TestRun([string]$Game, [datetime]$Time, [string[]]$Runners = @('architecture', 'flows', 'gut', 'smoke', 'validate'),
-    [string]$Filter = '', [switch]$NoScope, [bool]$Ok = $true, [string]$Tree = '') {
+    [string]$Filter = '', [switch]$NoScope, [bool]$Ok = $true, [string]$Tree = '', [switch]$Content) {
     $line = [ordered]@{ time = $Time.ToUniversalTime().ToString('o'); command = 'test'; ok = $Ok; code = $(if ($Ok) { '' } else { 'tests-failed' }); seconds = 1 }
     if (-not $NoScope) {
         $line.failedRunners = @(); $line.scope = [ordered]@{ runners = @($Runners | Sort-Object); filter = $Filter }
+        if ($Content) { $line.scope.content = $true }
         $line.failures = @(); $line.failuresTruncated = $false
     }
     $line.commit = Get-Commit $Game
@@ -100,6 +105,146 @@ try {
     Remove-Item -LiteralPath (Join-Path $game '.godot') -Recurse -Force
     Add-TestRun $game $later -Runners 'validate', 'architecture', 'smoke'
     Assert-Gate 'no tests, every detected runner' (Invoke-Gate $game) 'allow'
+
+    # Scenes and resources that add no behaviour: a content run after them is enough, and the block names it.
+    $contentRun = @('architecture', 'flows', 'smoke', 'validate')
+    $wired = "[gd_scene format=3]`n`n[node name=`"Level`" type=`"Node2D`"]`n`n[node name=`"Door`" type=`"Area2D`" parent=`".`"]`n`n" +
+        "[connection signal=`"body_entered`" from=`"Door`" to=`".`" method=`"open`"]`n"
+    $game = New-Game 'content'
+    Set-Script (Join-Path $game 'levels/one.tscn') "[gd_scene format=3]`n`n[node name=`"One`" type=`"Node2D`"]`n"
+    Set-Script (Join-Path $game 'levels/wired.tscn') $wired
+    & git -C $game -c user.name=ci -c user.email=ci@example.com add -A
+    & git -C $game -c user.name=ci -c user.email=ci@example.com commit -qm levels
+    Add-TestRun $game $earlier
+    Set-Script (Join-Path $game 'levels/one.tscn') "[gd_scene format=3]`n`n[node name=`"One`" type=`"Node2D`"]`nposition = Vector2(4, 0)`n"
+    Set-Script (Join-Path $game 'ui/theme.tres') "[gd_resource type=`"Theme`" format=3]`n`n[resource]`ndefault_font_size = 18`n"
+    # A scene with a connection that did not change is still content.
+    Set-Script (Join-Path $game 'levels/wired.tscn') ($wired -replace 'type="Area2D" parent="\."\]', "type=`"Area2D`" parent=`".`"]`nposition = Vector2(8, 0)")
+    Assert-Gate 'content, no run since' (Invoke-Gate $game) 'block' '-Runners content'
+    Remove-Item -LiteralPath (Join-Path $game '.godot/hyperdot-stop-gate')
+    Add-TestRun $game $later -Runners $contentRun -Content
+    Assert-Gate 'content, content run after it' (Invoke-Gate $game) 'allow'
+    # The same changes with a content run that was filtered, or failed, are not covered.
+    Remove-Item -LiteralPath (Join-Path $game '.godot') -Recurse -Force
+    Add-TestRun $game $earlier
+    Add-TestRun $game $later -Runners $contentRun -Content -Ok $false
+    Assert-Gate 'content, failed content run' (Invoke-Gate $game) 'block'
+    # A code change after the full run needs the full run, whatever ran since.
+    Remove-Item -LiteralPath (Join-Path $game '.godot') -Recurse -Force
+    Add-TestRun $game $earlier
+    Set-Script (Join-Path $game 'score.gd') "extends RefCounted`n"
+    Add-TestRun $game $later -Runners $contentRun -Content
+    Assert-Gate 'script and scenes, content run' (Invoke-Gate $game) 'block' 'with the game''s tests'
+
+    # A script changed before the last full run and still uncommitted is covered by that run (the run records its working
+    # tree, as the kit does): only later scenes count.
+    $game = New-Game 'content-after-full'
+    Set-Script (Join-Path $game 'score.gd') "extends RefCounted`n"
+    Add-TestRun $game $earlier -Tree (Get-WorkingTreeId $game)
+    Set-Script (Join-Path $game 'levels/two.tscn') "[gd_scene format=3]`n`n[node name=`"Two`" type=`"Node2D`"]`n"
+    Assert-Gate 'script tested by the full run, then a scene: the block names the scene only' (Invoke-Gate $game) 'block' '^Only levels, props or looks changed .*run \([^)]*\): levels/two\.tscn \('
+    Add-TestRun $game $later -Runners $contentRun -Content
+    Assert-Gate 'script tested by the full run, then a scene' (Invoke-Gate $game) 'allow'
+
+    # Scenes and resources that are behaviour: each needs the full run, even after a content run.
+    $cases = [ordered]@{
+        'embedded GDScript' = @('levels/inline.tscn', "[gd_scene format=3]`n`n[sub_resource type=`"GDScript`" id=`"1`"]`nscript/source = `"extends Node`"`n`n[node name=`"Inline`" type=`"Node`"]`nscript = SubResource(`"1`")`n")
+        'scripted resource' = @('data/sword.tres', "[gd_resource type=`"Resource`" script_class=`"Weapon`" format=3]`n`n[ext_resource type=`"Script`" path=`"res://weapon.gd`" id=`"1`"]`n`n[resource]`nscript = ExtResource(`"1`")`ndamage = 4`n")
+        'new scene with a connection' = @('levels/new.tscn', $wired)
+        'binary scene' = @('levels/baked.scn', 'RSRC')
+    }
+    foreach ($case in $cases.Keys) {
+        $game = New-Game ('behaviour-' + ($case -replace '\W', '-'))
+        Add-TestRun $game $earlier
+        Set-Script (Join-Path $game $cases[$case][0]) $cases[$case][1]
+        Add-TestRun $game $later -Runners $contentRun -Content
+        Assert-Gate "$case, content run" (Invoke-Gate $game) 'block' 'with the game''s tests'
+    }
+    # Changed wiring in a committed scene: a connection, or which script a node uses; also with diff prefixes other than a/ b/.
+    $scripted = "[gd_scene format=3]`n`n[ext_resource type=`"Script`" path=`"res://slow.gd`" id=`"1`"]`n`n[node name=`"Mover`" type=`"Node2D`"]`nscript = ExtResource(`"1`")`n"
+    $animated = "[gd_scene format=3]`n`n[sub_resource type=`"Animation`" id=`"1`"]`ntracks/0/type = `"method`"`ntracks/0/path = NodePath(`".`")`n" +
+        "tracks/0/keys = {`"times`": PackedFloat32Array(0.5), `"transitions`": PackedFloat32Array(1), `"values`": [{`"args`": [], `"method`": &`"open`"}]}`n`n" +
+        "[node name=`"Door`" type=`"AnimationPlayer`"]`n"
+    $rewires = [ordered]@{
+        'changed connection' = @($wired, ($wired -replace 'method="open"', 'method="close"'), '')
+        'swapped node script' = @($scripted, ($scripted -replace 'slow\.gd', 'fast.gd'), '')
+        'changed method track' = @($animated, ($animated -replace '&"open"', '&"close"'), '')
+        'changed connection, mnemonic diff prefixes' = @($wired, ($wired -replace 'method="open"', 'method="close"'), 'diff.mnemonicPrefix')
+        'changed connection, no diff prefixes' = @($wired, ($wired -replace 'method="open"', 'method="close"'), 'diff.noprefix')
+    }
+    foreach ($case in $rewires.Keys) {
+        $game = New-Game ('rewired-' + ($case -replace '\W', '-'))
+        if ($rewires[$case][2]) { & git -C $game config $rewires[$case][2] true }
+        Set-Script (Join-Path $game 'levels/wired.tscn') $rewires[$case][0]
+        & git -C $game -c user.name=ci -c user.email=ci@example.com add -A
+        & git -C $game -c user.name=ci -c user.email=ci@example.com commit -qm wired
+        Add-TestRun $game $earlier
+        Set-Script (Join-Path $game 'levels/wired.tscn') $rewires[$case][1]
+        Add-TestRun $game $later -Runners $contentRun -Content
+        Assert-Gate "$case, content run" (Invoke-Gate $game) 'block' 'with the game''s tests'
+    }
+    # A connection that the full run tested uncommitted, removed since: compared with the tested tree, not the commit.
+    $game = New-Game 'tested-uncommitted-wiring'
+    Set-Script (Join-Path $game 'levels/wired.tscn') ($wired -replace '(?s)\[connection .*$', '')
+    & git -C $game -c user.name=ci -c user.email=ci@example.com add -A
+    & git -C $game -c user.name=ci -c user.email=ci@example.com commit -qm level
+    Set-Script (Join-Path $game 'levels/wired.tscn') $wired
+    Add-TestRun $game $earlier -Tree (Get-WorkingTreeId $game)
+    Set-Script (Join-Path $game 'levels/wired.tscn') (($wired -replace '(?s)\[connection .*$', '') -replace 'type="Area2D" parent="\."\]', "type=`"Area2D`" parent=`".`"]`nposition = Vector2(8, 0)")
+    Add-TestRun $game $later -Runners $contentRun -Content
+    Assert-Gate 'tested uncommitted connection removed, content run' (Invoke-Gate $game) 'block' 'with the game''s tests'
+    # A script copied in after the full run keeps its source's file time: it is still a change, by content.
+    $game = New-Game 'copied-script'
+    Add-TestRun $game $earlier -Tree (Get-WorkingTreeId $game)
+    Set-Script (Join-Path $game 'enemy.gd') "extends Node`n"
+    (Get-Item -LiteralPath (Join-Path $game 'enemy.gd')).LastWriteTimeUtc = $earlier.ToUniversalTime().AddDays(-30)
+    Set-Script (Join-Path $game 'levels/one.tscn') "[gd_scene format=3]`n`n[node name=`"One`" type=`"Node2D`"]`n"
+    Add-TestRun $game $later -Runners $contentRun -Content
+    Assert-Gate 'old-dated script copied in, then a scene, content run' (Invoke-Gate $game) 'block' 'with the game''s tests'
+    # No full run on record: rewiring committed earlier, then a harmless edit to the same scene. Compared with HEAD only the
+    # edit shows; with nothing tested to compare with, the wiring counts as changed.
+    $game = New-Game 'rewired-no-full-run'
+    Set-Script (Join-Path $game 'levels/wired.tscn') $wired
+    & git -C $game -c user.name=ci -c user.email=ci@example.com add -A
+    & git -C $game -c user.name=ci -c user.email=ci@example.com commit -qm wired
+    Set-Script (Join-Path $game 'levels/wired.tscn') ($wired -replace 'method="open"', 'method="close"')
+    & git -C $game -c user.name=ci -c user.email=ci@example.com commit -qam rewired
+    Set-Script (Join-Path $game 'levels/wired.tscn') (($wired -replace 'method="open"', 'method="close"') -replace 'type="Area2D" parent="\."\]', "type=`"Area2D`" parent=`".`"]`nposition = Vector2(8, 0)")
+    Add-TestRun $game $later -Runners $contentRun -Content
+    Assert-Gate 'committed rewiring, no full run ever, content run' (Invoke-Gate $game) 'block' 'with the game''s tests'
+    # project.godot with the scenes.
+    $game = New-Game 'project-and-scene'
+    Add-TestRun $game $earlier
+    Set-Script (Join-Path $game 'levels/one.tscn') "[gd_scene format=3]`n`n[node name=`"One`" type=`"Node2D`"]`n"
+    Add-Content -LiteralPath (Join-Path $game 'project.godot') -Value "`n[display]`n`nwindow/size/viewport_width=640`n"
+    Add-TestRun $game $later -Runners $contentRun -Content
+    Assert-Gate 'project.godot and a scene, content run' (Invoke-Gate $game) 'block' 'with the game''s tests'
+    # An autoload scene.
+    $game = New-Game 'autoload'
+    Set-Script (Join-Path $game 'game_state.tscn') "[gd_scene format=3]`n`n[node name=`"State`" type=`"Node`"]`n"
+    Add-Content -LiteralPath (Join-Path $game 'project.godot') -Value "`n[autoload]`n`nGameState=`"*res://game_state.tscn`"`n"
+    & git -C $game -c user.name=ci -c user.email=ci@example.com add -A
+    & git -C $game -c user.name=ci -c user.email=ci@example.com commit -qm autoload
+    Add-TestRun $game $earlier
+    Set-Script (Join-Path $game 'game_state.tscn') "[gd_scene format=3]`n`n[node name=`"State`" type=`"Node`"]`nprocess_mode = 3`n"
+    Add-TestRun $game $later -Runners $contentRun -Content
+    Assert-Gate 'autoload scene, content run' (Invoke-Gate $game) 'block' 'with the game''s tests'
+    # An autoload that project.godot names by uid.
+    $game = New-Game 'autoload-uid'
+    Set-Script (Join-Path $game 'game_state.tscn') "[gd_scene format=3 uid=`"uid://bstate123`"]`n`n[node name=`"State`" type=`"Node`"]`n"
+    Add-Content -LiteralPath (Join-Path $game 'project.godot') -Value "`n[autoload]`n`nGameState=`"*uid://bstate123`"`n"
+    & git -C $game -c user.name=ci -c user.email=ci@example.com add -A
+    & git -C $game -c user.name=ci -c user.email=ci@example.com commit -qm autoload
+    Add-TestRun $game $earlier
+    Set-Script (Join-Path $game 'game_state.tscn') "[gd_scene format=3 uid=`"uid://bstate123`"]`n`n[node name=`"State`" type=`"Node`"]`nprocess_mode = 3`n"
+    Add-TestRun $game $later -Runners $contentRun -Content
+    Assert-Gate 'autoload by uid, content run' (Invoke-Gate $game) 'block' 'with the game''s tests'
+    # A deleted scene.
+    $game = New-Game 'deleted-scene'
+    Add-TestRun $game $earlier
+    Remove-Item -LiteralPath (Join-Path $game 'main.tscn')
+    Add-TestRun $game $later -Runners $contentRun -Content
+    Assert-Gate 'deleted scene, content run' (Invoke-Gate $game) 'block' '^Game files changed .*main\.tscn \(deleted\).*with the game''s tests'
 
     # A script deleted after the last passing run.
     $game = New-Game 'deleted'

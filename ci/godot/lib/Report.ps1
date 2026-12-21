@@ -379,8 +379,11 @@ function Write-RunSummary([string]$ResultsDir, $Info, [object[]]$Results, $Cover
 # -Filter) is compared, so a filtered run never reports every test it did not run as fixed.
 $script:FailureIdCap = 200
 
-function Get-TestScope([string[]]$Runners, [string]$Filter) {
-    return [ordered]@{ runners = @($Runners | Where-Object { $_ } | Sort-Object -Unique); filter = $(if ($Filter) { $Filter } else { '' }) }
+# -Content marks a `-Runners content` run (every detected runner but the game's tests); only such a line carries `content`.
+function Get-TestScope([string[]]$Runners, [string]$Filter, [switch]$Content) {
+    $scope = [ordered]@{ runners = @($Runners | Where-Object { $_ } | Sort-Object -Unique); filter = $(if ($Filter) { $Filter } else { '' }) }
+    if ($Content) { $scope.content = $true }
+    return $scope
 }
 
 function Test-SameScope($Recorded, $Scope) {
