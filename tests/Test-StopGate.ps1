@@ -92,10 +92,10 @@ function New-Transcript([string]$Path, [string[]]$Turns) {
 }
 
 # A verifier verdict in the handoff log, as `status -Handoff godot-verifier` writes it.
-function Add-Verdict([string]$Game, [datetime]$Time, [string]$Verdict) {
+function Add-Verdict([string]$Game, [datetime]$Time, [string]$Verdict, [string]$Checked = 'shot -Json -Quiet -Scene res://main.tscn') {
     $file = Join-Path $Game '.godot/hyperdot-handoffs.jsonl'
     New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
-    $entry = [ordered]@{ time = $Time.ToUniversalTime().ToString('o'); subagent = 'godot-verifier'; checked = 'shot -Scene res://main.tscn'; verdict = $Verdict; commit = '' }
+    $entry = [ordered]@{ time = $Time.ToUniversalTime().ToString('o'); subagent = 'godot-verifier'; checked = $Checked; verdict = $Verdict; commit = '' }
     Add-Content -LiteralPath $file -Value ($entry | ConvertTo-Json -Compress -Depth 4)
 }
 
@@ -387,7 +387,7 @@ try {
     Add-Verdict $game (Get-Date).AddMinutes(1) 'FAIL for a..e: near-black, options nearly identical'
     $transcript = Join-Path $temp 'pictures.jsonl'
     New-Transcript $transcript 'user: give me rougher floor options', 'tool: shot ok', 'assistant: Here are the five options: `screenshots/options/sheet.png`. Which one?'
-    Assert-Gate 'failed pictures presented' (Invoke-Gate $game -Transcript $transcript) 'block' 'failed these pictures.*sheet\.png'
+    Assert-Gate 'failed pictures presented' (Invoke-Gate $game -Transcript $transcript) 'block' 'did not pass.*sheet\.png'
     Assert-Gate 'failed pictures, second stop' (Invoke-Gate $game -Transcript $transcript) 'allow'
     Remove-Item -LiteralPath (Join-Path $game '.godot/hyperdot-stop-gate-pictures')
     New-Transcript $transcript 'user: show me the sheet', 'assistant: FAIL: the verifier found every option near-black. The sheet you asked for: sheet.png'
@@ -410,6 +410,42 @@ try {
     Assert-Gate "DON'T SHOW" (Invoke-Gate $game -Transcript $transcript) 'block'
     Add-Verdict $game (Get-Date).AddMinutes(3) 'SHOW: a, b and d pass every trait'
     Assert-Gate 'SHOW' (Invoke-Gate $game -Transcript $transcript) 'allow'
+    Add-Verdict $game (Get-Date).AddMinutes(4) 'FAIL: tests failed: 3 cases' 'test -Json -Quiet'
+    Assert-Gate 'a failed test verdict is not about pictures' (Invoke-Gate $game -Transcript $transcript) 'allow'
+
+    # Rounds: a picture from an earlier failed round stays gated; wordings and path forms the verifier and replies use.
+    $game = New-Game 'picture-rounds'
+    $roundOne = Join-Path $game 'screenshots/my options/a/floor.png'
+    $roundTwo = Join-Path $game 'screenshots/my options/b/floor-b.png'
+    foreach ($picture in $roundOne, $roundTwo) {
+        New-Item -ItemType Directory -Force (Split-Path $picture) | Out-Null
+        [System.IO.File]::WriteAllBytes($picture, [byte[]](137, 80, 78, 71))
+    }
+    foreach ($pair in @(@($roundOne, -30), @($roundTwo, -10))) {
+        (Get-Item -LiteralPath $pair[0]).CreationTimeUtc = (Get-Date).ToUniversalTime().AddMinutes($pair[1])
+        (Get-Item -LiteralPath $pair[0]).LastWriteTimeUtc = (Get-Date).ToUniversalTime().AddMinutes($pair[1])
+    }
+    Add-Verdict $game (Get-Date).AddMinutes(-60) 'PASS: menu reads'
+    Add-Verdict $game (Get-Date).AddMinutes(-20) 'FAILED: near-black'
+    Add-Verdict $game (Get-Date).AddMinutes(-5) 'Verdict: DO NOT SHOW, b is too dark'
+    $state = Join-Path $game '.godot/hyperdot-stop-gate-pictures'
+    New-Transcript $transcript 'user: options please', 'assistant: Option a: `screenshots/my options/a/floor.png`.'
+    Assert-Gate 'a picture from the first failed round, a folder with a space' (Invoke-Gate $game -Transcript $transcript) 'block' 'floor\.png'
+    Remove-Item -LiteralPath $state -ErrorAction SilentlyContinue
+    # file:// plus the path with forward slashes and %20 for spaces; one more slash before a Windows drive.
+    $url = (Join-Path $game 'screenshots/my options/b/floor-b.png') -replace '\\', '/' -replace ' ', '%20'
+    $url = if ($url.StartsWith('/')) { "file://$url" } else { "file:///$url" }
+    New-Transcript $transcript 'user: options please', "assistant: Option b: [floor-b]($url)"
+    Assert-Gate 'a file:// link with %20' (Invoke-Gate $game -Transcript $transcript) 'block'
+    Remove-Item -LiteralPath $state -ErrorAction SilentlyContinue
+    New-Transcript $transcript 'user: options please', 'assistant: Three options; none fail the palette check.', 'assistant: res://screenshots/my options/b/floor-b.png'
+    Assert-Gate 'the verdict word later in the first line is no verdict' (Invoke-Gate $game -Transcript $transcript) 'block'
+    Remove-Item -LiteralPath $state -ErrorAction SilentlyContinue
+    New-Transcript $transcript 'user: show me', 'assistant: Verdict: DO NOT SHOW. As asked, floor-b.png'
+    Assert-Gate 'a reply starting with "Verdict: DO NOT SHOW"' (Invoke-Gate $game -Transcript $transcript) 'allow'
+    Add-Content -LiteralPath (Join-Path $game '.godot/hyperdot-handoffs.jsonl') -Value '{"time":"","subagent":"godot-verifier","checked":"shot","verdict":"FAIL"}'
+    New-Transcript $transcript 'user: options please', 'assistant: Option b: floor-b.png'
+    Assert-Gate 'a verdict with no time is skipped' (Invoke-Gate $game -Transcript $transcript) 'block'
 
     # No hook input at all: the working folder is the current one, and the gate still applies.
     $game = New-Game 'empty-input'

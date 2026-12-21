@@ -443,7 +443,7 @@ How the page `help` writes sorts the skills. One bullet per group, in the order 
 ### godot-verifier
 Runs the slow or verbose checks (screenshots, benchmarks, exported builds, a full test run) and returns a short verdict.
 
-In options mode (/look options) it judges each option against the user's traits and answers SHOW or DON'T SHOW. It records
+In options mode (/look options) it judges each option against the user's traits and answers SHOW or DO NOT SHOW. It records
 each handoff with status -Handoff; the Stop hook blocks a reply that presents pictures it failed. Ask for it by name: "have godot-verifier check the menu at 1280x800".
 
 ### godot-architect
