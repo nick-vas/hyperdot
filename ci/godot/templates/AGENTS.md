@@ -15,8 +15,11 @@ pwsh {{SUITE}} help                   # every command, flag and skill
 
 ## Rules
 
-- Test first: failing test, make it pass, run the whole suite (`godot-test-loop`). Never skip, delete or loosen a test to get green.
-- Done means a fresh `test -Json -Quiet` with `ok: true` (`verify-before-done`).
+- Test by what the change is (`godot-test-loop`, "What to test"). Behaviour (a mechanic, AI, saves, the economy): test first,
+  then the whole suite; in concept and prototype only pure logic and rules that will not change get tests. Tuning: no test
+  copies the number; it stays an exported value. Levels, props and looks: no new test. Never skip, delete or loosen a test to get green.
+- Done means a fresh `test -Json -Quiet` with `ok: true`, or `test -Json -Quiet -Runners content` when only levels, props or
+  looks changed (`verify-before-done`).
 - Engine-free logic lives in plain classes, testable without Godot. Test code and packages stay out of release builds; run `doctor` after touching csproj, `project.godot` or export presets.
 - Screenshots, benchmarks and export launches go to the `godot-verifier` subagent, which returns a short verdict.
 - A change that adds a system, an autoload or a dependency between scenes goes to the `godot-architect` subagent first; its
