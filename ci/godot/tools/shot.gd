@@ -18,7 +18,8 @@
 # With --shot-wait=<seconds> it waits that long in real time after the frames, and with --shot-hide=<group,...> it hides
 # those groups' nodes before the picture (prints "@@shot hidden <group>|<still hidden at the picture>|<shown again by the game>" after it).
 # After each picture it prints "@@shot window <window before>|<window at the picture>|<content scale before>|<at the picture>";
-# with --shot-force-size=1 it puts back the window size and content scale it started with before each scene and after its first frame.
+# with --shot-force-size=<WxH> it puts back that window size and the project's content scale before each scene, after its first frame
+# and just before the picture.
 # "@@shot done" is printed once the last picture is measured, before its scene is freed: from there the kit waits only a
 # short grace for Godot to exit.
 extends SceneTree
@@ -56,9 +57,12 @@ void fragment() {
 var _options := {}
 # Pictures still to take; at 0 "@@shot done" is printed (_count_down).
 var _left := 0
-# The window size and content scale size when shot.gd started: what --shot-force-size puts back (#463).
+# The window size and content scale size when shot.gd started (after autoloads had their first frame), and what
+# --shot-force-size=<WxH> puts back (#463): the size asked for, and the content scale of the project's own settings.
 var _start_size := Vector2i.ZERO
 var _start_scale := Vector2i.ZERO
+var _force_size := Vector2i.ZERO
+var _force_scale := Vector2i.ZERO
 
 
 func _initialize() -> void:
@@ -96,7 +100,11 @@ func _initialize() -> void:
 	await process_frame
 	_start_size = root.size
 	_start_scale = root.content_scale_size
-	var force := str(_options.get("force-size", "")) == "1"
+	var forced := str(_options.get("force-size", "")).split("x")
+	var force := forced.size() == 2
+	if force:
+		_force_size = Vector2i(int(forced[0]), int(forced[1]))
+		_force_scale = _project_scale()
 	for pass_name in passes:
 		_set_pass(pass_name, own_locale)
 		for scene_path in scenes:
@@ -106,9 +114,9 @@ func _initialize() -> void:
 				_count_down()
 				continue
 			var scene := packed.instantiate()
-			# --shot-force-size=1: a size an earlier scene set does not carry into this one.
-			if force:
-				_restore_size()
+			# --shot-force-size=<WxH>: a size an autoload or an earlier scene set does not carry into this one.
+			if force and _restore_size():
+				await process_frame
 			var size_before := root.size
 			var scale_before := root.content_scale_size
 			root.add_child(scene)
@@ -127,6 +135,9 @@ func _initialize() -> void:
 			# just before the picture, so a node spawned late is caught too; it stays hidden for the passes below, and is
 			# shown again once this scene is done (a HUD autoload outlives the scene).
 			var hidden := _hide_groups(scene)
+			# ...nor one it sets later (a timer, a tween, a settings autoload): put back once more, and let a frame draw it.
+			if force and _restore_size():
+				await process_frame
 			await RenderingServer.frame_post_draw
 			var image := root.get_texture().get_image()
 			if image == null or image.is_empty():
@@ -193,12 +204,28 @@ func _size_text(size: Vector2i) -> String:
 	return "%dx%d" % [size.x, size.y]
 
 
-# Puts back the window size and content scale size shot.gd started with, when a scene or autoload changed them.
-func _restore_size() -> void:
-	if root.size != _start_size:
-		root.size = _start_size
-	if root.content_scale_size != _start_scale:
-		root.content_scale_size = _start_scale
+# Puts back the size asked for and the project's content scale, and a windowed mode (a window that is fullscreen or
+# maximised ignores its size), when a scene or autoload changed them. Returns whether anything changed.
+func _restore_size() -> bool:
+	var changed := false
+	if root.mode != Window.MODE_WINDOWED:
+		root.mode = Window.MODE_WINDOWED
+		changed = true
+	if root.size != _force_size:
+		root.size = _force_size
+		changed = true
+	if root.content_scale_size != _force_scale:
+		root.content_scale_size = _force_scale
+		changed = true
+	return changed
+
+
+# The content scale size Godot sets from project.godot at startup: the base size when stretching, none when the stretch mode
+# is disabled.
+func _project_scale() -> Vector2i:
+	if str(ProjectSettings.get_setting("display/window/stretch/mode", "disabled")) == "disabled":
+		return Vector2i.ZERO
+	return Vector2i(int(ProjectSettings.get_setting("display/window/size/viewport_width", 1152)), int(ProjectSettings.get_setting("display/window/size/viewport_height", 648)))
 
 
 # Hides the visible nodes of each --shot-hide group that can be hidden (CanvasItem, CanvasLayer, Node3D), except the root of

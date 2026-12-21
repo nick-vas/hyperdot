@@ -451,11 +451,11 @@ pictures taken the same way). With a fixed aspect ratio (`keep`), the
 picture is the game area without the black bars, so it can be smaller than `-Resolution`. Each shot has `window`: `before`
 and `atPicture` (the window size before its scene was added and when the picture was taken), `contentScaleBefore` and
 `contentScaleAtPicture` (`content_scale_size`, the same way), all `WxH`. With `-Resolution`, a shot that is not that size also has
-`sizeCause`: `kind` `scene` (this scene changed the window or the content scale), `carried` (an earlier scene did; every scene
-is taken in one Godot), `startup` (the window was already off when the first scene started: an autoload or a project setting) or
+`sizeCause`: `kind` `scene` (this scene changed the window or the content scale), `carried` (it started at a size an earlier
+scene set, as every scene is taken in one Godot; the latest such change is named), `startup` (the window was already off when the first scene started: an autoload or a project setting) or
 `stretch` (nothing changed the size: the stretch aspect keeps the base size), with `scene`, `what` (`window` or `content scale`),
-`from` and `to` where they apply. `-ForceResolution` puts the window size and content scale back before each scene and after its
-first frame. With `-Baseline <folder>`, each shot
+`from` and `to` where they apply. `-ForceResolution` (needs `-Resolution`) puts that window size, a windowed mode and the project`s content scale back before each
+scene, after its first frame and just before the picture. With `-Baseline <folder>`, each shot
 also has `compare`: `baseline` (the earlier PNG with the same name, or `null` when there is none), `changedPercent` (pixels that
 differ at quarter resolution, `null` without a baseline), `sizeChanged`, `image` (`<name>.compare.png`: before, after, and the
 changes in red) and `bands` (pixels counted at full resolution by their largest channel difference, 0 to 255: `"1"` to `"15"`,

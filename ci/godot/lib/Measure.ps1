@@ -633,6 +633,7 @@ function Invoke-Shot {
             Stop-GodotCi "-HideGroup $group is the group shot measures (foreground or subject): hiding it would leave nothing to measure" 'invalid-arguments'
         }
     }
+    if ($ForceResolution -and -not $Resolution) { Stop-GodotCi '-ForceResolution puts the size asked for back before each picture: give it, e.g. -Resolution 1920x1080' 'invalid-arguments' }
     if ([double]::IsNaN($Wait) -or $Wait -lt 0 -or $Wait -gt 600) { Stop-GodotCi "-Wait is seconds of real time after the frames, 0 to 600, not $Wait" 'invalid-arguments' }
     Assert-Display 'shot'
     $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/shot.gd')).Path -replace '\\', '/'
@@ -662,7 +663,7 @@ function Invoke-Shot {
     if ($Subject) { $user = @("--shot-subject=$Subject") + @($user) }
     if ($hide) { $user = @("--shot-hide=$($hide -join ',')") + @($user) }
     # -ForceResolution (#463): a window size or content scale a scene or autoload sets is put back before each picture.
-    if ($ForceResolution) { $user = @('--shot-force-size=1') + @($user) }
+    if ($ForceResolution) { $user = @("--shot-force-size=$Resolution") + @($user) }
     if ($Wait -gt 0) { $user = @("--shot-wait=$($Wait.ToString([cultureinfo]::InvariantCulture))") + @($user) }
 
     $log = Join-Path $dir 'shot.log'
@@ -1172,39 +1173,47 @@ function Invoke-ShotOptions {
     Write-CiLog "Every option passes: $sheet"
 }
 # Why each picture that is not the size asked for is off (#463), set as its sizeCause: kind "scene" (this scene changed the
-# window size or the content scale), "carried" (an earlier scene did, and shot.gd takes every scene in one Godot), "startup" (the
-# window was already off when the first scene started: an autoload or a project setting) or "stretch" (nothing changed the
-# size: the stretch aspect keeps the base size), with scene, from and to where they apply. Returns one line per cause, for
-# the warning and for shot-size.
+# window size or the content scale), "carried" (it started at a size an earlier scene set, as shot.gd takes every scene in one
+# Godot: the latest such change is named), "startup" (the window was already off when the first scene started: an autoload or
+# a project setting) or "stretch" (nothing changed the size: the stretch aspect keeps the base size), with scene, what, from
+# and to where they apply. Returns one line per picture, for the warning and for shot-size.
 function Set-ShotSizeCause([object[]]$Shots, [string]$Resolution, [string]$Stretch) {
-    $changer = $null
-    # The window before the first scene: off already when an autoload or a project setting sized it.
+    # The sizes before the first scene: the window was off already when an autoload or a project setting sized it.
     $first = @($Shots | Where-Object { $_.Contains('window') } | Select-Object -First 1)
     $startSize = if ($first) { $first[0].window.before } else { $null }
+    $startScale = if ($first) { $first[0].window.contentScaleBefore } else { $null }
+    $latest = $null
     $lines = [System.Collections.Generic.List[string]]::new()
     foreach ($shot in $Shots) {
         $w = if ($shot.Contains('window')) { $shot.window } else { $null }
         $changed = $null
         if ($w -and $w.atPicture -ne $w.before) { $changed = [ordered]@{ what = 'window'; from = $w.before; to = $w.atPicture } }
         elseif ($w -and $w.contentScaleAtPicture -ne $w.contentScaleBefore) { $changed = [ordered]@{ what = 'content scale'; from = $w.contentScaleBefore; to = $w.contentScaleAtPicture } }
-        if ($changed -and -not $changer) { $changer = [ordered]@{ scene = $shot.scene; what = $changed.what; from = $changed.from; to = $changed.to } }
-        if (-not $shot.Contains('sizeMatches') -or $shot.sizeMatches) { continue }
-        $name = Split-Path $shot.file -Leaf
-        $cause = if ($changed) {
-            [ordered]@{ kind = 'scene'; scene = $shot.scene; what = $changed.what; from = $changed.from; to = $changed.to }
-        } elseif ($changer) {
-            [ordered]@{ kind = 'carried'; scene = $changer.scene; what = $changer.what; from = $changer.from; to = $changer.to }
-        } elseif ($startSize -and $startSize -ne $Resolution) {
-            [ordered]@{ kind = 'startup'; scene = $null; what = 'window'; from = $Resolution; to = $startSize }
-        } else { [ordered]@{ kind = 'stretch'; scene = $null; what = $null; from = $null; to = $null } }
-        $shot['sizeCause'] = $cause
-        $line = switch ($cause.kind) {
-            'scene' { "$name is $($shot.width)x$($shot.height): $($cause.scene) set the $($cause.what) from $($cause.from) to $($cause.to)" }
-            'carried' { "$name is $($shot.width)x$($shot.height): carried over from $($cause.scene), which set the $($cause.what) from $($cause.from) to $($cause.to) (every scene is taken in one Godot)" }
-            'startup' { "$name is $($shot.width)x$($shot.height): the window was already $($cause.to) when the first scene started (an autoload, or a project setting)" }
-            default { "$name is $($shot.width)x$($shot.height): $Stretch; with aspect keep the game renders its base size with bars, so that layout is not shown at $Resolution" }
+        # Started at another size than the first scene did: something before it changed the size and it carried over.
+        $inherited = $w -and $startSize -and ($w.before -ne $startSize -or $w.contentScaleBefore -ne $startScale)
+        if ($shot.Contains('sizeMatches') -and -not $shot.sizeMatches) {
+            $name = Split-Path $shot.file -Leaf
+            $cause = if ($changed) {
+                [ordered]@{ kind = 'scene'; scene = $shot.scene; what = $changed.what; from = $changed.from; to = $changed.to }
+            } elseif ($inherited -and $latest) {
+                [ordered]@{ kind = 'carried'; scene = $latest.scene; what = $latest.what; from = $latest.from; to = $latest.to }
+            } elseif ($startSize -and $startSize -ne $Resolution) {
+                [ordered]@{ kind = 'startup'; scene = $null; what = 'window'; from = $Resolution; to = $startSize }
+            } else { [ordered]@{ kind = 'stretch'; scene = $null; what = $null; from = $null; to = $null } }
+            $shot['sizeCause'] = $cause
+            $size = "$name is $($shot.width)x$($shot.height)"
+            $line = switch ($cause.kind) {
+                'scene' { "${size}: $($cause.scene) set the $($cause.what) from $($cause.from) to $($cause.to)" }
+                'carried' {
+                    $by = if ($cause.scene -eq $shot.scene) { "this scene, in an earlier pass," } else { $cause.scene }
+                    "${size}: carried over from $by, which set the $($cause.what) from $($cause.from) to $($cause.to) (every scene is taken in one Godot)"
+                }
+                'startup' { "${size}: the window was already $($cause.to) when the first scene started (an autoload, or a project setting)" }
+                default { "${size}: $Stretch; with aspect keep the game renders its base size with bars, so that layout is not shown at $Resolution" }
+            }
+            $lines.Add($line)
         }
-        $lines.Add($line)
+        if ($changed) { $latest = [ordered]@{ scene = $shot.scene; what = $changed.what; from = $changed.from; to = $changed.to } }
     }
     return @($lines)
 }
