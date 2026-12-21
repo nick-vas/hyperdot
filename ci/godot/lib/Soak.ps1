@@ -69,7 +69,9 @@ $socket.Dispose()
     # Keep the child's streams off the parent's stdout so a -Json run stays one clean document (the flood prints nothing).
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
-    return [pscustomobject]@{ Process = [System.Diagnostics.Process]::Start($info); CountFile = $countFile }
+    $process = [System.Diagnostics.Process]::Start($info)
+    $null = Register-KitChild $process
+    return [pscustomobject]@{ Process = $process; CountFile = $countFile }
 }
 
 # The "[soak] metric" values a process has logged since the last read, each dated $T, added to its Series (name -> list of
@@ -158,6 +160,8 @@ function Start-SoakProcess([string]$ProjectDir, [string]$Log, [string[]]$UserArg
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
     $process = [System.Diagnostics.Process]::Start($info)
+    # Ended with the kit if the kit is killed (#462); the soak stops its processes itself on every other way out.
+    $null = Register-KitChild $process
     $process.BeginOutputReadLine()
     $process.BeginErrorReadLine()
     return $process

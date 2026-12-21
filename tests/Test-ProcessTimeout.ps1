@@ -1,6 +1,6 @@
 #!/usr/bin/env pwsh
 # Self-test of Invoke-Logged's time limit: a program that hangs is stopped, with its child processes, and returns 124;
-# one that finishes keeps its exit code and its output. And every program the kit starts sees HYPERDOT_RUN=1. pwsh itself is the test program, so this runs on every OS.
+# one that finishes keeps its exit code and its output; a program started by a kit that is killed ends with it. And every program the kit starts sees HYPERDOT_RUN=1. pwsh itself is the test program, so this runs on every OS.
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '../ci/godot/lib/Common.ps1')
@@ -55,6 +55,70 @@ $bounded = Invoke-ExternalBounded $pwshPath @('-NoProfile', '-Command', 'Write-O
 if ('run=1' -notin @($bounded.Lines)) { $failures += "a program Invoke-ExternalBounded starts should see HYPERDOT_RUN=1: $($bounded.Lines -join ' | ')" }
 if ($env:HYPERDOT_RUN) { $failures += "the kit's own process should not get HYPERDOT_RUN: $env:HYPERDOT_RUN" }
 Remove-Item -LiteralPath $log
+
+# A kit killed from outside (TaskStop) skips its finally blocks: what Invoke-Logged started must end with it anyway (#462).
+# A child pwsh stands in for the kit; its program starts a sleeper and writes the sleeper's PID down; the "kit" is killed
+# alone (not its tree), and the sleeper must be gone a few seconds later. A sleeper left behind by a program that finished
+# normally (a build server) lives on.
+$work = Join-Path ([IO.Path]::GetTempPath()) "process-orphan-$PID"
+New-Item -ItemType Directory -Force $work | Out-Null
+$pidFile = Join-Path $work 'sleeper.txt'
+$program = Join-Path $work 'program.ps1'
+$standIn = Join-Path $work 'kit.ps1'
+Set-Content -LiteralPath $program -Value @'
+param([string]$PidFile, [string]$Then)
+$sleeper = Start-Process (Get-Process -Id $PID).Path -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 300' -PassThru -RedirectStandardOutput "$PidFile.out"
+Set-Content -LiteralPath $PidFile -Value $sleeper.Id
+if ($Then -eq 'hang') { Start-Sleep 300 }
+'@
+Set-Content -LiteralPath $standIn -Value @'
+param([string]$Common, [string]$Program, [string]$PidFile, [string]$Then)
+. $Common
+$null = Invoke-Logged (Get-Process -Id $PID).Path @('-NoProfile', '-File', $Program, '-PidFile', $PidFile, '-Then', $Then)
+'@
+# Starts a program with each argument passed as it is (no quoting by hand), its output read and dropped.
+function Start-Quiet([string]$File, [string[]]$Arguments) {
+    $info = [System.Diagnostics.ProcessStartInfo]::new($File)
+    foreach ($argument in $Arguments) { $info.ArgumentList.Add($argument) }
+    $info.UseShellExecute = $false
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $process = [System.Diagnostics.Process]::Start($info)
+    $process.BeginOutputReadLine()
+    $process.BeginErrorReadLine()
+    return $process
+}
+function Start-StandIn([string]$Then) {
+    Remove-Item -LiteralPath $pidFile -ErrorAction SilentlyContinue
+    $standInArgs = @('-NoProfile', '-NonInteractive', '-File', $standIn, '-Common', (Join-Path $PSScriptRoot '../ci/godot/lib/Common.ps1'), '-Program', $program, '-PidFile', $pidFile, '-Then', $Then)
+    return Start-Quiet $pwshPath $standInArgs
+}
+function Wait-SleeperPid {
+    foreach ($i in 1..80) {
+        if (Test-Path -LiteralPath $pidFile) { $text = (Get-Content -LiteralPath $pidFile -Raw); if ($text -and $text.Trim()) { return [int]$text.Trim() } }
+        Start-Sleep -Milliseconds 250
+    }
+    return 0
+}
+$standInProcess = Start-StandIn 'hang'
+$sleeper = Wait-SleeperPid
+if ($sleeper -eq 0) { $failures += 'the stand-in kit never started its sleeper' }
+else {
+    $standInProcess.Kill()   # the kit alone, as TaskStop does: no finally, no tree kill
+    $gone = $false
+    foreach ($i in 1..40) { if (-not (Get-Process -Id $sleeper -ErrorAction SilentlyContinue)) { $gone = $true; break }; Start-Sleep -Milliseconds 250 }
+    if (-not $gone) { $failures += "a process the kit started ($sleeper) outlived the killed kit by 10 s"; Stop-Process -Id $sleeper -Force -ErrorAction SilentlyContinue }
+}
+$standInProcess = Start-StandIn 'exit'
+$sleeper = Wait-SleeperPid
+if (-not $standInProcess.WaitForExit(60000)) { $failures += 'the stand-in kit did not finish'; $standInProcess.Kill($true) }
+elseif ($sleeper -eq 0) { $failures += 'the stand-in kit never started its sleeper' }
+else {
+    Start-Sleep -Seconds 3
+    if (-not (Get-Process -Id $sleeper -ErrorAction SilentlyContinue)) { $failures += 'a process left running by a program that finished normally should live on after the kit' }
+    else { Stop-Process -Id $sleeper -Force }
+}
+Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 
 if ($failures) {
     foreach ($failure in $failures) { Write-Host "FAIL $failure" }

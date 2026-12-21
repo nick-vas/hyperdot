@@ -254,6 +254,52 @@ function Set-KitRunEnvironment([System.Diagnostics.ProcessStartInfo]$StartInfo) 
     $StartInfo.Environment[$script:KitRunVariable] = '1'
 }
 
+# Ties a process the kit started to the kit's own life (#462): when the kit's pwsh ends in a way that skips its finally blocks
+# (an agent stopping it with TaskStop, a kill), the process and its children end too, instead of holding memory and the
+# display. Windows: the process joins a job object that ends everything in it when the kit's process ends (tools/KitJob.cs).
+# Linux and macOS: a small sh watchdog polls the kit's PID each second and kills the process's tree once the kit is gone; it
+# exits by itself when the process does. Returns the tie (a job or a watchdog, $null for none) for Unregister-KitChild.
+# Never fails the run.
+$script:KitJobNoted = $false
+function Register-KitChild([System.Diagnostics.Process]$Process) {
+    if ($IsWindows) {
+        if (-not ('GodotCi.KitJob' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot '../tools/KitJob.cs') }
+        $reason = $null
+        $job = [GodotCi.KitJob]::Add($Process.Handle, [ref]$reason)
+        if ($job -eq [IntPtr]::Zero -and -not $script:KitJobNoted) {
+            $script:KitJobNoted = $true
+            Write-CiLog "NOTE: the programs the kit starts are not tied to its life ($reason): if the kit is killed, end them by hand"
+        }
+        return [pscustomobject]@{ Job = $job; Watch = $null }
+    }
+    # The tree is killed children first, so none is handed to init before it is found.
+    $watch = 'end() { for c in $(pgrep -P "$1" 2>/dev/null); do end "$c"; done; kill -9 "$1" 2>/dev/null; }
+while kill -0 "$1" 2>/dev/null; do kill -0 "$2" 2>/dev/null || exit 0; sleep 1; done
+end "$2"'
+    $info = [System.Diagnostics.ProcessStartInfo]::new('/bin/sh')
+    foreach ($argument in @('-c', $watch, 'hyperdot-watch', "$PID", "$($Process.Id)")) { $info.ArgumentList.Add($argument) }
+    $info.UseShellExecute = $false
+    # Its own pipes, never the kit's stdout: an inherited one would keep a -Json reader waiting after the kit is gone.
+    $info.RedirectStandardInput = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    try { return [pscustomobject]@{ Job = [IntPtr]::Zero; Watch = [System.Diagnostics.Process]::Start($info) } }
+    catch [System.ComponentModel.Win32Exception] {
+        if (-not $script:KitJobNoted) { $script:KitJobNoted = $true; Write-CiLog "NOTE: the programs the kit starts are not tied to its life (no /bin/sh: $($_.Exception.Message))" }
+        return $null
+    }
+}
+# Unties a process that has ended: on Windows what it left running on purpose (a build server) lives on, as without the job;
+# elsewhere the watchdog ends (it would within a second anyway; this keeps a reused PID out of its reach).
+function Unregister-KitChild($Tie) {
+    if ($null -eq $Tie) { return }
+    if ($Tie.Job -ne [IntPtr]::Zero) { [GodotCi.KitJob]::Release($Tie.Job) }
+    if ($Tie.Watch) {
+        try { if (-not $Tie.Watch.HasExited) { $Tie.Watch.Kill() } } catch [System.InvalidOperationException] { Write-Verbose 'It exited meanwhile.' }
+        $Tie.Watch.Dispose()
+    }
+}
+
 # Runs a program, shows (or logs) stdout and stderr line by line, and returns its exit code. A program that outlives
 # Get-ProcessTimeout is stopped with its child processes and returns 124, the exit code of coreutils' timeout.
 # -DoneLine (a regex) is the line after which the program has nothing left to do: from the first line that matches it,
@@ -277,6 +323,7 @@ function Invoke-Logged {
     $timeout = Get-ProcessTimeout
     $writer = if ($LogFile) { [System.IO.StreamWriter]::new($LogFile, $false, [System.Text.UTF8Encoding]::new($false)) }
     $process = [System.Diagnostics.Process]::Start($info)
+    $tie = Register-KitChild $process
     $run = [pscustomobject]@{ Pid = $process.Id; DoneSeen = $false; StoppedAfterDone = $false; GraceSec = $DoneGraceSec }
     $script:LastLoggedRun = $run
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
@@ -334,6 +381,7 @@ function Invoke-Logged {
         if ($writer) { $writer.Dispose() }
     }
     $process.WaitForExit()
+    Unregister-KitChild $tie
     if ($timedOut) { return 124 }
     return $process.ExitCode
 }
