@@ -33,31 +33,32 @@ with no reference is a guess; say which.
 Two views per option, at the design resolution and the same size for every option (`-RequireResolution`): the gameplay
 camera, and a close view where the subject fills most of the frame. No overlay, title card or HUD over the subject: start
 the scene past it with a game flag, or hide it for the shot. A subject that is a thin strip of the picture cannot be judged.
-Make each option reachable by a flag the game reads (`-GameArgs '--floor=b'`) or as its own scene, and the close view by
-a second flag that moves the camera (`-GameArgs '--floor=b,--view=close'`; several flags go in one comma-joined argument).
+Make each option reachable by one flag the game reads (`--floor=b`) or as its own scene, and the close view by a second
+flag that moves the camera (`-GameArgs '--view=close'`). Put the asset's node in the `hyperdot_subject` group: `shot`
+measures only what that group draws.
 
 ## 5. Checks
 
-Shoot the current look first, then each option:
+One run per view shoots the current look and every option and checks them all (here the close view; for the gameplay
+view, where the asset may be a small part of the frame, add `-MinSubjectPercent 1`):
 
 ```powershell
-pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 shot -Json -Quiet -Scene res://levels/cave.tscn -GameArgs '--floor=current' -Resolution 1920x1080 -RequireResolution -Output screenshots/options/current
-pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 shot -Json -Quiet -Scene res://levels/cave.tscn -GameArgs '--floor=a' -Resolution 1920x1080 -RequireResolution -Output screenshots/options/a -Baseline screenshots/options/current -MaxOffPalettePercent 5
+pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 shot -Json -Quiet -Scene res://levels/cave.tscn -Options floor=current,a,b,c -GameArgs '--view=close' -Resolution 1920x1080 -RequireResolution -Output screenshots/options/close
 ```
 
-Read each run's JSON before any picture: `ok: false` (a crash, `shot-size`, `shot-off-palette`) means that option failed.
+(`-Options scenes -Scene res://style/floor_a.tscn,res://style/floor_b.tscn` for one scene per option.) Read the JSON
+before any picture. `ok: false` means an option failed; `options.rows[]` says which and why:
 
-- **Off palette**: `-MaxOffPalettePercent 5` fails with `shot-off-palette`.
-- **Too dark or too light**: in the close view the subject is most of the picture, so `values.lightness.median` (CIE
-  L*) is the subject's. It must lie within the L* of the ramp's darkest and lightest shades, plus or minus 10. Work out
-  each shade's L* once (sRGB to CIELAB, D65; `#5C5957` is about 38) and write it beside the ramp in `docs/STYLE.md`.
-- **Alike**: `compare.changedPercent` under 3 against the current look or against another option (shoot one with
-  `-Baseline` set to the other's folder) means the two are one option.
-- **Gameplay still reads**: with `hyperdot_foreground` set, `shots[].foreground` must not warn `readsByHueAlone`; add
+- `shot-off-palette`: over 5% of the whole picture, not only the subject, off the `docs/STYLE.md` palette.
+- `shot-options-out-of-range`: the subject's median L* is outside its group's ramp, plus or minus 10 (`options.ramps[]`).
+- `shot-options-alike`: under 3% of the subject differs from another option's; the two are one option.
+- `shot-subject-small` or `shot-subject-missing`: the subject is under 5% of the frame, or nothing is in `hyperdot_subject`.
+- Gameplay still reads: with `hyperdot_foreground` set, `shots[].foreground` must not warn `readsByHueAlone`; add
   `-ColorVision achroma` to see it by lightness alone.
 
-Fix or drop each failing option. Fewer than two passing options means no sheet: report what failed, with the numbers, and
-the next step.
+Fix or drop each failing option and run again. Only a run where every option passes writes the sheet,
+`options.sheet` (all options side by side, labelled). With fewer than two options left to pass, report what failed, with
+the numbers, and the next step.
 
 ## 6. The verifier's verdict
 
