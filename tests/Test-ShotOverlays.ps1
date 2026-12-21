@@ -78,3 +78,4 @@ if ($failures) {
     exit 1
 }
 Write-Host 'shot hides the hud group by default but not a scene root (shots[].hidden, shownAgain), still checks its text, -Wait passes a timed title card, -HideGroup none keeps them, and bad values are refused'
+exit 0
