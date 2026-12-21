@@ -73,7 +73,7 @@ notes). Pixel fonts rarely cover other scripts: plan the fallback (`localization
 
 ## Check it
 
-- `shot -Json -Quiet -Scene res://ui/Hud.tscn -Resolution 1920x1080` at the sizes you ship, plus `-Locale` and `-Pseudo` for
+- `shot -Json -Quiet -Scene res://ui/Hud.tscn -HideGroup none -Resolution 1920x1080` at the sizes you ship, plus `-Locale` and `-Pseudo` for
   the longest languages; read the frames.
 - `textsize` and `layout` for the floors and for clipping; the `l10n` glyph case for characters a font lacks.
 - In a code review, count the fonts and sizes the theme defines, not the ones a scene overrides.

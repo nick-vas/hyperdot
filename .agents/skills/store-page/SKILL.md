@@ -48,7 +48,7 @@ glance. Facts here were read from Steamworks' pages and Chris Zukowski's (howtom
   placement is at least four screenshots flagged "suitable for all ages" in the page editor, and none is by default); real gameplay with
   the game's UI, which names the genre at a glance (a reticle, a health bar, a dialogue box), no concept art. Each shows a
   different place, effect or enemy, and one a menu or inventory: a few distinct shots beat many similar ones, which read as
-  an asset flip. `shot -Resolution 1920x1080` takes them from real scenes, and `shot -Locale` makes
+  an asset flip. `shot -Resolution 1920x1080 -HideGroup none` takes them from real scenes with their UI, and `shot -Locale` makes
   translated sets.
 - **Trailer:** gameplay in the first seconds, no studio or engine logos first; the first video makes Steam's 6-second
   microtrailer, so it should be gameplay throughout. H.264 and AAC, up to 1920x1080, 30 or 60 fps, 44.1 or 48 kHz audio;
