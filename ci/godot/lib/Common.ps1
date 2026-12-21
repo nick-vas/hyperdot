@@ -327,22 +327,18 @@ function Invoke-Logged {
     $run = [pscustomobject]@{ Pid = $process.Id; DoneSeen = $false; StoppedAfterDone = $false; GraceSec = $DoneGraceSec }
     $script:LastLoggedRun = $run
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
-    # Milliseconds left before the program is stopped: the time limit, or the grace after the done line, whichever ends first; -1 for none.
+    # When the program is stopped, in ms on the clock: the time limit, moved earlier by the grace after the done line; none: MaxValue.
+    # Plain arithmetic, as it is read once per line of output.
     $doneAtMs = -1
-    $getLeft = {
-        $limits = @(if ($timeout -gt 0) { $timeout * 1000 - $clock.ElapsedMilliseconds }
-            if ($doneAtMs -ge 0) { $doneAtMs + $DoneGraceSec * 1000 - $clock.ElapsedMilliseconds })
-        if ($limits.Count -eq 0) { return -1 }
-        return [long][Math]::Max(0, ($limits | Measure-Object -Minimum).Minimum)
-    }
+    $deadlineMs = if ($timeout -gt 0) { [long]$timeout * 1000 } else { [long]::MaxValue }
     $readers = @($process.StandardOutput, $process.StandardError)
     $pending = @($readers[0].ReadLineAsync(), $readers[1].ReadLineAsync())
     $timedOut = $false
     try {
         while ($null -ne $pending[0] -or $null -ne $pending[1]) {
             $wait = 1000
-            $left = & $getLeft
-            if ($left -ge 0) {
+            if ($deadlineMs -ne [long]::MaxValue) {
+                $left = $deadlineMs - $clock.ElapsedMilliseconds
                 if ($left -le 0) { $timedOut = $true; break }
                 $wait = [Math]::Min($wait, $left)
             }
@@ -360,11 +356,15 @@ function Invoke-Logged {
             $pending[$stream] = $readers[$stream].ReadLineAsync()
             if ($writer) { $writer.WriteLine($line) }
             $line | ForEach-Object $show
-            if ($DoneLine -and $doneAtMs -lt 0 -and $line -match $DoneLine) { $doneAtMs = $clock.ElapsedMilliseconds; $run.DoneSeen = $true }
+            if ($DoneLine -and $doneAtMs -lt 0 -and $line -match $DoneLine) {
+                $doneAtMs = $clock.ElapsedMilliseconds; $run.DoneSeen = $true
+                $deadlineMs = [Math]::Min($deadlineMs, $doneAtMs + [long]$DoneGraceSec * 1000)
+            }
         }
-        # Both pipes can close while the program runs on (it redirected its output elsewhere): wait only for the time left.
-        $left = & $getLeft
-        if (-not $timedOut -and $left -ge 0) {
+        # Both pipes can close while the program runs on (it redirected its output elsewhere): wait only for the time left, and at
+        # least a moment, so a program that closed its pipes as it exited, right at the limit, is not taken for one still running.
+        if (-not $timedOut -and $deadlineMs -ne [long]::MaxValue) {
+            $left = [Math]::Max(250, $deadlineMs - $clock.ElapsedMilliseconds)
             if (-not $process.WaitForExit([int][Math]::Min([int]::MaxValue, $left))) { $timedOut = $true }
         }
         if ($timedOut) {

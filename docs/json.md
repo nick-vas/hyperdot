@@ -64,7 +64,7 @@ Branch on `error.code`; `message` can change.
 | `bench-failed` | `bench` could not load the scene, Godot exited non-zero, no result was printed, or no frame was measured | `error.message` |
 | `bench-sweep-failed` | `bench -Sweep`: the run for one or more values (or rounds of `-Rounds`) could not be measured or did not meet `-Expect` (its own code: `bench-failed`, `engine-errors`, `gpu-validation-errors`, `bench-subject-missing`...); every value still ran, and a value over a limit is not a failure | `sweep.rows[]` (`ok`, `code`, `message`, `rounds[]`) |
 | `bench-subject-missing` | `bench -Expect <subject>=<count>[@<percent>]`: the run did not measure its subject: fewer than `count` members of the group were drawn (or the monitor read less; with `=sweep`, other than exactly the value) in more than the allowed share of samples, the group had no member, or the game never registered the monitor. Such a run adds no `bench.csv` row. Checked after the engine error check and before `bench-over-budget`, whose numbers are about a scene without the subject | `bench.subjects[]` |
-| `shot-failed` | `shot` could not load a scene or save an image, or Godot exited with an error or hit `HYPERDOT_TIMEOUT` before its last picture (a late exit after it is `lateExit`, a warning) | `shots[]` (pictures that did work) |
+| `shot-failed` | `shot` could not load a scene or save an image, or Godot exited with an error or hit `HYPERDOT_TIMEOUT` before its last picture (an exit after it, either way, is `lateExit`, a warning) | `shots[]` (pictures that did work) |
 | `deck-failed` | `deck`: one or more of its parts (`textsize`, `layout`, `shot`, `bench`) failed; every part still ran | `deck.parts[]` (each part's own `code`) |
 | `gpu-validation-errors` | `bench`, `shot` or `export -Run` with `-GpuValidation`: the graphics API's validation layer reported errors (Vulkan VUIDs such as `VUID-vkCmdDispatch-format-07753`); checked before the engine error check, which then leaves those lines out | `gpuValidation` (`exports[].gpuValidation` for `export`) |
 | `no-gpu-validation` | `-GpuValidation`, but nothing was validated: the project renders with OpenGL (the Compatibility renderer), the run was headless, or Vulkan's validation layer is not installed (Linux: `vulkan-validationlayers`; Windows, macOS: the Vulkan SDK) | `gpuValidation.driver`, `gpuValidation.layerLoaded` |
@@ -460,9 +460,11 @@ for (`<name>.protan.png`, `<name>.deutan.png`, `<name>.tritan.png`, `<name>.achr
 it (Machado, Oliveira and Fernandes 2009, severity 1.0, in linear RGB), and for `achroma` as someone with no colour vision sees it:
 each pixel a grey of the same relative luminance, so the same CIE L* (the value view of a picture). An unknown kind is `invalid-arguments`; a picture that
 could not be made is `shot-failed`.
-`lateExit` is `null` unless Godot was still running 10 s after its last picture (`@@shot done`), when the kit stopped it
-with its children: `afterScene` (the scene of the last picture), `graceSec` and `message`. The pictures are kept and it is a
-warning, not `shot-failed`: something blocks the game's shutdown, such as a thread joined in `_exit_tree` (#461).
+`lateExit` is `null` unless Godot ended badly after its last picture (`@@shot done`): still running 10 s later, when the kit
+stopped it with its children (something blocks the game's shutdown, such as a thread joined in `_exit_tree`), or exiting with
+an error code (a crash on the way out). It has `afterScene` (the scene of the last picture), `graceSec`, `stopped` (true when the kit
+stopped it), `exitCode` (Godot's own, `null` when stopped) and `message`. The pictures are kept and it is a warning, not
+`shot-failed` (#461). With `-Options` it is the first option's that ended badly.
 Every shot also has `palette` when the project's `docs/STYLE.md` has a palette (every `#RRGGBB` in the table rows under
 `## Palette`): `onPalettePercent` (within `-PaletteTolerance`, CIEDE2000, of a palette colour), `blendPercent` (within it of
 a mix of two palette colours that are both on screen, in sRGB or linear light: anti-aliasing, filtering, translucency),

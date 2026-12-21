@@ -50,6 +50,8 @@ void fragment() {
 """
 
 var _options := {}
+# Pictures still to take; at 0 "@@shot done" is printed (_count_down).
+var _left := 0
 
 
 func _initialize() -> void:
@@ -58,6 +60,7 @@ func _initialize() -> void:
 			_options[arg.get_slice("=", 0).trim_prefix("--shot-")] = arg.get_slice("=", 1)
 	if DisplayServer.get_name() == "headless":
 		print("@@shot error headless: there is no image without a display")
+		print("@@shot done")
 		quit(0)
 		return
 	var scenes := PackedStringArray()
@@ -81,13 +84,14 @@ func _initialize() -> void:
 	var passes := PackedStringArray([""])
 	passes.append_array(str(_options.get("locales", "")).split(",", false))
 	var own_locale := TranslationServer.get_locale()
-	var left := passes.size() * scenes.size()
+	_left = passes.size() * scenes.size()
 	for pass_name in passes:
 		_set_pass(pass_name, own_locale)
 		for scene_path in scenes:
 			var packed := load(scene_path) as PackedScene if scene_path != "" else null
 			if packed == null:
 				print("@@shot error %s: cannot load" % scene_path)
+				_count_down()
 				continue
 			var scene := packed.instantiate()
 			root.add_child(scene)
@@ -126,16 +130,21 @@ func _initialize() -> void:
 						await _save_color_vision(scene_path, image, file, kinds)
 				else:
 					print("@@shot error %s: save_png failed (%s)" % [scene_path, error_string(err)])
-			left -= 1
-			if left == 0:
-				# Every picture is saved and measured: the kit gives Godot a short grace to exit from here, so a scene or
-				# autoload that blocks shutdown (a thread joined in _exit_tree) cannot hold the run for its whole time limit (#461).
-				print("@@shot done")
+			_count_down()
 			scene.queue_free()
 			await process_frame
 	_set_pass("", own_locale)
 	print("@@shot done")
 	quit(0)
+
+
+# One picture fewer to take. After the last, every picture is saved and measured: the kit gives Godot a short grace to exit
+# from here, so an autoload or the last scene blocking shutdown (a thread joined in _exit_tree) cannot hold the run for its
+# whole time limit (#461). A scene freed earlier, before the last picture, still can.
+func _count_down() -> void:
+	_left -= 1
+	if _left == 0:
+		print("@@shot done")
 
 
 # The file name of each scene's picture: the scene's own name (main.tscn gives main), or, when two scenes share it

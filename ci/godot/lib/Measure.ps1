@@ -655,10 +655,16 @@ function Invoke-Shot {
     $run = $script:LastLoggedRun
     Stop-LogGroup
     $lateExit = $null
-    if ($code -ne 0 -and $run.StoppedAfterDone) {
+    # Once the done line is out every picture is saved, so how Godot ended after it (stopped after the grace or at the time
+    # limit, or a crash on the way out) costs a warning, not the pictures.
+    if ($code -ne 0 -and $run.DoneSeen) {
         $lastScene = @(foreach ($line in Get-Content -LiteralPath $log) { if ($line -match '^@@shot ok (?<scene>[^|]+)\|') { $Matches.scene } }) | Select-Object -Last 1
-        $lateExit = [ordered]@{ afterScene = $lastScene; graceSec = $run.GraceSec
-            message = "Godot did not exit within $($run.GraceSec) s of its last picture$(if ($lastScene) { " (after $lastScene)" }) and was stopped; the pictures are kept. Something blocks the game's shutdown, such as a thread joined in _exit_tree: a player quitting waits for it too" }
+        $after = if ($lastScene) { " (after $lastScene)" } else { '' }
+        $stopped = $code -eq 124
+        $lateExit = [ordered]@{ afterScene = $lastScene; graceSec = $run.GraceSec; stopped = $stopped; exitCode = $(if ($stopped) { $null } else { $code })
+            message = $(if ($stopped) {
+                    "Godot did not exit within $($run.GraceSec) s of its last picture$after and was stopped; the pictures are kept. Something blocks the game's shutdown, such as a thread joined in _exit_tree: a player quitting waits for it too"
+                } else { "Godot exited with $code after its last picture$after; the pictures are kept. The game fails on the way out: a player quitting hits it too" }) }
         Write-CiLog "WARN: $($lateExit.message)"
     } elseif ($code -ne 0) { Stop-GodotCi "Godot exited with $code while taking screenshots" 'shot-failed' }
     # shot -Options runs this once per option: a later option that exited in time does not hide an earlier one's late exit.

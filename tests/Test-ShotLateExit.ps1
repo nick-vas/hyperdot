@@ -45,6 +45,7 @@ if ($seconds -gt 120) { $failures += "shot returned after $([int]$seconds) s, ex
 if (-not $result.PSObject.Properties['lateExit'] -or -not $result.lateExit) { $failures += "lateExit should report the late exit: $($json -join ' ')" }
 else {
     if ($result.lateExit.afterScene -ne 'res://main.tscn' -or $result.lateExit.graceSec -ne 10) { $failures += "lateExit should name the scene and the grace: $($result.lateExit | ConvertTo-Json -Depth 3 -Compress)" }
+    if ($result.lateExit.stopped -ne $true -or $null -ne $result.lateExit.exitCode) { $failures += "lateExit should say the kit stopped Godot: $($result.lateExit | ConvertTo-Json -Depth 3 -Compress)" }
     if ($result.lateExit.message -notmatch 'did not exit within 10 s') { $failures += "lateExit.message: $($result.lateExit.message)" }
 }
 if ((Get-Content -LiteralPath $err -Raw) -notmatch 'WARN: Godot did not exit') { $failures += 'the late exit should be a warning in the log' }
