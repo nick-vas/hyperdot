@@ -112,3 +112,5 @@ try {
 
 if ($failures.Count) { Write-Host "$($failures.Count) check(s) failed"; exit 1 }
 Write-Host 'All shot -Options checks passed'
+# The last kit runs are refused on purpose; GitHub's pwsh wrapper would exit with their code.
+exit 0
