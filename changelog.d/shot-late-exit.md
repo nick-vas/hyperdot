@@ -1,0 +1,1 @@
+Fixed: `shot` no longer waits for `HYPERDOT_TIMEOUT` (30 minutes) when the game blocks its own shutdown: Godot gets 10 s after the last picture, then it is stopped with its children, the pictures are kept and `lateExit` says which scene it hung after (#461).

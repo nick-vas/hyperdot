@@ -28,6 +28,18 @@ if (-not $IsWindows) {
     if ($code -ne 124 -or $seconds -gt 15) { $failures += "a program that closed its output and hung returned $code after $([int]$seconds) s, expected 124 after about 3" }
 }
 
+# -DoneLine: once the program prints it, it gets the grace to exit, then it is stopped with its children (#461); a program that exits
+# within the grace keeps its exit code.
+$env:HYPERDOT_TIMEOUT = "60"
+$clock.Restart()
+$code = Invoke-Logged $pwshPath @("-NoProfile", "-Command", "Write-Output work; Write-Output finished; Start-Sleep 120") $log -DoneLine "^finished$" -DoneGraceSec 2
+$seconds = $clock.Elapsed.TotalSeconds
+$run = $script:LastLoggedRun
+if ($code -ne 124 -or -not $run.StoppedAfterDone -or $seconds -gt 20) { $failures += "a program that hung after its done line returned $code after $([int]$seconds) s (stopped after done: $($run.StoppedAfterDone)), expected 124 after about 2" }
+if ((Get-Content -LiteralPath $log -Raw) -notmatch "printed that it was done but was still running 2 s later") { $failures += "the log should say why it was stopped: $(Get-Content -LiteralPath $log -Raw)" }
+if (Get-Process -Id $run.Pid -ErrorAction SilentlyContinue) { $failures += "the program stopped after its done line is still alive ($($run.Pid))" }
+$code = Invoke-Logged $pwshPath @("-NoProfile", "-Command", "Write-Output finished; exit 5") $log -DoneLine "^finished$" -DoneGraceSec 2
+if ($code -ne 5 -or $script:LastLoggedRun.StoppedAfterDone -or -not $script:LastLoggedRun.DoneSeen) { $failures += "a program that exits after its done line should keep its code: $code" }
 Remove-Item Env:HYPERDOT_TIMEOUT
 $code = Invoke-Logged $pwshPath @('-NoProfile', '-Command', 'Write-Output out; [Console]::Error.WriteLine(''err''); exit 3') $log
 $lines = @(Get-Content -LiteralPath $log)

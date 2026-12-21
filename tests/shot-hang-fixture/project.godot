@@ -1,0 +1,15 @@
+config_version=5
+
+[application]
+
+config/name="Shot hang fixture"
+run/main_scene="res://main.tscn"
+
+[autoload]
+
+Worker="*res://worker.gd"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
