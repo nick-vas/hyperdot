@@ -1031,6 +1031,157 @@ public static class PaletteCheck
         }
     }
 
+    /// <summary>shot -Options (#459): where an option's subject is, how much of it two options share, and the sheet of the
+    /// options side by side with their labels. The subject is the hyperdot_subject group: shot.gd takes the frame with and
+    /// without it, as for the foreground group.</summary>
+    public static class OptionSheet
+    {
+        /// <summary>The subject's pixels: where the frame with the group differs from the frame without it by more than
+        /// threshold in a channel.</summary>
+        public static bool[] SubjectMask(PngImage with, PngImage without, int threshold)
+        {
+            if (with.Width != without.Width || with.Height != without.Height) throw new ArgumentException("The two pictures differ in size");
+            var mask = new bool[with.Width * with.Height];
+            byte[] a = with.Rgba, b = without.Rgba;
+            for (int p = 0, i = 0; p < mask.Length; p++, i += 4)
+                mask[p] = Math.Abs(a[i] - b[i]) > threshold || Math.Abs(a[i + 1] - b[i + 1]) > threshold || Math.Abs(a[i + 2] - b[i + 2]) > threshold;
+            return mask;
+        }
+
+        /// <summary>The subject of one picture: its pixels, their share of the picture (percent, two decimals) and their median
+        /// CIE L* in the frame as drawn (whole units, rounded down; -1 without pixels), with its mask for ChangedWithin. Unlike
+        /// Standout, a subject that fills the whole picture (a close view) still has a lightness.</summary>
+        public sealed class SubjectMeasure
+        {
+            public long Pixels { get; set; }
+            public double Percent { get; set; }
+            public double Lightness { get; set; }
+            public bool[] Mask { get; set; }
+        }
+
+        public static SubjectMeasure Measure(PngImage with, PngImage without, int threshold)
+        {
+            var mask = SubjectMask(with, without, threshold);
+            var counts = new long[101];
+            long pixels = 0;
+            byte[] a = with.Rgba;
+            var cache = new Dictionary<int, double>();
+            for (int p = 0, i = 0; p < mask.Length; p++, i += 4)
+            {
+                if (!mask[p]) continue;
+                int key = (a[i] << 16) | (a[i + 1] << 8) | a[i + 2];
+                double l;
+                if (!cache.TryGetValue(key, out l)) { l = ColorMath.FromRgb(key).L; if (cache.Count < 262144) cache[key] = l; }
+                counts[Math.Max(0, Math.Min(100, (int)Math.Floor(l)))]++;
+                pixels++;
+            }
+            double median = -1;
+            if (pixels > 0)
+            {
+                long target = (pixels + 1) / 2, seen = 0;
+                for (int v = 0; v <= 100; v++) { seen += counts[v]; if (seen >= target) { median = v; break; } }
+            }
+            return new SubjectMeasure { Pixels = pixels, Percent = Math.Round(100.0 * pixels / mask.Length, 2), Lightness = median, Mask = mask };
+        }
+
+        /// <summary>The share (percent, two decimals) of the pixels where either option draws its subject that differ between
+        /// the two pictures by more than threshold in a channel: how far apart two options are where it matters. 0 when
+        /// neither draws a subject.</summary>
+        public static double ChangedWithin(PngImage a, PngImage b, bool[] maskA, bool[] maskB, int threshold)
+        {
+            if (a.Width != b.Width || a.Height != b.Height) throw new ArgumentException("The pictures differ in size");
+            if (maskA.Length != a.Width * a.Height || maskB.Length != maskA.Length) throw new ArgumentException("A mask is not the size of its picture");
+            byte[] x = a.Rgba, y = b.Rgba;
+            long union = 0, changed = 0;
+            for (int p = 0, i = 0; p < maskA.Length; p++, i += 4)
+            {
+                if (!maskA[p] && !maskB[p]) continue;
+                union++;
+                if (Math.Abs(x[i] - y[i]) > threshold || Math.Abs(x[i + 1] - y[i + 1]) > threshold || Math.Abs(x[i + 2] - y[i + 2]) > threshold) changed++;
+            }
+            return union == 0 ? 0 : Math.Round(100.0 * changed / union, 2);
+        }
+
+        /// <summary>The pictures side by side at one scale (the row at most maxWidth wide), each under a strip with its label in
+        /// capitals, written to path as PNG.</summary>
+        public static void Write(PngImage[] pictures, string[] labels, string path, int maxWidth)
+        {
+            if (pictures.Length == 0 || pictures.Length != labels.Length) throw new ArgumentException("One label for each picture");
+            const int gap = 8, pad = 6, font = 3;
+            long sum = 0; int tallest = 0;
+            foreach (var p in pictures) { sum += p.Width; tallest = Math.Max(tallest, p.Height); }
+            double scale = Math.Min(1.0, (double)(maxWidth - gap * (pictures.Length - 1)) / sum);
+            int strip = 7 * font + 2 * pad;
+            var widths = new int[pictures.Length];
+            int total = gap * (pictures.Length - 1);
+            for (int n = 0; n < pictures.Length; n++) { widths[n] = Math.Max(1, (int)Math.Round(pictures[n].Width * scale)); total += widths[n]; }
+            int height = strip + Math.Max(1, (int)Math.Round(tallest * scale));
+            var sheet = new PngImage(total, height);
+            sheet.FillRect(0, 0, total, height, 0x202020);
+            int left = 0;
+            for (int n = 0; n < pictures.Length; n++)
+            {
+                var src = pictures[n];
+                int w = widths[n], h = Math.Max(1, (int)Math.Round(src.Height * scale));
+                for (int y = 0; y < h; y++)
+                {
+                    int sy0 = (int)((long)y * src.Height / h), sy1 = Math.Max(sy0 + 1, (int)((long)(y + 1) * src.Height / h));
+                    for (int x = 0; x < w; x++)
+                    {
+                        int sx0 = (int)((long)x * src.Width / w), sx1 = Math.Max(sx0 + 1, (int)((long)(x + 1) * src.Width / w));
+                        long r = 0, g = 0, b = 0, count = 0;
+                        for (int sy = sy0; sy < sy1; sy++)
+                            for (int sx = sx0; sx < sx1; sx++) { int i = (sy * src.Width + sx) * 4; r += src.Rgba[i]; g += src.Rgba[i + 1]; b += src.Rgba[i + 2]; count++; }
+                        sheet.SetPixel(left + x, strip + y, (int)((r / count) << 16 | (g / count) << 8 | (b / count)));
+                    }
+                }
+                DrawText(sheet, (labels[n] ?? "").ToUpperInvariant(), left + pad, pad, font, w - 2 * pad, 0xFFFFFF);
+                left += w + gap;
+            }
+            sheet.Write(path);
+        }
+
+        static void DrawText(PngImage image, string text, int x, int y, int scale, int maxWidth, int rgb)
+        {
+            int advance = 6 * scale;
+            for (int c = 0; c < text.Length && (c + 1) * advance - scale <= maxWidth; c++)
+            {
+                byte[] rows;
+                if (!Glyphs.TryGetValue(text[c], out rows)) rows = Glyphs['?'];
+                for (int ry = 0; ry < 7; ry++)
+                    for (int rx = 0; rx < 5; rx++)
+                        if ((rows[ry] & (0x10 >> rx)) != 0) image.FillRect(x + c * advance + rx * scale, y + ry * scale, scale, scale, rgb);
+            }
+        }
+
+        // A 5x7 font: each row's five pixels as bits, the leftmost in 0x10.
+        static readonly Dictionary<char, byte[]> Glyphs = new Dictionary<char, byte[]>
+        {
+            ['A'] = new byte[] { 0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11 }, ['B'] = new byte[] { 0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E },
+            ['C'] = new byte[] { 0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E }, ['D'] = new byte[] { 0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E },
+            ['E'] = new byte[] { 0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F }, ['F'] = new byte[] { 0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10 },
+            ['G'] = new byte[] { 0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F }, ['H'] = new byte[] { 0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11 },
+            ['I'] = new byte[] { 0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E }, ['J'] = new byte[] { 0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C },
+            ['K'] = new byte[] { 0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11 }, ['L'] = new byte[] { 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F },
+            ['M'] = new byte[] { 0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11 }, ['N'] = new byte[] { 0x11, 0x11, 0x19, 0x15, 0x13, 0x11, 0x11 },
+            ['O'] = new byte[] { 0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E }, ['P'] = new byte[] { 0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10 },
+            ['Q'] = new byte[] { 0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D }, ['R'] = new byte[] { 0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11 },
+            ['S'] = new byte[] { 0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E }, ['T'] = new byte[] { 0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04 },
+            ['U'] = new byte[] { 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E }, ['V'] = new byte[] { 0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04 },
+            ['W'] = new byte[] { 0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A }, ['X'] = new byte[] { 0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11 },
+            ['Y'] = new byte[] { 0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04 }, ['Z'] = new byte[] { 0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F },
+            ['0'] = new byte[] { 0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E }, ['1'] = new byte[] { 0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E },
+            ['2'] = new byte[] { 0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F }, ['3'] = new byte[] { 0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E },
+            ['4'] = new byte[] { 0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02 }, ['5'] = new byte[] { 0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E },
+            ['6'] = new byte[] { 0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E }, ['7'] = new byte[] { 0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08 },
+            ['8'] = new byte[] { 0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E }, ['9'] = new byte[] { 0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C },
+            ['-'] = new byte[] { 0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00 }, ['_'] = new byte[] { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F },
+            ['.'] = new byte[] { 0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C }, ['='] = new byte[] { 0x00, 0x00, 0x1F, 0x00, 0x1F, 0x00, 0x00 },
+            ['/'] = new byte[] { 0x01, 0x01, 0x02, 0x04, 0x08, 0x10, 0x10 }, [':'] = new byte[] { 0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00 },
+            [' '] = new byte[] { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }, ['?'] = new byte[] { 0x0E, 0x11, 0x01, 0x02, 0x04, 0x00, 0x04 },
+        };
+    }
+
     /// <summary>What the art runner's material check (lib/Art.ps1, docs/art-checks.md) reads from a texture a material uses:
     /// the median luminance of its opaque pixels times a tint (albedo plausibility), and whether its pixels decode to unit
     /// vectors facing out of the surface (a tangent-space normal map). At most about 65,536 pixels are read, on a grid.</summary>

@@ -77,7 +77,11 @@ Branch on `error.code`; `message` can change.
 | `shot-changed` | `shot -Baseline -MaxChangedPercent <n>`: a picture differs from its baseline by more than n% of pixels, or changed size. With `shot-tolerances.json` in the `-Baseline` folder, a picture has more pixels in a band than its rule allows (or, with no rule, any pixel 3 or more off, or `-MaxChangedPercent` when given); the message names the picture, the band and the rule's `reason` ([shot-tolerances.md](shot-tolerances.md)) | `shots[].compare.tolerance` |
 | `shot-size` | `shot -Resolution <WxH> -RequireResolution`: a picture is not that size (the stretch aspect keep renders at the base size) | `shots[].requested`, `shots[].sizeMatches` |
 | `shot-text` | `shot -Locale`/`-Pseudo` found text that is cut off, off screen or missing glyphs | `shots[].text` |
-| `shot-off-palette` | `shot -MaxOffPalettePercent <n>`: more than n% of a picture is in colours off the palette in `docs/STYLE.md` | `shots[].palette` |
+| `shot-off-palette` | `shot -MaxOffPalettePercent <n>`: more than n% of a picture is in colours off the palette in `docs/STYLE.md` (with `-Options`, 5% by default when the guide has a palette) | `shots[].palette` |
+| `shot-subject-missing` | `shot -Options`: an option's picture has nothing drawn by the `hyperdot_subject` group | `options.rows[].subject` |
+| `shot-subject-small` | `shot -Options`: the subject covers less than `-MinSubjectPercent` (5) of an option's picture, too little to judge | `options.rows[].subject.percent` |
+| `shot-options-out-of-range` | `shot -Options`: the subject's median L* is outside its palette group's ramp in `docs/STYLE.md`, widened by `-RampTolerance` (10) | `options.ramps[]`, `options.rows[].subject.lightness` |
+| `shot-options-alike` | `shot -Options`: less than `-MinOptionDifference` (3) percent of the subject differs between two options | `options.rows[].closest`, `options.rows[].changedPercent` |
 | `no-palette` | `shot -MaxOffPalettePercent` or `-Palette`, or `palette`: the project has no `docs/STYLE.md`, or its `## Palette` table has no `#RRGGBB` colours; checked before Godot starts | `palette.problem` |
 | `no-display` | `bench` (without `-Headless`), `shot`, `audio -Mix` or `clip` on Linux with no display server; start a virtual one (`Xvfb :99 &`, `export DISPLAY=:99`), not `xvfb-run`, which mixes stderr into stdout and breaks `-Json` | - |
 | `no-ffmpeg` | `audio` and `clip` need ffmpeg on the `PATH` | - |
@@ -501,6 +505,23 @@ pixels) and `touching` (the members whose pixels meet its own). A member with no
 under `minPercent`, and each touching pair are warnings in the log; none fails the run. A 3D member drawn flat is opaque,
 so alpha cut-outs (a fence, a foliage card) count as solid; glow and screen-space effects around a member count as its
 pixels, as for `foreground`. A member nested under another is its own: the outer one's silhouette leaves it out.
+`shot -Options` (#459) shoots several versions of one asset and checks them against each other: `-Options name=a,b,c`
+runs the one `-Scene` once per value with `--name=value` added to `-GameArgs`, and `-Options scenes` runs each `-Scene` as
+one option. Each option's pictures go in their own folder under `-Output`. It cannot be combined with `-Baseline`,
+`-MaxChangedPercent`, `-Locale` or `-Pseudo`. Each shot has `option` (its label: `name=value`, or the scene's file name)
+and `subject`: `group` (`hyperdot_subject`), `nodes`, `pixels`, `percent` (of the picture), `lightness` (the median CIE
+L* of its pixels, rounded down; `null` with none), `image` (`<name>.subject.png`, with `<name>.subject-without.png` beside
+it: two frames back to back, paused, with and without what the group draws, as for `foreground`) and `missing`. The
+first shot of each option also has `options`: `value`, `closest` (the label of the option whose subject differs least)
+and `changedPercent` (the share of the two subjects' pixels that moved by more than 25 in a channel). The top-level
+`options` has `name` (`null` for `scenes`), `values[]`, `subjectGroup`, `checks` (`maxOffPalettePercent`, 5 by default
+when `docs/STYLE.md` has a palette, `minOptionDifference`, `rampTolerance`, `minSubjectPercent`, `changeThreshold`),
+`ramps[]` (per palette group with `ramp` rows: `group`, `shades[]` with `name`, `hex` and `lightness`, and `low` and
+`high`, the allowed L*), `rows[]` (one per option: `value`, `label`, `ok`, `code` and `message` (its run's failure, or
+`null`), `file`, `group`, `subject`, `closest`, `changedPercent` and `problems[]`, each `code` and `message`) and `sheet`
+(`<name>.options.png` under `-Output`, every option side by side and labelled; `null` unless every option passes). A
+group without a ramp is a warning in the log, not a failure. With several failures, the error is the first option run's
+own code, then `shot-subject-missing`, `shot-subject-small`, `shot-options-out-of-range` and `shot-options-alike`.
 Every shot also has `look` ([art-checks.md](art-checks.md) section 7): `file` (`<name>.look.json`, the values in effect
 when the picture was taken: the Environment that won, from the camera, a WorldEnvironment or, for a 3D view, the project
 default; the camera attributes; the visible lights, a DirectionalLight3D also with `elevation` and `azimuth` in degrees

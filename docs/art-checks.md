@@ -363,6 +363,10 @@ What stays the game's: the decision to put colour in one function. The kit check
   reported, not overwritten; a group that left the table has its files removed.
 - **`shot -Palette <group>`** (#343) checks the pictures against one group plus `UI`, for a scene `art.json` does not map.
 - **`shot -ColorVision achroma`** (#333) adds the greyscale picture.
+- **`shot -Options`** (#459) shoots versions of one asset, by a game flag (`-Options floor=a,b,c`) or one scene each
+  (`-Options scenes`), and fails an option whose subject (the `hyperdot_subject` group, measured from two frames with and
+  without it) is off the palette, outside its group's ramp by more than 10 L*, under 5% of the frame, or within 3% of
+  another option. Only a run where all pass writes the side-by-side sheet. The look skill's `options.md` runs it.
 - **Standing out** (#333, step two). In a scene where the foreground group draws something, `shot` takes two more frames
   back to back, paused and without temporal antialiasing: with and without what the group draws (lights and occluders
   stay; a 3D shadow goes with its mesh). The pixels that change are the foreground, a ring around them its surround.
