@@ -1,0 +1,1 @@
+Added: `shot` hides the `hud` group before each picture (`-HideGroup <group,...>`, `none` keeps it; `shots[].hidden` counts what was hidden), and `-Wait <seconds>` waits real time after the frames for a title card or a fade (#465). `deck` keeps its HUD.

@@ -31,8 +31,9 @@ with no reference is a guess; say which.
 ## 4. Framing
 
 Two views per option, at the design resolution and the same size for every option (`-RequireResolution`): the gameplay
-camera, and a close view where the subject fills most of the frame. No overlay, title card or HUD over the subject: start
-the scene past it with a game flag, or hide it for the shot. A subject that is a thin strip of the picture cannot be judged.
+camera, and a close view where the subject fills most of the frame. No overlay, title card or HUD over the subject: `shot`
+hides the `hud` group before each picture (`-HideGroup hud,<your overlay group>`), `-Wait <seconds>` passes a title card
+that fades on a timer, and a game flag can start the scene past it. A subject that is a thin strip of the picture cannot be judged.
 Make each option reachable by one flag the game reads (`--floor=b`) or as its own scene, and the close view by a second
 flag that moves the camera (`-GameArgs '--view=close'`). Put the asset's node in the `hyperdot_subject` group: `shot`
 measures only what that group draws.

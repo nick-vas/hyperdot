@@ -439,7 +439,8 @@ are not frame times to keep.
 **shot**: `shots[]` with `scene`, `file` (absolute path of the PNG, `<name>.png` after the scene, or after its path, `a_main.png`,
 when two scenes share a name), `width`, `height`, `locale` (`null` for the project's own,
 else the `-Locale` entry or `pseudo`) and `text[]`: `node` (path from the scene root), `problem` (`cut off`, `off screen`,
-`missing glyphs`) and `detail`. `renderer`: `driver` (`vulkan`, `opengl3`, `d3d12` or `metal`, from Godot's own line), `method` (`Forward+`, `Mobile` (Godot prints `Forward Mobile`) or
+`missing glyphs`) and `detail`; with groups to hide (`-HideGroup`, default `hud`; not with `none`), also `hidden`: per group, how many
+visible nodes were hidden before the picture (0 for a group with none: a misspelt group shows here). `renderer`: `driver` (`vulkan`, `opengl3`, `d3d12` or `metal`, from Godot's own line), `method` (`Forward+`, `Mobile` (Godot prints `Forward Mobile`) or
 `Compatibility`: the method that drew, not the one asked for) and `device` (as Godot names it, e.g. `Mesa - llvmpipe (LLVM
 20.1.2, 256 bits)`; both `null` when the line does not name them), and
 `fallbackFromVulkan` (true when the machine has no Vulkan and Godot drew with OpenGL 3 instead, as under Xvfb on a cloud runner:

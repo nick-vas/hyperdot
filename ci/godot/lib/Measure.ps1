@@ -591,7 +591,7 @@ $script:MinSilhouettePercent = 0.03
 function Invoke-Shot {
     param($Info, [string[]]$Scene, [int]$Frames, [string]$Resolution, [string]$OutputDir, [string[]]$GameArgs, [string]$Baseline, [string[]]$Locale, [switch]$Pseudo,
         [string[]]$ColorVision, [double]$MaxChangedPercent = -1, [double]$MaxOffPalettePercent = -1, [double]$PaletteTolerance = -1, [switch]$GpuValidation, [switch]$RequireResolution, [switch]$NameBySize, [string]$Palette,
-        [string]$Subject)
+        [string]$Subject, [string[]]$HideGroup = @(), [double]$Wait = 0)
     # What this run saw, for shot -Options (Invoke-ShotOptions): its shots, also when a check below stops it.
     $script:ShotRunShots = @()
     if ($RequireResolution -and -not $Resolution) { Stop-GodotCi '-RequireResolution checks the pictures against -Resolution: give the size, e.g. -Resolution 2560x1080' 'invalid-arguments' }
@@ -621,6 +621,19 @@ function Invoke-Shot {
     foreach ($kind in $kinds) {
         if ($kind -notin 'protan', 'deutan', 'tritan', 'achroma') { Stop-GodotCi "-ColorVision takes protan, deutan, tritan and achroma, not '$kind'" 'invalid-arguments' }
     }
+    # The groups hidden before each picture (#465): "none" keeps everything.
+    $hide = @($HideGroup | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
+    if ($hide -contains 'none') {
+        if ($hide.Count -gt 1) { Stop-GodotCi "-HideGroup none keeps every group; it cannot be given with others ($($hide -join ', '))" 'invalid-arguments' }
+        $hide = @()
+    }
+    foreach ($group in $hide) {
+        if ($group -match '[=\s]') { Stop-GodotCi "-HideGroup takes group names, without '=' or spaces: '$group'" 'invalid-arguments' }
+        if ($group -ceq $art.Config.foreground -or ($Subject -and $group -ceq $Subject)) {
+            Stop-GodotCi "-HideGroup $group is the group shot measures (foreground or subject): hiding it would leave nothing to measure" 'invalid-arguments'
+        }
+    }
+    if ($Wait -lt 0 -or $Wait -gt 600) { Stop-GodotCi "-Wait is seconds of real time after the frames, 0 to 600, not $Wait" 'invalid-arguments' }
     Assert-Display 'shot'
     $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/shot.gd')).Path -replace '\\', '/'
     $dir = [System.IO.Path]::GetFullPath($OutputDir)
@@ -647,6 +660,8 @@ function Invoke-Shot {
     $user = @("--shot-foreground=$($art.Config.foreground)") + @($user)
     # shot -Options: the subject the options change, taken with and without the same way (#459).
     if ($Subject) { $user = @("--shot-subject=$Subject") + @($user) }
+    if ($hide) { $user = @("--shot-hide=$($hide -join ',')") + @($user) }
+    if ($Wait -gt 0) { $user = @("--shot-wait=$($Wait.ToString([cultureinfo]::InvariantCulture))") + @($user) }
 
     $log = Join-Path $dir 'shot.log'
     Start-LogGroup "Screenshots after $Frames frames$(if ($Resolution) { " at $Resolution" })"
@@ -674,6 +689,10 @@ function Invoke-Shot {
         if ($line -match '^@@shot ok (?<scene>[^|]+)\|(?<file>[^|]+)\|(?<w>\d+)\|(?<h>\d+)\|(?<locale>[^|]*)$') {
             $shots += [ordered]@{ scene = $Matches.scene; file = [System.IO.Path]::GetFullPath($Matches.file); width = [int]$Matches.w; height = [int]$Matches.h
                 locale = $Matches.locale ? $Matches.locale : $null; text = @() }
+            if ($hide) { $shots[-1]['hidden'] = [ordered]@{} }
+        } elseif ($line -match '^@@shot hidden (?<group>[^|]+)\|(?<n>\d+)$' -and $shots -and $shots[-1].Contains('hidden')) {
+            # Printed right after its picture: how many visible nodes of each -HideGroup group were hidden for it.
+            $shots[-1].hidden[$Matches.group] = [int]$Matches.n
         } elseif ($line -match '^@@shot text (?<node>[^|]+)\|(?<kind>[^|]+)\|(?<detail>.*)$' -and $shots) {
             # Printed right after the picture it belongs to.
             $shots[-1].text += [ordered]@{ node = $Matches.node; problem = $Matches.kind; detail = $Matches.detail }
@@ -707,6 +726,14 @@ function Invoke-Shot {
         } elseif ($line -match '^@@shot error (?<msg>.+)$') {
             $problems += $Matches.msg
         }
+    }
+    # Said once, so a picture without its HUD is never a surprise: what -HideGroup hid, the most in any one picture.
+    if ($hide -and $shots) {
+        $said = @(foreach ($group in $hide) {
+            $most = @(foreach ($shot in $shots) { if ($shot.hidden.Contains($group)) { $shot.hidden[$group] } }) | Measure-Object -Maximum
+            "$group ($(if ($most.Count) { [int]$most.Maximum } else { 0 }) node(s))"
+        })
+        Write-CiLog "Hidden before each picture (-HideGroup; none keeps them): $($said -join ', ')"
     }
     # Every picture against the palette in docs/STYLE.md, when it has one.
     Set-JsonField palette ([ordered]@{
@@ -992,7 +1019,8 @@ function Resolve-ShotOptions {
 function Invoke-ShotOptions {
     param($Info, [string[]]$Options, [string[]]$Scene, [int]$Frames, [string]$Resolution, [string]$OutputDir, [string[]]$GameArgs,
         [string[]]$ColorVision, [double]$MaxOffPalettePercent = -1, [double]$PaletteTolerance = -1, [string]$Palette, [switch]$GpuValidation,
-        [switch]$RequireResolution, [switch]$NameBySize, [double]$MinOptionDifference = 3, [double]$RampTolerance = 10, [double]$MinSubjectPercent = 5)
+        [switch]$RequireResolution, [switch]$NameBySize, [double]$MinOptionDifference = 3, [double]$RampTolerance = 10, [double]$MinSubjectPercent = 5,
+        [string[]]$HideGroup = @(), [double]$Wait = 0)
     $plan = Resolve-ShotOptions -Options $Options -Scene $Scene -GameArgs $GameArgs -MinOptionDifference $MinOptionDifference -RampTolerance $RampTolerance -MinSubjectPercent $MinSubjectPercent
     $name = $plan.Name; $scenes = @($plan.Scenes); $values = @($plan.Options | ForEach-Object { $_.Value })
     # A sheet left by an earlier run must not stand for this one.
@@ -1019,7 +1047,7 @@ function Invoke-ShotOptions {
             Invoke-Shot -Info $Info -Scene $(if ($name) { $scenes } else { @($value) }) -Frames $Frames -Resolution $Resolution -OutputDir $out `
                 -GameArgs $(if ($name) { @($GameArgs) + @("--$name=$value") } else { $GameArgs }) -ColorVision $ColorVision -MaxOffPalettePercent $MaxOffPalettePercent `
                 -PaletteTolerance $PaletteTolerance -Palette $Palette -GpuValidation:$GpuValidation -RequireResolution:$RequireResolution -NameBySize:$NameBySize `
-                -Subject $script:OptionsSubjectGroup
+                -Subject $script:OptionsSubjectGroup -HideGroup $HideGroup -Wait $Wait
         } catch {
             $row.ok = $false
             $row.code = if ($_.Exception.Data.Contains('HyperdotCode')) { $_.Exception.Data['HyperdotCode'] } else { 'unexpected-error' }

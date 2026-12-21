@@ -15,6 +15,8 @@
 # taken twice more, with and without what they draw (<name>.standout.png, <name>.background.png), so `shot` can measure
 # how far they stand out from what surrounds them; then with the members drawn flat, once with all and once with each hidden,
 # for their silhouettes (<name>.silhouette-*.png, which `shot` turns into <name>.silhouette.png).
+# With --shot-wait=<seconds> it waits that long in real time after the frames, and with --shot-hide=<group,...> it hides
+# those groups' nodes before the picture (prints "@@shot hidden <group>|<count>" after it).
 # "@@shot done" is printed once the last picture is measured, before its scene is freed: from there the kit waits only a
 # short grace for Godot to exit.
 extends SceneTree
@@ -98,6 +100,14 @@ func _initialize() -> void:
 			current_scene = scene
 			for _n in frames:
 				await process_frame
+			# --shot-wait=<seconds> (#465): real time on top of the frames, for a title card or a fade: frames run uncapped
+			# under Xvfb, so they are not time. The timer runs while paused and ignores the time scale.
+			var wait := float(_options.get("wait", "0"))
+			if wait > 0.0:
+				await create_timer(wait, true, false, true).timeout
+			# --shot-hide=<group,...> (#465): what the game draws over the subject (the hud group by default) is hidden
+			# just before the picture, so a node spawned late is caught too; it stays hidden for the passes below.
+			var hidden := _hide_groups()
 			await RenderingServer.frame_post_draw
 			var image := root.get_texture().get_image()
 			if image == null or image.is_empty():
@@ -111,6 +121,8 @@ func _initialize() -> void:
 				var err := image.save_png(file)
 				if err == OK:
 					print("@@shot ok %s|%s|%d|%d|%s" % [scene_path, file, image.get_width(), image.get_height(), pass_name])
+					for group in hidden:
+						print("@@shot hidden %s|%d" % [group, hidden[group]])
 					var baseline_dir := str(_options.get("baseline", ""))
 					if baseline_dir != "":
 						# A baseline taken before the names carried the size is still found under its old name.
@@ -145,6 +157,20 @@ func _count_down() -> void:
 	_left -= 1
 	if _left == 0:
 		print("@@shot done")
+
+
+# Hides the visible nodes of each --shot-hide group that can be hidden (CanvasItem, CanvasLayer, Node3D). Returns how
+# many each group had, 0 for a group with none, so a misspelt group shows in the result.
+func _hide_groups() -> Dictionary:
+	var counts := {}
+	for group in str(_options.get("hide", "")).split(",", false):
+		var count := 0
+		for node in get_nodes_in_group(group):
+			if (node is CanvasItem or node is CanvasLayer or node is Node3D) and node.get("visible"):
+				node.call("hide")
+				count += 1
+		counts[group] = count
+	return counts
 
 
 # The file name of each scene's picture: the scene's own name (main.tscn gives main), or, when two scenes share it
