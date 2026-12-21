@@ -1,0 +1,16 @@
+config_version=5
+
+[application]
+
+config/name="Shot size fixture"
+run/main_scene="res://shrink.tscn"
+
+[display]
+
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

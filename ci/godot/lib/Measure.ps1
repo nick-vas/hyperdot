@@ -591,7 +591,7 @@ $script:MinSilhouettePercent = 0.03
 function Invoke-Shot {
     param($Info, [string[]]$Scene, [int]$Frames, [string]$Resolution, [string]$OutputDir, [string[]]$GameArgs, [string]$Baseline, [string[]]$Locale, [switch]$Pseudo,
         [string[]]$ColorVision, [double]$MaxChangedPercent = -1, [double]$MaxOffPalettePercent = -1, [double]$PaletteTolerance = -1, [switch]$GpuValidation, [switch]$RequireResolution, [switch]$NameBySize, [string]$Palette,
-        [string]$Subject, [string[]]$HideGroup = @(), [double]$Wait = 0)
+        [string]$Subject, [string[]]$HideGroup = @(), [double]$Wait = 0, [switch]$ForceResolution)
     # What this run saw, for shot -Options (Invoke-ShotOptions): its shots, also when a check below stops it.
     $script:ShotRunShots = @()
     if ($RequireResolution -and -not $Resolution) { Stop-GodotCi '-RequireResolution checks the pictures against -Resolution: give the size, e.g. -Resolution 2560x1080' 'invalid-arguments' }
@@ -661,6 +661,8 @@ function Invoke-Shot {
     # shot -Options: the subject the options change, taken with and without the same way (#459).
     if ($Subject) { $user = @("--shot-subject=$Subject") + @($user) }
     if ($hide) { $user = @("--shot-hide=$($hide -join ',')") + @($user) }
+    # -ForceResolution (#463): a window size or content scale a scene or autoload sets is put back before each picture.
+    if ($ForceResolution) { $user = @('--shot-force-size=1') + @($user) }
     if ($Wait -gt 0) { $user = @("--shot-wait=$($Wait.ToString([cultureinfo]::InvariantCulture))") + @($user) }
 
     $log = Join-Path $dir 'shot.log'
@@ -690,6 +692,9 @@ function Invoke-Shot {
             $shots += [ordered]@{ scene = $Matches.scene; file = [System.IO.Path]::GetFullPath($Matches.file); width = [int]$Matches.w; height = [int]$Matches.h
                 locale = $Matches.locale ? $Matches.locale : $null; text = @() }
             if ($hide) { $shots[-1]['hidden'] = [ordered]@{} }
+        } elseif ($line -match '^@@shot window (?<wb>\d+x\d+)\|(?<wa>\d+x\d+)\|(?<sb>\d+x\d+)\|(?<sa>\d+x\d+)$' -and $shots) {
+            # Printed right after its picture: the window and content scale sizes before the scene and at the picture (#463).
+            $shots[-1]['window'] = [ordered]@{ before = $Matches.wb; atPicture = $Matches.wa; contentScaleBefore = $Matches.sb; contentScaleAtPicture = $Matches.sa }
         } elseif ($line -match '^@@shot hidden (?<group>[^|]+)\|(?<n>\d+)$' -and $shots -and $shots[-1].Contains('hidden')) {
             # Printed right after its picture: how many visible nodes of each -HideGroup group were hidden for it.
             $shots[-1].hidden[$Matches.group] = [int]$Matches.n
@@ -899,10 +904,15 @@ function Invoke-Shot {
         }
     }
     $sizeOff = @($shots | Where-Object { $_.Contains('sizeMatches') -and -not $_.sizeMatches })
+    $sizeCauses = @(); $sizeAdvice = $null
     if ($sizeOff) {
         $stretch = Get-StretchSetting $Info
         $why = "the project's stretch is mode $($stretch.mode), aspect $($stretch.aspect)$(if ($stretch.baseSize) { ', base size ' + $stretch.baseSize })"
-        Write-CiLog "WARN: $($sizeOff.Count) picture(s) are not $Resolution (for example $(Split-Path $sizeOff[0].file -Leaf) is $($sizeOff[0].width)x$($sizeOff[0].height)): $why. With aspect keep the game renders at its base size with bars, so this layout is not shown at $Resolution; set Project Settings > Display > Window > Stretch > Aspect to expand (or use a window with the base aspect) to judge it"
+        $sizeCauses = @(Set-ShotSizeCause $shots $Resolution $why)
+        $sizeAdvice = Get-ShotSizeAdvice $shots
+        Write-CiLog "WARN: $($sizeOff.Count) picture(s) are not $Resolution"
+        foreach ($line in $sizeCauses) { Write-CiLog "  $line" }
+        Write-CiLog "  To judge the layout at $Resolution, $sizeAdvice"
     }
     # The renderer the pictures were drawn with: Godot falls back to OpenGL 3 on a machine without Vulkan, and those pictures
     # differ from the project's own renderer in colour, lighting and anti-aliasing.
@@ -918,7 +928,7 @@ function Invoke-Shot {
     $validation = if ($GpuValidation) { Get-GpuValidation @(Get-Content -LiteralPath $log) } else { $null }
     if ($validation) { Set-JsonField gpuValidation $validation.Report; Assert-GpuValidation $validation.Report 'The screenshot run' }
     if ($RequireResolution -and $sizeOff) {
-        Stop-GodotCi "-RequireResolution: $(@($sizeOff | ForEach-Object { "$(Split-Path $_.file -Leaf) is $($_.width)x$($_.height)" }) -join '; ') instead of $Resolution ($why): with aspect keep the game renders its base size with bars, so that layout is not shown at $Resolution; set the aspect to expand (or keep_width, keep_height), or take the picture at the base size" 'shot-size'
+        Stop-GodotCi "-RequireResolution: not $($Resolution): $($sizeCauses -join '; '). To fix it, $sizeAdvice" 'shot-size'
     }
     $missing = @(foreach ($shot in $shots) {
         if ($unread.Contains($shot.file)) { continue }  # its problem is reported already
@@ -1020,7 +1030,7 @@ function Invoke-ShotOptions {
     param($Info, [string[]]$Options, [string[]]$Scene, [int]$Frames, [string]$Resolution, [string]$OutputDir, [string[]]$GameArgs,
         [string[]]$ColorVision, [double]$MaxOffPalettePercent = -1, [double]$PaletteTolerance = -1, [string]$Palette, [switch]$GpuValidation,
         [switch]$RequireResolution, [switch]$NameBySize, [double]$MinOptionDifference = 3, [double]$RampTolerance = 10, [double]$MinSubjectPercent = 5,
-        [string[]]$HideGroup = @(), [double]$Wait = 0)
+        [string[]]$HideGroup = @(), [double]$Wait = 0, [switch]$ForceResolution)
     $plan = Resolve-ShotOptions -Options $Options -Scene $Scene -GameArgs $GameArgs -MinOptionDifference $MinOptionDifference -RampTolerance $RampTolerance -MinSubjectPercent $MinSubjectPercent
     $name = $plan.Name; $scenes = @($plan.Scenes); $values = @($plan.Options | ForEach-Object { $_.Value })
     # A sheet left by an earlier run must not stand for this one.
@@ -1047,7 +1057,7 @@ function Invoke-ShotOptions {
             Invoke-Shot -Info $Info -Scene $(if ($name) { $scenes } else { @($value) }) -Frames $Frames -Resolution $Resolution -OutputDir $out `
                 -GameArgs $(if ($name) { @($GameArgs) + @("--$name=$value") } else { $GameArgs }) -ColorVision $ColorVision -MaxOffPalettePercent $MaxOffPalettePercent `
                 -PaletteTolerance $PaletteTolerance -Palette $Palette -GpuValidation:$GpuValidation -RequireResolution:$RequireResolution -NameBySize:$NameBySize `
-                -Subject $script:OptionsSubjectGroup -HideGroup $HideGroup -Wait $Wait
+                -Subject $script:OptionsSubjectGroup -HideGroup $HideGroup -Wait $Wait -ForceResolution:$ForceResolution
         } catch {
             $row.ok = $false
             $row.code = if ($_.Exception.Data.Contains('HyperdotCode')) { $_.Exception.Data['HyperdotCode'] } else { 'unexpected-error' }
@@ -1155,6 +1165,56 @@ function Invoke-ShotOptions {
     }
     Write-CiLog "Every option passes: $sheet"
 }
+# Why each picture that is not the size asked for is off (#463), set as its sizeCause: kind "scene" (this scene changed the
+# window size or the content scale), "carried" (an earlier scene did, and shot.gd takes every scene in one Godot), "startup" (the
+# window was already off when the first scene started: an autoload or a project setting) or "stretch" (nothing changed the
+# size: the stretch aspect keeps the base size), with scene, from and to where they apply. Returns one line per cause, for
+# the warning and for shot-size.
+function Set-ShotSizeCause([object[]]$Shots, [string]$Resolution, [string]$Stretch) {
+    $changer = $null
+    # The window before the first scene: off already when an autoload or a project setting sized it.
+    $first = @($Shots | Where-Object { $_.Contains('window') } | Select-Object -First 1)
+    $startSize = if ($first) { $first[0].window.before } else { $null }
+    $lines = [System.Collections.Generic.List[string]]::new()
+    foreach ($shot in $Shots) {
+        $w = if ($shot.Contains('window')) { $shot.window } else { $null }
+        $changed = $null
+        if ($w -and $w.atPicture -ne $w.before) { $changed = [ordered]@{ what = 'window'; from = $w.before; to = $w.atPicture } }
+        elseif ($w -and $w.contentScaleAtPicture -ne $w.contentScaleBefore) { $changed = [ordered]@{ what = 'content scale'; from = $w.contentScaleBefore; to = $w.contentScaleAtPicture } }
+        if ($changed -and -not $changer) { $changer = [ordered]@{ scene = $shot.scene; what = $changed.what; from = $changed.from; to = $changed.to } }
+        if (-not $shot.Contains('sizeMatches') -or $shot.sizeMatches) { continue }
+        $name = Split-Path $shot.file -Leaf
+        $cause = if ($changed) {
+            [ordered]@{ kind = 'scene'; scene = $shot.scene; what = $changed.what; from = $changed.from; to = $changed.to }
+        } elseif ($changer) {
+            [ordered]@{ kind = 'carried'; scene = $changer.scene; what = $changer.what; from = $changer.from; to = $changer.to }
+        } elseif ($startSize -and $startSize -ne $Resolution) {
+            [ordered]@{ kind = 'startup'; scene = $null; what = 'window'; from = $Resolution; to = $startSize }
+        } else { [ordered]@{ kind = 'stretch'; scene = $null; what = $null; from = $null; to = $null } }
+        $shot['sizeCause'] = $cause
+        $line = switch ($cause.kind) {
+            'scene' { "$name is $($shot.width)x$($shot.height): $($cause.scene) set the $($cause.what) from $($cause.from) to $($cause.to)" }
+            'carried' { "$name is $($shot.width)x$($shot.height): carried over from $($cause.scene), which set the $($cause.what) from $($cause.from) to $($cause.to) (every scene is taken in one Godot)" }
+            'startup' { "$name is $($shot.width)x$($shot.height): the window was already $($cause.to) when the first scene started (an autoload, or a project setting)" }
+            default { "$name is $($shot.width)x$($shot.height): $Stretch; with aspect keep the game renders its base size with bars, so that layout is not shown at $Resolution" }
+        }
+        $lines.Add($line)
+    }
+    return @($lines)
+}
+
+# The advice after the causes: for a game that sets its own size, skip it in a kit run or force the size; for the stretch,
+# change the aspect.
+function Get-ShotSizeAdvice([object[]]$Shots) {
+    $kinds = @($Shots | Where-Object { $_.Contains('sizeCause') } | ForEach-Object { $_.sizeCause.kind } | Select-Object -Unique)
+    $advice = @()
+    if (@($kinds | Where-Object { $_ -ne 'stretch' }).Count) {
+        $advice += 'a game that sets its own window size (get_window().size, content_scale_size or DisplayServer.window_set_size, such as a settings autoload restoring a saved resolution) can skip it when OS.get_environment("HYPERDOT_RUN") is "1", or take the pictures with -ForceResolution'
+    }
+    if ($kinds -contains 'stretch') { $advice += 'set Project Settings > Display > Window > Stretch > Aspect to expand (or keep_width, keep_height), or take the picture at the base size' }
+    return $advice -join '; '
+}
+
 # The stretch settings of project.godot that decide whether a window of another aspect shows more of the game (expand) or
 # the same picture with bars (keep): mode, aspect and the base size.
 function Get-StretchSetting($Info) {

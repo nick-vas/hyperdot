@@ -17,6 +17,8 @@
 # for their silhouettes (<name>.silhouette-*.png, which `shot` turns into <name>.silhouette.png).
 # With --shot-wait=<seconds> it waits that long in real time after the frames, and with --shot-hide=<group,...> it hides
 # those groups' nodes before the picture (prints "@@shot hidden <group>|<count>" after it).
+# After each picture it prints "@@shot window <window before>|<window at the picture>|<content scale before>|<at the picture>";
+# with --shot-force-size=1 it puts back the window size and content scale it started with before each scene and after its first frame.
 # "@@shot done" is printed once the last picture is measured, before its scene is freed: from there the kit waits only a
 # short grace for Godot to exit.
 extends SceneTree
@@ -54,6 +56,9 @@ void fragment() {
 var _options := {}
 # Pictures still to take; at 0 "@@shot done" is printed (_count_down).
 var _left := 0
+# The window size and content scale size when shot.gd started: what --shot-force-size puts back (#463).
+var _start_size := Vector2i.ZERO
+var _start_scale := Vector2i.ZERO
 
 
 func _initialize() -> void:
@@ -87,6 +92,11 @@ func _initialize() -> void:
 	passes.append_array(str(_options.get("locales", "")).split(",", false))
 	var own_locale := TranslationServer.get_locale()
 	_left = passes.size() * scenes.size()
+	# The window takes its size (--resolution) only once the main loop runs: in _initialize it is still the default.
+	await process_frame
+	_start_size = root.size
+	_start_scale = root.content_scale_size
+	var force := str(_options.get("force-size", "")) == "1"
 	for pass_name in passes:
 		_set_pass(pass_name, own_locale)
 		for scene_path in scenes:
@@ -96,10 +106,18 @@ func _initialize() -> void:
 				_count_down()
 				continue
 			var scene := packed.instantiate()
+			# --shot-force-size=1: a size an earlier scene set does not carry into this one.
+			if force:
+				_restore_size()
+			var size_before := root.size
+			var scale_before := root.content_scale_size
 			root.add_child(scene)
 			current_scene = scene
-			for _n in frames:
+			for n in frames:
 				await process_frame
+				# ...nor one this scene sets in _ready or its first frame.
+				if force and n == 0:
+					_restore_size()
 			# --shot-wait=<seconds> (#465): real time on top of the frames, for a title card or a fade: frames run uncapped
 			# under Xvfb, so they are not time. The timer runs while paused and ignores the time scale.
 			var wait := float(_options.get("wait", "0"))
@@ -121,6 +139,8 @@ func _initialize() -> void:
 				var err := image.save_png(file)
 				if err == OK:
 					print("@@shot ok %s|%s|%d|%d|%s" % [scene_path, file, image.get_width(), image.get_height(), pass_name])
+					# The sizes before the scene and at the picture, so shot can tell which scene changed them (#463).
+					print("@@shot window %s|%s|%s|%s" % [_size_text(size_before), _size_text(root.size), _size_text(scale_before), _size_text(root.content_scale_size)])
 					for group in hidden:
 						print("@@shot hidden %s|%d" % [group, hidden[group]])
 					var baseline_dir := str(_options.get("baseline", ""))
@@ -157,6 +177,18 @@ func _count_down() -> void:
 	_left -= 1
 	if _left == 0:
 		print("@@shot done")
+
+
+func _size_text(size: Vector2i) -> String:
+	return "%dx%d" % [size.x, size.y]
+
+
+# Puts back the window size and content scale size shot.gd started with, when a scene or autoload changed them.
+func _restore_size() -> void:
+	if root.size != _start_size:
+		root.size = _start_size
+	if root.content_scale_size != _start_scale:
+		root.content_scale_size = _start_scale
 
 
 # Hides the visible nodes of each --shot-hide group that can be hidden (CanvasItem, CanvasLayer, Node3D). Returns how

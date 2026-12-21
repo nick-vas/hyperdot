@@ -1,0 +1,1 @@
+Fixed: `shot-size` and its warning name the real cause of a picture of another size than `-Resolution`: the scene that set the window size or content scale, the scenes the size carried into, the window at startup, or the stretch aspect, with `shots[].window` and `shots[].sizeCause`; `-ForceResolution` puts the size back before each picture (#463).

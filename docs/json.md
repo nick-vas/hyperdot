@@ -75,7 +75,7 @@ Branch on `error.code`; `message` can change.
 | `web-run-failed` | `export -Run`: a Web build did not start in a browser, or printed a page error, failed request, console error or Godot `ERROR`/`SCRIPT ERROR` | `webRuns[]` |
 | `no-browser` | `export -Run` of a Web preset: Node.js, the playwright package or the browser is missing | `webRuns[].errors` |
 | `shot-changed` | `shot -Baseline -MaxChangedPercent <n>`: a picture differs from its baseline by more than n% of pixels, or changed size. With `shot-tolerances.json` in the `-Baseline` folder, a picture has more pixels in a band than its rule allows (or, with no rule, any pixel 3 or more off, or `-MaxChangedPercent` when given); the message names the picture, the band and the rule's `reason` ([shot-tolerances.md](shot-tolerances.md)) | `shots[].compare.tolerance` |
-| `shot-size` | `shot -Resolution <WxH> -RequireResolution`: a picture is not that size (the stretch aspect keep renders at the base size) | `shots[].requested`, `shots[].sizeMatches` |
+| `shot-size` | `shot -Resolution <WxH> -RequireResolution`: a picture is not that size; the message names the cause of each (a scene that set the window or content scale, the size carried over from it, the window at startup, or the stretch aspect keep rendering at the base size) | `shots[].requested`, `shots[].sizeMatches`, `shots[].sizeCause`, `shots[].window` |
 | `shot-text` | `shot -Locale`/`-Pseudo` found text that is cut off, off screen or missing glyphs | `shots[].text` |
 | `shot-off-palette` | `shot -MaxOffPalettePercent <n>`: more than n% of a picture is in colours off the palette in `docs/STYLE.md` (with `-Options`, 5% by default when the guide has a palette) | `shots[].palette` |
 | `shot-subject-missing` | `shot -Options`: an option's picture has nothing drawn by the `hyperdot_subject` group | `options.rows[].subject` |
@@ -446,7 +446,14 @@ visible nodes were hidden before the picture (0 for a group with none: a misspel
 `fallbackFromVulkan` (true when the machine has no Vulkan and Godot drew with OpenGL 3 instead, as under Xvfb on a cloud runner:
 its two Vulkan errors are then not engine errors, but the pictures differ from the project's renderer, so compare them only with
 pictures taken the same way). With a fixed aspect ratio (`keep`), the
-picture is the game area without the black bars, so it can be smaller than `-Resolution`. With `-Baseline <folder>`, each shot
+picture is the game area without the black bars, so it can be smaller than `-Resolution`. Each shot has `window`: `before`
+and `atPicture` (the window size before its scene was added and when the picture was taken), `contentScaleBefore` and
+`contentScaleAtPicture` (`content_scale_size`, the same way), all `WxH`. With `-Resolution`, a shot that is not that size also has
+`sizeCause`: `kind` `scene` (this scene changed the window or the content scale), `carried` (an earlier scene did; every scene
+is taken in one Godot), `startup` (the window was already off when the first scene started: an autoload or a project setting) or
+`stretch` (nothing changed the size: the stretch aspect keeps the base size), with `scene`, `what` (`window` or `content scale`),
+`from` and `to` where they apply. `-ForceResolution` puts the window size and content scale back before each scene and after its
+first frame. With `-Baseline <folder>`, each shot
 also has `compare`: `baseline` (the earlier PNG with the same name, or `null` when there is none), `changedPercent` (pixels that
 differ at quarter resolution, `null` without a baseline), `sizeChanged`, `image` (`<name>.compare.png`: before, after, and the
 changes in red) and `bands` (pixels counted at full resolution by their largest channel difference, 0 to 255: `"1"` to `"15"`,

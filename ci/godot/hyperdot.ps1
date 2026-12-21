@@ -171,6 +171,9 @@ param(
     [string[]]$HideGroup = @('hud'),
     # shot: wait this many seconds of real time after the frames, for a title card or a fade (frames run uncapped under Xvfb).
     [double]$Wait = 0,
+    # shot: put the requested window size and content scale back before each picture, when a scene or autoload changes them
+    # (a settings autoload restoring a saved resolution); without it shot-size names the scene that changed them.
+    [switch]$ForceResolution,
     # shot: also save each picture as people with colour blindness see it: protan, deutan, tritan, or achroma (no colour at all, the
     # greyscale value view) (scene.<kind>.png).
     [string[]]$ColorVision,
@@ -958,14 +961,14 @@ switch ($Command) {
             if ($notWith) { Stop-GodotCi "-Options compares the options with each other; $($notWith -join ', ') cannot be used with it" 'invalid-arguments' }
             [void](Resolve-ShotOptions -Options $Options -Scene $Scene -GameArgs $GameArgs -MinOptionDifference $MinOptionDifference -RampTolerance $RampTolerance -MinSubjectPercent $MinSubjectPercent)
             Invoke-Setup; Invoke-Build
-            Invoke-ShotOptions -Info $info -Options $Options -Scene $Scene -Frames $Frames -Resolution $Resolution -GameArgs $GameArgs -ColorVision $ColorVision -HideGroup $HideGroup -Wait $Wait `
+            Invoke-ShotOptions -Info $info -Options $Options -Scene $Scene -Frames $Frames -Resolution $Resolution -GameArgs $GameArgs -ColorVision $ColorVision -HideGroup $HideGroup -Wait $Wait -ForceResolution:$ForceResolution `
                 -MaxOffPalettePercent $MaxOffPalettePercent -PaletteTolerance $(if ($PSBoundParameters.ContainsKey('PaletteTolerance')) { $PaletteTolerance } else { -1 }) -Palette $Palette `
                 -OutputDir $commandResultsDir -GpuValidation:$GpuValidation -RequireResolution:$RequireResolution -NameBySize:$NameBySize `
                 -MinOptionDifference $MinOptionDifference -RampTolerance $RampTolerance -MinSubjectPercent $MinSubjectPercent
             break
         }
         Invoke-Setup; Invoke-Build
-        Invoke-Shot -Info $info -Scene $Scene -Frames $Frames -Resolution $Resolution -GameArgs $GameArgs -HideGroup $HideGroup -Wait $Wait -Baseline $Baseline -MaxChangedPercent $MaxChangedPercent -Locale $Locale -Pseudo:$Pseudo -ColorVision $ColorVision `
+        Invoke-Shot -Info $info -Scene $Scene -Frames $Frames -Resolution $Resolution -GameArgs $GameArgs -HideGroup $HideGroup -Wait $Wait -ForceResolution:$ForceResolution -Baseline $Baseline -MaxChangedPercent $MaxChangedPercent -Locale $Locale -Pseudo:$Pseudo -ColorVision $ColorVision `
             -MaxOffPalettePercent $MaxOffPalettePercent -PaletteTolerance $(if ($PSBoundParameters.ContainsKey('PaletteTolerance')) { $PaletteTolerance } else { -1 }) -Palette $Palette -OutputDir $commandResultsDir -GpuValidation:$GpuValidation -RequireResolution:$RequireResolution -NameBySize:$NameBySize
     }
     'deck' {
