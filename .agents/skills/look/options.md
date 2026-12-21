@@ -39,7 +39,8 @@ measures only what that group draws.
 
 ## 5. Checks
 
-One run per view shoots the current look and every option and checks them all (here the close view):
+One run per view shoots the current look and every option and checks them all (here the close view; for the gameplay
+view, where the asset may be a small part of the frame, add `-MinSubjectPercent 1`):
 
 ```powershell
 pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 shot -Json -Quiet -Scene res://levels/cave.tscn -Options floor=current,a,b,c -GameArgs '--view=close' -Resolution 1920x1080 -RequireResolution -Output screenshots/options/close
@@ -48,7 +49,7 @@ pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 shot -Json -Quiet -Scene res://
 (`-Options scenes -Scene res://style/floor_a.tscn,res://style/floor_b.tscn` for one scene per option.) Read the JSON
 before any picture. `ok: false` means an option failed; `options.rows[]` says which and why:
 
-- `shot-off-palette`: over 5% of the picture off the `docs/STYLE.md` palette.
+- `shot-off-palette`: over 5% of the whole picture, not only the subject, off the `docs/STYLE.md` palette.
 - `shot-options-out-of-range`: the subject's median L* is outside its group's ramp, plus or minus 10 (`options.ramps[]`).
 - `shot-options-alike`: under 3% of the subject differs from another option's; the two are one option.
 - `shot-subject-small` or `shot-subject-missing`: the subject is under 5% of the frame, or nothing is in `hyperdot_subject`.
@@ -56,8 +57,8 @@ before any picture. `ok: false` means an option failed; `options.rows[]` says wh
   `-ColorVision achroma` to see it by lightness alone.
 
 Fix or drop each failing option and run again. Only a run where every option passes writes the sheet,
-`options.sheet` (all options side by side, labelled). Fewer than two passing options means no sheet: report what failed,
-with the numbers, and the next step.
+`options.sheet` (all options side by side, labelled). With fewer than two options left to pass, report what failed, with
+the numbers, and the next step.
 
 ## 6. The verifier's verdict
 

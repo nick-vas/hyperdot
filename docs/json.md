@@ -507,8 +507,10 @@ so alpha cut-outs (a fence, a foliage card) count as solid; glow and screen-spac
 pixels, as for `foreground`. A member nested under another is its own: the outer one's silhouette leaves it out.
 `shot -Options` (#459) shoots several versions of one asset and checks them against each other: `-Options name=a,b,c`
 runs the one `-Scene` once per value with `--name=value` added to `-GameArgs`, and `-Options scenes` runs each `-Scene` as
-one option. Each option's pictures go in their own folder under `-Output`. It cannot be combined with `-Baseline`,
-`-MaxChangedPercent`, `-Locale` or `-Pseudo`. Each shot has `option` (its label: `name=value`, or the scene's file name)
+one option. Each option's pictures go in their own folder under `-Output`, named after the value (or the scene's path),
+with the option's number in front when two values make one name (`-15` and `15`). It cannot be combined with
+`-Baseline`, `-MaxChangedPercent`, `-Locale` or `-Pseudo`, nor with a `-GameArgs` that already sets `--name`; these
+are checked before setup and build. Each shot has `option` (its label: `name=value`, or the scene's file name)
 and `subject`: `group` (`hyperdot_subject`), `nodes`, `pixels`, `percent` (of the picture), `lightness` (the median CIE
 L* of its pixels, rounded down; `null` with none), `image` (`<name>.subject.png`, with `<name>.subject-without.png` beside
 it: two frames back to back, paused, with and without what the group draws, as for `foreground`) and `missing`. The
@@ -517,10 +519,12 @@ and `changedPercent` (the share of the two subjects' pixels that moved by more t
 `options` has `name` (`null` for `scenes`), `values[]`, `subjectGroup`, `checks` (`maxOffPalettePercent`, 5 by default
 when `docs/STYLE.md` has a palette, `minOptionDifference`, `rampTolerance`, `minSubjectPercent`, `changeThreshold`),
 `ramps[]` (per palette group with `ramp` rows: `group`, `shades[]` with `name`, `hex` and `lightness`, and `low` and
-`high`, the allowed L*), `rows[]` (one per option: `value`, `label`, `ok`, `code` and `message` (its run's failure, or
-`null`), `file`, `group`, `subject`, `closest`, `changedPercent` and `problems[]`, each `code` and `message`) and `sheet`
-(`<name>.options.png` under `-Output`, every option side by side and labelled; `null` unless every option passes). A
-group without a ramp is a warning in the log, not a failure. With several failures, the error is the first option run's
+`high`, the allowed L*), `rows[]` (one per option: `value`, `label` (scenes that share a file name are labelled by their
+path), `ok` (`false` when `problems[]` has any), `code` and `message` (its run's own failure, or `null`), `file`,
+`group`, `subject`, `closest`, `changedPercent` and `problems[]`, each `code` and `message`) and `sheet`
+(`<name>.options.png` under `-Output`, every option side by side and labelled; `null` unless every option passes, and a
+sheet from an earlier run is deleted first). A group without a ramp, and two options whose pictures differ in size (not
+compared), are warnings in the log, not failures. With several failures, the error is the first option run's
 own code, then `shot-subject-missing`, `shot-subject-small`, `shot-options-out-of-range` and `shot-options-alike`.
 Every shot also has `look` ([art-checks.md](art-checks.md) section 7): `file` (`<name>.look.json`, the values in effect
 when the picture was taken: the Environment that won, from the camera, a WorldEnvironment or, for a 3D view, the project

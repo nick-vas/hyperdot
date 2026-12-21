@@ -182,7 +182,8 @@ param(
     # group hyperdot_subject. Fails with shot-options-alike (two options differ in under -MinOptionDifference percent of the
     # subject), shot-options-out-of-range (the subject's median L* outside its palette group's ramp, plus or minus
     # -RampTolerance), shot-subject-small (under -MinSubjectPercent of the picture) or shot-subject-missing; the sheet of
-    # the options side by side (options.sheet) is written only when all pass. -MaxOffPalettePercent is 5 unless given.
+    # the options side by side (options.sheet) is written only when all pass. -MaxOffPalettePercent is 5 unless given,
+    # when docs/STYLE.md has a palette.
     [string[]]$Options,
     [double]$MinOptionDifference = 3,
     [double]$RampTolerance = 10,
@@ -950,6 +951,7 @@ switch ($Command) {
         if ($Options) {
             $notWith = @(foreach ($flag in 'Baseline', 'MaxChangedPercent', 'Locale', 'Pseudo') { if ($PSBoundParameters.ContainsKey($flag)) { "-$flag" } })
             if ($notWith) { Stop-GodotCi "-Options compares the options with each other; $($notWith -join ', ') cannot be used with it" 'invalid-arguments' }
+            [void](Resolve-ShotOptions -Options $Options -Scene $Scene -GameArgs $GameArgs -MinOptionDifference $MinOptionDifference -RampTolerance $RampTolerance -MinSubjectPercent $MinSubjectPercent)
             Invoke-Setup; Invoke-Build
             Invoke-ShotOptions -Info $info -Options $Options -Scene $Scene -Frames $Frames -Resolution $Resolution -GameArgs $GameArgs -ColorVision $ColorVision `
                 -MaxOffPalettePercent $MaxOffPalettePercent -PaletteTolerance $(if ($PSBoundParameters.ContainsKey('PaletteTolerance')) { $PaletteTolerance } else { -1 }) -Palette $Palette `

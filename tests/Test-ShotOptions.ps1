@@ -26,6 +26,21 @@ function Invoke-Options([string]$Name, [string[]]$Arguments) {
 function Get-Row($Json, [string]$Value) { @($Json.options.rows | Where-Object { $_.value -eq $Value })[0] }
 function Get-Codes($Row) { @($Row.problems | ForEach-Object { $_.code }) }
 
+# The plan, without Godot: folders that would collide get the option's number, scenes sharing a file name their path.
+foreach ($lib in Get-ChildItem -LiteralPath (Join-Path $root 'ci/godot/lib') -Filter '*.ps1') { . $lib.FullName }
+$script:CatchStops = $true
+$plan = Resolve-ShotOptions -Options 'tilt=-15,0,15' -Scene @() -GameArgs @()
+$folders = @($plan.Options | ForEach-Object { $_.Folder })
+Assert-True (@($folders | Sort-Object -Unique).Count -eq 3) "-15, 0 and 15 get three folders ($($folders -join ', '))"
+$plan = Resolve-ShotOptions -Options 'x=+,..,a' -Scene @() -GameArgs @()
+Assert-True (@($plan.Options | Where-Object { $_.Folder -match '^\.*$' }).Count -eq 0) "no option writes into -Output itself or its parent ($(@($plan.Options | ForEach-Object { $_.Folder }) -join ', '))"
+$plan = Resolve-ShotOptions -Options 'scenes' -Scene 'res://a/floor.tscn,res://b/floor.tscn' -GameArgs @()
+Assert-True ((@($plan.Options | ForEach-Object { $_.Label }) -join ' ') -eq 'a/floor b/floor') 'two scenes named floor are labelled by their path'
+$code = $null
+try { [void](Resolve-ShotOptions -Options 'floor=a,b' -Scene @() -GameArgs '--view=close,--floor=z') } catch { $code = $_.Exception.Data['HyperdotCode'] }
+Assert-True ($code -eq 'invalid-arguments') "a -GameArgs that already sets --floor is refused ($code)"
+$script:CatchStops = $false
+
 try {
     # Three shades of the ramp: every option passes, one sheet with all three.
     $good = Invoke-Options 'good' @('-Options', 'floor=dark,mid,light')
@@ -51,6 +66,7 @@ try {
     Assert-True ($alike.ok -eq $false -and $alike.error.code -eq 'shot-options-alike') "mid and near are refused as alike ($($alike.error.code))"
     Assert-True ((Get-Codes (Get-Row $alike 'near')) -contains 'shot-options-alike') 'the near row names the alike problem'
     Assert-True (-not $alike.options.sheet) 'no sheet when an option fails'
+    Assert-True (@($alike.options.rows | Where-Object { $_.ok }).Count -eq 0) 'rows that fail a check say ok: false'
 
     # A near-black on the palette, but outside the floor's ramp.
     $range = Invoke-Options 'range' @('-Options', 'floor=mid,shadow')
@@ -70,6 +86,11 @@ try {
     $pink = Invoke-Options 'pink' @('-Options', 'floor=mid,pink')
     Assert-True ($pink.ok -eq $false -and $pink.error.code -eq 'shot-off-palette') "magenta is off the palette ($($pink.error.code))"
     Assert-True (-not $pink.options.sheet) 'no sheet for an off-palette option'
+
+    # A failing run into the folder of a passing one removes the old sheet.
+    $oldSheet = $good.options.sheet
+    $again = Invoke-Options 'good' @('-Options', 'floor=mid,near')
+    Assert-True ($again.ok -eq $false -and -not (Test-Path -LiteralPath $oldSheet)) 'a failing run deletes the sheet an earlier run left'
 
     # Two scenes compared as options.
     $scenes = Invoke-Options 'scenes' @('-Options', 'scenes', '-Scene', 'res://floor.tscn,res://floor_light.tscn')

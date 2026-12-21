@@ -928,10 +928,12 @@ function Invoke-Shot {
 # value, the game getting --<name>=<value> after -GameArgs; -Options scenes shoots each -Scene as one option. The subject is
 # the node group hyperdot_subject. Stops with the first failing option's own code (shot-off-palette, shot-size...), else
 # shot-subject-missing, shot-subject-small, shot-options-out-of-range or shot-options-alike, after reporting every option.
-function Invoke-ShotOptions {
-    param($Info, [string[]]$Options, [string[]]$Scene, [int]$Frames, [string]$Resolution, [string]$OutputDir, [string[]]$GameArgs,
-        [string[]]$ColorVision, [double]$MaxOffPalettePercent = -1, [double]$PaletteTolerance = -1, [string]$Palette, [switch]$GpuValidation,
-        [switch]$RequireResolution, [switch]$NameBySize, [double]$MinOptionDifference = 3, [double]$RampTolerance = 10, [double]$MinSubjectPercent = 5)
+# What shot -Options will shoot, checked before setup and build: the argument's name ($null for scenes), the scenes, and
+# per option its value, label and folder under -Output. Two values that make one folder name (-15 and 15, a+b and a-b)
+# get the option's number in front, so no option overwrites another's pictures; scenes that share a file name are
+# labelled by their path. Stops with invalid-arguments.
+function Resolve-ShotOptions {
+    param([string[]]$Options, [string[]]$Scene, [string[]]$GameArgs, [double]$MinOptionDifference = 3, [double]$RampTolerance = 10, [double]$MinSubjectPercent = 5)
     foreach ($check in @(@('MinOptionDifference', $MinOptionDifference), @('MinSubjectPercent', $MinSubjectPercent))) {
         if ($check[1] -lt 0 -or $check[1] -gt 100) { Stop-GodotCi "-$($check[0]) is a percentage (0 to 100), not $($check[1])" 'invalid-arguments' }
     }
@@ -948,7 +950,35 @@ function Invoke-ShotOptions {
         if ($parsed.Values.Count -lt 2) { Stop-GodotCi "-Options $($parsed.Name) needs two or more values to compare" 'invalid-arguments' }
         if ($scenes.Count -gt 1) { Stop-GodotCi "-Options $($parsed.Name)=... shoots one scene once per value; give one -Scene (or -Options scenes for one option per scene)" 'invalid-arguments' }
         $name = $parsed.Name; $values = @($parsed.Values)
+        # The game would get the flag twice, and one that reads the first would show the same option every time.
+        $already = @($GameArgs | ForEach-Object { $_ -split ',' } | Where-Object { $_.Trim() -like "--$name=*" -or $_.Trim() -eq "--$name" })
+        if ($already) { Stop-GodotCi "-GameArgs already sets $($already[0].Trim()); -Options $name=... gives the game --$name=<value> itself" 'invalid-arguments' }
     }
+    $stems = @(foreach ($value in $values) { if ($name) { $value } else { $value -replace '^res://', '' -replace '\.t?scn$', '' } })
+    $files = @(foreach ($stem in $stems) { Split-Path $stem -Leaf })
+    $used = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $list = @(for ($i = 0; $i -lt $values.Count; $i++) {
+        $label = if ($name) { "$name=$($values[$i])" } elseif (@($files | Where-Object { $_ -eq $files[$i] }).Count -gt 1) { $stems[$i] } else { $files[$i] }
+        $folder = ConvertTo-SafeName $stems[$i]
+        if ($folder -match '^\.*$' -or -not $used.Add($folder)) { $folder = "$($i + 1)-$folder".TrimEnd('-', '.'); [void]$used.Add($folder) }
+        [pscustomobject]@{ Value = $values[$i]; Label = $label; Folder = $folder }
+    })
+    # A numbered folder can still meet a value's own name (an option literally called 2-a): then number them all.
+    if (@($list | Group-Object { $_.Folder.ToLowerInvariant() } | Where-Object Count -gt 1).Count) {
+        for ($i = 0; $i -lt $list.Count; $i++) { $list[$i].Folder = "$($i + 1)-$(ConvertTo-SafeName $stems[$i])".TrimEnd('-', '.') }
+    }
+    return [pscustomobject]@{ Name = $name; Scenes = $scenes; Options = $list }
+}
+
+function Invoke-ShotOptions {
+    param($Info, [string[]]$Options, [string[]]$Scene, [int]$Frames, [string]$Resolution, [string]$OutputDir, [string[]]$GameArgs,
+        [string[]]$ColorVision, [double]$MaxOffPalettePercent = -1, [double]$PaletteTolerance = -1, [string]$Palette, [switch]$GpuValidation,
+        [switch]$RequireResolution, [switch]$NameBySize, [double]$MinOptionDifference = 3, [double]$RampTolerance = 10, [double]$MinSubjectPercent = 5)
+    $plan = Resolve-ShotOptions -Options $Options -Scene $Scene -GameArgs $GameArgs -MinOptionDifference $MinOptionDifference -RampTolerance $RampTolerance -MinSubjectPercent $MinSubjectPercent
+    $name = $plan.Name; $scenes = @($plan.Scenes); $values = @($plan.Options | ForEach-Object { $_.Value })
+    # A sheet left by an earlier run must not stand for this one.
+    $sheetPath = Join-Path $OutputDir "$(if ($name) { ConvertTo-SafeName $name } else { 'scenes' }).options.png"
+    if (Test-Path -LiteralPath $sheetPath) { Remove-Item -LiteralPath $sheetPath -Force }
     # Off-palette colours fail an option unless asked otherwise: 5% by default here, when the style guide has a palette.
     $style = Read-StylePalette (Get-StyleGuidePath $Info)
     if ($MaxOffPalettePercent -lt 0 -and -not $style.problem) { $MaxOffPalettePercent = 5 }
@@ -958,9 +988,9 @@ function Invoke-ShotOptions {
 
     $rows = [System.Collections.Generic.List[object]]::new()
     $allShots = [System.Collections.Generic.List[object]]::new()
-    foreach ($value in $values) {
-        $label = if ($name) { "$name=$value" } else { [System.IO.Path]::GetFileNameWithoutExtension(($value -replace '^res://', '')) }
-        $out = Join-Path $OutputDir (ConvertTo-SafeName $(if ($name) { $value } else { ($value -replace '^res://', '' -replace '\.t?scn$', '') }))
+    foreach ($option in @($plan.Options)) {
+        $value = $option.Value; $label = $option.Label
+        $out = Join-Path $OutputDir $option.Folder
         $row = [ordered]@{ value = $value; label = $label; ok = $true; code = $null; message = $null; file = $null; group = $null; subject = $null
             closest = $null; changedPercent = $null; problems = @() }
         Write-CiLog "Option $label"
@@ -1028,7 +1058,10 @@ function Invoke-ShotOptions {
         for ($j = $i + 1; $j -lt $measured.Count; $j++) {
             $a = $measured[$i]; $b = $measured[$j]
             $pa = $pictures[$a.value]; $pb = $pictures[$b.value]
-            if ($pa.Width -ne $pb.Width -or $pa.Height -ne $pb.Height) { continue }
+            if ($pa.Width -ne $pb.Width -or $pa.Height -ne $pb.Height) {
+                Write-CiLog "WARN: $($a.label) is $($pa.Width)x$($pa.Height) and $($b.label) $($pb.Width)x$($pb.Height): not compared (add -RequireResolution)"
+                continue
+            }
             $changed = [GodotCi.OptionSheet]::ChangedWithin($pa, $pb, $script:ShotSubjectMasks[$a.file], $script:ShotSubjectMasks[$b.file], $script:OptionsChangeThreshold)
             foreach ($pair in @(@($a, $b), @($b, $a))) {
                 if ($null -eq $pair[0].changedPercent -or $changed -lt $pair[0].changedPercent) { $pair[0].closest = $pair[1].label; $pair[0].changedPercent = $changed }
@@ -1044,10 +1077,11 @@ function Invoke-ShotOptions {
         $row = @($rows | Where-Object { $_.file -eq $shot.file }) | Select-Object -First 1
         if ($row) { $shot['options'] = [ordered]@{ value = $row.value; closest = $row.closest; changedPercent = $row.changedPercent } }
     }
-    $failed = @($rows | Where-Object { $_.problems.Count -gt 0 })
+    foreach ($row in $rows) { $row.ok = ($row.problems.Count -eq 0) }
+    $failed = @($rows | Where-Object { -not $_.ok })
     $sheet = $null
     if ($failed.Count -eq 0) {
-        $sheet = Join-Path $OutputDir "$(if ($name) { ConvertTo-SafeName $name } else { 'scenes' }).options.png"
+        $sheet = $sheetPath
         [GodotCi.OptionSheet]::Write([GodotCi.PngImage[]]@($rows | ForEach-Object { [GodotCi.PngImage]::Read($_.file) }), [string[]]@($rows | ForEach-Object { $_.label }), $sheet, 2400)
     }
     Set-JsonField shots @($allShots)
