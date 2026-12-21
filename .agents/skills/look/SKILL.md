@@ -75,7 +75,7 @@ Hand the screenshots to the `godot-verifier` subagent so the images stay out of 
 (or the main scenes from `status` `inventory.scenes`), at every resolution in `look.resolutions`:
 
 ```powershell
-pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 shot -Json -Quiet -Scene res://ui/Menu.tscn,res://ui/Hud.tscn -Resolution 1920x1080 -RequireResolution -Output screenshots/1920x1080
+pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 shot -Json -Quiet -Scene res://ui/Menu.tscn,res://ui/Hud.tscn -HideGroup none -Resolution 1920x1080 -RequireResolution -Output screenshots/1920x1080
 ```
 
 `-RequireResolution` makes a picture of another size fail with `shot-size`. A project whose stretch aspect is `keep` (Godot's default) renders its base
@@ -110,13 +110,13 @@ screen | resolution | problem | rule it breaks | screenshot path. Do not fix any
 For a visual change, take the "before" pictures first, at the design resolution:
 
 ```powershell
-pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 shot -Json -Quiet -Scene res://ui/Hud.tscn -Resolution 1920x1080 -Output screenshots/before
+pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 shot -Json -Quiet -Scene res://ui/Hud.tscn -HideGroup none -Resolution 1920x1080 -Output screenshots/before
 ```
 
 Make the change, then compare:
 
 ```powershell
-pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 shot -Json -Quiet -Scene res://ui/Hud.tscn -Resolution 1920x1080 -Output screenshots/after -Baseline screenshots/before
+pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 shot -Json -Quiet -Scene res://ui/Hud.tscn -HideGroup none -Resolution 1920x1080 -Output screenshots/after -Baseline screenshots/before
 ```
 
 Each shot gets `compare.changedPercent` (at quarter size), `compare.bands` (pixels by how far they moved, at full size) and

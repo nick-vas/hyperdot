@@ -15,6 +15,8 @@
 # taken twice more, with and without what they draw (<name>.standout.png, <name>.background.png), so `shot` can measure
 # how far they stand out from what surrounds them; then with the members drawn flat, once with all and once with each hidden,
 # for their silhouettes (<name>.silhouette-*.png, which `shot` turns into <name>.silhouette.png).
+# With --shot-wait=<seconds> it waits that long in real time after the frames, and with --shot-hide=<group,...> it hides
+# those groups' nodes before the picture (prints "@@shot hidden <group>|<still hidden at the picture>|<shown again by the game>" after it).
 # "@@shot done" is printed once the last picture is measured, before its scene is freed: from there the kit waits only a
 # short grace for Godot to exit.
 extends SceneTree
@@ -98,6 +100,15 @@ func _initialize() -> void:
 			current_scene = scene
 			for _n in frames:
 				await process_frame
+			# --shot-wait=<seconds> (#465): real time on top of the frames, for a title card or a fade: frames run uncapped
+			# under Xvfb, so they are not time. The timer runs while paused and ignores the time scale.
+			var wait := float(_options.get("wait", "0"))
+			if wait > 0.0:
+				await create_timer(wait, true, false, true).timeout
+			# --shot-hide=<group,...> (#465): what the game draws over the subject (the hud group by default) is hidden
+			# just before the picture, so a node spawned late is caught too; it stays hidden for the passes below, and is
+			# shown again once this scene is done (a HUD autoload outlives the scene).
+			var hidden := _hide_groups(scene)
 			await RenderingServer.frame_post_draw
 			var image := root.get_texture().get_image()
 			if image == null or image.is_empty():
@@ -111,6 +122,13 @@ func _initialize() -> void:
 				var err := image.save_png(file)
 				if err == OK:
 					print("@@shot ok %s|%s|%d|%d|%s" % [scene_path, file, image.get_width(), image.get_height(), pass_name])
+					# What was still hidden when the picture was drawn: a game that shows a node again every frame wins.
+					for group in hidden:
+						var again := 0
+						for node in hidden[group]:
+							if is_instance_valid(node) and node.get("visible"):
+								again += 1
+						print("@@shot hidden %s|%d|%d" % [group, hidden[group].size() - again, again])
 					var baseline_dir := str(_options.get("baseline", ""))
 					if baseline_dir != "":
 						# A baseline taken before the names carried the size is still found under its old name.
@@ -119,7 +137,10 @@ func _initialize() -> void:
 							baseline_file = baseline_dir.path_join(stem + ".png")
 						_compare(scene_path, image, baseline_file, file.get_basename() + ".compare.png")
 					_save_look(file)
+					# The text check sees the hidden nodes too: cut-off HUD text in another language is still a finding.
+					_set_shown(hidden, true)
 					_check_text(scene)
+					_set_shown(hidden, false)
 					if pass_name == "":
 						await _save_background(scene_path, file, str(_options.get("foreground", "hyperdot_foreground")))
 						await _save_silhouettes(scene_path, file, str(_options.get("foreground", "hyperdot_foreground")))
@@ -130,6 +151,7 @@ func _initialize() -> void:
 						await _save_color_vision(scene_path, image, file, kinds)
 				else:
 					print("@@shot error %s: save_png failed (%s)" % [scene_path, error_string(err)])
+			_set_shown(hidden, true)
 			_count_down()
 			scene.queue_free()
 			await process_frame
@@ -145,6 +167,29 @@ func _count_down() -> void:
 	_left -= 1
 	if _left == 0:
 		print("@@shot done")
+
+
+# Hides the visible nodes of each --shot-hide group that can be hidden (CanvasItem, CanvasLayer, Node3D), except the root of
+# the scene being taken (a HUD scene shot on its own stays in its picture). Returns the nodes hidden per group, an empty list
+# for a group with none, so a misspelt group shows in the result.
+func _hide_groups(scene: Node) -> Dictionary:
+	var hidden := {}
+	for group in str(_options.get("hide", "")).split(",", false):
+		var nodes := []
+		for node in get_nodes_in_group(group):
+			if node != scene and (node is CanvasItem or node is CanvasLayer or node is Node3D) and node.get("visible"):
+				node.call("hide")
+				nodes.append(node)
+		hidden[group] = nodes
+	return hidden
+
+
+# Shows (or hides again) the nodes _hide_groups hid that still exist.
+func _set_shown(hidden: Dictionary, shown: bool) -> void:
+	for group in hidden:
+		for node in hidden[group]:
+			if is_instance_valid(node):
+				node.set("visible", shown)
 
 
 # The file name of each scene's picture: the scene's own name (main.tscn gives main), or, when two scenes share it

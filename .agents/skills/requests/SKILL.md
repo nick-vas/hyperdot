@@ -72,7 +72,7 @@ as a new item.
 
 | Item | Proof |
 |---|---|
-| Visual change | `shot` before and after: `shot -Json -Quiet -Scene res://ui/Hud.tscn -Output screenshots/b3-before` before the edit, then `-Output screenshots/b3-after -Baseline screenshots/b3-before` (needs a display); look at both pictures, or let the `godot-verifier` subagent judge them so they stay out of the conversation |
+| Visual change | `shot` before and after: `shot -Json -Quiet -Scene res://ui/Hud.tscn -HideGroup none -Output screenshots/b3-before` before the edit, then `-Output screenshots/b3-after -Baseline screenshots/b3-before` (needs a display); look at both pictures, or let the `godot-verifier` subagent judge them so they stay out of the conversation |
 | Bug or rule | A test that fails before the fix and passes after (`test -Json -Quiet -Runners gut -Filter <name>`, or the runner that holds the test: `-Filter` alone also reaches `flows`, finds no flow of that name and fails), then the full suite |
 | Feel or sound | The `game-juice` or `game-audio` checks for that event, and a `shot` or recording when the owner judges by eye or ear |
 | Question | The file and line the answer comes from |

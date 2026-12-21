@@ -899,6 +899,10 @@ jobs:
         if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-ShotLateExit.ps1
+      - name: shot hides the hud group and waits out a title card
+        if: matrix.part == 'screens'
+        shell: pwsh
+        run: ./tests/Test-ShotOverlays.ps1
       - name: shot -MaxChangedPercent fails a screen that changed against its baseline
         if: matrix.part == 'screens'
         shell: pwsh

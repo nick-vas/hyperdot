@@ -182,10 +182,11 @@ public partial class CaptureMode : Node
 
 - Put the group on the HUD's `CanvasLayer`s and on world-space prompts (`Label3D`), not on nodes the game shows and
   hides itself: F6 brings the whole group back.
-- Through the kit, separate modes with `+` (it splits `-GameArgs` on commas):
-  `hyperdot.ps1 shot -GameArgs '--capture=nohud+nocursor' -Resolution 1920x1080` takes clean pictures for GIFs and press
-  kits; with `-Baseline` set to normal shots, only the HUD's area should change. Store screenshots keep the UI
-  (`store-page`).
+- `shot` itself hides the `hud` group before each picture (`-HideGroup`, default `hud`; `-HideGroup none` keeps
+  the HUD), so the group serves both. Through the kit, separate modes with `+` (it splits `-GameArgs` on commas):
+  `hyperdot.ps1 shot -GameArgs '--capture=nocursor+freeze' -Resolution 1920x1080` takes clean pictures for GIFs and press
+  kits; with `-Baseline` set to pictures taken with `-HideGroup none`, only the HUD's area should change. Store screenshots keep the UI
+  (`store-page`: `-HideGroup none`).
 
 **Free camera.** The most valuable capture tool after the HUD switch, essential in 3D. Tune it for smooth movement, the
 opposite of precise game controls: input averaged over time, a dead zone, a stick curve that is gentle near the centre,
