@@ -1036,7 +1036,8 @@ $script:KitCommandFlags = [ordered]@{
     bench     = @('Scene', 'Seconds', 'Warmup', 'Resolution', 'Uncapped', 'MaxFps', 'Headless', 'BudgetMs', 'Label', 'GameArgs', 'HotspotCell',
         'MaxDrawCalls', 'MaxLoadMs', 'GpuValidation', 'GpuProfile', 'Sweep', 'Rounds', 'Expect', 'MaxAllocBytesPerFrame')
     shot      = @('Scene', 'Frames', 'Resolution', 'GameArgs', 'Baseline', 'MaxChangedPercent', 'Locale', 'Pseudo', 'ColorVision',
-        'MaxOffPalettePercent', 'PaletteTolerance', 'Palette', 'GpuValidation', 'RequireResolution', 'NameBySize')
+        'MaxOffPalettePercent', 'PaletteTolerance', 'Palette', 'GpuValidation', 'RequireResolution', 'NameBySize', 'Options', 'MinOptionDifference',
+        'RampTolerance', 'MinSubjectPercent')
     deck      = @('Scene', 'Seconds', 'Warmup', 'Frames', 'BudgetMs', 'MaxDrawCalls', 'MaxLoadMs', 'GameArgs', 'Locale', 'Pseudo', 'GpuValidation',
         'Resolution', 'MaxAllocBytesPerFrame')
     soak      = @('Clients', 'Seconds', 'Warmup', 'GameArgs', 'MaxGrowthMbPerHour', 'MaxMetricGrowth', 'JunkPps', 'PlayersPerClient',

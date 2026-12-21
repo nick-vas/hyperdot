@@ -903,6 +903,10 @@ jobs:
         if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-ShotChanged.ps1
+      - name: shot -Options passes three ramp shades with one sheet and fails alike, out-of-ramp, small, missing and off-palette options
+        if: matrix.part == 'screens'
+        shell: pwsh
+        run: ./tests/Test-ShotOptions.ps1
       - name: The palette check reads docs/STYLE.md and passes anti-aliased edges; shot -MaxOffPalettePercent fails a swatch not in its palette
         if: matrix.part == 'screens'
         shell: pwsh

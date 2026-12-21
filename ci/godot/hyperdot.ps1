@@ -177,6 +177,17 @@ param(
     # shot: the palette group (a value of the Group column of STYLE.md's Palette table) every picture is checked against,
     # with UI's colours; without it, art.json's "groups" maps each scene to its group (docs/art-checks.md).
     [string]$Palette,
+    # shot: options for one subject, checked against each other (#459): <name>=<v1>,<v2>,... shoots the scene once per value,
+    # the game getting --<name>=<value> after -GameArgs; "scenes" shoots each -Scene as one option. The subject is the node
+    # group hyperdot_subject. Fails with shot-options-alike (two options differ in under -MinOptionDifference percent of the
+    # subject), shot-options-out-of-range (the subject's median L* outside its palette group's ramp, plus or minus
+    # -RampTolerance), shot-subject-small (under -MinSubjectPercent of the picture) or shot-subject-missing; the sheet of
+    # the options side by side (options.sheet) is written only when all pass. -MaxOffPalettePercent is 5 unless given,
+    # when docs/STYLE.md has a palette.
+    [string[]]$Options,
+    [double]$MinOptionDifference = 3,
+    [double]$RampTolerance = 10,
+    [double]$MinSubjectPercent = 5,
     # soak: how many headless clients to start next to the one server.
     [int]$Clients = 4,
     # sfx: which sounds (coin, laser, explosion, powerup, hit, jump, blip; default all), how many of each from consecutive
@@ -937,6 +948,17 @@ switch ($Command) {
             -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -GpuValidation:$GpuValidation -GpuProfile:$GpuProfile -Expect $benchExpect -MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
     }
     'shot' {
+        if ($Options) {
+            $notWith = @(foreach ($flag in 'Baseline', 'MaxChangedPercent', 'Locale', 'Pseudo') { if ($PSBoundParameters.ContainsKey($flag)) { "-$flag" } })
+            if ($notWith) { Stop-GodotCi "-Options compares the options with each other; $($notWith -join ', ') cannot be used with it" 'invalid-arguments' }
+            [void](Resolve-ShotOptions -Options $Options -Scene $Scene -GameArgs $GameArgs -MinOptionDifference $MinOptionDifference -RampTolerance $RampTolerance -MinSubjectPercent $MinSubjectPercent)
+            Invoke-Setup; Invoke-Build
+            Invoke-ShotOptions -Info $info -Options $Options -Scene $Scene -Frames $Frames -Resolution $Resolution -GameArgs $GameArgs -ColorVision $ColorVision `
+                -MaxOffPalettePercent $MaxOffPalettePercent -PaletteTolerance $(if ($PSBoundParameters.ContainsKey('PaletteTolerance')) { $PaletteTolerance } else { -1 }) -Palette $Palette `
+                -OutputDir $commandResultsDir -GpuValidation:$GpuValidation -RequireResolution:$RequireResolution -NameBySize:$NameBySize `
+                -MinOptionDifference $MinOptionDifference -RampTolerance $RampTolerance -MinSubjectPercent $MinSubjectPercent
+            break
+        }
         Invoke-Setup; Invoke-Build
         Invoke-Shot -Info $info -Scene $Scene -Frames $Frames -Resolution $Resolution -GameArgs $GameArgs -Baseline $Baseline -MaxChangedPercent $MaxChangedPercent -Locale $Locale -Pseudo:$Pseudo -ColorVision $ColorVision `
             -MaxOffPalettePercent $MaxOffPalettePercent -PaletteTolerance $(if ($PSBoundParameters.ContainsKey('PaletteTolerance')) { $PaletteTolerance } else { -1 }) -Palette $Palette -OutputDir $commandResultsDir -GpuValidation:$GpuValidation -RequireResolution:$RequireResolution -NameBySize:$NameBySize

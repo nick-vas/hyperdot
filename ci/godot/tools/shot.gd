@@ -119,6 +119,9 @@ func _initialize() -> void:
 					if pass_name == "":
 						await _save_background(scene_path, file, str(_options.get("foreground", "hyperdot_foreground")))
 						await _save_silhouettes(scene_path, file, str(_options.get("foreground", "hyperdot_foreground")))
+						# shot -Options (#459): the subject the options change, measured the same way.
+						if str(_options.get("subject", "")) != "":
+							await _save_background(scene_path, file, str(_options.get("subject", "")), "subject")
 					if not kinds.is_empty():
 						await _save_color_vision(scene_path, image, file, kinds)
 				else:
@@ -251,10 +254,13 @@ func _save_color_vision(scene_path: String, image: Image, file: String, kinds: P
 # GeometryInstance3D's own render instance (so a light it carries keeps shining; its shadow goes with it; transparency 1
 # hides nothing under the Compatibility renderer). Prints
 # "@@shot foreground <png>|<standout png>|<background png>|<group>|<drawn nodes>", or "@@shot foreground-empty <png>|<group>"
-# when the group draws nothing visible.
-func _save_background(scene_path: String, file: String, group: String) -> void:
+# when the group draws nothing visible. With kind "subject" (shot -Options) the same, as "@@shot subject ...", the frames
+# named <name>.subject.png and <name>.subject-without.png, and "@@shot subject-empty" also for a group with no nodes.
+func _save_background(scene_path: String, file: String, group: String, kind := "foreground") -> void:
 	var members := get_nodes_in_group(group)
 	if members.is_empty():
+		if kind == "subject":
+			print("@@shot subject-empty %s|%s" % [file, group])
 		return
 	var drawn := []
 	for member in members:
@@ -266,7 +272,7 @@ func _save_background(scene_path: String, file: String, group: String) -> void:
 			elif node is GeometryInstance3D and (node as GeometryInstance3D).is_visible_in_tree() and not drawn.has(node):
 				drawn.append(node)
 	if drawn.is_empty():
-		print("@@shot foreground-empty %s|%s" % [file, group])
+		print("@@shot %s-empty %s|%s" % [kind, file, group])
 		return
 	var was_paused := paused
 	var taa := root.use_taa
@@ -300,12 +306,12 @@ func _save_background(scene_path: String, file: String, group: String) -> void:
 	root.use_taa = taa
 	root.scaling_3d_mode = scaling
 	paused = was_paused
-	var with_file := file.get_basename() + ".standout.png"
-	var out := file.get_basename() + ".background.png"
+	var with_file := file.get_basename() + (".standout.png" if kind == "foreground" else ".subject.png")
+	var out := file.get_basename() + (".background.png" if kind == "foreground" else ".subject-without.png")
 	if with_group == null or without_group == null or with_group.save_png(with_file) != OK or without_group.save_png(out) != OK:
 		print("@@shot error %s: the pictures with and without the %s group could not be saved" % [scene_path, group])
 		return
-	print("@@shot foreground %s|%s|%s|%s|%d" % [file, with_file, out, group, drawn.size()])
+	print("@@shot %s %s|%s|%s|%s|%d" % [kind, file, with_file, out, group, drawn.size()])
 
 
 # What a node draws: itself and the CanvasItems and GeometryInstance3Ds under it that are visible, lights and occluders left out.
