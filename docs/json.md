@@ -273,7 +273,8 @@ arrays when there is nothing to list; `retry` is the `-Retry` value):
 
 Each `build`, `test`, `export`, `bench`, `shot`, `audio`, `soak`, `credits`, `deck`, `doctor` and `calendar` run also appends one line to `.godot/hyperdot-history.jsonl` in the
 project: `time` (UTC), `command`, `ok`, `code`, `seconds`, and `failedRunners` for `test`. A `test` run that reached its
-runners also records `scope` (`runners`, sorted, and `filter`, `""` without `-Filter`), `failures` (up to 200 ids
+runners also records `scope` (`runners`, sorted, `filter`, `""` without `-Filter`, and `content`, `true` only for a
+`-Runners content` run: every detected runner except the game's own tests, which the Stop hook reads), `failures` (up to 200 ids
 `<runner>|<test name>`, in ordinal order) and `failuresTruncated`; the next run of the same scope compares itself with them.
 An `export` line also records `run` (`true` with `-Run`), `presets` (the presets it was asked for) and `launched` (the
 ones whose build was launched and passed: `-Run` skips a preset this machine cannot launch); `plan`'s `export-run` gate

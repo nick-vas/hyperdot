@@ -548,7 +548,7 @@ function Invoke-Tests {
     $junitDir = Export-JUnitReports $resultsDir @($runs | ForEach-Object Runner)
     if ($junitDir) { Set-JsonField junitDir $junitDir }
     # Which failures this run added, kept or fixed, against the last run with the same runners and -Filter.
-    $scope = Get-TestScope $info.Runners $Filter
+    $scope = Get-TestScope $info.Runners $Filter -Content:$info.ContentRun
     $failing = Get-FailureIds $runs
     $flakyIds = @(foreach ($r in $runs) { foreach ($f in $r.Flaky) { "$($r.Runner)|$($f.Name)" } })
     $quarantinedIds = @(foreach ($r in $runs) { foreach ($q in $r.Quarantined) { "$($r.Runner)|$($q.Name)" } })

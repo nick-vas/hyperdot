@@ -11,7 +11,8 @@ Set-StrictMode -Version 3.0
 
 function Exit-Allow { exit 0 }
 
-# Runners that run the game's own tests; validate, smoke and the rest only check that it loads and holds together.
+# Runners that run the game's own tests; validate, smoke and the rest only check that it loads and holds together. The same
+# four as $script:GameTestRunners in ci/godot/lib/Detect.ps1, which `-Runners content` leaves out: keep them in step.
 $script:TestRunners = 'dotnet', 'gdunit4', 'godottest', 'gut'
 $script:Detected = $null
 
@@ -65,6 +66,63 @@ function Test-GameFile([string]$Full, [string]$ProjectDir, [string]$CodePattern,
         if (@(Get-ChildItem -LiteralPath $above -Filter '*.csproj' -File -ErrorAction SilentlyContinue).Count -gt 0) { return $false }
     }
     return $true
+}
+
+# A passing `test -Runners content` run: every runner detection selected except the game's own tests, without -Filter. The
+# kit records it as scope.content, so no detection is needed here. A full run covers content changes too.
+function Test-ContentRun($Run) {
+    if (-not $Run.ok -or -not $Run.PSObject.Properties['scope'] -or -not $Run.scope) { return $false }
+    if ($Run.scope.PSObject.Properties['filter'] -and $Run.scope.filter) { return $false }
+    return [bool]($Run.scope.PSObject.Properties['content'] -and $Run.scope.content)
+}
+
+# What project.godot loads as autoloads: res:// paths relative to the project, and uid:// ids as written (a scene's header
+# carries its uid). Such a scene is code, whatever it holds.
+function Get-AutoloadPaths([string]$ProjectDir) {
+    $file = Join-Path $ProjectDir 'project.godot'
+    if (-not (Test-Path -LiteralPath $file)) { return @() }
+    $inAutoload = $false
+    return @(foreach ($line in [System.IO.File]::ReadAllLines($file)) {
+        if ($line -match '^\s*\[(?<s>[^\]]+)\]') { $inAutoload = $Matches.s -eq 'autoload' }
+        elseif ($inAutoload -and $line -match '="\*?res://(?<p>[^"]+)"') { $Matches.p }
+        elseif ($inAutoload -and $line -match '="\*?(?<u>uid://[^"]+)"') { $Matches.u }
+    })
+}
+
+# Whether a changed file is content: a text scene or resource (.tscn, .tres) that adds no behaviour. It is code when it
+# embeds a script, when a resource in it has a script of its own (a weapon's stats: data the logic reads), when it is an
+# autoload, or when its wiring changed ($WiringChanged: a signal connection, or which script a node uses). A deleted file
+# and a binary .scn or .res are code: nothing can be read from them.
+function Test-ContentFile([string]$Full, [string]$ProjectDir, [string[]]$Autoloads, [bool]$WiringChanged) {
+    if ($Full -notmatch '\.(tscn|tres)$' -or -not (Test-Path -LiteralPath $Full -PathType Leaf)) { return $false }
+    if ($WiringChanged) { return $false }
+    $rel = [System.IO.Path]::GetRelativePath($ProjectDir, $Full) -replace '\\', '/'
+    if ($rel -in $Autoloads) { return $false }
+    $section = ''
+    foreach ($line in [System.IO.File]::ReadAllLines($Full)) {
+        if ($line -match '^\[(?<s>\w+)') {
+            $section = $Matches.s
+            if ($section -in 'gd_scene', 'gd_resource' -and $line -match 'uid="(?<u>uid://[^"]+)"' -and $Matches.u -in $Autoloads) { return $false }
+            if ($section -eq 'sub_resource' -and $line -match 'type="(GDScript|CSharpScript)"') { return $false }
+        } elseif ($section -in 'resource', 'sub_resource' -and $line -match '^(script\s*=|script/source\s*=)') { return $false }
+    }
+    return $true
+}
+
+# Wiring lines in a scene: a signal connection, a script resource, or a node's script. A change to one is behaviour.
+$script:WiringPattern = '^(\[connection |\[ext_resource[^]]*type="Script"|script = )'
+
+# The paths (relative to the repository) whose wiring lines differ between $Base and the working tree. git matches the lines
+# itself (-G) and names the files (-z), so the user's diff prefixes and path quoting do not matter. $null when git cannot
+# compare (an unknown commit): then any wiring in a scene counts as a change.
+function Get-WiringChanges([string]$Root, [string]$Base, [string[]]$Paths) {
+    $changed = [System.Collections.Generic.HashSet[string]]::new()
+    # The comma keeps the set whole: PowerShell would unroll an empty one to $null.
+    if ($Paths.Count -eq 0) { return , $changed }
+    $out = @(& git -C $Root -c core.quotePath=false diff --name-only -z --no-ext-diff --no-renames -G $script:WiringPattern $Base -- @Paths 2>$null)
+    if ($LASTEXITCODE -ne 0) { return $null }
+    foreach ($path in @(Split-GitPaths $out)) { $null = $changed.Add($path) }
+    return , $changed
 }
 
 # The paths of NUL-separated git output (-z): no quoting, so names with spaces or non-ASCII letters come through as they are.
@@ -143,6 +201,7 @@ try {
     # plan/ is the kit's plan (`plan -Do done` rewrites plan/plan.json). bin/ and obj/ are C# build output only beside a .csproj.
     $skipPattern = '^(\.godot|addons|plan|test-results|bench-results|audio-results|soak-results|screenshots|build)(/|$)'
     $files = @()
+    $untracked = [System.Collections.Generic.HashSet[string]]::new()
     $root = @(& git -C $cwd rev-parse --show-toplevel 2>$null)
     if ($LASTEXITCODE -eq 0 -and $root.Count -gt 0) {
         $root = "$($root[0])".Trim()
@@ -151,6 +210,7 @@ try {
         for ($i = 0; $i -lt $fields.Count; $i++) {
             if ($fields[$i].Length -lt 4) { continue }
             $paths.Add($fields[$i].Substring(3))
+            if ($fields[$i].StartsWith('??')) { $null = $untracked.Add($fields[$i].Substring(3)) }
             # A rename or copy is followed by its old name.
             if ($fields[$i][0] -in 'R', 'C') { $i++ }
         }
@@ -170,6 +230,35 @@ try {
     if (-not $newest) { Exit-Allow }
 
     if ($lastOk.Count -gt 0 -and ([datetime]$lastOk[0].time).ToUniversalTime() -ge $newest) { Exit-Allow }
+
+    # The changes after the last passing full run. When each is content (levels, props, looks), a passing content run after
+    # them is enough: the game's own tests check behaviour, and these files add none.
+    $fullTime = if ($lastOk.Count -gt 0) { ([datetime]$lastOk[0].time).ToUniversalTime() } else { [datetime]::MinValue }
+    $pending = @($files | Where-Object { $t = Get-ChangeTime $_; -not $t -or $t -gt $fullTime })
+    $contentOnly = $false
+    if ($pending.Count -gt 0 -and @($pending | Where-Object { $_ -notmatch '\.(tscn|tres)$' }).Count -eq 0) {
+        $autoloads = Get-AutoloadPaths $projectDir
+        # Compared with the commit of the last full run. Without one (no full run passed, or it recorded no commit) there is
+        # nothing tested to compare with, so any wiring counts as changed.
+        $wiring = $null
+        if ($root -is [string] -and $lastOk.Count -gt 0 -and $lastOk[0].PSObject.Properties['commit'] -and $lastOk[0].commit) {
+            $rels = @($pending | ForEach-Object { [System.IO.Path]::GetRelativePath($root, $_) -replace '\\', '/' })
+            $wiring = Get-WiringChanges $root "$($lastOk[0].commit)" @($rels | Where-Object { -not $untracked.Contains($_) })
+        }
+        $contentOnly = $true
+        foreach ($file in $pending) {
+            $rel = if ($root -is [string]) { [System.IO.Path]::GetRelativePath($root, $file) -replace '\\', '/' } else { '' }
+            # A new file has no earlier version: any wiring in it is a change. Outside git, or when git cannot compare, too.
+            $changedWiring = if ($null -eq $wiring -or $untracked.Contains($rel)) {
+                (Test-Path -LiteralPath $file -PathType Leaf) -and [bool](Select-String -LiteralPath $file -Pattern $script:WiringPattern -Quiet)
+            } else { $wiring.Contains($rel) }
+            if (-not (Test-ContentFile $file $projectDir $autoloads $changedWiring)) { $contentOnly = $false; break }
+        }
+    }
+    if ($contentOnly) {
+        $lastContent = @($tests | Where-Object { Test-ContentRun $_ } | Select-Object -Last 1)
+        if ($lastContent.Count -gt 0 -and ([datetime]$lastContent[0].time).ToUniversalTime() -ge $newest) { Exit-Allow }
+    }
     # Tests ran after the last change and failed: Claude has the result and must report it, not loop.
     if ($hookInput['stop_hook_active'] -and $lastRun.Count -gt 0 -and ([datetime]$lastRun[0].time).ToUniversalTime() -ge $newest) { Exit-Allow }
 
@@ -182,15 +271,23 @@ try {
 
     $kit = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../ci/godot/hyperdot.ps1')) -replace '\\', '/'
     $projectArg = if ($projectDir -ne $cwd) { " -Project `"$($projectDir -replace '\\', '/')`"" } else { '' }
-    $shown = @($files | Select-Object -First 5 | ForEach-Object {
+    # A content block names only the scenes after the full run; the files it covered are not the ones to look at.
+    $listed = @(if ($contentOnly) { $pending } else { $files })
+    $shown = @($listed | Select-Object -First 5 | ForEach-Object {
         $name = [System.IO.Path]::GetRelativePath($cwd, $_) -replace '\\', '/'
         if (Test-Path -LiteralPath $_) { $name } else { "$name (deleted)" }
     })
-    $more = if ($files.Count -gt 5) { " and $($files.Count - 5) more" } else { '' }
+    $more = if ($listed.Count -gt 5) { " and $($listed.Count - 5) more" } else { '' }
     $when = if ($lastOk.Count -gt 0) { "since the last passing full test run ($($lastOk[0].time))" } else { 'and no passing full test run is recorded' }
-    $reason = "Game files changed $when`: $($shown -join ', ')$more. Run pwsh `"$kit`" test -Json -Quiet$projectArg (without -Filter, " +
+    $reason = if ($contentOnly) {
+        "Scenes or resources changed $when`: $($shown -join ', ')$more. They add no behaviour (no embedded or resource script, no " +
+        "autoload, no changed signal connection or node script), so the checks without the game's own tests are enough: run pwsh `"$kit`" test -Json -Quiet -Runners content$projectArg " +
+        "and fix what fails before finishing. If it cannot run here, say so and why instead of reporting the work as done."
+    } else {
+        "Game files changed $when`: $($shown -join ', ')$more. Run pwsh `"$kit`" test -Json -Quiet$projectArg (without -Filter, " +
         "and with the game's tests among the runners) and fix what fails before finishing. If the tests cannot run here, say so " +
         "and why instead of reporting the work as done."
+    }
     [ordered]@{ decision = 'block'; reason = $reason } | ConvertTo-Json -Depth 10 -Compress
     exit 0
 } catch {

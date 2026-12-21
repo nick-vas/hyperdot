@@ -190,6 +190,9 @@ function Test-CanRunPlatform([string]$Platform) {
     return ($IsWindows -and $Platform -eq 'Windows Desktop') -or ($IsLinux -and $Platform -match '^Linux')
 }
 
+# The runners that run the game's own tests; the others check that it loads and holds together.
+$script:GameTestRunners = @('dotnet', 'gdunit4', 'godottest', 'gut')
+
 function Get-ProjectInfo {
     param([string]$Project, [string]$Solution, [string]$GodotVersion, [string[]]$Runners, [switch]$SkipRunners)
 
@@ -215,6 +218,13 @@ function Get-ProjectInfo {
     $isCSharp = @(Get-ChildItem -LiteralPath $projectDir -File -Filter '*.csproj').Count -gt 0
 
     $selected = @($Runners | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    # `content`: every runner detection selects except the game's own tests, for a change to levels, props or looks only
+    # (the Stop hook accepts such a run for scene-only changes; docs/workflow.md).
+    $content = $selected -contains 'content'
+    if ($content) {
+        if ($selected.Count -gt 1) { Stop-GodotCi "-Runners content selects the runners itself; use it alone (got $($selected -join ', '))" 'invalid-arguments' }
+        $selected = @()
+    }
     # A command that runs no tests (export) skips the runner search, which walks the project several times: tens of seconds
     # in a large project, before an error that needs none of it.
     if ($SkipRunners) {
@@ -250,6 +260,7 @@ function Get-ProjectInfo {
         if (Test-Path -LiteralPath (Join-Path $projectDir 'placement.json')) { $selected += 'placement' }
         # Colours, fonts and the lineup are read against docs/STYLE.md when art.json is there (docs/art-checks.md).
         if (Test-Path -LiteralPath (Join-Path $projectDir 'art.json')) { $selected += 'art' }
+        if ($content) { $selected = @($selected | Where-Object { $_ -notin $script:GameTestRunners }) }
     } elseif ($selected -contains 'none') {
         $selected = @()
     }
@@ -257,7 +268,7 @@ function Get-ProjectInfo {
     $unknown = @($selected | Where-Object { $_ -notin $valid })
     if ($unknown) {
         $hints = @(foreach ($u in $unknown) { $near = Get-ClosestName $u $valid; if ($near) { "'$u' is probably '$near'" } })
-        Stop-GodotCi "Unknown runner(s) $($unknown -join ', ')$(if ($hints) { " ($($hints -join ', '))" }); use $($valid -join ', ')" 'invalid-arguments'
+        Stop-GodotCi "Unknown runner(s) $($unknown -join ', ')$(if ($hints) { " ($($hints -join ', '))" }); use $($valid -join ', '), or content or none" 'invalid-arguments'
     }
 
     $name = if ($projectGodot -match '(?m)^config/name="(?<n>[^"]*)"') { $Matches.n } else { Split-Path $projectDir -Leaf }
@@ -272,6 +283,8 @@ function Get-ProjectInfo {
         GodotVersion   = $version
         # @(...): PowerShell unrolls one-item and empty arrays returned from functions.
         Runners        = @($selected)
+        # -Runners content: the history records it, so the Stop hook knows the run covered every check but the game's tests.
+        ContentRun     = [bool]$content
         GoDotTestScene = $(if ($SkipRunners) { $null } else { Find-GoDotTestScene $projectDir })
         Presets        = @(Get-ExportPresets $projectDir)
         DotnetChannels = @(if ($isCSharp) { Get-DotnetChannels $projectDir $sln $version })
