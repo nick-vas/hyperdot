@@ -252,7 +252,9 @@ Many requests in one message: numbered, every unclear one asked in one round bef
 List Hyperdot's commands, skills and subagents, or show the page of one.
 
 ### look
-Write a style guide and critique screenshots against it; before and after choices for a visual change.
+Write a style guide and critique screenshots against it; before and after choices for a visual change; options for one
+asset (a floor, a material), built from the project's own textures and the area's ramp and shown only once the checks and
+the verifier pass them (look/options.md).
 
 ### listen
 Choose a sound direction by ear: the same play recorded per direction, at matched loudness, one question, the choice logged in STYLE.md.
@@ -441,7 +443,8 @@ How the page `help` writes sorts the skills. One bullet per group, in the order 
 ### godot-verifier
 Runs the slow or verbose checks (screenshots, benchmarks, exported builds, a full test run) and returns a short verdict.
 
-It records each handoff with status -Handoff. Ask for it by name: "have godot-verifier check the menu at 1280x800".
+In options mode (/look options) it judges each option against the user's traits and answers SHOW or DO NOT SHOW. It records
+each handoff with status -Handoff; the Stop hook blocks a reply that presents pictures it failed. Ask for it by name: "have godot-verifier check the menu at 1280x800".
 
 ### godot-architect
 Compares designs for a new system, autoload or scene dependency and records the decision for you to accept.

@@ -1,6 +1,6 @@
 ---
 name: look
-description: Use when the user asks how the game looks, is choosing a visual style, wants its screens critiqued, or is choosing between a visual change and how it was before.
+description: Use when the user asks how the game looks, is choosing a visual style, wants its screens critiqued, is choosing between a visual change and how it was before, or wants options for one asset.
 disable-model-invocation: true
 ---
 
@@ -8,6 +8,10 @@ disable-model-invocation: true
 
 Screens are judged against a written style guide, at the resolutions the game targets, from real screenshots. The user makes
 the visual calls; you show them evidence and record their choices.
+
+**Options for one asset** (a floor, a wall, a prop, a material: "make it rougher, give me options"): read
+[options.md](options.md) and follow it step by step. It starts from the textures the project already has and the area's
+palette ramp, and no option reaches the user before the checks and the verifier pass it.
 
 ## 1. The style guide (first run only)
 

@@ -21,7 +21,8 @@ pwsh {{SUITE}} help                   # every command, flag and skill
 - Done means a fresh `test -Json -Quiet` with `ok: true`; when only `.tscn`/`.tres` files changed, `-Runners content`, unless
   the Stop hook asks for the full run (`verify-before-done`).
 - Engine-free logic lives in plain classes, testable without Godot. Test code and packages stay out of release builds; run `doctor` after touching csproj, `project.godot` or export presets.
-- Screenshots, benchmarks and export launches go to the `godot-verifier` subagent, which returns a short verdict.
+- Screenshots, benchmarks and export launches go to the `godot-verifier` subagent, which returns a short verdict. Never
+  present a picture or option that the kit's checks or the verifier failed: fix, drop or report the failure.
 - A change that adds a system, an autoload or a dependency between scenes goes to the `godot-architect` subagent first; its
   decision in `docs/decisions/` is accepted before code is written.
 - `docs/GDD.md` is the scope. Before building anything it does not contain, ask: add it as a feature, or drop it. Tag each test that proves a feature with `GDD:F<n>`.

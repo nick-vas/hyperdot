@@ -4,6 +4,7 @@
 # reports. Each set of changes is blocked once: if Claude stops again without a new test run, it is let through, because
 # it was told and must now explain why the tests were not run (no Godot on this machine, for example). That keeps the
 # gate from looping. Set HYPERDOT_STOP_GATE=off to disable it.
+# It also blocks, once per verdict, a reply that presents pictures the godot-verifier subagent did not pass (Get-PictureBlock).
 # It checks only that the tests passed after the last edit. It is not a design or code review: a change that passes its
 # tests but is badly structured or off scope gets through (that is the godot-architect subagent's and /game's job).
 $ErrorActionPreference = 'Stop'
@@ -151,6 +152,142 @@ function Get-ChangedSince([string]$Root, [string]$Base) {
     return , $changed
 }
 
+# The picture gate: pictures the godot-verifier subagent did not pass must not be shown as a result. The verifier records
+# each verdict in .godot/hyperdot-handoffs.jsonl (`status -Handoff`). When its newest verdict on a `shot` run says FAIL or
+# DO NOT SHOW, a reply after it that names a .png made since its last passing `shot` verdict (the failed rounds and any
+# picture made after them) is blocked once, unless the reply starts with the verdict: the user asked to see them, or the
+# failure is being reported. Verdicts on tests, benchmarks or exports do not count.
+$script:FailedVerdict = '(?i)^\W*(verdict\W*)?(FAIL(ED|S|URE)?|DON.?T SHOW|DO NOT SHOW)\b'
+# How long after a failed verdict its pictures stay gated.
+$script:PictureGateHours = 6
+# The assistant's replies in the turn that is ending, oldest first, each with its Text and Time (UTC; $null when the
+# transcript gives none): the transcript's assistant text after the last message the user typed (a tool result is not one).
+# Only the transcript's tail is read; it can be large.
+function Get-TurnReplies([string]$Transcript) {
+    if (-not $Transcript -or -not (Test-Path -LiteralPath $Transcript -PathType Leaf)) { return @() }
+    $stream = [System.IO.File]::Open($Transcript, 'Open', 'Read', 'ReadWrite')
+    try {
+        $start = [math]::Max(0, $stream.Length - 4MB)
+        $null = $stream.Seek($start, 'Begin')
+        $text = [System.IO.StreamReader]::new($stream, [System.Text.UTF8Encoding]::new($false)).ReadToEnd()
+    } finally { $stream.Dispose() }
+    $lines = @($text -split "`n")
+    if ($start -gt 0 -and $lines.Count -gt 0) { $lines = @($lines | Select-Object -Skip 1) }
+    $replies = [System.Collections.Generic.List[object]]::new()
+    foreach ($line in $lines) {
+        if (-not $line.Trim()) { continue }
+        try { $entry = $line | ConvertFrom-Json -AsHashtable } catch { continue }
+        if ($entry -isnot [System.Collections.IDictionary] -or $entry['isSidechain']) { continue }
+        $message = $entry['message']
+        if ($message -isnot [System.Collections.IDictionary]) { continue }
+        $content = $message['content']
+        if ($entry['type'] -eq 'user') {
+            $typed = $content -is [string] -or @($content | Where-Object { $_ -is [System.Collections.IDictionary] -and $_['type'] -eq 'text' }).Count -gt 0
+            if ($typed -and -not $entry['isMeta']) { $replies.Clear() }
+        } elseif ($entry['type'] -eq 'assistant') {
+            foreach ($block in @($content)) {
+                if ($block -is [System.Collections.IDictionary] -and $block['type'] -eq 'text' -and $block['text']) {
+                    $time = $null
+                    if ($entry['timestamp']) { try { $time = ([datetime]$entry['timestamp']).ToUniversalTime() } catch { $time = $null } }
+                    $replies.Add([pscustomobject]@{ Text = [string]$block['text']; Time = $time })
+                }
+            }
+        }
+    }
+    return , $replies.ToArray()
+}
+
+# The .png paths a reply names: in backticks or a Markdown link (spaces allowed), or bare; file:// and res:// prefixes
+# and URL escapes removed.
+function Get-NamedPictures([string]$Reply) {
+    $found = [System.Collections.Generic.List[string]]::new()
+    foreach ($pattern in '`([^`\r\n]+?\.png)`', '\]\(<?([^)>\r\n]+?\.png)>?\)', '[^\s`''"()<>\[\]|*]+\.png\b') {
+        foreach ($m in [regex]::Matches($Reply, $pattern, 'IgnoreCase')) {
+            $value = if ($m.Groups.Count -gt 1 -and $m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Value }
+            $value = $value.Trim().TrimEnd('.', ',', ':', ';')
+            $isFile = $value -match '^(?i)file://'
+            if ($value -match '%[0-9A-Fa-f]{2}') { $value = [uri]::UnescapeDataString($value) }
+            if ($isFile) {
+                $value = $value -replace '^(?i)file://', ''
+                if ($value -match '^/[A-Za-z]:') { $value = $value.Substring(1) }
+            }
+            $value = $value -replace '^(?i)res://', ''
+            if ($value) { $found.Add($value) }
+        }
+    }
+    return @($found | Sort-Object -Unique)
+}
+
+# A verdict's time in UTC, or $null when it has none that parses.
+function Get-VerdictTime($Verdict) {
+    try { return ([datetime]$Verdict.time).ToUniversalTime() } catch { return $null }
+}
+
+# Where a named picture is on disk: as written (absolute, or against the working folder or the project), else a file under
+# the project's screenshots/ folder whose path ends with the name (a reply may shorten the folders, and a bare path is cut
+# at its first space). A path elsewhere that does not exist matches nothing there. $null when not found.
+function Resolve-NamedPicture([string]$Name, [string]$ProjectDir, [string]$Cwd) {
+    $tries = @(if ([System.IO.Path]::IsPathRooted($Name)) { $Name } else { Join-Path $Cwd $Name; Join-Path $ProjectDir $Name })
+    foreach ($try in $tries) { if (Test-Path -LiteralPath $try -PathType Leaf) { return $try } }
+    $leaf = Split-Path $Name -Leaf
+    $folder = Join-Path $ProjectDir 'screenshots'
+    $tail = (($Name -replace '\\', '/') -replace '^(\./)+', '').TrimStart('/')
+    if ($leaf -and (Test-Path -LiteralPath $folder)) {
+        $hit = @(Get-ChildItem -LiteralPath $folder -Recurse -File -Filter $leaf -ErrorAction SilentlyContinue |
+            Where-Object {
+                $full = $_.FullName -replace '\\', '/'
+                $full.EndsWith("/$tail", [System.StringComparison]::OrdinalIgnoreCase) -or $full.EndsWith(" $tail", [System.StringComparison]::OrdinalIgnoreCase)
+            } | Select-Object -First 1)
+        if ($hit.Count -gt 0) { return $hit[0].FullName }
+    }
+    return $null
+}
+
+# The reason to block, or '' to let the turn through. $Replies are the turn's replies (Get-TurnReplies); only those after
+# the verdict count, as a reply before it (asking the verifier to look) presents nothing.
+function Get-PictureBlock([string]$ProjectDir, [string]$Cwd, [object[]]$Replies) {
+    $file = Join-Path $ProjectDir '.godot/hyperdot-handoffs.jsonl'
+    if (-not (Test-Path -LiteralPath $file)) { return '' }
+    $verdicts = @(Get-Content -LiteralPath $file | Where-Object { $_.Trim() -and (Test-Json -Json $_ -ErrorAction SilentlyContinue) } | ConvertFrom-Json |
+        Where-Object {
+            $_.PSObject.Properties['subagent'] -and $_.subagent -eq 'godot-verifier' -and $_.PSObject.Properties['verdict'] -and
+            $_.PSObject.Properties['checked'] -and "$($_.checked)" -match '(?i)\bshot\b' -and $null -ne (Get-VerdictTime $_)
+        })
+    if ($verdicts.Count -eq 0) { return '' }
+    $newest = $verdicts[$verdicts.Count - 1]
+    if ("$($newest.verdict)" -notmatch $script:FailedVerdict) { return '' }
+    $until = Get-VerdictTime $newest
+    if ((Get-Date).ToUniversalTime() -gt $until.AddHours($script:PictureGateHours)) { return '' }
+    # The failed rounds go back to the last passing shot verdict: a picture from an earlier failed round is no better.
+    $from = $until.AddHours(-24)
+    for ($i = $verdicts.Count - 2; $i -ge 0; $i--) {
+        if ("$($verdicts[$i].verdict)" -notmatch $script:FailedVerdict) { $from = Get-VerdictTime $verdicts[$i]; break }
+    }
+    $stamp = "$($until.Ticks)"
+    $state = Join-Path $ProjectDir '.godot/hyperdot-stop-gate-pictures'
+    if ((Test-Path -LiteralPath $state) -and (Get-Content -LiteralPath $state -Raw).Trim() -eq $stamp) { return '' }
+    $failed = [System.Collections.Generic.List[string]]::new()
+    foreach ($entry in $Replies) {
+        if ($null -ne $entry.Time -and $entry.Time -lt $until) { continue }
+        $reply = $entry.Text
+        $first = @($reply -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
+        if ($first.Count -gt 0 -and $first[0] -match $script:FailedVerdict) { continue }
+        foreach ($name in Get-NamedPictures $reply) {
+            $path = Resolve-NamedPicture $name $ProjectDir $Cwd
+            if (-not $path) { continue }
+            $item = Get-Item -LiteralPath $path
+            $made = if ($item.CreationTimeUtc -gt $item.LastWriteTimeUtc) { $item.CreationTimeUtc } else { $item.LastWriteTimeUtc }
+            if ($made -gt $from) { $failed.Add($name) }
+        }
+    }
+    if ($failed.Count -eq 0) { return '' }
+    New-Item -ItemType Directory -Force (Split-Path $state) | Out-Null
+    Set-Content -LiteralPath $state -Value $stamp -NoNewline
+    $names = @($failed | Sort-Object -Unique | Select-Object -First 5) -join ', '
+    return "The godot-verifier did not pass the pictures of this check ($($until.ToString('o')): $($newest.verdict)), and this reply " +
+        "presents pictures from it or made since: $names. Do not present them as a result: fix the cause and check again, drop " +
+        "the failing options, or report the failure and the next step. If the user asked to see them, start the reply with the verdict."
+}
 # The paths of NUL-separated git output (-z): no quoting, so names with spaces or non-ASCII letters come through as they are.
 function Split-GitPaths([object[]]$Output) {
     return @(($Output -join "`n") -split "`0" | Where-Object { $_ })
@@ -191,6 +328,20 @@ try {
         }
     }
     if (-not $projectDir) { Exit-Allow }
+
+    # Pictures the verifier failed come before the tests: a reply that shows them is wrong whatever the tests say.
+    # Its own catch: a fault in it must not turn off the test gate below.
+    $pictureBlock = ''
+    try {
+        $replies = @(Get-TurnReplies "$($hookInput['transcript_path'])")
+        $last = $hookInput['last_assistant_message']
+        if ($last -is [string] -and $last -and $last -notin @($replies | ForEach-Object Text)) { $replies += [pscustomobject]@{ Text = $last; Time = $null } }
+        if ($replies.Count -gt 0) { $pictureBlock = Get-PictureBlock $projectDir $cwd $replies }
+    } catch { $pictureBlock = '' }
+    if ($pictureBlock) {
+        [ordered]@{ decision = 'block'; reason = $pictureBlock } | ConvertTo-Json -Depth 10 -Compress
+        exit 0
+    }
 
     $history = Join-Path $projectDir '.godot/hyperdot-history.jsonl'
     # The history from before the Hyperdot rename, moved once (the kit does the same on its next run).

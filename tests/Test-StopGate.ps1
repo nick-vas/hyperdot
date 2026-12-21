@@ -6,7 +6,9 @@
 # still gates. A `-Runners content` run covers changes to scenes and resources that add no behaviour, and only those: not
 # scripts, embedded scripts, autoloads (by path or uid), scripted resources, changed signal connections or node scripts, nor
 # method tracks, nor wiring removed since the tested tree or committed when no full run is on record, whatever the user's
-# diff settings; a file copied in with an old date is still a change. Needs git, not Godot (the hook asks
+# diff settings; a file copied in with an old date is still a change. A reply that presents pictures the godot-verifier
+# failed (FAIL or DON'T SHOW, the newest verdict) is blocked once, unless it opens with the verdict; older pictures, earlier
+# turns and replies without a picture are not. Needs git, not Godot (the hook asks
 # `detect` which runners a project has).
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
@@ -51,12 +53,14 @@ function Add-TestRun([string]$Game, [datetime]$Time, [string[]]$Runners = @('arc
     Add-Content -LiteralPath $file -Value ($line | ConvertTo-Json -Compress -Depth 4)
 }
 
-# The hook's decision: 'block' or 'allow', and its reason. -Raw sends that text as the hook input instead of a cwd.
-function Invoke-Gate([string]$Cwd, [string]$Raw, [switch]$Empty) {
+# The hook's decision: 'block' or 'allow', and its reason. -Transcript names the session's transcript in the hook input.
+function Invoke-Gate([string]$Cwd, [string]$Transcript, [switch]$Empty) {
     Push-Location $Cwd
     try {
+        $hookInput = [ordered]@{ cwd = $Cwd -replace '\\', '/'; stop_hook_active = $false }
+        if ($Transcript) { $hookInput.transcript_path = $Transcript }
         $out = if ($Empty) { @() | pwsh -NoProfile -NonInteractive -File $hook }
-        else { "{""cwd"":""$($Cwd -replace '\\', '/')"",""stop_hook_active"":false}" | pwsh -NoProfile -NonInteractive -File $hook }
+        else { $hookInput | ConvertTo-Json -Compress -Depth 4 | pwsh -NoProfile -NonInteractive -File $hook }
     } finally { Pop-Location }
     $text = (@($out) -join "`n").Trim()
     if (-not $text) { return [pscustomobject]@{ Decision = 'allow'; Reason = '' } }
@@ -67,6 +71,32 @@ function Invoke-Gate([string]$Cwd, [string]$Raw, [switch]$Empty) {
 function Assert-Gate([string]$Case, $Result, [string]$Expected, [string]$ReasonPattern = '') {
     if ($Result.Decision -ne $Expected) { $script:failures += "${Case}: expected $Expected, got $($Result.Decision) ($($Result.Reason))"; return }
     if ($ReasonPattern -and $Result.Reason -notmatch $ReasonPattern) { $script:failures += "${Case}: reason should match '$ReasonPattern': $($Result.Reason)" }
+}
+
+# A transcript as Claude Code writes it: each item is 'user: <text>', 'tool: <result>' or 'assistant: <text>', stamped
+# now; an item that starts with 'early ' is stamped an hour ago.
+function New-Transcript([string]$Path, [string[]]$Turns) {
+    $lines = foreach ($turn in $Turns) {
+        $time = (Get-Date).ToUniversalTime().AddMinutes(5)
+        if ($turn.StartsWith('early ')) { $turn = $turn.Substring(6); $time = $time.AddHours(-1) }
+        $role, $text = $turn -split ': ', 2
+        $entry = switch ($role) {
+            'user' { [ordered]@{ type = 'user'; message = [ordered]@{ role = 'user'; content = $text } } }
+            'tool' { [ordered]@{ type = 'user'; message = [ordered]@{ role = 'user'; content = @([ordered]@{ type = 'tool_result'; content = $text }) } } }
+            'assistant' { [ordered]@{ type = 'assistant'; message = [ordered]@{ role = 'assistant'; content = @([ordered]@{ type = 'text'; text = $text }) } } }
+        }
+        $entry.timestamp = $time.ToString('o')
+        $entry | ConvertTo-Json -Compress -Depth 6
+    }
+    Set-Content -LiteralPath $Path -Value $lines
+}
+
+# A verifier verdict in the handoff log, as `status -Handoff godot-verifier` writes it.
+function Add-Verdict([string]$Game, [datetime]$Time, [string]$Verdict, [string]$Checked = 'shot -Json -Quiet -Scene res://main.tscn') {
+    $file = Join-Path $Game '.godot/hyperdot-handoffs.jsonl'
+    New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
+    $entry = [ordered]@{ time = $Time.ToUniversalTime().ToString('o'); subagent = 'godot-verifier'; checked = $Checked; verdict = $Verdict; commit = '' }
+    Add-Content -LiteralPath $file -Value ($entry | ConvertTo-Json -Compress -Depth 4)
 }
 
 function Set-Script([string]$Path, [string]$Text) {
@@ -342,6 +372,85 @@ try {
     $index = (Get-Item -LiteralPath (Join-Path $game '.git/index')).LastWriteTimeUtc
     $null = Get-WorkingTreeId $game
     if ((Get-Item -LiteralPath (Join-Path $game '.git/index')).LastWriteTimeUtc -ne $index -or $env:GIT_INDEX_FILE -ne $before) { $failures += 'Get-WorkingTreeId must leave the repository index and the environment as they were' }
+
+    # Pictures the verifier failed: a reply of this turn that names one is blocked once, unless it opens with the verdict.
+    $game = New-Game 'pictures'
+    $sheet = Join-Path $game 'screenshots/options/sheet.png'
+    New-Item -ItemType Directory -Force (Split-Path $sheet) | Out-Null
+    [System.IO.File]::WriteAllBytes($sheet, [byte[]](137, 80, 78, 71))
+    $old = Join-Path $game 'docs/reference/stone.png'
+    New-Item -ItemType Directory -Force (Split-Path $old) | Out-Null
+    [System.IO.File]::WriteAllBytes($old, [byte[]](137, 80, 78, 71))
+    (Get-Item -LiteralPath $old).CreationTimeUtc = (Get-Date).ToUniversalTime().AddHours(-2)
+    (Get-Item -LiteralPath $old).LastWriteTimeUtc = (Get-Date).ToUniversalTime().AddHours(-2)
+    Add-Verdict $game (Get-Date).AddMinutes(-60) 'PASS: menu reads'
+    Add-Verdict $game (Get-Date).AddMinutes(1) 'FAIL for a..e: near-black, options nearly identical'
+    $transcript = Join-Path $temp 'pictures.jsonl'
+    New-Transcript $transcript 'user: give me rougher floor options', 'tool: shot ok', 'assistant: Here are the five options: `screenshots/options/sheet.png`. Which one?'
+    Assert-Gate 'failed pictures presented' (Invoke-Gate $game -Transcript $transcript) 'block' 'did not pass.*sheet\.png'
+    Assert-Gate 'failed pictures, second stop' (Invoke-Gate $game -Transcript $transcript) 'allow'
+    Remove-Item -LiteralPath (Join-Path $game '.godot/hyperdot-stop-gate-pictures')
+    New-Transcript $transcript 'user: show me the sheet', 'assistant: FAIL: the verifier found every option near-black. The sheet you asked for: sheet.png'
+    Assert-Gate 'failed pictures, reply opens with the verdict' (Invoke-Gate $game -Transcript $transcript) 'allow'
+    New-Transcript $transcript 'user: options please', 'assistant: Options in sheet.png, pick one.'
+    Assert-Gate 'failed pictures named by file name' (Invoke-Gate $game -Transcript $transcript) 'block'
+    Remove-Item -LiteralPath (Join-Path $game '.godot/hyperdot-stop-gate-pictures')
+    New-Transcript $transcript 'assistant: Options in screenshots/options/sheet.png.', 'user: thanks, now the menu', 'assistant: The menu is done.'
+    Assert-Gate 'failed pictures named in an earlier turn' (Invoke-Gate $game -Transcript $transcript) 'allow'
+    New-Transcript $transcript 'user: what should the floor look like?', 'assistant: Like the reference, docs/reference/stone.png.'
+    Assert-Gate 'a picture older than the check' (Invoke-Gate $game -Transcript $transcript) 'allow'
+    New-Transcript $transcript 'user: options please', 'assistant: Two options passed; I am fixing the rest.'
+    Assert-Gate 'no picture named' (Invoke-Gate $game -Transcript $transcript) 'allow'
+    New-Transcript $transcript 'user: options please', 'early assistant: Sending screenshots/options/sheet.png to the verifier.', 'early tool: FAIL', 'assistant: All five failed; fixing the shades.'
+    Assert-Gate 'a picture named before the verdict' (Invoke-Gate $game -Transcript $transcript) 'allow'
+    # A new round: its pictures come after the previous verdict.
+    (Get-Item -LiteralPath $sheet).LastWriteTimeUtc = (Get-Date).ToUniversalTime().AddSeconds(90)
+    Add-Verdict $game (Get-Date).AddMinutes(2) "DON'T SHOW: options b and c are alike"
+    New-Transcript $transcript 'user: options please', 'assistant: Here: screenshots/options/sheet.png'
+    Assert-Gate "DON'T SHOW" (Invoke-Gate $game -Transcript $transcript) 'block'
+    Add-Verdict $game (Get-Date).AddMinutes(3) 'SHOW: a, b and d pass every trait'
+    Assert-Gate 'SHOW' (Invoke-Gate $game -Transcript $transcript) 'allow'
+    Add-Verdict $game (Get-Date).AddMinutes(4) 'FAIL: tests failed: 3 cases' 'test -Json -Quiet'
+    Assert-Gate 'a failed test verdict is not about pictures' (Invoke-Gate $game -Transcript $transcript) 'allow'
+
+    # Rounds: a picture from an earlier failed round stays gated; wordings and path forms the verifier and replies use.
+    $game = New-Game 'picture-rounds'
+    $roundOne = Join-Path $game 'screenshots/my options/a/floor.png'
+    $roundTwo = Join-Path $game 'screenshots/my options/b/floor-b.png'
+    foreach ($picture in $roundOne, $roundTwo) {
+        New-Item -ItemType Directory -Force (Split-Path $picture) | Out-Null
+        [System.IO.File]::WriteAllBytes($picture, [byte[]](137, 80, 78, 71))
+    }
+    foreach ($pair in @(@($roundOne, -30), @($roundTwo, -10))) {
+        (Get-Item -LiteralPath $pair[0]).CreationTimeUtc = (Get-Date).ToUniversalTime().AddMinutes($pair[1])
+        (Get-Item -LiteralPath $pair[0]).LastWriteTimeUtc = (Get-Date).ToUniversalTime().AddMinutes($pair[1])
+    }
+    Add-Verdict $game (Get-Date).AddMinutes(-60) 'PASS: menu reads'
+    Add-Verdict $game (Get-Date).AddMinutes(-20) 'FAILED: near-black'
+    Add-Verdict $game (Get-Date).AddMinutes(-5) 'Verdict: DO NOT SHOW, b is too dark'
+    $state = Join-Path $game '.godot/hyperdot-stop-gate-pictures'
+    New-Transcript $transcript 'user: options please', 'assistant: Option a: `screenshots/my options/a/floor.png`.'
+    Assert-Gate 'a picture from the first failed round, a folder with a space' (Invoke-Gate $game -Transcript $transcript) 'block' 'floor\.png'
+    Remove-Item -LiteralPath $state -ErrorAction SilentlyContinue
+    # file:// plus the path with forward slashes and %20 for spaces; one more slash before a Windows drive.
+    $url = (Join-Path $game 'screenshots/my options/b/floor-b.png') -replace '\\', '/' -replace ' ', '%20'
+    $url = if ($url.StartsWith('/')) { "file://$url" } else { "file:///$url" }
+    New-Transcript $transcript 'user: options please', "assistant: Option b: [floor-b]($url)"
+    Assert-Gate 'a file:// link with %20' (Invoke-Gate $game -Transcript $transcript) 'block'
+    Remove-Item -LiteralPath $state -ErrorAction SilentlyContinue
+    New-Transcript $transcript 'user: options please', 'assistant: Three options; none fail the palette check.', 'assistant: res://screenshots/my options/b/floor-b.png'
+    Assert-Gate 'the verdict word later in the first line is no verdict' (Invoke-Gate $game -Transcript $transcript) 'block'
+    Remove-Item -LiteralPath $state -ErrorAction SilentlyContinue
+    New-Transcript $transcript 'user: show me', 'assistant: Verdict: DO NOT SHOW. As asked, floor-b.png'
+    Assert-Gate 'a reply starting with "Verdict: DO NOT SHOW"' (Invoke-Gate $game -Transcript $transcript) 'allow'
+    Add-Content -LiteralPath (Join-Path $game '.godot/hyperdot-handoffs.jsonl') -Value '{"time":"","subagent":"godot-verifier","checked":"shot","verdict":"FAIL"}'
+    New-Transcript $transcript 'user: options please', 'assistant: Option b: floor-b.png'
+    Assert-Gate 'a verdict with no time is skipped' (Invoke-Gate $game -Transcript $transcript) 'block'
+    Remove-Item -LiteralPath $state -ErrorAction SilentlyContinue
+    New-Transcript $transcript 'user: what should it look like?', 'assistant: Like docs/reference/floor-b.png, which I will add.'
+    Assert-Gate 'a full path elsewhere that does not exist is not matched by name' (Invoke-Gate $game -Transcript $transcript) 'allow'
+    New-Transcript $transcript 'user: options please', 'assistant: Option b: [floor-b](screenshots/my%20options/b/floor-b.png)'
+    Assert-Gate 'a relative link with %20' (Invoke-Gate $game -Transcript $transcript) 'block'
 
     # No hook input at all: the working folder is the current one, and the gate still applies.
     $game = New-Game 'empty-input'
