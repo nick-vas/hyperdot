@@ -85,3 +85,4 @@ if ($failures) {
     exit 1
 }
 Write-Host 'shot-size names the scene that changed the window and the scenes it carried into, -ForceResolution keeps the size asked for, and a plain scene is unaffected'
+exit 0
