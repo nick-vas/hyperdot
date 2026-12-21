@@ -198,17 +198,18 @@ function Format-BenchAllocations($Allocations, [int]$Frames, [double]$Limit) {
 
 # bench -Sweep <name>=<v1,v2,...>: the parameter and its values, or a stop (invalid-arguments). -Sweep a=1,2 arrives as
 # @('a=1', '2') from PowerShell and as 'a=1,2' through pwsh -File: joined with commas first.
-function ConvertFrom-BenchSweep([string[]]$Sweep) {
+# Also shot -Options (-Flag Options, -Command shot): the same <name>=<values> form.
+function ConvertFrom-BenchSweep([string[]]$Sweep, [string]$Flag = 'Sweep', [string]$Command = 'bench') {
     $text = (@($Sweep | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) -join ',')
     if ($text -notmatch '^(?<name>[A-Za-z][A-Za-z0-9_-]*)=(?<values>.+)$') {
-        Stop-GodotCi "-Sweep takes <name>=<value1>,<value2>,..., e.g. -Sweep particles=100,1000,10000 (the game gets --particles=100 and so on), not '$text'" 'invalid-arguments'
+        Stop-GodotCi "-$Flag takes <name>=<value1>,<value2>,..., e.g. -$Flag particles=100,1000,10000 (the game gets --particles=100 and so on), not '$text'" 'invalid-arguments'
     }
     $name = $Matches['name']; $valuesText = $Matches['values']
-    if ($name -like 'bench-*') { Stop-GodotCi "-Sweep $name would clash with bench's own --bench-* flags; name the game's flag" 'invalid-arguments' }
+    if ($name -like "$Command-*") { Stop-GodotCi "-$Flag $name would clash with $Command's own --$Command-* flags; name the game's flag" 'invalid-arguments' }
     $values = @($valuesText -split ',' | ForEach-Object { $_.Trim() })
-    if (@($values | Where-Object { -not $_ -or $_ -match '\s' }).Count -gt 0) { Stop-GodotCi "-Sweep $name has an empty value or one with spaces: '$valuesText'" 'invalid-arguments' }
+    if (@($values | Where-Object { -not $_ -or $_ -match '\s' }).Count -gt 0) { Stop-GodotCi "-$Flag $name has an empty value or one with spaces: '$valuesText'" 'invalid-arguments' }
     $twice = @($values | Group-Object | Where-Object Count -gt 1 | ForEach-Object Name)
-    if ($twice) { Stop-GodotCi "-Sweep $name names $($twice -join ', ') more than once" 'invalid-arguments' }
+    if ($twice) { Stop-GodotCi "-$Flag $name names $($twice -join ', ') more than once" 'invalid-arguments' }
     return [pscustomobject]@{ Name = $name; Values = $values }
 }
 
@@ -566,6 +567,13 @@ function Add-BenchCsvRow([string]$Path, $Result) {
 
 # The baseline picture a new one was compared with: the same file name, or, for a name that carries the size (main.1920x1080.png, shot -NameBySize),
 # the older name without it when that is the picture that was found.
+# shot -Options (#459): the subject masks of the run's pictures, by picture, for comparing the options.
+$script:ShotSubjectMasks = @{}
+$script:ShotRunShots = @()
+$script:OptionsSubjectGroup = 'hyperdot_subject'
+# How far apart two options' subjects must be in a channel for a pixel to count as changed (shot.gd's 0.1 of 255).
+$script:OptionsChangeThreshold = 25
+
 function Get-ShotBaselineFile([string]$BaselineDir, [string]$File) {
     $same = Join-Path $BaselineDir (Split-Path $File -Leaf)
     if (Test-Path -LiteralPath $same) { return $same }
@@ -582,7 +590,10 @@ $script:MinSilhouettePercent = 0.03
 
 function Invoke-Shot {
     param($Info, [string[]]$Scene, [int]$Frames, [string]$Resolution, [string]$OutputDir, [string[]]$GameArgs, [string]$Baseline, [string[]]$Locale, [switch]$Pseudo,
-        [string[]]$ColorVision, [double]$MaxChangedPercent = -1, [double]$MaxOffPalettePercent = -1, [double]$PaletteTolerance = -1, [switch]$GpuValidation, [switch]$RequireResolution, [switch]$NameBySize, [string]$Palette)
+        [string[]]$ColorVision, [double]$MaxChangedPercent = -1, [double]$MaxOffPalettePercent = -1, [double]$PaletteTolerance = -1, [switch]$GpuValidation, [switch]$RequireResolution, [switch]$NameBySize, [string]$Palette,
+        [string]$Subject)
+    # What this run saw, for shot -Options (Invoke-ShotOptions): its shots, also when a check below stops it.
+    $script:ShotRunShots = @()
     if ($RequireResolution -and -not $Resolution) { Stop-GodotCi '-RequireResolution checks the pictures against -Resolution: give the size, e.g. -Resolution 2560x1080' 'invalid-arguments' }
     if ($MaxChangedPercent -ge 0 -and -not $Baseline) { Stop-GodotCi '-MaxChangedPercent compares with -Baseline: give the folder of the earlier screenshots' 'invalid-arguments' }
     if ($MaxChangedPercent -gt 100) { Stop-GodotCi "-MaxChangedPercent is a percentage of pixels (0 to 100), not $MaxChangedPercent" 'invalid-arguments' }
@@ -634,13 +645,15 @@ function Invoke-Shot {
     if ($godotKinds) { $user = @("--shot-colorvision=$($godotKinds -join ',')") + @($user) }
     # The foreground group (#333): shot.gd takes the frame again without it, and the picture pass measures how far it stands out.
     $user = @("--shot-foreground=$($art.Config.foreground)") + @($user)
+    # shot -Options: the subject the options change, taken with and without the same way (#459).
+    if ($Subject) { $user = @("--shot-subject=$Subject") + @($user) }
 
     $log = Join-Path $dir 'shot.log'
     Start-LogGroup "Screenshots after $Frames frames$(if ($Resolution) { " at $Resolution" })"
     $code = Invoke-Logged $env:GODOT_BIN (@($engine) + @('-s', $tool, '--') + @($user)) $log
     Stop-LogGroup
     if ($code -ne 0) { Stop-GodotCi "Godot exited with $code while taking screenshots" 'shot-failed' }
-    $shots = @(); $problems = @(); $lookFiles = @{}; $backgrounds = @{}; $silhouettes = @{}
+    $shots = @(); $problems = @(); $lookFiles = @{}; $backgrounds = @{}; $silhouettes = @{}; $subjectFrames = @{}
     foreach ($line in Get-Content -LiteralPath $log) {
         if ($line -match '^@@shot ok (?<scene>[^|]+)\|(?<file>[^|]+)\|(?<w>\d+)\|(?<h>\d+)\|(?<locale>[^|]*)$') {
             $shots += [ordered]@{ scene = $Matches.scene; file = [System.IO.Path]::GetFullPath($Matches.file); width = [int]$Matches.w; height = [int]$Matches.h
@@ -669,6 +682,10 @@ function Invoke-Shot {
             $backgrounds[[System.IO.Path]::GetFullPath($Matches.file)] = [pscustomobject]@{ With = [System.IO.Path]::GetFullPath($Matches.with); File = [System.IO.Path]::GetFullPath($Matches.bg); Group = $Matches.group; Nodes = [int]$Matches.n }
         } elseif ($line -match '^@@shot silhouette (?<file>[^|]+)\|(?<group>[^|]+)\|(?<names>\[.*\])$') {
             $silhouettes[[System.IO.Path]::GetFullPath($Matches.file)] = [pscustomobject]@{ Group = $Matches.group; Names = @($Matches.names | ConvertFrom-Json) }
+        } elseif ($line -match '^@@shot subject (?<file>[^|]+)\|(?<with>[^|]+)\|(?<bg>[^|]+)\|(?<group>[^|]+)\|(?<n>\d+)$') {
+            $subjectFrames[[System.IO.Path]::GetFullPath($Matches.file)] = [pscustomobject]@{ With = [System.IO.Path]::GetFullPath($Matches.with); Without = [System.IO.Path]::GetFullPath($Matches.bg); Group = $Matches.group; Nodes = [int]$Matches.n }
+        } elseif ($line -match '^@@shot subject-empty (?<file>[^|]+)\|(?<group>.+)$') {
+            $subjectFrames[[System.IO.Path]::GetFullPath($Matches.file)] = [pscustomobject]@{ With = $null; Without = $null; Group = $Matches.group; Nodes = 0 }
         } elseif ($line -match '^@@shot foreground-empty (?<file>[^|]+)\|(?<group>.+)$') {
             Write-CiLog "WARN: $(Split-Path $Matches.file -Leaf): the $($Matches.group) group has nodes, but none draws anything visible (hidden, or plain Nodes with nothing drawn under them)"
         } elseif ($line -match '^@@shot error (?<msg>.+)$') {
@@ -730,6 +747,20 @@ function Invoke-Shot {
                         Write-CiLog "WARN: $($shot.scene): the $($bg.Group) group is L* $($standout.ForegroundLightness) on a surround of $($standout.SurroundLightness): under $($script:MinForegroundLightness) apart, it stands out by hue alone and sinks in greyscale (shot -ColorVision achroma shows it)"
                     }
                 } catch { $problems += "measuring the $($bg.Group) group of $($shot.file): $($_.Exception.GetBaseException().Message)" }
+            }
+            # The subject of shot -Options (#459): its share of the picture and its median L*, from the frames with and
+            # without it; its mask stays here for comparing the options, never in the JSON.
+            if ($Subject) {
+                $subjectPair = if ($subjectFrames.ContainsKey($shot.file)) { $subjectFrames[$shot.file] } else { $null }
+                $shot['subject'] = [ordered]@{ group = $Subject; nodes = 0; pixels = 0; percent = 0; lightness = $null; image = $null; missing = $true }
+                if ($subjectPair -and $subjectPair.With) {
+                    try {
+                        $measured = [GodotCi.OptionSheet]::Measure([GodotCi.PngImage]::Read($subjectPair.With), [GodotCi.PngImage]::Read($subjectPair.Without), 8)
+                        $shot.subject = [ordered]@{ group = $Subject; nodes = $subjectPair.Nodes; pixels = $measured.Pixels; percent = $measured.Percent
+                            lightness = $(if ($measured.Pixels -gt 0) { $measured.Lightness } else { $null }); image = $subjectPair.With; missing = ($measured.Pixels -eq 0) }
+                        $script:ShotSubjectMasks[$shot.file] = $measured.Mask
+                    } catch { $problems += "measuring the $Subject group of $($shot.file): $($_.Exception.GetBaseException().Message)" }
+                }
             }
             # The silhouette pass (#418): each member of the foreground group in a flat colour on black, how big it is
             # and which others it touches. shot.gd's frames are deleted once measured; <name>.silhouette.png stays.
@@ -802,6 +833,7 @@ function Invoke-Shot {
         }
     }
     Set-JsonField shots $shots
+    $script:ShotRunShots = $shots
     foreach ($shot in $shots) {
         Write-CiLog "Saved $($shot.file) ($($shot.width)x$($shot.height))$(if ($shot.locale) { " in $($shot.locale)" })"
         foreach ($problem in $shot.text) { Write-CiLog "  text $($problem.problem): $($problem.node): $($problem.detail)" }
@@ -890,6 +922,195 @@ function Invoke-Shot {
     Assert-GodotLogClean $log 'The screenshot run' -Expected $(if ($validation) { $validation.Lines } else { @() })
 }
 
+# shot -Options (#459): the same subject in several versions, one shot each, checked against each other, against the
+# palette group's ramp and for how much of the picture the subject fills; the sheet of them side by side is written only
+# when every option passes, so a failed set has nothing to show. -Options <name>=<v1>,<v2>,... shoots one scene once per
+# value, the game getting --<name>=<value> after -GameArgs; -Options scenes shoots each -Scene as one option. The subject is
+# the node group hyperdot_subject. Stops with the first failing option's own code (shot-off-palette, shot-size...), else
+# shot-subject-missing, shot-subject-small, shot-options-out-of-range or shot-options-alike, after reporting every option.
+# What shot -Options will shoot, checked before setup and build: the argument's name ($null for scenes), the scenes, and
+# per option its value, label and folder under -Output. Two values that make one folder name (-15 and 15, a+b and a-b)
+# get the option's number in front, so no option overwrites another's pictures; scenes that share a file name are
+# labelled by their path. Stops with invalid-arguments.
+function Resolve-ShotOptions {
+    param([string[]]$Options, [string[]]$Scene, [string[]]$GameArgs, [double]$MinOptionDifference = 3, [double]$RampTolerance = 10, [double]$MinSubjectPercent = 5)
+    foreach ($check in @(@('MinOptionDifference', $MinOptionDifference), @('MinSubjectPercent', $MinSubjectPercent))) {
+        if ($check[1] -lt 0 -or $check[1] -gt 100) { Stop-GodotCi "-$($check[0]) is a percentage (0 to 100), not $($check[1])" 'invalid-arguments' }
+    }
+    if ($RampTolerance -lt 0 -or $RampTolerance -gt 100) { Stop-GodotCi "-RampTolerance is in CIE L* (0 to 100), not $RampTolerance" 'invalid-arguments' }
+    $scenes = @($Scene | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $text = (@($Options | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) -join ',')
+    if ($text -eq 'scenes') {
+        if ($scenes.Count -lt 2) { Stop-GodotCi '-Options scenes shoots each -Scene as one option: give two or more, e.g. -Scene res://style/floor_a.tscn,res://style/floor_b.tscn' 'invalid-arguments' }
+        $twice = @($scenes | Group-Object | Where-Object Count -gt 1 | ForEach-Object Name)
+        if ($twice) { Stop-GodotCi "-Scene names $($twice -join ', ') more than once" 'invalid-arguments' }
+        $name = $null; $values = $scenes
+    } else {
+        $parsed = ConvertFrom-BenchSweep $Options -Flag 'Options' -Command 'shot'
+        if ($parsed.Values.Count -lt 2) { Stop-GodotCi "-Options $($parsed.Name) needs two or more values to compare" 'invalid-arguments' }
+        if ($scenes.Count -gt 1) { Stop-GodotCi "-Options $($parsed.Name)=... shoots one scene once per value; give one -Scene (or -Options scenes for one option per scene)" 'invalid-arguments' }
+        $name = $parsed.Name; $values = @($parsed.Values)
+        # The game would get the flag twice, and one that reads the first would show the same option every time.
+        $already = @($GameArgs | ForEach-Object { $_ -split ',' } | Where-Object { $_.Trim() -clike "--$name=*" -or $_.Trim() -ceq "--$name" })
+        if ($already) { Stop-GodotCi "-GameArgs already sets $($already[0].Trim()); -Options $name=... gives the game --$name=<value> itself" 'invalid-arguments' }
+    }
+    $stems = @(foreach ($value in $values) { if ($name) { $value } else { $value -replace '^res://', '' -replace '\.t?scn$', '' } })
+    $files = @(foreach ($stem in $stems) { Split-Path $stem -Leaf })
+    $used = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $list = @(for ($i = 0; $i -lt $values.Count; $i++) {
+        $label = if ($name) { "$name=$($values[$i])" }
+            elseif (@($stems | Where-Object { $_ -eq $stems[$i] }).Count -gt 1) { $values[$i] }
+            elseif (@($files | Where-Object { $_ -eq $files[$i] }).Count -gt 1) { $stems[$i] }
+            else { $files[$i] }
+        $folder = ConvertTo-SafeName $stems[$i]
+        if ($folder -match '^\.*$' -or -not $used.Add($folder)) { $folder = "$($i + 1)-$folder".TrimEnd('-', '.'); [void]$used.Add($folder) }
+        [pscustomobject]@{ Value = $values[$i]; Label = $label; Folder = $folder }
+    })
+    # A numbered folder can still meet a value's own name (an option literally called 2-a): then number them all.
+    if (@($list | Group-Object { $_.Folder.ToLowerInvariant() } | Where-Object Count -gt 1).Count) {
+        for ($i = 0; $i -lt $list.Count; $i++) { $list[$i].Folder = "$($i + 1)-$(ConvertTo-SafeName $stems[$i])".TrimEnd('-', '.') }
+    }
+    return [pscustomobject]@{ Name = $name; Scenes = $scenes; Options = $list }
+}
+
+function Invoke-ShotOptions {
+    param($Info, [string[]]$Options, [string[]]$Scene, [int]$Frames, [string]$Resolution, [string]$OutputDir, [string[]]$GameArgs,
+        [string[]]$ColorVision, [double]$MaxOffPalettePercent = -1, [double]$PaletteTolerance = -1, [string]$Palette, [switch]$GpuValidation,
+        [switch]$RequireResolution, [switch]$NameBySize, [double]$MinOptionDifference = 3, [double]$RampTolerance = 10, [double]$MinSubjectPercent = 5)
+    $plan = Resolve-ShotOptions -Options $Options -Scene $Scene -GameArgs $GameArgs -MinOptionDifference $MinOptionDifference -RampTolerance $RampTolerance -MinSubjectPercent $MinSubjectPercent
+    $name = $plan.Name; $scenes = @($plan.Scenes); $values = @($plan.Options | ForEach-Object { $_.Value })
+    # A sheet left by an earlier run must not stand for this one.
+    $sheetPath = Join-Path $OutputDir "$(if ($name) { ConvertTo-SafeName $name } else { 'scenes' }).options.png"
+    if (Test-Path -LiteralPath $sheetPath) { Remove-Item -LiteralPath $sheetPath -Force }
+    # Off-palette colours fail an option unless asked otherwise: 5% by default here, when the style guide has a palette.
+    $style = Read-StylePalette (Get-StyleGuidePath $Info)
+    if ($MaxOffPalettePercent -lt 0 -and -not $style.problem) { $MaxOffPalettePercent = 5 }
+    if ($style.problem) { Write-CiLog "WARN: no palette or ramp to check the options against: $($style.problem)" }
+    $styleRows = Read-StylePaletteRows (Get-StyleGuidePath $Info)
+    $script:ShotSubjectMasks = @{}
+
+    $rows = [System.Collections.Generic.List[object]]::new()
+    $allShots = [System.Collections.Generic.List[object]]::new()
+    foreach ($option in @($plan.Options)) {
+        $value = $option.Value; $label = $option.Label
+        $out = Join-Path $OutputDir $option.Folder
+        $row = [ordered]@{ value = $value; label = $label; ok = $true; code = $null; message = $null; file = $null; group = $null; subject = $null
+            closest = $null; changedPercent = $null; problems = @() }
+        Write-CiLog "Option $label"
+        $script:ShotRunShots = @()
+        $script:CatchStops = $true
+        try {
+            Invoke-Shot -Info $Info -Scene $(if ($name) { $scenes } else { @($value) }) -Frames $Frames -Resolution $Resolution -OutputDir $out `
+                -GameArgs $(if ($name) { @($GameArgs) + @("--$name=$value") } else { $GameArgs }) -ColorVision $ColorVision -MaxOffPalettePercent $MaxOffPalettePercent `
+                -PaletteTolerance $PaletteTolerance -Palette $Palette -GpuValidation:$GpuValidation -RequireResolution:$RequireResolution -NameBySize:$NameBySize `
+                -Subject $script:OptionsSubjectGroup
+        } catch {
+            $row.ok = $false
+            $row.code = if ($_.Exception.Data.Contains('HyperdotCode')) { $_.Exception.Data['HyperdotCode'] } else { 'unexpected-error' }
+            $row.message = $_.Exception.Message
+            $row.problems += [ordered]@{ code = $row.code; message = $row.message }
+        } finally { $script:CatchStops = $false }
+        $shot = @($script:ShotRunShots | Where-Object { -not $_.locale }) | Select-Object -First 1
+        if ($shot) {
+            $shot['option'] = $label
+            $row.file = $shot.file
+            $row.group = if ($Palette) { $Palette } else { Get-ArtSceneGroup $Info.ProjectDir $shot.scene }
+            if ($shot.Contains('subject')) { $row.subject = $shot.subject }
+        }
+        foreach ($s in @($script:ShotRunShots)) { $allShots.Add($s) }
+        $rows.Add($row)
+    }
+
+    # The ramp of each option's palette group: the L* of its darkest and lightest shades, widened by -RampTolerance.
+    $ramps = @{}
+    $noRamp = [System.Collections.Generic.List[string]]::new()
+    foreach ($row in $rows) {
+        if (-not $row.subject -or $row.subject.missing) { continue }
+        $key = if ($row.group) { $row.group } else { 'default' }
+        if (-not $ramps.ContainsKey($key)) {
+            $shades = @(foreach ($r in @($styleRows.rows)) {
+                if ($r.group -ne $key -or $r.role -notmatch '^ramp$') { continue }
+                foreach ($c in $r.colours) { [ordered]@{ name = $c.name; hex = $c.hex; lightness = [math]::Round(([GodotCi.ColorMath]::FromRgb([Convert]::ToInt32($c.hex.Substring(1), 16))).L, 1) } }
+            })
+            $ramps[$key] = if ($shades.Count) {
+                $ls = @($shades | ForEach-Object { $_.lightness })
+                [ordered]@{ group = $key; shades = $shades; low = [math]::Round(($ls | Measure-Object -Minimum).Minimum - $RampTolerance, 1); high = [math]::Round(($ls | Measure-Object -Maximum).Maximum + $RampTolerance, 1) }
+            } else { $null }
+        }
+        $ramp = $ramps[$key]
+        if (-not $ramp) { if (-not $noRamp.Contains($key)) { $noRamp.Add($key) }; continue }
+        $l = $row.subject.lightness
+        if ($null -ne $l -and ($l -lt $ramp.low -or $l -gt $ramp.high)) {
+            $row.problems += [ordered]@{ code = 'shot-options-out-of-range'; message = "the subject's median L* is $l, outside $($ramp.low) to $($ramp.high) (the $key ramp's shades, plus or minus $RampTolerance)" }
+        }
+    }
+    foreach ($key in $noRamp) { Write-CiLog "WARN: the palette group $key has no ramp row in docs/STYLE.md: the options' lightness is not checked against one" }
+    foreach ($row in $rows) {
+        if (-not $row.subject) { continue }
+        if ($row.subject.missing) {
+            $row.problems += [ordered]@{ code = 'shot-subject-missing'; message = "nothing in the $($script:OptionsSubjectGroup) group is drawn (put the subject the options change in that group)" }
+        } elseif ($row.subject.percent -lt $MinSubjectPercent) {
+            $row.problems += [ordered]@{ code = 'shot-subject-small'; message = "the subject is $($row.subject.percent)% of the picture, under $MinSubjectPercent% (frame it closer)" }
+        }
+    }
+    # Each pair of options, where either draws its subject: the share of those pixels that differ.
+    $measured = @($rows | Where-Object { $_.subject -and -not $_.subject.missing -and $script:ShotSubjectMasks.ContainsKey($_.file) })
+    $pictures = @{}
+    foreach ($row in $measured) { $pictures[$row.value] = [GodotCi.PngImage]::Read($row.subject.image) }
+    for ($i = 0; $i -lt $measured.Count; $i++) {
+        for ($j = $i + 1; $j -lt $measured.Count; $j++) {
+            $a = $measured[$i]; $b = $measured[$j]
+            $pa = $pictures[$a.value]; $pb = $pictures[$b.value]
+            if ($pa.Width -ne $pb.Width -or $pa.Height -ne $pb.Height) {
+                Write-CiLog "WARN: $($a.label) is $($pa.Width)x$($pa.Height) and $($b.label) $($pb.Width)x$($pb.Height): not compared (add -RequireResolution)"
+                continue
+            }
+            $changed = [GodotCi.OptionSheet]::ChangedWithin($pa, $pb, $script:ShotSubjectMasks[$a.file], $script:ShotSubjectMasks[$b.file], $script:OptionsChangeThreshold)
+            foreach ($pair in @(@($a, $b), @($b, $a))) {
+                if ($null -eq $pair[0].changedPercent -or $changed -lt $pair[0].changedPercent) { $pair[0].closest = $pair[1].label; $pair[0].changedPercent = $changed }
+            }
+            if ($changed -lt $MinOptionDifference) {
+                foreach ($pair in @(@($a, $b), @($b, $a))) {
+                    $pair[0].problems += [ordered]@{ code = 'shot-options-alike'; message = "only $changed% of the subject differs from $($pair[1].label), under $MinOptionDifference%" }
+                }
+            }
+        }
+    }
+    foreach ($shot in $allShots) {
+        $row = @($rows | Where-Object { $_.file -eq $shot.file }) | Select-Object -First 1
+        if ($row) { $shot['options'] = [ordered]@{ value = $row.value; closest = $row.closest; changedPercent = $row.changedPercent } }
+    }
+    foreach ($row in $rows) { $row.ok = ($row.problems.Count -eq 0) }
+    $failed = @($rows | Where-Object { -not $_.ok })
+    $sheet = $null
+    if ($failed.Count -eq 0) {
+        $sheet = $sheetPath
+        [GodotCi.OptionSheet]::Write([GodotCi.PngImage[]]@($rows | ForEach-Object { [GodotCi.PngImage]::Read($_.file) }), [string[]]@($rows | ForEach-Object { $_.label }), $sheet, 2400)
+    }
+    Set-JsonField shots @($allShots)
+    $valueGroups = Compare-ShotValues @($allShots | Where-Object { $_.Contains('values') -and -not $_.locale } | ForEach-Object {
+            [pscustomobject]@{ scene = $_.scene; file = $_.file; values = $_.values; group = $(if ($Palette) { $Palette } else { Get-ArtSceneGroup $Info.ProjectDir $_.scene }) } })
+    Set-JsonField values $valueGroups
+    Set-JsonField options ([ordered]@{
+        name = $name; values = @($values); subjectGroup = $script:OptionsSubjectGroup
+        checks = [ordered]@{ maxOffPalettePercent = $(if ($MaxOffPalettePercent -ge 0) { $MaxOffPalettePercent } else { $null }); minOptionDifference = $MinOptionDifference
+            rampTolerance = $RampTolerance; minSubjectPercent = $MinSubjectPercent; changeThreshold = $script:OptionsChangeThreshold }
+        ramps = @($ramps.Values | Where-Object { $_ }); rows = @($rows); sheet = $sheet
+    })
+    foreach ($row in $rows) {
+        $s = $row.subject
+        $what = if ($s -and -not $s.missing) { "subject $($s.percent)% of the picture, L* $($s.lightness)" } else { 'no subject' }
+        $near = if ($row.closest) { "; closest $($row.closest) ($($row.changedPercent)% differs)" } else { '' }
+        Write-CiLog "$($row.label): $what$near$(if ($row.problems.Count) { '; ' + (@($row.problems | ForEach-Object { $_.code }) -join ', ') } else { '; passes' })"
+    }
+    if ($failed.Count -gt 0) {
+        $order = @(@($rows | Where-Object { $_.code } | ForEach-Object { $_.code }) + @('shot-subject-missing', 'shot-subject-small', 'shot-options-out-of-range', 'shot-options-alike'))
+        $code = $order | Where-Object { $c = $_; @($failed | Where-Object { @($_.problems | Where-Object { $_.code -eq $c }).Count }).Count } | Select-Object -First 1
+        $list = @(foreach ($row in $failed) { foreach ($p in $row.problems) { "$($row.label): $($p.message)" } })
+        Stop-GodotCi "$($failed.Count) of $($rows.Count) options failed, so no sheet was written: $($list -join '; ')" $code
+    }
+    Write-CiLog "Every option passes: $sheet"
+}
 # The stretch settings of project.godot that decide whether a window of another aspect shows more of the game (expand) or
 # the same picture with bars (keep): mode, aspect and the base size.
 function Get-StretchSetting($Info) {
