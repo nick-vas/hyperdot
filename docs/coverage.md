@@ -69,7 +69,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `export-template-missing` | **none** |
 | `unsafe-results-dir` | `Test-ResultsDir.ps1` |
 | `doctor-problems` | `Test-ErrorCodes.ps1`, `Test-Gdd.ps1`, `Test-Steam.ps1`, `Test-Workflow.ps1` |
-| `invalid-arguments` | `Test-Audio.ps1`, `Test-BenchAllocations.ps1`, `Test-BenchHotspots.ps1`, `Test-BenchRendering.ps1`, `Test-BenchSubjects.ps1`, `Test-BenchSweep.ps1`, `Test-Brief.ps1`, `Test-BuildSize.ps1` and 24 more |
+| `invalid-arguments` | `Test-Audio.ps1`, `Test-BenchAllocations.ps1`, `Test-BenchHotspots.ps1`, `Test-BenchRendering.ps1`, `Test-BenchSubjects.ps1`, `Test-BenchSweep.ps1`, `Test-Brief.ps1`, `Test-BuildSize.ps1` and 25 more |
 | `no-plan` | `Test-ErrorCodes.ps1` |
 | `invalid-plan` | `Test-ErrorCodes.ps1`, `Test-Plan.ps1`, `Test-ProjectSync.ps1` |
 | `unknown-gate` | `Test-ErrorCodes.ps1`, `Test-Plan.ps1` |
@@ -303,7 +303,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | Subagent | Covered by |
 |---|---|
 | `godot-architect` | `Test-Handoffs.ps1`, `Test-Help.ps1` |
-| `godot-verifier` | `Test-Context.ps1`, `Test-Handoffs.ps1`, `Test-Help.ps1`, `Test-Plan.ps1`, `Test-SelectJobs.ps1`, self-test.yml init: Agent efficiency |
+| `godot-verifier` | `Test-Context.ps1`, `Test-Handoffs.ps1`, `Test-Help.ps1`, `Test-Plan.ps1`, `Test-SelectJobs.ps1`, `Test-StopGate.ps1`, self-test.yml init: Agent efficiency |
 
 ## Workflow jobs, actions and hooks
 
