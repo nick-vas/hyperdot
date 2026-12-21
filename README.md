@@ -161,7 +161,7 @@ and it works with no editor bridge, no plan and no GitHub Project. Everything un
 
 | Capability | Command | Result |
 |---|---|---|
-| **Test first** | `test -Json -Quiet [-Runners x -Filter y]` | per-runner pass/fail with the failure's `message`, `file`, `line`; fails on zero tests and on any engine `ERROR:`; Godot's output stays in a log file |
+| **Test** | `test -Json -Quiet [-Runners x -Filter y]` (`-Runners content` for scene-only changes) | per-runner pass/fail with the failure's `message`, `file`, `line`; fails on zero tests and on any engine `ERROR:`; Godot's output stays in a log file |
 | **Play the UI** | `flows` runner | `*.flow.json` files: press buttons, send input, wait, assert on node properties, headless in the real engine |
 | **Catch what tests miss** | `validate` and `smoke` runners | loads every script, scene and resource; plays the main scene |
 | **Keep the structure sound** | `architecture` runner, `godot-architect` subagent | warns on fragile node paths, per-frame lookups, events never unsubscribed and more; design reviews recorded in `docs/decisions/` |

@@ -9,6 +9,7 @@ description: Use when about to say a Godot change is done, fixed, passing or rea
 
 ```
 NO "DONE", "FIXED" OR "PASSING" WITHOUT A FRESH test -Json THAT SHOWS ok: true
+(a content run, -Runners content, counts only for the scene-only changes of gate step 1)
 ```
 
 Evidence before claims. If you have not run it in this message, you cannot say it passes. Violating the letter of this rule
@@ -19,7 +20,10 @@ the last edit; it says nothing about whether the design or the code is good.
 
 ## The gate
 
-1. **Run** the full suite, not the one test you were iterating on: `pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 test -Json -Quiet`
+1. **Run** the full suite, not the one test you were iterating on: `pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 test -Json -Quiet`.
+   When only `.tscn`/`.tres` files changed and none changes a script or its wiring (an embedded or resource script, an
+   autoload, a signal connection, a node's script, a method track), `test -Json -Quiet -Runners content` is enough: every
+   check but the game's own tests. The Stop hook says when it is not.
 2. **Read** `ok`, `error.code` and every `runnerResults[]` entry. `ok: false` is not done, whatever else is true.
 3. **Check what ran.** `detect -Json` lists `runners`; the runner that covers your change must be in `runnerResults` with `total > 0`.
    A UI or scene change needs `validate` and `flows`/`smoke`, not only unit tests.
@@ -41,7 +45,7 @@ the last edit; it says nothing about whether the design or the code is good.
 | Thought | Reality |
 |---|---|
 | "It runs fine in the editor" | The editor hides missing exports, trimmed C# and release-only errors. Run the kit. |
-| "I only changed a scene / a constant" | `validate` and `smoke` exist for exactly the files no unit test touches. |
+| "I only changed a scene / a constant" | A scene still needs `-Runners content` at least: `validate` and `smoke` exist for exactly the files no unit test touches. A constant is code: the full run. |
 | "The unit test I wrote passes" | You ran one test. Other code may now fail. Run all of it. |
 | "That failure is a flake" | A flake is a diagnosis, not a reason. Re-run once to confirm (`test -Retry 1`), then root-cause. Never skip the test. |
 | "It passed on the retry, so it's green" | `flaky[]` lists it: report it by name. A test that fails now and then may hide a real bug. |

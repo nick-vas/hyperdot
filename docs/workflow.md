@@ -35,6 +35,25 @@ Each phase adds commands to the ones before it ([plan.md](plan.md) has the gates
 
 A game jam plan has five phases (loop, build, ship, after); they map to the same stages, so the same list applies.
 
+## What to test, by change and stage
+
+`test` runs everything; what you *write* tests for depends on the change and the stage (`stages` in
+[`ci/godot/workflow.json`](../ci/godot/workflow.json): 0-1 is concept, prototype, jam-concept and jam-loop). A game
+without a plan, or with a phase not in `stages`, follows the stage 2 column.
+
+| Change | Stage 0-1 | Stage 2 on |
+|---|---|---|
+| Behaviour (a mechanic, AI, saves, the economy) | Tests for pure logic and rules that will not change; the rest rides on `validate`, `smoke` and `flows` | Test first |
+| Tuning (speeds, timings, windows) | No test; exported values tuned in the editor | No test that copies the number; a deliberate balance rule is tested, reading the value from the code |
+| Content (levels, props, layout) | No test per level; `test -Runners content` | The same, plus `playthrough` once a bot exists |
+| Looks (palette, lighting, UI style) | `art` (with `art.json`) | `art`, and screenshot baselines once the look is settled |
+
+`test -Runners content` is enough only when `.tscn`/`.tres` files alone changed and none of them changes a script or its
+wiring (the Stop hook's rule); a look that touches a shader, a `.json` palette or a script needs the full run. A fixed bug
+gets its regression test at every stage. A prototype's mechanics that survive the PROCEED verdict get their tests first in
+the vertical slice. The rule decides what gets written, never what may fail: a red test is still fixed, not skipped. The
+`godot-test-loop` skill has the details.
+
 ## Combinations
 
 - **`test` first.** A red `test` makes every other result noise; fix it, then run the rest.

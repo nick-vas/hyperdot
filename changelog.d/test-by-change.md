@@ -1,0 +1,1 @@
+Changed: The game template's rules, the `godot-test-loop` skill and `docs/workflow.md` say what to test by the kind of change and the stage: behaviour gets tests first (in a prototype only pure logic and rules that will not change), tuning gets no test that copies its numbers, and levels, props and looks get no new tests, only `test -Runners content` (#456).

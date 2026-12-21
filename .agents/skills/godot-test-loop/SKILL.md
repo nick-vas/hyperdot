@@ -1,6 +1,6 @@
 ---
 name: godot-test-loop
-description: Use when adding, changing or fixing behaviour in a Godot 4.x project before writing implementation code, or when choosing, setting up or pinning the versions of its test frameworks.
+description: Use when adding, changing or fixing behaviour in a Godot 4.x project before writing implementation code, when deciding what a change needs tested, or when choosing, setting up or pinning the versions of its test frameworks.
 ---
 
 # Test-first loop for Godot
@@ -13,11 +13,36 @@ own output goes to a log file instead of your context. Where the path below is n
 pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 test -Json -Quiet   # failures come with file, line and message; the full log is the file "log" names
 ```
 
+## What to test
+
+The loop below is for behaviour. What a change needs depends on what it is and on the plan's phase (the phase `/game`
+reports, or `plan -Json` `currentPhase.id`). Stage 0-1 is concept, prototype, jam-concept and jam-loop; stage 2 on is the
+rest. A game without a plan, or with a phase not in `workflow.json`'s `stages`, follows the stage 2 column.
+
+| Change | Stage 0-1 | Stage 2 on |
+|---|---|---|
+| **Behaviour** (a mechanic, AI, saves, the economy) | Tests for pure logic and rules that will not change (damage rules, a save that loads back, no duplicated items, no soft-lock); the rest rides on `validate`, `smoke` and `flows` | The loop below |
+| **Tuning** (speeds, timings, windows) | No test; an exported value the user tunes in the editor (`game-design`) | No test that copies the number; a balance rule the design fixes on purpose is tested, reading the value from the code |
+| **Content** (levels, props, layout) | No test per level; `test -Runners content` (with `placement.json`, every level's placed objects are checked) | The same, plus `playthrough` once a bot exists (`playthrough.json`) |
+| **Looks** (palette, lighting, UI style) | `art` (with `art.json`) | `art`, and screenshot baselines (`shot -Baseline`) once the look is settled |
+
+- A test reads a tuned value from the gameplay code (`Player.JumpVelocity`, `player.gd`'s const), as
+  `placement_check.gd` reads its limits; it never writes the number again. A test that breaks on every tuning pass
+  checks nothing.
+- When the prototype's verdict is PROCEED, the mechanics that stayed get their tests first, in the vertical slice.
+- `test -Runners content` runs every check but the game's own tests. The Stop hook accepts it when only `.tscn` and
+  `.tres` files changed and none embeds a script, has a resource with a script, is an autoload, or changes a signal
+  connection, a node's script or a method track; otherwise it asks for the full run. A look that touches a shader, a
+  `.json` palette or a script, or a new level with a root script, needs the full run.
+- A fixed bug gets its regression test at every stage. A level bug gets it in the check that covers every level
+  (`placement.json`, `playthrough`), not in a test for that one level.
+- A looser rule decides what gets written, never what may fail.
+
 ## The loop
 
 1. **Orient.** `detect -Json` (what exists) then `doctor -Json` (what is misconfigured). Fix every `FAIL`
    before writing code. See `godot-diagnose`.
-2. **Write the failing test first.** Pick the framework by what is under test (Choosing a framework, below):
+2. **Write the failing test first** (for behaviour; What to test, above). Pick the framework by what is under test (Choosing a framework, below):
    engine-free logic -> plain xUnit/GUT; nodes and scenes -> gdUnit4Net `[RequireGodotRuntime]` or GUT.
 3. **Run only that test and watch it fail for the right reason.**
    `test -Json -Runners dotnet -Filter 'FullyQualifiedName~Combo'` /

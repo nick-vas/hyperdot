@@ -267,7 +267,7 @@ The week's written review: done, health, phase, risks, next week's tasks and pro
 The monthly review of the kit: which parts cost the most or help the least, filed as at most three issues (cuts or changes) in the kit's repository; it changes nothing locally.
 
 ### godot-test-loop
-Test first: a failing test, the change, then the whole suite; choosing and pinning test frameworks.
+What to test by kind of change and phase (behaviour, tuning, content, looks); test first for behaviour: a failing test, the change, then the whole suite; choosing and pinning test frameworks.
 
 ### verify-before-done
 Run the full suite and read the JSON before saying a change is done, fixed or passing.
