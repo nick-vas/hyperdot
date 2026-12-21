@@ -15,6 +15,8 @@
 # taken twice more, with and without what they draw (<name>.standout.png, <name>.background.png), so `shot` can measure
 # how far they stand out from what surrounds them; then with the members drawn flat, once with all and once with each hidden,
 # for their silhouettes (<name>.silhouette-*.png, which `shot` turns into <name>.silhouette.png).
+# "@@shot done" is printed once the last picture is measured, before its scene is freed: from there the kit waits only a
+# short grace for Godot to exit.
 extends SceneTree
 
 # A pixel counts as changed when a colour channel moves by more than this (0..1); small enough for a recoloured label,
@@ -79,6 +81,7 @@ func _initialize() -> void:
 	var passes := PackedStringArray([""])
 	passes.append_array(str(_options.get("locales", "")).split(",", false))
 	var own_locale := TranslationServer.get_locale()
+	var left := passes.size() * scenes.size()
 	for pass_name in passes:
 		_set_pass(pass_name, own_locale)
 		for scene_path in scenes:
@@ -120,9 +123,15 @@ func _initialize() -> void:
 						await _save_color_vision(scene_path, image, file, kinds)
 				else:
 					print("@@shot error %s: save_png failed (%s)" % [scene_path, error_string(err)])
+			left -= 1
+			if left == 0:
+				# Every picture is saved and measured: the kit gives Godot a short grace to exit from here, so a scene or
+				# autoload that blocks shutdown (a thread joined in _exit_tree) cannot hold the run for its whole time limit (#461).
+				print("@@shot done")
 			scene.queue_free()
 			await process_frame
 	_set_pass("", own_locale)
+	print("@@shot done")
 	quit(0)
 
 

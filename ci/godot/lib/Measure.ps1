@@ -637,9 +637,18 @@ function Invoke-Shot {
 
     $log = Join-Path $dir 'shot.log'
     Start-LogGroup "Screenshots after $Frames frames$(if ($Resolution) { " at $Resolution" })"
-    $code = Invoke-Logged $env:GODOT_BIN (@($engine) + @('-s', $tool, '--') + @($user)) $log
+    # After "@@shot done" every picture is saved: Godot gets a short grace to exit, then it is stopped and the pictures are kept (#461).
+    $code = Invoke-Logged $env:GODOT_BIN (@($engine) + @('-s', $tool, '--') + @($user)) $log -DoneLine '^@@shot done$'
+    $run = $script:LastLoggedRun
     Stop-LogGroup
-    if ($code -ne 0) { Stop-GodotCi "Godot exited with $code while taking screenshots" 'shot-failed' }
+    $lateExit = $null
+    if ($code -ne 0 -and $run.StoppedAfterDone) {
+        $lastScene = @(foreach ($line in Get-Content -LiteralPath $log) { if ($line -match '^@@shot ok (?<scene>[^|]+)\|') { $Matches.scene } }) | Select-Object -Last 1
+        $lateExit = [ordered]@{ afterScene = $lastScene; graceSec = $run.GraceSec
+            message = "Godot did not exit within $($run.GraceSec) s of its last picture$(if ($lastScene) { " (after $lastScene)" }) and was stopped; the pictures are kept. Something blocks the game's shutdown, such as a thread joined in _exit_tree: a player quitting waits for it too" }
+        Write-CiLog "WARN: $($lateExit.message)"
+    } elseif ($code -ne 0) { Stop-GodotCi "Godot exited with $code while taking screenshots" 'shot-failed' }
+    Set-JsonField lateExit $lateExit
     $shots = @(); $problems = @(); $lookFiles = @{}; $backgrounds = @{}; $silhouettes = @{}
     foreach ($line in Get-Content -LiteralPath $log) {
         if ($line -match '^@@shot ok (?<scene>[^|]+)\|(?<file>[^|]+)\|(?<w>\d+)\|(?<h>\d+)\|(?<locale>[^|]*)$') {

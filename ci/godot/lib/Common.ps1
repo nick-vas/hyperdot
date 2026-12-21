@@ -256,8 +256,13 @@ function Set-KitRunEnvironment([System.Diagnostics.ProcessStartInfo]$StartInfo) 
 
 # Runs a program, shows (or logs) stdout and stderr line by line, and returns its exit code. A program that outlives
 # Get-ProcessTimeout is stopped with its child processes and returns 124, the exit code of coreutils' timeout.
+# -DoneLine (a regex) is the line after which the program has nothing left to do: from the first line that matches it,
+# the program gets -DoneGraceSec more to exit, then it is stopped with its children as on a timeout and returns 124 (#461:
+# a scene that blocks Godot's shutdown would otherwise hold the run for the whole time limit). $script:LastLoggedRun says
+# how the last run ended: Pid, DoneSeen, StoppedAfterDone (true when the grace ran out) and GraceSec.
+$script:LastLoggedRun = $null
 function Invoke-Logged {
-    param([string]$FilePath, [string[]]$ArgumentList = @(), [string]$LogFile)
+    param([string]$FilePath, [string[]]$ArgumentList = @(), [string]$LogFile, [string]$DoneLine, [int]$DoneGraceSec = 10)
     $show = if ($script:QuietMode) { { Write-RunLog $_ } } else { { Write-Console $_ } }
     $command = @(Get-Command $FilePath -CommandType Application -ErrorAction SilentlyContinue)
     if ($command.Count -eq 0) { Stop-GodotCi "Program not found: $FilePath" }
@@ -272,15 +277,25 @@ function Invoke-Logged {
     $timeout = Get-ProcessTimeout
     $writer = if ($LogFile) { [System.IO.StreamWriter]::new($LogFile, $false, [System.Text.UTF8Encoding]::new($false)) }
     $process = [System.Diagnostics.Process]::Start($info)
+    $run = [pscustomobject]@{ Pid = $process.Id; DoneSeen = $false; StoppedAfterDone = $false; GraceSec = $DoneGraceSec }
+    $script:LastLoggedRun = $run
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    # Milliseconds left before the program is stopped: the time limit, or the grace after the done line, whichever ends first; -1 for none.
+    $doneAtMs = -1
+    $getLeft = {
+        $limits = @(if ($timeout -gt 0) { $timeout * 1000 - $clock.ElapsedMilliseconds }
+            if ($doneAtMs -ge 0) { $doneAtMs + $DoneGraceSec * 1000 - $clock.ElapsedMilliseconds })
+        if ($limits.Count -eq 0) { return -1 }
+        return [long][Math]::Max(0, ($limits | Measure-Object -Minimum).Minimum)
+    }
     $readers = @($process.StandardOutput, $process.StandardError)
     $pending = @($readers[0].ReadLineAsync(), $readers[1].ReadLineAsync())
     $timedOut = $false
     try {
         while ($null -ne $pending[0] -or $null -ne $pending[1]) {
             $wait = 1000
-            if ($timeout -gt 0) {
-                $left = $timeout * 1000 - $clock.ElapsedMilliseconds
+            $left = & $getLeft
+            if ($left -ge 0) {
                 if ($left -le 0) { $timedOut = $true; break }
                 $wait = [Math]::Min($wait, $left)
             }
@@ -298,17 +313,22 @@ function Invoke-Logged {
             $pending[$stream] = $readers[$stream].ReadLineAsync()
             if ($writer) { $writer.WriteLine($line) }
             $line | ForEach-Object $show
+            if ($DoneLine -and $doneAtMs -lt 0 -and $line -match $DoneLine) { $doneAtMs = $clock.ElapsedMilliseconds; $run.DoneSeen = $true }
         }
         # Both pipes can close while the program runs on (it redirected its output elsewhere): wait only for the time left.
-        if (-not $timedOut -and $timeout -gt 0) {
-            $left = [Math]::Min([int]::MaxValue, [Math]::Max(0, $timeout * 1000 - $clock.ElapsedMilliseconds))
-            if (-not $process.WaitForExit([int]$left)) { $timedOut = $true }
+        $left = & $getLeft
+        if (-not $timedOut -and $left -ge 0) {
+            if (-not $process.WaitForExit([int][Math]::Min([int]::MaxValue, $left))) { $timedOut = $true }
         }
         if ($timedOut) {
             try { $process.Kill($true) } catch [System.InvalidOperationException] { Write-Verbose 'It exited meanwhile.' }
-            $message = "[hyperdot] $FilePath was still running after $timeout s and was stopped (raise HYPERDOT_TIMEOUT if it needs longer)"
+            # Stopped by the grace when it ran out before the time limit would have.
+            $run.StoppedAfterDone = $doneAtMs -ge 0 -and ($timeout -le 0 -or $doneAtMs + $DoneGraceSec * 1000 -lt $timeout * 1000)
+            $message = if ($run.StoppedAfterDone) {
+                "[hyperdot] $FilePath printed that it was done but was still running $DoneGraceSec s later, and was stopped"
+            } else { "[hyperdot] $FilePath was still running after $timeout s and was stopped (raise HYPERDOT_TIMEOUT if it needs longer)" }
             if ($writer) { $writer.WriteLine($message) }
-            Write-Console $message -ForegroundColor Red
+            Write-Console $message -ForegroundColor $(if ($run.StoppedAfterDone) { 'Yellow' } else { 'Red' })
         }
     } finally {
         if ($writer) { $writer.Dispose() }
