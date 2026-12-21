@@ -205,8 +205,10 @@ function Get-NamedPictures([string]$Reply) {
         foreach ($m in [regex]::Matches($Reply, $pattern, 'IgnoreCase')) {
             $value = if ($m.Groups.Count -gt 1 -and $m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Value }
             $value = $value.Trim().TrimEnd('.', ',', ':', ';')
-            if ($value -match '^(?i)file:///?') {
-                $value = [uri]::UnescapeDataString(($value -replace '^(?i)file://', ''))
+            $isFile = $value -match '^(?i)file://'
+            if ($value -match '%[0-9A-Fa-f]{2}') { $value = [uri]::UnescapeDataString($value) }
+            if ($isFile) {
+                $value = $value -replace '^(?i)file://', ''
                 if ($value -match '^/[A-Za-z]:') { $value = $value.Substring(1) }
             }
             $value = $value -replace '^(?i)res://', ''
@@ -221,15 +223,21 @@ function Get-VerdictTime($Verdict) {
     try { return ([datetime]$Verdict.time).ToUniversalTime() } catch { return $null }
 }
 
-# Where a named picture is on disk: as written (absolute, or against the working folder or the project), else by its file
-# name under the project's screenshots/ folder. $null when not found.
+# Where a named picture is on disk: as written (absolute, or against the working folder or the project), else a file under
+# the project's screenshots/ folder whose path ends with the name (a reply may shorten the folders, and a bare path is cut
+# at its first space). A path elsewhere that does not exist matches nothing there. $null when not found.
 function Resolve-NamedPicture([string]$Name, [string]$ProjectDir, [string]$Cwd) {
     $tries = @(if ([System.IO.Path]::IsPathRooted($Name)) { $Name } else { Join-Path $Cwd $Name; Join-Path $ProjectDir $Name })
     foreach ($try in $tries) { if (Test-Path -LiteralPath $try -PathType Leaf) { return $try } }
     $leaf = Split-Path $Name -Leaf
     $folder = Join-Path $ProjectDir 'screenshots'
+    $tail = (($Name -replace '\\', '/') -replace '^(\./)+', '').TrimStart('/')
     if ($leaf -and (Test-Path -LiteralPath $folder)) {
-        $hit = @(Get-ChildItem -LiteralPath $folder -Recurse -File -Filter $leaf -ErrorAction SilentlyContinue | Select-Object -First 1)
+        $hit = @(Get-ChildItem -LiteralPath $folder -Recurse -File -Filter $leaf -ErrorAction SilentlyContinue |
+            Where-Object {
+                $full = $_.FullName -replace '\\', '/'
+                $full.EndsWith("/$tail", [System.StringComparison]::OrdinalIgnoreCase) -or $full.EndsWith(" $tail", [System.StringComparison]::OrdinalIgnoreCase)
+            } | Select-Object -First 1)
         if ($hit.Count -gt 0) { return $hit[0].FullName }
     }
     return $null

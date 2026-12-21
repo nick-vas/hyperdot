@@ -446,6 +446,11 @@ try {
     Add-Content -LiteralPath (Join-Path $game '.godot/hyperdot-handoffs.jsonl') -Value '{"time":"","subagent":"godot-verifier","checked":"shot","verdict":"FAIL"}'
     New-Transcript $transcript 'user: options please', 'assistant: Option b: floor-b.png'
     Assert-Gate 'a verdict with no time is skipped' (Invoke-Gate $game -Transcript $transcript) 'block'
+    Remove-Item -LiteralPath $state -ErrorAction SilentlyContinue
+    New-Transcript $transcript 'user: what should it look like?', 'assistant: Like docs/reference/floor-b.png, which I will add.'
+    Assert-Gate 'a full path elsewhere that does not exist is not matched by name' (Invoke-Gate $game -Transcript $transcript) 'allow'
+    New-Transcript $transcript 'user: options please', 'assistant: Option b: [floor-b](screenshots/my%20options/b/floor-b.png)'
+    Assert-Gate 'a relative link with %20' (Invoke-Gate $game -Transcript $transcript) 'block'
 
     # No hook input at all: the working folder is the current one, and the gate still applies.
     $game = New-Game 'empty-input'
