@@ -260,7 +260,12 @@ function Get-ProjectInfo {
         if (Test-Path -LiteralPath (Join-Path $projectDir 'placement.json')) { $selected += 'placement' }
         # Colours, fonts and the lineup are read against docs/STYLE.md when art.json is there (docs/art-checks.md).
         if (Test-Path -LiteralPath (Join-Path $projectDir 'art.json')) { $selected += 'art' }
-        if ($content) { $selected = @($selected | Where-Object { $_ -notin $script:GameTestRunners }) }
+        if ($content) {
+            $all = $selected
+            $selected = @($selected | Where-Object { $_ -notin $script:GameTestRunners })
+            # Nothing left out (a game without tests of its own): the run is a full run, and is recorded as one.
+            if ($selected.Count -eq $all.Count) { $content = $false }
+        }
     } elseif ($selected -contains 'none') {
         $selected = @()
     }
@@ -283,7 +288,8 @@ function Get-ProjectInfo {
         GodotVersion   = $version
         # @(...): PowerShell unrolls one-item and empty arrays returned from functions.
         Runners        = @($selected)
-        # -Runners content: the history records it, so the Stop hook knows the run covered every check but the game's tests.
+        # -Runners content that left a test runner out: the history records it, so the Stop hook knows the run covered every
+        # check but the game's tests.
         ContentRun     = [bool]$content
         GoDotTestScene = $(if ($SkipRunners) { $null } else { Find-GoDotTestScene $projectDir })
         Presets        = @(Get-ExportPresets $projectDir)

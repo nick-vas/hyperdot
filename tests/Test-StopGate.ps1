@@ -5,7 +5,8 @@
 # Claude works in a folder below the project, when a name is not ASCII, and for data files (.json); empty hook input
 # still gates. A `-Runners content` run covers changes to scenes and resources that add no behaviour, and only those: not
 # scripts, embedded scripts, autoloads (by path or uid), scripted resources, changed signal connections or node scripts, nor
-# wiring committed when no full run is on record, whatever the user's diff settings. Needs git, not Godot (the hook asks
+# method tracks, nor wiring removed since the tested tree or committed when no full run is on record, whatever the user's
+# diff settings; a file copied in with an old date is still a change. Needs git, not Godot (the hook asks
 # `detect` which runners a project has).
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
@@ -135,13 +136,13 @@ try {
     Add-TestRun $game $later -Runners $contentRun -Content
     Assert-Gate 'script and scenes, content run' (Invoke-Gate $game) 'block' 'with the game''s tests'
 
-    # A script changed before the last full run and still uncommitted is covered by that run: only later scenes count.
+    # A script changed before the last full run and still uncommitted is covered by that run (the run records its working
+    # tree, as the kit does): only later scenes count.
     $game = New-Game 'content-after-full'
     Set-Script (Join-Path $game 'score.gd') "extends RefCounted`n"
-    (Get-Item -LiteralPath (Join-Path $game 'score.gd')).LastWriteTimeUtc = $earlier.ToUniversalTime().AddMinutes(-5)
-    Add-TestRun $game $earlier
+    Add-TestRun $game $earlier -Tree (Get-WorkingTreeId $game)
     Set-Script (Join-Path $game 'levels/two.tscn') "[gd_scene format=3]`n`n[node name=`"Two`" type=`"Node2D`"]`n"
-    Assert-Gate 'script tested by the full run, then a scene: the block names the scene only' (Invoke-Gate $game) 'block' '^Scenes or resources changed .*run \([^)]*\): levels/two\.tscn\. '
+    Assert-Gate 'script tested by the full run, then a scene: the block names the scene only' (Invoke-Gate $game) 'block' '^Only levels, props or looks changed .*run \([^)]*\): levels/two\.tscn \('
     Add-TestRun $game $later -Runners $contentRun -Content
     Assert-Gate 'script tested by the full run, then a scene' (Invoke-Gate $game) 'allow'
 
@@ -161,9 +162,13 @@ try {
     }
     # Changed wiring in a committed scene: a connection, or which script a node uses; also with diff prefixes other than a/ b/.
     $scripted = "[gd_scene format=3]`n`n[ext_resource type=`"Script`" path=`"res://slow.gd`" id=`"1`"]`n`n[node name=`"Mover`" type=`"Node2D`"]`nscript = ExtResource(`"1`")`n"
+    $animated = "[gd_scene format=3]`n`n[sub_resource type=`"Animation`" id=`"1`"]`ntracks/0/type = `"method`"`ntracks/0/path = NodePath(`".`")`n" +
+        "tracks/0/keys = {`"times`": PackedFloat32Array(0.5), `"transitions`": PackedFloat32Array(1), `"values`": [{`"args`": [], `"method`": &`"open`"}]}`n`n" +
+        "[node name=`"Door`" type=`"AnimationPlayer`"]`n"
     $rewires = [ordered]@{
         'changed connection' = @($wired, ($wired -replace 'method="open"', 'method="close"'), '')
         'swapped node script' = @($scripted, ($scripted -replace 'slow\.gd', 'fast.gd'), '')
+        'changed method track' = @($animated, ($animated -replace '&"open"', '&"close"'), '')
         'changed connection, mnemonic diff prefixes' = @($wired, ($wired -replace 'method="open"', 'method="close"'), 'diff.mnemonicPrefix')
         'changed connection, no diff prefixes' = @($wired, ($wired -replace 'method="open"', 'method="close"'), 'diff.noprefix')
     }
@@ -178,6 +183,24 @@ try {
         Add-TestRun $game $later -Runners $contentRun -Content
         Assert-Gate "$case, content run" (Invoke-Gate $game) 'block' 'with the game''s tests'
     }
+    # A connection that the full run tested uncommitted, removed since: compared with the tested tree, not the commit.
+    $game = New-Game 'tested-uncommitted-wiring'
+    Set-Script (Join-Path $game 'levels/wired.tscn') ($wired -replace '(?s)\[connection .*$', '')
+    & git -C $game -c user.name=ci -c user.email=ci@example.com add -A
+    & git -C $game -c user.name=ci -c user.email=ci@example.com commit -qm level
+    Set-Script (Join-Path $game 'levels/wired.tscn') $wired
+    Add-TestRun $game $earlier -Tree (Get-WorkingTreeId $game)
+    Set-Script (Join-Path $game 'levels/wired.tscn') (($wired -replace '(?s)\[connection .*$', '') -replace 'type="Area2D" parent="\."\]', "type=`"Area2D`" parent=`".`"]`nposition = Vector2(8, 0)")
+    Add-TestRun $game $later -Runners $contentRun -Content
+    Assert-Gate 'tested uncommitted connection removed, content run' (Invoke-Gate $game) 'block' 'with the game''s tests'
+    # A script copied in after the full run keeps its source's file time: it is still a change, by content.
+    $game = New-Game 'copied-script'
+    Add-TestRun $game $earlier -Tree (Get-WorkingTreeId $game)
+    Set-Script (Join-Path $game 'enemy.gd') "extends Node`n"
+    (Get-Item -LiteralPath (Join-Path $game 'enemy.gd')).LastWriteTimeUtc = $earlier.ToUniversalTime().AddDays(-30)
+    Set-Script (Join-Path $game 'levels/one.tscn') "[gd_scene format=3]`n`n[node name=`"One`" type=`"Node2D`"]`n"
+    Add-TestRun $game $later -Runners $contentRun -Content
+    Assert-Gate 'old-dated script copied in, then a scene, content run' (Invoke-Gate $game) 'block' 'with the game''s tests'
     # No full run on record: rewiring committed earlier, then a harmless edit to the same scene. Compared with HEAD only the
     # edit shows; with nothing tested to compare with, the wiring counts as changed.
     $game = New-Game 'rewired-no-full-run'

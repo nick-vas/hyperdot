@@ -20,7 +20,7 @@ The default command. Runners are detected (validate, architecture, dotnet, gduni
 and juice, playthrough, data, textsize, layout, placement, art when their .json file exists). Failures carry file, line and message;
 the full log is in test-results/hyperdot.log. Done means a fresh full run with "ok": true.
 -Runners content runs every detected runner except the game's own tests (dotnet, gdunit4, godottest, gut): enough, for the
-Stop hook, after a change to scenes and resources only, when each one embeds no script, has no resource with a script, is no autoload and changes no signal connection or node script.
+Stop hook, after a change to scenes and resources only, when each one embeds no script, has no resource with a script, is no autoload and changes no signal connection, node script or method track (compared with what the last full run tested).
 -FixedFps 60 (the game's physics tick rate) runs smoke and the gdUnit4 tests at fixed game time, as fast as the CPU allows:
 tests that wait for physics ticks stop waiting for the wall clock. Audio, the network and .NET timers still run on real time.
 

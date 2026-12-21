@@ -30,10 +30,12 @@ function Get-DetectedRunners([string]$ProjectDir) {
 }
 
 # A run that could have caught a broken change: no -Filter, and the game's tests ran (a real test runner, or every
-# detected runner when the project has no tests). `-Runners none`, `-Runners validate` or a filtered run is not one.
+# detected runner when the project has no tests). `-Runners none`, `-Runners validate` or a filtered run is not one, nor a
+# `-Runners content` run: the kit marks one only when it left a test runner out, so it needs no detection to tell.
 function Test-FullRun($Run, [string]$ProjectDir) {
     if (-not $Run.PSObject.Properties['scope'] -or -not $Run.scope) { return $false }
     if ($Run.scope.PSObject.Properties['filter'] -and $Run.scope.filter) { return $false }
+    if ($Run.scope.PSObject.Properties['content'] -and $Run.scope.content) { return $false }
     $ran = @(if ($Run.scope.PSObject.Properties['runners']) { $Run.scope.runners | Where-Object { $_ } })
     if (@($ran | Where-Object { $_ -in $script:TestRunners }).Count -gt 0) { return $true }
     $detected = Get-DetectedRunners $ProjectDir
@@ -41,7 +43,8 @@ function Test-FullRun($Run, [string]$ProjectDir) {
     return @($detected | Where-Object { $_ -notin $ran }).Count -eq 0
 }
 
-# When a file last changed; a deleted one has no time of its own, so its nearest remaining folder's (which changed when it went).
+# When a file last changed: the later of its write and creation times, as a copy or an unpacked archive keeps the write time
+# of its source. A deleted one has no time of its own, so its nearest remaining folder's (which changed when it went).
 function Get-ChangeTime([string]$Path) {
     $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
     while (-not $item) {
@@ -49,6 +52,7 @@ function Get-ChangeTime([string]$Path) {
         if (-not $Path) { return $null }
         $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
     }
+    if ($item.CreationTimeUtc -gt $item.LastWriteTimeUtc) { return $item.CreationTimeUtc }
     return $item.LastWriteTimeUtc
 }
 
@@ -109,19 +113,41 @@ function Test-ContentFile([string]$Full, [string]$ProjectDir, [string[]]$Autoloa
     return $true
 }
 
-# Wiring lines in a scene: a signal connection, a script resource, or a node's script. A change to one is behaviour.
-$script:WiringPattern = '^(\[connection |\[ext_resource[^]]*type="Script"|script = )'
+# Wiring lines in a scene: a signal connection, a script resource, a node's script, or an animation track that calls a
+# method. A change to one is behaviour. (Groups, unique names and exported values are not read: the content runners and
+# the next full run cover them; docs/workflow.md says so.)
+$script:WiringPattern = '^(\[connection |\[ext_resource[^]]*type="Script"|script = |tracks/[0-9]+/type = "method"|tracks/[0-9]+/keys = .*"method": )'
 
-# The paths (relative to the repository) whose wiring lines differ between $Base and the working tree. git matches the lines
-# itself (-G) and names the files (-z), so the user's diff prefixes and path quoting do not matter. $null when git cannot
-# compare (an unknown commit): then any wiring in a scene counts as a change.
+# The paths (relative to the repository) among $Paths whose wiring lines differ between $Base (the tree or commit the last
+# full run tested) and the working tree. git matches the lines itself (-G) and names the files (-z), so the user's diff
+# prefixes and path quoting do not matter; it is asked about every file and the answer filtered here, as hundreds of paths
+# on the command line can pass Windows' length limit. $null when git cannot compare (an unknown or pruned base): then any
+# wiring in a scene counts as a change.
 function Get-WiringChanges([string]$Root, [string]$Base, [string[]]$Paths) {
     $changed = [System.Collections.Generic.HashSet[string]]::new()
     # The comma keeps the set whole: PowerShell would unroll an empty one to $null.
     if ($Paths.Count -eq 0) { return , $changed }
-    $out = @(& git -C $Root -c core.quotePath=false diff --name-only -z --no-ext-diff --no-renames -G $script:WiringPattern $Base -- @Paths 2>$null)
+    $out = @(& git -C $Root -c core.quotePath=false diff --name-only -z --no-ext-diff --no-renames -G $script:WiringPattern $Base -- 2>$null)
     if ($LASTEXITCODE -ne 0) { return $null }
-    foreach ($path in @(Split-GitPaths $out)) { $null = $changed.Add($path) }
+    foreach ($path in @(Split-GitPaths $out)) { if ($path -in $Paths) { $null = $changed.Add($path) } }
+    return , $changed
+}
+
+# The paths (relative to the repository) whose content differs from $Base, the tree or commit the last full run tested:
+# changed or deleted since, or not in it at all. By content, not file times, which a copy or an unpacked archive keeps from
+# its source. $null when git cannot compare; then file times decide.
+function Get-ChangedSince([string]$Root, [string]$Base) {
+    $changed = [System.Collections.Generic.HashSet[string]]::new()
+    $diff = @(& git -C $Root -c core.quotePath=false diff --name-only -z --no-ext-diff --no-renames $Base -- 2>$null)
+    if ($LASTEXITCODE -ne 0) { return $null }
+    foreach ($path in @(Split-GitPaths $diff)) { $null = $changed.Add($path) }
+    $tested = [System.Collections.Generic.HashSet[string]]::new()
+    $listed = @(& git -C $Root -c core.quotePath=false ls-tree -r --name-only -z $Base 2>$null)
+    if ($LASTEXITCODE -ne 0) { return $null }
+    foreach ($path in @(Split-GitPaths $listed)) { $null = $tested.Add($path) }
+    $new = @(& git -C $Root -c core.quotePath=false ls-files --others --exclude-standard -z 2>$null)
+    if ($LASTEXITCODE -ne 0) { return $null }
+    foreach ($path in @(Split-GitPaths $new)) { if (-not $tested.Contains($path)) { $null = $changed.Add($path) } }
     return , $changed
 }
 
@@ -233,17 +259,25 @@ try {
 
     # The changes after the last passing full run. When each is content (levels, props, looks), a passing content run after
     # them is enough: the game's own tests check behaviour, and these files add none.
+    # What the last full run tested: its working tree (uncommitted changes included), else its commit. Without either (no
+    # full run passed) there is nothing tested to compare with: every change is pending, and any wiring counts as changed.
+    $base = if ($lastOk.Count -eq 0) { '' }
+        elseif ($lastOk[0].PSObject.Properties['tree'] -and $lastOk[0].tree) { "$($lastOk[0].tree)" }
+        elseif ($lastOk[0].PSObject.Properties['commit'] -and $lastOk[0].commit) { "$($lastOk[0].commit)" }
+        else { '' }
+    $sinceTested = if ($root -is [string] -and $base) { Get-ChangedSince $root $base } else { $null }
     $fullTime = if ($lastOk.Count -gt 0) { ([datetime]$lastOk[0].time).ToUniversalTime() } else { [datetime]::MinValue }
-    $pending = @($files | Where-Object { $t = Get-ChangeTime $_; -not $t -or $t -gt $fullTime })
+    $pending = @($files | Where-Object {
+        if ($null -ne $sinceTested) { $sinceTested.Contains(([System.IO.Path]::GetRelativePath($root, $_) -replace '\\', '/')) }
+        else { $t = Get-ChangeTime $_; -not $t -or $t -gt $fullTime }
+    })
     $contentOnly = $false
     if ($pending.Count -gt 0 -and @($pending | Where-Object { $_ -notmatch '\.(tscn|tres)$' }).Count -eq 0) {
         $autoloads = Get-AutoloadPaths $projectDir
-        # Compared with the commit of the last full run. Without one (no full run passed, or it recorded no commit) there is
-        # nothing tested to compare with, so any wiring counts as changed.
         $wiring = $null
-        if ($root -is [string] -and $lastOk.Count -gt 0 -and $lastOk[0].PSObject.Properties['commit'] -and $lastOk[0].commit) {
+        if ($null -ne $sinceTested) {
             $rels = @($pending | ForEach-Object { [System.IO.Path]::GetRelativePath($root, $_) -replace '\\', '/' })
-            $wiring = Get-WiringChanges $root "$($lastOk[0].commit)" @($rels | Where-Object { -not $untracked.Contains($_) })
+            $wiring = Get-WiringChanges $root $base @($rels | Where-Object { -not $untracked.Contains($_) })
         }
         $contentOnly = $true
         foreach ($file in $pending) {
@@ -280,8 +314,8 @@ try {
     $more = if ($listed.Count -gt 5) { " and $($listed.Count - 5) more" } else { '' }
     $when = if ($lastOk.Count -gt 0) { "since the last passing full test run ($($lastOk[0].time))" } else { 'and no passing full test run is recorded' }
     $reason = if ($contentOnly) {
-        "Scenes or resources changed $when`: $($shown -join ', ')$more. They add no behaviour (no embedded or resource script, no " +
-        "autoload, no changed signal connection or node script), so the checks without the game's own tests are enough: run pwsh `"$kit`" test -Json -Quiet -Runners content$projectArg " +
+        "Only levels, props or looks changed $when`: $($shown -join ', ')$more (no embedded or resource script, no autoload, no " +
+        "changed signal connection, node script or method track), so the checks without the game's own tests are enough: run pwsh `"$kit`" test -Json -Quiet -Runners content$projectArg " +
         "and fix what fails before finishing. If it cannot run here, say so and why instead of reporting the work as done."
     } else {
         "Game files changed $when`: $($shown -join ', ')$more. Run pwsh `"$kit`" test -Json -Quiet$projectArg (without -Filter, " +

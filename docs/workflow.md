@@ -10,7 +10,7 @@ Both read one table, [`ci/godot/workflow.json`](../ci/godot/workflow.json), and 
 | When | Run | Why |
 |---|---|---|
 | After every change | `test` | Builds and runs every runner the project has. Done means a fresh full run with ok: true. |
-| After changing only levels, props or looks | `test -Runners content` | Every check but the game's own tests. Levels, props and looks add no behaviour; the Stop hook accepts this run when only scenes and resources changed and each one embeds no script, has no resource with a script, is no autoload and changes no signal connection or node script. |
+| After changing only levels, props or looks | `test -Runners content` | Every check but the game's own tests. The Stop hook accepts it when only scenes and resources changed and each one embeds no script, has no resource with a script, is no autoload and changes no signal connection, node script or method track (compared with what the last full run tested). It saves most on edits inside existing levels: a new level with a root script or a connection, a renamed level, or a re-save that rewrites script lines still needs the full run. Groups, unique names and exported values are not read: the content checks and the next full run cover them. |
 | After editing project.godot, a csproj, export presets or an add-on | `doctor` | Finds setup mistakes that break CI or ship a broken build. |
 | After a UI, scene or text change | `shot` | Real screenshots, text cut off in other languages, colour-blind views, the palette. |
 | After a sound change | `audio` | Loudness of each sound and of the mix. |
