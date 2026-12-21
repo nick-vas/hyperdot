@@ -1,0 +1,1 @@
+Fixed: the programs the kit starts (Godot, `dotnet test`, the soak's processes) end when the kit itself is killed, as when an agent stops it with TaskStop, instead of holding memory and the display: a job object on Windows, a watchdog on Linux and macOS; what a program that finished normally left running, such as a build server, lives on (#462).
