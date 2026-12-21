@@ -12,7 +12,7 @@ gives the percentages and the floors CI holds them to.
 | [Commands](#commands) | 24 | 24 |
 | [Error codes](#error-codes) | 88 | 85 |
 | [Library files](#library-files) | 47 | 45 |
-| [Tools](#tools) | 28 | 28 |
+| [Tools](#tools) | 29 | 28 |
 | [Skills](#skills) | 61 | 61 |
 | [Subagents](#subagents) | 2 | 2 |
 | [Workflow jobs, actions and hooks](#workflow-jobs-actions-and-hooks) | 37 | 34 |
@@ -158,7 +158,11 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `BuildSize.ps1` | 4/4 | `Test-BuildSize.ps1`, `Test-SelectJobs.ps1`, `Test-ErrorCodes.ps1` |
 | `Calendar.ps1` | 22/22 | `Test-Calendar.ps1`, `Test-Promo.ps1` |
 | `Clip.ps1` | 3/3 | `Test-Promo.ps1`, `Test-Clip.ps1` |
+<<<<<<< HEAD
 | `Common.ps1` | 55/72 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Deck.ps1`, `Test-BenchSweep.ps1`, `Test-GpuValidation.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Flows.ps1` and 67 more |
+=======
+| `Common.ps1` | 55/76 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Deck.ps1`, `Test-BenchSweep.ps1`, `Test-GpuValidation.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Flows.ps1` and 66 more |
+>>>>>>> origin/main
 | `Content.ps1` | 0/8 | `Test-Plan.ps1` |
 | `Context.ps1` | 10/12 | `Test-Context.ps1`, `Test-Help.ps1`, `Test-DoctorFixture.ps1`, `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-Workflow.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1` and 7 more |
 | `Credits.ps1` | 6/7 | `Test-Credits.ps1`, `Test-ErrorCodes.ps1` |
@@ -210,6 +214,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Heatmap.cs` | `Test-Playtest.ps1` |
 | `Initialize-HyperdotGame.ps1` | `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-InitializeGame.ps1`, `Test-UpdatePins.ps1` |
 | `Invoke-Canary.ps1` | `Test-UpdatePins.ps1` |
+| `KitJob.cs` | **none** |
 | `layout.gd` | `Test-Deck.ps1`, `Test-Layout.ps1` |
 | `meshes.gd` | `Test-Art.ps1` |
 | `mix.gd` | `Test-Audio.ps1`, `Test-ErrorCodes.ps1` |
@@ -360,6 +365,7 @@ A job of `self-test.yml` is a test itself (it lists what it runs); another workf
 - Code `checksum-mismatch`
 - File `SoundStyle.ps1`
 - File `SoundUsage.ps1`
+- Tool `KitJob.cs`
 - Job `pages.yml/deploy`: publishes the site the build job made and `Test-Site.ps1` checked; runs on main only
 - Job `promo.yml/promo`
 - Job `promo.yml/clips`
