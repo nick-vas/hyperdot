@@ -73,6 +73,11 @@ try {
     $flaky = New-Run 1; $flaky.flaky = @('gut|a'); $flaky.quarantined = @('gut|b', 'gut|c')
     Set-History @($flaky)
     Assert-True ((Get-TestsGate $info).detail -match 'passed \(1 flaky, 2 quarantined\)') 'tests, flaky and quarantined tests are named'
+    $flakyPlan = [pscustomobject]@{ wipLimit = 2; tasks = @(); phases = @([pscustomobject]@{ id = 'beta'; name = 'Beta'; goal = 'g'; gates = @([pscustomobject]@{ id = 'beta.tests'; text = 't'; check = 'tests' }) }) }
+    $said = @((Get-PlanState $flakyPlan $info).warnings | Where-Object { $_ -match "'beta\.tests'" })
+    Assert-True ($said.Count -eq 1 -and $said[0] -match 'is met, but 2 failing tests are in quarantine\.json and did not count: b, c$') "and a met gate warns of the quarantined ones: $($said -join ' | ')"
+    Set-History @((New-Run 1))
+    Assert-True (@((Get-PlanState $flakyPlan $info).warnings | Where-Object { $_ -match 'quarantine' }).Count -eq 0) 'a clean run warns of nothing'
     Set-History @((New-Run 1), 5, 'text', @{}, @{ command = 'test' }, @{ command = 'test'; ok = $true; time = 'never' })
     Assert-True ((Get-TestsGate $info).met -and (Get-RunnerGate $info 'gut').met) 'damaged lines are skipped'
     Set-CommandDeadline 1; $script:CommandDeadline.Seconds = 0; $script:TreeCache = @{}
@@ -145,6 +150,86 @@ try {
     Assert-True ((Get-PlanState $plan $info).current.id -eq 'slice') 'slice.tests with a minCoverage asks for the suite'
     $plan.phases[1].gates[0] | Add-Member -NotePropertyName minCoverage -NotePropertyValue 'sixty'
     Assert-True ((@(Get-PlanProblems $plan) -join ' ') -match "'beta\.tests': minCoverage must be a number") 'minCoverage must be a number'
+
+    # Phase clocks in a plan made before #483: launch has none, and beta was finished long ago.
+    $new = { param($LaunchGates) [pscustomobject]@{ wipLimit = 2; tasks = @(); phases = @(
+                [pscustomobject]@{ id = 'concept'; name = 'Concept'; goal = 'g'; startedAt = '2026-08-01T00:00:00Z'; gates = @([pscustomobject]@{ id = 'c'; text = 't'; done = $true }) },
+                [pscustomobject]@{ id = 'beta'; name = 'Beta'; goal = 'g'; gates = @([pscustomobject]@{ id = 'beta.tests'; text = 't'; check = 'tests' }, [pscustomobject]@{ id = 'beta.play'; text = 't'; done = $true }) },
+                [pscustomobject]@{ id = 'launch'; name = 'Launch'; goal = 'g'; gates = @($LaunchGates) }) } }
+    $go = [pscustomobject]@{ id = 'launch.go'; text = 't' }
+    $clock = { param($Plan, [string]$Phase) $p = $Plan.phases | Where-Object id -eq $Phase; [bool]($p.PSObject.Properties['startedAt'] -and $p.startedAt) }
+    Set-History @()
+    $old = & $new $go
+    Assert-True (-not (Start-PlanPhaseClock $old $info 'beta') -and -not (& $clock $old 'beta')) 'a phase that waits only for a run gets no false clock'
+    $old.phases[1].gates[0].check = 'runner:gut'
+    Assert-True (-not (Start-PlanPhaseClock $old $info)) 'nor one that waits only for a runner'
+    $old.phases[1].gates[1].done = $false
+    Assert-True ((Start-PlanPhaseClock $old $info) -and (& $clock $old 'beta')) 'one with a gate of another kind open does'
+    $old = & $new ([pscustomobject]@{ id = 'launch.tests'; text = 't'; check = 'tests' })
+    $old.phases[1].gates = @([pscustomobject]@{ id = 'beta.play'; text = 't'; done = $true })
+    $old.phases[2] | Add-Member -NotePropertyName startedAt -NotePropertyValue $null
+    Assert-True ((Start-PlanPhaseClock $old $info 'beta') -and (& $clock $old 'launch')) 'a command that closed the phase before starts it all the same, also over "startedAt": null'
+
+    # Going back to a phase, or on to one whose own work was done before, dates nothing; going on to a phase of runs alone does.
+    $old = & $new $go
+    $old.phases[1].gates[1].done = $false
+    Assert-True (-not (Start-PlanPhaseClock $old $info 'launch') -and -not (& $clock $old 'beta')) 'going back to an earlier phase starts no clock'
+    $old = & $new $go
+    Assert-True (-not (Start-PlanPhaseClock $old $info 'concept') -and -not (& $clock $old 'beta')) 'nor does going on to one that was finished but for a run'
+    $old.phases[1].gates = @($old.phases[1].gates[0])
+    Assert-True (Start-PlanPhaseClock $old $info 'concept') 'going on to a phase of runs alone does'
+
+    # The kit on that plan: `plan` starts launch while the green run covers the game, and an edit is then no way back.
+    Set-Content -LiteralPath (Join-Path $dir 'test_a.gd') -Value "extends GutTest`n`nfunc test_a() -> void:`n`tpass_test('')`n"
+    $planPath = Join-Path $dir 'plan/plan.json'
+    $ask = { param([string[]]$More = @()) & pwsh -NoProfile -NonInteractive -File $ci plan -Json -Project $dir @More 2>$null | Out-String | ConvertFrom-Json }
+    & $new $go | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $planPath
+    $afterRun = { param($Plan, [switch]$Recorded)
+        $Plan | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $planPath
+        $wrote = Start-PlanPhaseAfterRun $info -Recorded:$Recorded
+        [pscustomobject]@{ wrote = $wrote; plan = (Get-Content -LiteralPath $planPath -Raw | ConvertFrom-Json -Depth 10) } }
+    $saved = Get-Content -LiteralPath $planPath -Raw
+    Set-History @((New-Run 1))
+    $r = & $afterRun (& $new ([pscustomobject]@{ id = 'launch.x'; text = 't'; check = 'runner:flows' }))
+    Assert-True ($r.wrote -eq $true -and (& $clock $r.plan 'launch')) 'a passing run starts a next phase that itself waits for a run'
+    $r = & $afterRun (& $new ([pscustomobject]@{ id = 'launch.x'; text = 't'; check = 'runner:flows' })) -Recorded
+    Assert-True ($r.wrote -eq $true -and (& $clock $r.plan 'launch')) 'and so does plan, for a run from before'
+    $r = & $afterRun (& $new @([pscustomobject]@{ id = 'launch.x'; text = 't'; check = 'runner:flows' }, [pscustomobject]@{ id = 'launch.y'; text = 't'; done = $true })) -Recorded
+    Assert-True ($r.wrote -eq $false) 'but not one that was finished but for a run'
+    $far = & $new $go
+    $far.phases = @($far.phases[0], $far.phases[1], [pscustomobject]@{ id = 'polish'; name = 'Polish'; goal = 'g'; gates = @([pscustomobject]@{ id = 'polish.x'; text = 't'; done = $true }) }, $far.phases[2])
+    $r = & $afterRun $far -Recorded
+    Assert-True ($r.wrote -eq $true -and (& $clock $r.plan 'launch') -and -not (& $clock $r.plan 'polish')) 'the gate may be further back than the phase before'
+    $framework = & $new $go
+    $framework.phases[1].gates[0].id = 'slice.tests'
+    Set-History @()
+    $r = & $afterRun $framework -Recorded
+    Assert-True ($r.wrote -eq $false -and -not (& $clock $r.plan 'launch')) 'an older slice.tests, read as test-framework, is no run'
+    Set-Content -LiteralPath $planPath -Value $saved
+    $before = Get-Content -LiteralPath $planPath -Raw
+    $p = & $ask
+    Assert-True ($p.ok -and $p.currentPhase.id -eq 'beta' -and (Get-Content -LiteralPath $planPath -Raw) -ceq $before) 'an older plan without a run waits in beta, and plan writes nothing'
+    $p = & $ask @('-Do', 'add', '-Title', 'x')
+    Assert-True ($p.ok -and (Test-Path -LiteralPath (Join-Path $dir 'plan/PLAN.md'))) 'a plan without game and pitch can be changed'
+    $null = & $ask @('-Do', 'move', '-Id', 't1', '-Column', 'todo')
+    $saved = Get-Content -LiteralPath $planPath -Raw | ConvertFrom-Json -Depth 10
+    Assert-True (@($saved.tasks).Count -eq 1 -and $saved.tasks[0].column -eq 'todo' -and -not (& $clock $saved 'beta')) 'moving a task there saves no false start date'
+    Set-History @((New-Run 1 @() @('architecture', 'gut', 'validate')))
+    $p = & $ask
+    $saved = Get-Content -LiteralPath $planPath -Raw | ConvertFrom-Json -Depth 10
+    Assert-True ($p.ok -and $p.currentPhase.id -eq 'launch' -and (& $clock $saved 'launch') -and -not (& $clock $saved 'beta')) "with a green run recorded, plan starts launch: $($p.currentPhase.id)"
+    $two = & $new $go
+    $two.phases[2].gates = @([pscustomobject]@{ id = 'launch.go'; text = 't'; done = $true })
+    $two.phases += [pscustomobject]@{ id = 'after'; name = 'After'; goal = 'g'; gates = @([pscustomobject]@{ id = 'after.x'; text = 't' }) }
+    $kept = Get-Content -LiteralPath $planPath -Raw
+    $two | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $planPath
+    $p = & $ask @('-Do', 'reopen', '-Id', 'launch.go')
+    $reopened = Get-Content -LiteralPath $planPath -Raw | ConvertFrom-Json -Depth 10
+    Assert-True ($p.ok -and $p.currentPhase.id -eq 'launch' -and -not (& $clock $reopened 'launch')) 'reopening a gate of a finished phase gives it no date'
+    Set-Content -LiteralPath $planPath -Value $kept
+    Add-Content -LiteralPath (Join-Path $dir 'player.gd') -Value '# edited again'
+    $p = & $ask
+    Assert-True ($p.ok -and $p.currentPhase.id -eq 'launch') 'and the next edit does not send it back to beta'
 
     # 2. Real runs.
     if ($NoGodot) { Write-Host 'skipped the real runs (-NoGodot)' }
