@@ -49,11 +49,14 @@ function Get-Covering([object[]]$Runs) {
     return "$(& $covered -Repository 'o/r' -Sha 'abc' -RunId 9 -RunsJson $json -Now $now)"
 }
 $self = , @(9, 'abc', 'schedule', 'in_progress', $null, '2026-12-07T11:48:00Z')
-Assert-True ((Get-Covering ($self + , @(5, 'abc', 'push', 'in_progress', $null, '2026-12-07T11:46:00Z'))) -eq '5') 'a push run of the same commit, still running, covers the nightly run'
-Assert-True ((Get-Covering ($self + , @(5, 'abc', 'push', 'completed', 'success', '2026-12-07T01:00:00Z'))) -eq '5') 'a green run of the same commit 11 hours ago covers it'
-Assert-True ((Get-Covering ($self + , @(5, 'abc', 'push', 'completed', 'success', '2026-12-06T23:00:00Z'))) -eq '') 'a green run 13 hours ago does not: what ages with the date gets its nightly check'
-Assert-True ((Get-Covering ($self + , @(5, 'abc', 'push', 'completed', 'failure', '2026-12-07T11:00:00Z'))) -eq '') 'a failed run does not cover it'
-Assert-True ((Get-Covering ($self + @(@(5, 'abc', 'pull_request', 'completed', 'success', '2026-12-07T11:00:00Z'), @(6, 'def', 'push', 'completed', 'success', '2026-12-07T11:00:00Z')))) -eq '') "a pull request's run and another commit's run do not cover it"
+Assert-True ((Get-Covering ($self + , @(5, 'abc', 'workflow_dispatch', 'in_progress', $null, '2026-12-07T11:46:00Z'))) -eq '5') 'a run of the same commit started by hand, still running, covers the nightly run'
+Assert-True ((Get-Covering ($self + , @(5, 'abc', 'schedule', 'completed', 'success', '2026-12-07T01:00:00Z'))) -eq '5') 'a green run of the same commit 11 hours ago covers it'
+Assert-True ((Get-Covering ($self + , @(5, 'abc', 'schedule', 'completed', 'success', '2026-12-06T23:00:00Z'))) -eq '') 'a green run 13 hours ago does not: what ages with the date gets its nightly check'
+Assert-True ((Get-Covering ($self + , @(5, 'abc', 'schedule', 'completed', 'failure', '2026-12-07T11:00:00Z'))) -eq '') 'a failed run does not cover it'
+Assert-True ((Get-Covering ($self + @(@(5, 'abc', 'pull_request', 'completed', 'success', '2026-12-07T11:00:00Z'), @(6, 'def', 'schedule', 'completed', 'success', '2026-12-07T11:00:00Z')))) -eq '') "a pull request's run and another commit's run do not cover it"
+foreach ($state in @('in_progress', $null), @('completed', 'success')) {
+    Assert-True ((Get-Covering ($self + , @(5, 'abc', 'push', $state[0], $state[1], '2026-12-07T11:46:00Z'))) -eq '') "a push run ($($state[0])) does not cover it: it checks a sample of the staged programme"
+}
 Assert-True ((Get-Covering $self) -eq '') 'the run itself does not cover it'
 
 # godot.yml

@@ -111,8 +111,8 @@ Assert-True ($names.Count -eq 4 -and 'racing/gdscript' -in $names) "a game and t
 $names = @(Get-PairNames (Get-Selection -Files 'benchmark/games/idle/shared.json'))
 Assert-True ($names.Count -eq 2 -and 'idle/csharp' -in $names -and 'idle/gdscript' -in $names) "a genre's file outside both languages runs both its pairs ($($names -join ', '))"
 
-# Everything: dispatch, push to main, schedule, no base, and a base that cannot be fetched.
-foreach ($trigger in 'workflow_dispatch', 'push', 'schedule') {
+# Everything: dispatch, schedule, no base, and a base that cannot be fetched.
+foreach ($trigger in 'workflow_dispatch', 'schedule') {
     $s = Get-Selection -EventName $trigger -Files 'README.md'
     Assert-True ($s.full -and @(Get-PairNames $s).Count -eq $written.Count) "$trigger runs every pair"
 }
@@ -120,6 +120,49 @@ $s = Get-Selection -Base ('0' * 40) -Files 'README.md'
 Assert-True ($s.full -and @(Get-PairNames $s).Count -eq $written.Count) 'an all-zero base (a new branch) runs every pair'
 $s = Get-Selection -Base '' -Files 'README.md'
 Assert-True ($s.full) 'no base runs every pair'
+
+# A push to main: every job, the sample and the changed games; every pair without a base.
+$s = Get-Selection -EventName push -Files 'README.md'
+$names = @(Get-PairNames $s)
+Assert-True ($s.full -and $s.all -and $names.Count -eq 3 -and 'platformer/csharp' -in $names -and 'arena/gdscript' -in $names) "a push runs every job and the sample of three ($($names -join ', '))"
+$names = @(Get-PairNames (Get-Selection -EventName push -Files 'benchmark/games/racing/csharp/Game.cs', 'benchmark/games/arena/gdscript/main.gd'))
+Assert-True ($names.Count -eq 4 -and 'racing/csharp' -in $names) "a push adds the pair whose game changed ($($names -join ', '))"
+foreach ($none in '', ('0' * 40)) {
+    $s = Get-Selection -EventName push -Base $none -Files 'README.md'
+    Assert-True ($s.full -and @(Get-PairNames $s).Count -eq $written.Count) "a push with no commit to compare with ('$none') runs every pair"
+}
+
+# What a push is compared with (Get-PushBase.ps1, on made-up runs, in a repository of its own whose origin is itself): the newest
+# earlier commit of main with a green run, and nothing while the highest section of the changelog has no tag.
+$pushBase = Join-Path $root '.github/scripts/Get-PushBase.ps1'
+$release = Join-Path ([IO.Path]::GetTempPath()) "push-base-$PID"
+function Get-Base([string]$Json, [long]$RunId = 100) { return "$(& $pushBase -Repository 'o/r' -RunId $RunId -RunsJson $Json -Root $release 2>$null)" }
+function New-Runs([object[]]$Runs) {
+    return ConvertTo-Json -Depth 5 @{ workflow_runs = @($Runs | ForEach-Object { @{ id = $_[0]; head_sha = $_[1]; event = $_[2]; head_branch = $_[3]; conclusion = $_[4] } }) }
+}
+try {
+    New-Item -ItemType Directory $release | Out-Null
+    git -C $release init -q
+    git -C $release remote add origin $release
+    Set-Content (Join-Path $release 'CHANGELOG.md') '# Changelog', '', '## 0.9.0 - 2026-12-01', '', '- one', '', '## 0.10.0 - 2026-12-05', '', '- two'
+    git -C $release add -A
+    git -C $release -c user.name=ci -c user.email=ci@example.com commit -qm base
+    git -C $release tag v0.9.0
+    $runs = @(@(10, 'older', 'push', 'main', 'success'), @(20, 'green', 'push', 'main', 'success'), @(30, 'stopped', 'push', 'main', 'cancelled'),
+        @(40, 'red', 'push', 'main', 'failure'), @(50, 'fork', 'pull_request', 'main', 'success'), @(60, 'side', 'workflow_dispatch', 'feature/x', 'success'),
+        @(100, 'self', 'push', 'main', 'success'), @(110, 'later', 'push', 'main', 'success'))
+    $json = New-Runs $runs
+    Assert-True ((Get-Base $json) -eq '') 'while the highest section (0.10.0, above 0.9.0) has no tag, a push has no base, so every pair runs'
+    git -C $release tag v0.10.0
+    Assert-True ((Get-Base $json) -eq 'green') "a push is compared with the newest earlier green commit of main, not a cancelled, red, later or pull request's run ($(Get-Base $json))"
+    Assert-True ((Get-Base (New-Runs ($runs + , @(25, 'night', 'schedule', 'main', 'success')))) -eq 'night') 'a green nightly run counts too'
+    Assert-True ((Get-Base $json 20) -eq 'older') 'a run that is run again is compared with what came before it'
+    foreach ($bad in (New-Runs @(, $runs[2])), '{"workflow_runs":[]}', '<html></html>', '{"message":"no"}') {
+        Assert-True ((Get-Base $bad) -eq '') "no base from $($bad -replace '\s+', ' ')"
+    }
+    git -C $release remote set-url origin (Join-Path $release 'gone')
+    Assert-True ((Get-Base $json) -eq '' -and $LASTEXITCODE -eq 0) 'no base when origin does not answer, and the step goes on'
+} finally { Remove-Item -LiteralPath $release -Recurse -Force -ErrorAction SilentlyContinue }
 
 # Through git: the files come from the diff against the base; a base git cannot fetch means everything. A repository of
 # its own whose origin is itself, so nothing leaves this machine.
@@ -141,6 +184,13 @@ try {
     Assert-True ($names.Count -eq 1 -and $names[0] -eq 'arena/gdscript') "git diff against the base finds the changed game ($($names -join ', '))"
     $s = Get-Selection -Base ('b' * 40) -Where $temp -NoFiles
     Assert-True ($s.full) 'a base git cannot fetch runs every pair'
+    $s = Get-Selection -EventName push -Base ('b' * 40) -Where $temp -NoFiles
+    Assert-True ($s.full -and @(Get-PairNames $s).Count -eq 2) 'nor does a push with such a base skip a pair'
+    # As GitHub runs a `shell: pwsh` step: it ends with the last native program's exit code.
+    $out = Join-Path $temp 'output.txt'
+    pwsh -NoProfile -NonInteractive -Command "`$env:GITHUB_OUTPUT = '$out'; & '$script' -EventName push -Base $('b' * 40) -Root '$temp'; if (Test-Path variable:LASTEXITCODE) { exit `$LASTEXITCODE }" *> $null
+    Assert-True ($LASTEXITCODE -eq 0 -and (Get-Content -Raw -LiteralPath $out) -match '(?m)^full=true') "the step passes with a base git cannot fetch (exit $LASTEXITCODE)"
+    Remove-Item -LiteralPath $out
 
     # A rename out of a gated path lists the old path too (no rename detection), and git's quoting of a non-ASCII name
     # does not hide the file.

@@ -1,11 +1,11 @@
-# Exercises the kit on every pull request (what the change needs), on every merge to main and every night (everything):
+# Exercises the kit on every pull request (what the change needs), on every merge to main (every job) and every night (everything):
 # the reusable workflow on Linux runners, and the script on Windows exactly as it runs on a developer machine.
 # docs/ci.md says what runs when.
 name: Self-test
 
 on:
-  # A pull request runs what its changes need (the `changes` job). Main runs everything after each merge, and so does the
-  # nightly schedule, which also catches what a pull request's filter let past (it runs on the default branch).
+  # A pull request runs what its changes need (the `changes` job). Main runs every job after each merge, with a sample of
+  # the staged programme's pairs. The nightly schedule runs everything, which also catches what a pull request's filter let past (it runs on the default branch).
   # Branches without a pull request are not tested: the pull request does that, so a push to its branch starts one run,
   # not two.
   push:
@@ -1049,13 +1049,14 @@ jobs:
           retention-days: 14
 
   # What this change needs, from .github/scripts/Select-Jobs.ps1 (held to its rules by tests/Test-SelectJobs.ps1): which of
-  # the jobs below that can be skipped run, and which pairs of the staged programme. Everything runs on a push to main, on
-  # the nightly schedule, when started by hand and when the base cannot be compared. On a pull request a job runs when the
+  # the jobs below that can be skipped run, and which pairs of the staged programme. Everything runs on
+  # the nightly schedule, when started by hand and when the base cannot be compared; a push to main runs every job. On a pull request a job runs when the
   # files it exercises changed (or the shared core, or the workflow); a change to documentation alone runs lint alone.
   # The staged programme (benchmark/game-programme.json): every written genre's tasks must catch their defect, pass
   # their reference and fail their decoy. It runs Godot hundreds of times (the C# arcade game alone takes about an hour
   # and a half), so it runs one job per genre and language, and on a pull request only the pairs whose game changed; a
-  # change to the check's own code (the harness, the programme, the templates) runs a sample of three pairs.
+  # change to the check's own code (the harness, the programme, the templates) runs a sample of three pairs. A push to
+  # main runs that sample and the changed pairs, and every pair while a release is pending.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1106,8 +1107,8 @@ jobs:
       hit-web: ${{ steps.lookup-web.outputs.cache-hit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      # GitHub starts the nightly run hours late, often just after a merge whose push run tests the same commit.
-      - name: A nightly run of a commit that another run in the last 12 hours tested (or is testing) cancels itself
+      # GitHub starts the nightly run hours late, so one can land beside a run of the same commit that was started by hand.
+      - name: A nightly run of a commit that another full run in the last 12 hours tested (or is testing) cancels itself
         if: github.event_name == 'schedule'
         shell: pwsh
         env:
@@ -1117,8 +1118,11 @@ jobs:
         id: select
         shell: pwsh
         env:
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-        run: ./.github/scripts/Select-Jobs.ps1
+          BASE: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq 'push') { $env:BASE = ./.github/scripts/Get-PushBase.ps1 }
+          ./.github/scripts/Select-Jobs.ps1
       # Stage 0 of the cache in docs/ci-cache.md: each job's input hash, and whether a green marker for it was saved by an
       # earlier run (the `record` job below saves them). Nothing is skipped; the hit rate is only observed.
       - name: Input hash of each job (git object ids of the files it reads, the runner image, the event)
