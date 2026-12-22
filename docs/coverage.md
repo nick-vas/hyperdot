@@ -191,7 +191,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Soak.ps1` | 6/14 | `Test-Soak.ps1` |
 | `SoundStyle.ps1` | 0/8 | **none** |
 | `SoundUsage.ps1` | 0/6 | **none** |
-| `Status.ps1` | 18/24 | `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-Brief.ps1`, `Test-ArchitectureFixtures.ps1`, `Test-Art.ps1`, `Test-Data.ps1`, `Test-Evidence.ps1`, `Test-Localization.ps1` and 16 more |
+| `Status.ps1` | 18/25 | `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-Brief.ps1`, `Test-ArchitectureFixtures.ps1`, `Test-Art.ps1`, `Test-Data.ps1`, `Test-Evidence.ps1`, `Test-Localization.ps1` and 16 more |
 | `Steam.ps1` | 9/10 | `Test-Steam.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-ErrorCodes.ps1`, `Test-Flaky.ps1` and 6 more |
 | `Store.ps1` | 8/12 | `Test-Store.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-ErrorCodes.ps1`, `Test-Flaky.ps1` and 6 more |
 | `Telemetry.ps1` | 11/11 | `Test-Telemetry.ps1` |
@@ -199,7 +199,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Version.ps1` | 3/6 | `Test-GameVersion.ps1`, `Test-KitPaths.ps1` |
 | `Web.ps1` | 3/3 | `Test-InputHash.ps1`, `Test-SelectJobs.ps1`, `Test-ErrorCodes.ps1` |
 | `Workflow.ps1` | 3/3 | `Test-Workflow.ps1`, `Test-Art.ps1`, `Test-Plan.ps1`, `Test-Gdd.ps1` |
-| `WorkingTree.ps1` | 0/15 | `Test-DoctorFixture.ps1`, `Test-Evidence.ps1`, `Test-FailureDelta.ps1`, `Test-Plan.ps1`, `Test-PlanGates.ps1`, `Test-StopGate.ps1`, `Test-TestDuration.ps1` |
+| `WorkingTree.ps1` | 0/18 | `Test-DoctorFixture.ps1`, `Test-Evidence.ps1`, `Test-FailureDelta.ps1`, `Test-Plan.ps1`, `Test-PlanGates.ps1`, `Test-StopGate.ps1`, `Test-TestDuration.ps1`, `Test-Workflow.ps1` |
 
 ## Tools
 
@@ -359,7 +359,7 @@ A job of `self-test.yml` is a test itself (it lists what it runs); another workf
 | actions/godot | self-test.yml action, self-test.yml csharp (through godot.yml), self-test.yml explicit-runners (through godot.yml), self-test.yml zero-config (through godot.yml) |
 | hooks/edit-check.ps1 | `Test-EditCheck.ps1`, `Test-SelectJobs.ps1` |
 | hooks/project-sync.ps1 | `Test-ProjectSync.ps1` |
-| hooks/stop-gate.ps1 | `Test-Evidence.ps1`, `Test-SelectJobs.ps1`, `Test-StopGate.ps1`, self-test.yml init: Agent efficiency |
+| hooks/stop-gate.ps1 | `Test-Evidence.ps1`, `Test-SelectJobs.ps1`, `Test-StopGate.ps1`, `Test-Workflow.ps1`, self-test.yml init: Agent efficiency |
 
 ## Gaps
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env pwsh
 # Self-test of the "which command now" guide: the rules in ci/godot/workflow.json (Get-SuggestedCommands), their result in
 # `status -Json` as suggestedCommands[], and docs/workflow.md holding every row of the table. Times are given to the rules,
-# so the cases are exact; the status part uses a temporary project. No Godot is needed.
+# so the cases are exact; the status part uses a temporary project, and checks that status and the Stop hook ask for the same
+# test run after a content change. Needs git, not Godot.
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -53,6 +54,15 @@ $edited = @($files[0], $files[1], (New-File 'project.godot' '2026-10-15T10:00:00
 Assert-True ((Get-Names (Invoke-Rules $runs $edited 0)) -join ',' -eq 'test,doctor') 'project.godot edited after the runs suggests test and doctor'
 $edited = @($files[0], $files[1], $files[2], (New-File 'plugin.cfg' '2026-10-15T10:00:00Z'))
 Assert-True ((Get-Names (Invoke-Rules $runs $edited 0)) -join ',' -eq 'doctor') 'a changed add-on suggests doctor only'
+
+# Only content changed since the last passing full run: the cheaper test run. Whether that is so is asked only when a file is newer.
+$edited = @($files[0], (New-File 'Main.tscn' '2026-10-15T10:00:00Z'), $files[2])
+$got = @(Get-SuggestedCommands $table $runs $edited 0 $now -ContentOnly { $true })
+Assert-True ($got.Count -eq 1 -and $got[0].rule -eq 'test.content' -and $got[0].args -eq '-Runners content') 'a content change suggests test -Runners content, once'
+$got = @(Get-SuggestedCommands $table $runs $edited 0 $now -ContentOnly { $false })
+Assert-True ($got.Count -eq 1 -and $got[0].rule -eq 'test.changed' -and $got[0].args -eq '') 'any other change suggests the full test'
+$got = @(Get-SuggestedCommands $table $runs $files 0 $now -ContentOnly { throw 'asked' })
+Assert-True ($got.Count -eq 0) 'nothing newer than the run: the change is not even looked at'
 
 # A failed run comes first with its own reason and is reported once.
 $runs = [ordered]@{ test = (New-Run $false '2026-10-18T10:00:00Z'); doctor = (New-Run $true '2026-10-18T10:00:00Z') }
@@ -136,6 +146,60 @@ try {
     Set-Content -LiteralPath (Join-Path $dir 'export_presets.cfg') "[preset.0]`n`nname=`"Linux`"`nplatform=`"Linux`"`n"
     $doc = (& pwsh -NoProfile -NonInteractive -File $ci status -Json -Project $dir 2>$null | Out-String) | ConvertFrom-Json
     Assert-True (@($doc.suggestedCommands | ForEach-Object { $_.rule }) -join ',' -eq 'doctor.changed') 'a preset edited after the last doctor run suggests doctor.changed'
+
+    # The content rule against real files, in git: what status suggests after each edit since a passing full run, and that the
+    # Stop hook then asks for the same run.
+    Remove-Item -LiteralPath (Join-Path $dir 'export_presets.cfg')
+    $level = "[gd_scene format=3]`n`n[node name=`"Level`" type=`"Node2D`"]`n"
+    $door = "`n[node name=`"Door`" type=`"Area2D`" parent=`".`"]`n`n[connection signal=`"body_entered`" from=`"Door`" to=`".`" method=`"open`"]`n"
+    Set-Content -LiteralPath (Join-Path $dir '.gitignore') '.godot/'
+    Set-Content -LiteralPath (Join-Path $dir 'level.tscn') $level
+    Set-Content -LiteralPath (Join-Path $dir 'player.gd') "extends Node`n"
+    & git -C $dir init -q
+    & git -C $dir add -A
+    & git -C $dir -c user.name=ci -c user.email=ci@example.com commit -qm base
+    . (Join-Path $root 'ci/godot/lib/WorkingTree.ps1')
+    $tested = Get-WorkingTreeId $dir
+    $hook = Join-Path $root 'hooks/stop-gate.ps1'
+    # One test line as the kit writes it, an hour ago unless -Minutes says otherwise.
+    function New-TestLine([hashtable]$Scope, [string]$Tree, [int]$Minutes = 60) {
+        $time = (Get-Date).ToUniversalTime().AddMinutes(-$Minutes).ToString('o')
+        return [ordered]@{ time = $time; started = $time; command = 'test'; ok = $true; code = ''; seconds = 1; scope = $Scope; tree = $Tree } | ConvertTo-Json -Compress -Depth 4
+    }
+    $fullRun = New-TestLine @{ runners = @('gut', 'validate'); filter = ''; full = $true } $tested
+    function Get-TestAdvice([string[]]$History) {
+        Set-Content -LiteralPath $historyFile $History
+        Remove-Item -LiteralPath (Join-Path $dir '.godot/hyperdot-stop-gate') -ErrorAction SilentlyContinue
+        $doc = (& pwsh -NoProfile -NonInteractive -File $ci status -Json -Project $dir 2>$null | Out-String) | ConvertFrom-Json
+        $rule = @($doc.suggestedCommands | Where-Object { $_.command -eq 'test' } | ForEach-Object { "$($_.rule) $($_.args)".Trim() }) -join ','
+        $saved = $env:HYPERDOT_STOP_GATE
+        try {
+            $env:HYPERDOT_STOP_GATE = $null
+            $said = [ordered]@{ cwd = $dir -replace '\\', '/'; stop_hook_active = $false } | ConvertTo-Json -Compress | & pwsh -NoProfile -NonInteractive -File $hook | Out-String
+        } finally { $env:HYPERDOT_STOP_GATE = $saved }
+        $asks = if (-not $said.Trim()) { 'nothing' } elseif ($said -match '-Runners content') { 'content' } elseif ($said -match '"decision":"block"') { 'full' } else { $said }
+        return "$rule; hook: $asks"
+    }
+    $content = 'test.content -Runners content; hook: content'
+    $full = 'test.changed; hook: full'
+    Set-Content -LiteralPath (Join-Path $dir 'level.tscn') ($level + "position = Vector2(4, 0)`n")
+    $got = Get-TestAdvice $fullRun
+    Assert-True ($got -eq $content) "a moved node: the content run ($got)"
+    $got = Get-TestAdvice $fullRun, (New-TestLine @{ runners = @('validate'); filter = ''; content = $true } (Get-WorkingTreeId $dir) -1)
+    Assert-True ($got -eq '; hook: nothing') "after that content run: nothing ($got)"
+    $got = Get-TestAdvice (New-TestLine @{ runners = @('validate'); filter = ''; missing = @('gut') } $tested)
+    # The hook compares with the commit then and accepts less; status asks for the full run that is missing.
+    Assert-True ($got -eq 'test.changed; hook: content') "no passing full run on record: status suggests the full run ($got)"
+    Set-Content -LiteralPath (Join-Path $dir 'level.tscn') ($level + $door)
+    $got = Get-TestAdvice $fullRun
+    Assert-True ($got -eq $full) "a new signal connection: the full run ($got)"
+    # A script edited before a content run is still untested by the game's own tests when only a scene changes after it.
+    Set-Content -LiteralPath (Join-Path $dir 'level.tscn') $level
+    Set-Content -LiteralPath (Join-Path $dir 'player.gd') "extends Node2D`n"
+    $between = New-TestLine @{ runners = @('validate'); filter = ''; content = $true } (Get-WorkingTreeId $dir) 30
+    Set-Content -LiteralPath (Join-Path $dir 'level.tscn') ($level + "position = Vector2(8, 0)`n")
+    $got = Get-TestAdvice $fullRun, $between
+    Assert-True ($got -eq $full) "a script the last full run did not see, then a scene: the full run ($got)"
 } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
 
 if ($failures.Count) { Write-Host "`n$($failures.Count) failed"; exit 1 }
