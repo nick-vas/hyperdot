@@ -124,7 +124,8 @@ and Arabic from its own fonts and a player's may not. Look at the pictures too (
   every font of a `.tres` theme, with fallbacks: `ja: res://fonts/latin.tres (default font) has no 始 U+59CB, 開 U+958B
   (in 'TITLE')`. Fix: a fallback font with those characters. Characters only a `SystemFont` could draw are a
   `system-font` warning. A font that never draws translated text (digits only) goes in `l10n.json`:
-  `{ "glyphIgnoreFonts": ["res://fonts/digits.tres"] }`. Fonts set on one node are left to `shot -Locale`.
+  `{ "glyphIgnoreFonts": ["res://fonts/digits.tres"] }`. Fonts set on one node (`LabelSettings`, overrides, BBCode)
+  are left to `shot -Locale`, on the screens you give it.
 - Thai, CJK, Khmer and other scripts break lines with dictionary data: export with
   `internationalization/locale/include_text_server_data = true` (about 4 MB).
 - Chinese is two locales, translated apart and named by script: `zh_CN` and `zh_TW` (or `zh_Hans`, `zh_Hant`). Godot

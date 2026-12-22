@@ -17,6 +17,8 @@
 #   @@textsize-error <scene>|<message>
 extends SceneTree
 
+const TextFonts = preload("text_fonts.gd")
+
 const TEXT_CONTROLS := ["Label", "Button", "LineEdit", "RichTextLabel", "TextEdit", "OptionButton", "CheckBox", "CheckButton", "LinkButton", "MenuButton", "SpinBox"]
 
 var _opt := {}
@@ -62,9 +64,16 @@ func _initialize() -> void:
 				var subtitle := in_group(c, scene, subtitle_group)
 				if not subtitle and not c.is_visible_in_tree():
 					continue
-				var rich := c is RichTextLabel
-				var font_size := c.get_theme_font_size("normal_font_size" if rich else "font_size")
-				var font := c.get_theme_font("normal_font" if rich else "font")
+				# The font it draws with, and the smallest one where it has several (BBCode).
+				var drawn := TextFonts.base(c)
+				var smallest := {}
+				for run in TextFonts.runs(c):
+					if smallest.is_empty() or run["size"] < smallest["size"]:
+						smallest = run
+				if not smallest.is_empty():
+					drawn = smallest
+				var font_size: int = drawn["size"]
+				var font: Font = drawn["font"]
 				var node_scale := c.get_global_transform_with_canvas().get_scale().y   # the node's own and its parents' scale
 				var em := font_size * s * node_scale
 				var cap := glyph_height(font, "H", em)

@@ -1,0 +1,5 @@
+msgid ""
+msgstr "Language: fr\n"
+
+msgid "TITLE"
+msgstr "Départ"

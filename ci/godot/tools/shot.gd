@@ -5,7 +5,7 @@
 # With --shot-baseline=<abs dir>, each picture is compared with the same-named PNG there: it prints the share of pixels that
 # changed and saves <name>.compare.png, before | after | changes in red, for a person or an agent to look at.
 # With --shot-locales=fr,ar,pseudo, every scene is taken again in each locale (<name>.<locale>.png), and after each picture
-# the visible labels and buttons are checked for text that is cut off, off screen, or missing glyphs.
+# the visible text is checked for being cut off, off screen, or missing glyphs in the font it is drawn with.
 # With --shot-colorvision=protan,deutan,tritan, every picture is also saved as a protanope, deuteranope or tritanope would see
 # it (<name>.<kind>.png), for a person or an agent to check that nothing is told apart by colour alone.
 # Every picture also gets <name>.look.json: the look values in effect when it was taken (the Environment that wins, the camera
@@ -23,6 +23,8 @@
 # "@@shot done" is printed once the last picture is measured, before its scene is freed: from there the kit waits only a
 # short grace for Godot to exit.
 extends SceneTree
+
+const TextFonts = preload("text_fonts.gd")
 
 # A pixel counts as changed when a colour channel moves by more than this (0..1); small enough for a recoloured label,
 # large enough to ignore compression and dithering noise.
@@ -789,10 +791,14 @@ func _set_pass(pass_name: String, own_locale: String) -> void:
 		print("@@shot error locale %s: no translation for it is loaded (internationalization/locale/translations)" % pass_name)
 
 
-# Visible labels and buttons whose text is cut off, partly off screen, or has characters none of its fonts can draw (a
-# system font may draw them on this machine, but not on a player's). Prints "@@shot text <node>|<kind>|<detail>".
+# Visible text that is cut off, partly off screen, or has characters none of the fonts it is drawn with has (a system font may
+# draw them on this machine, but not on a player's). Prints "@@shot text <node>|<kind>|<detail>".
 func _check_text(node: Node) -> void:
 	var screen := root.get_visible_rect()
+	# Pseudolocalization's own letters are not the game's: its fonts need not have them. Godot also accents the letters inside
+	# BBCode tags, which then show as text: such a label is checked in the other passes only.
+	var pseudo := TranslationServer.pseudolocalization_enabled
+	var made_up := str(TranslationServer.pseudolocalize("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")) + "[]_" if pseudo else ""
 	var reported := 0
 	var stack: Array[Node] = [node]
 	while not stack.is_empty() and reported < 50:
@@ -800,40 +806,69 @@ func _check_text(node: Node) -> void:
 		for child in n.get_children():
 			stack.push_back(child)
 		var control := n as Control
-		if control == null or not control.is_visible_in_tree() or not (control is Label or control is Button):
+		if control == null or not control.is_visible_in_tree():
 			continue
-		var raw := str(control.get("text"))
-		if raw.strip_edges() == "":
+		var runs := TextFonts.runs(control)
+		if runs.is_empty():
 			continue
-		var shown := control.atr(raw)
+		var shown := "".join(runs.map(func(run): return run["text"])) if control is RichTextLabel else str(runs[0]["text"])
 		var where := str(node.get_path_to(control))
-		var font := control.get_theme_font("font")
-		var font_size := control.get_theme_font_size("font_size")
 		var problems := PackedStringArray()
 		var rect := control.get_global_rect()
 		if rect.intersects(screen) and not screen.encloses(rect):
 			problems.append("off screen|%s" % _quote(shown))
-		var label := control as Label
-		if label != null and label.autowrap_mode != TextServer.AUTOWRAP_OFF:
-			if label.get_visible_line_count() < label.get_line_count():
-				problems.append("cut off|%d of %d lines show: %s" % [label.get_visible_line_count(), label.get_line_count(), _quote(shown)])
-		else:
-			var clips: bool = control.get("clip_text") or int(control.get("text_overrun_behavior")) != TextServer.OVERRUN_NO_TRIMMING
-			var style := control.get_theme_stylebox("normal")
-			var room := control.size.x - (style.get_margin(SIDE_LEFT) + style.get_margin(SIDE_RIGHT) if style else 0.0)
-			var needed := font.get_string_size(shown, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-			if clips and needed > room + 1.0:
-				problems.append("cut off|needs %d px, has %d: %s" % [ceili(needed), floori(room), _quote(shown)])
+		var tags_broken: bool = pseudo and control is RichTextLabel and control.get("bbcode_enabled") and str(control.get("text")).contains("[")
+		var cut := "" if tags_broken else _cut_off(control, runs[0])
+		if cut != "":
+			problems.append("cut off|%s: %s" % [cut, _quote(shown)])
 		var missing := ""
-		for i in shown.length():
-			var code := shown.unicode_at(i)
-			if code > 32 and not _is_format_char(code) and not font.has_char(code) and not missing.contains(char(code)):
-				missing += char(code)
+		var lacking := shown
+		for run in ([] if tags_broken else runs):
+			var text: String = run["text"]
+			for i in text.length():
+				var code := text.unicode_at(i)
+				if code > 32 and not _is_format_char(code) and not made_up.contains(char(code)) and not (run["font"] as Font).has_char(code) and not missing.contains(char(code)):
+					if missing == "":
+						lacking = text
+					missing += char(code)
 		if missing != "":
-			problems.append("missing glyphs|%s in %s" % [_quote(missing), _quote(shown)])
+			problems.append("missing glyphs|%s in %s" % [_quote(missing), _quote(lacking)])
 		for problem in problems:
 			print("@@shot text %s|%s" % [where, problem])
 			reported += 1
+
+
+# How a control's text is cut off, or "". Text that scrolls (a RichTextLabel with its scroll bar, a field the player types in,
+# a list) is not cut off.
+func _cut_off(control: Control, run: Dictionary) -> String:
+	var style := control.get_theme_stylebox("normal")
+	var margins := style.get_minimum_size() if style else Vector2.ZERO
+	if control is RichTextLabel:
+		var rich := control as RichTextLabel
+		if not rich.is_finished():
+			return ""   # still laid out on its thread
+		if not rich.scroll_active and rich.get_content_height() > rich.size.y - margins.y + 1.0:
+			return "needs %d px of height, has %d" % [rich.get_content_height(), floori(rich.size.y - margins.y)]
+		if rich.autowrap_mode == TextServer.AUTOWRAP_OFF and rich.get_content_width() > rich.size.x - margins.x + 1.0:
+			return "needs %d px, has %d" % [rich.get_content_width(), floori(rich.size.x - margins.x)]
+		return ""
+	var label := control as Label
+	if label != null and label.autowrap_mode != TextServer.AUTOWRAP_OFF:
+		return "%d of %d lines show" % [label.get_visible_line_count(), label.get_line_count()] if label.get_visible_line_count() < label.get_line_count() else ""
+	var clips := false
+	if control is Label or control is Button:
+		clips = control.get("clip_text") or int(control.get("text_overrun_behavior")) != TextServer.OVERRUN_NO_TRIMMING
+	elif control is LinkButton:
+		clips = (control as LinkButton).text_overrun_behavior != TextServer.OVERRUN_NO_TRIMMING
+	elif control is LineEdit:
+		clips = (control as LineEdit).text == "" or not (control as LineEdit).editable
+	if not clips:
+		return ""
+	var room := control.size.x - margins.x
+	var needed := 0.0
+	for line in str(run["text"]).split("\n"):
+		needed = maxf(needed, (run["font"] as Font).get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, run["size"]).x)
+	return "needs %d px, has %d" % [ceili(needed), floori(room)] if needed > room + 1.0 else ""
 
 
 func _quote(text: String) -> String:
