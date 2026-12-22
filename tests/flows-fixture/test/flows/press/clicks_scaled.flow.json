@@ -76,6 +76,26 @@
         "prop": "pressed:InBox",
         "equals": 1
       }
+    },
+    {
+      "press": "Wide/View/InWide"
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "pressed:InWide",
+        "equals": 1
+      }
+    },
+    {
+      "press": "Masked"
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "pressed:Masked",
+        "equals": 1
+      }
     }
   ]
 }

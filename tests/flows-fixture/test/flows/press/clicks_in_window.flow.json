@@ -17,6 +17,16 @@
         "prop": "pressed:InWindow",
         "equals": 1
       }
+    },
+    {
+      "press": "Dialog/Sure/InSecond"
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "pressed:InSecond",
+        "equals": 1
+      }
     }
   ]
 }

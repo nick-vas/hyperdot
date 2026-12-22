@@ -1,0 +1,41 @@
+{
+  "scene": "res://press.tscn",
+  "steps": [
+    {
+      "set": ".",
+      "prop": "stats:mp",
+      "value": 4
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "stats:mp",
+        "equals": 4
+      }
+    },
+    {
+      "set": ".",
+      "prop": "metadata/tag",
+      "value": "x"
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "metadata/tag",
+        "equals": "x"
+      }
+    },
+    {
+      "set": ".",
+      "prop": "material:shader_parameter/k",
+      "value": 0.5
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "material:shader_parameter/k",
+        "equals": 0.5
+      }
+    }
+  ]
+}

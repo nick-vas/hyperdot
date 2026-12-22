@@ -192,7 +192,7 @@ Assert-True ($broken.Cases.Count -eq $want.Count) "every broken flow ran: $($bro
 
 # press clicks the middle of the button, so what a player cannot press fails with the reason (#478); before, it emitted `pressed` on any button.
 $press = Invoke-Flows 'flows/press/'
-Assert-True ($press.Ok -and $press.Cases.Count -eq 8) "press reaches buttons at three window sizes, on a scaled layer, in a sub-viewport and in a window: $(@($press.Cases | Where-Object Message | ForEach-Object { "$($_.Name): $($_.Message)" }) -join ' | ')"
+Assert-True ($press.Ok -and $press.Cases.Count -eq 11) "press reaches buttons at three window sizes, on a scaled layer, in a sub-viewport and in a window: $(@($press.Cases | Where-Object Message | ForEach-Object { "$($_.Name): $($_.Message)" }) -join ' | ')"
 $unchecked = @($press.Warnings | Where-Object { $_.rule -eq 'flow-no-condition' })
 Assert-True ($unchecked.Count -eq 1 -and $unchecked[0].file -eq 'res://test/flows/press/no_condition.flow.json') "only the flow with no assert or wait_until is warned about: $(@($press.Warnings | ForEach-Object { "$($_.rule) $($_.file)" }) -join ' | ')"
 $pressBroken = Invoke-Flows 'flows/press_broken/'
@@ -206,6 +206,12 @@ $want = [ordered]@{
     'no_area.flow.json'           = 'step 1 .*: NoArea has no area to click'
     'on_screen.flow.json'         = 'step 1 .*: Screen/OnScreen is in a SubViewport without a SubViewportContainer'
     'while_paused.flow.json'      = 'step 2 .*: Plain did not take the click: the tree is paused'
+    'covered_in_box.flow.json'    = 'step 1 .*: Wide/View/InWideCovered did not take the click: Curtain is over it'
+    'child_on_top.flow.json'      = 'step 1 .*: ChildOnTop did not take the click: ChildOnTop/Lid is over it'
+    'behind_a_dialog.flow.json'   = 'step 3 .*: Plain did not take the click: the window Question is over it'
+    'never_runs.flow.json'        = 'step 1 .*: NeverRuns did not take the click: its process_mode, or a parent''s, is Disabled'
+    'leaves_early.flow.json'      = 'step 1 .*: LeavesEarly left the tree during the click'
+    'force_word.flow.json'        = 'step 1 .*: force is true or false, not "yes"'
     'misspelled_prop.flow.json'   = 'step 1 .*: Press has no property helth'
     'misspelled_member.flow.json' = 'step 1 .*: position has no member z'
     'misspelled_key.flow.json'    = 'step 1 .*: stats has no property mp'

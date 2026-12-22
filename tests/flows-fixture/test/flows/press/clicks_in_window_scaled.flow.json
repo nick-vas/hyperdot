@@ -1,0 +1,38 @@
+{
+  "scene": "res://press.tscn",
+  "steps": [
+    {
+      "resize": [
+        1920,
+        1080
+      ]
+    },
+    {
+      "call": ".",
+      "method": "open_window"
+    },
+    {
+      "wait": 2
+    },
+    {
+      "press": "Dialog/InWindow"
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "pressed:InWindow",
+        "equals": 1
+      }
+    },
+    {
+      "press": "Dialog/Sure/InSecond"
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "pressed:InSecond",
+        "equals": 1
+      }
+    }
+  ]
+}

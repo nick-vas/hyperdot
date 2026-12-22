@@ -1,0 +1,22 @@
+{
+  "scene": "res://press.tscn",
+  "steps": [
+    {
+      "call": ".",
+      "method": "open_question"
+    },
+    {
+      "wait": 2
+    },
+    {
+      "press": "Plain"
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "health",
+        "equals": 5
+      }
+    }
+  ]
+}

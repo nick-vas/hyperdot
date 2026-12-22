@@ -16,6 +16,8 @@ var _failure := ""
 var _scene: Node
 # Actions pressed by a hold step and not yet released, in the order they were held.
 var _held: Array[String] = []
+# Whether a press step moved the mouse, which is put back at (0, 0), where it is headless, after the flow.
+var _mouse_moved := false
 # The children of the root window when the first flow starts (the autoloads): whatever a flow adds there later is its own.
 var _baseline: Array[Node] = []
 # Engine.max_physics_steps_per_frame before the run, put back at the end.
@@ -112,6 +114,9 @@ func _run_flow(path: String) -> void:
 	_scene.queue_free()
 	await process_frame
 	_scene = null
+	if _mouse_moved:
+		_move_mouse(Vector2.ZERO)
+		_mouse_moved = false
 	await _reset_state(path)
 
 
@@ -180,7 +185,10 @@ func _step(step: Dictionary) -> String:
 			return "no node %s" % step["press"]
 		if not node is BaseButton:
 			return "%s is not a button" % step["press"]
-		if bool(step.get("force", false)):
+		var force: Variant = step.get("force", false)
+		if typeof(force) != TYPE_BOOL:
+			return "force is true or false, not %s" % JSON.stringify(force)
+		if force:
 			(node as BaseButton).pressed.emit()
 		else:
 			var problem := _click(node as BaseButton, str(step["press"]))
@@ -238,11 +246,10 @@ func _step(step: Dictionary) -> String:
 		var prop := str(step.get("prop", ""))
 		if prop == "":
 			return "set needs a prop"
+		# Looked for again after the write: metadata, a dictionary key and a shader parameter exist only once they are set.
 		var missing := _missing_property(target, prop)
-		if missing != "":
-			return missing
 		target.set_indexed(NodePath(prop), step.get("value"))
-		return ""
+		return missing if missing != "" and _missing_property(target, prop) != "" else ""
 	if step.has("call"):
 		var callee := _node(str(step["call"]))
 		if callee == null:
@@ -274,7 +281,7 @@ func _click(button: BaseButton, path: String) -> String:
 		return "%s is disabled; a player cannot press it" % path
 	if button.size.x <= 0 or button.size.y <= 0:
 		return "%s has no area to click (its size is %s)" % [path, button.size]
-	var point: Variant = _window_point(button)
+	var point: Variant = _window_point(button, button.size / 2.0)
 	if point == null:
 		return "%s is in a SubViewport without a SubViewportContainer, which no click reaches (\"force\": true emits pressed)" % path
 	var at: Vector2 = point
@@ -284,14 +291,10 @@ func _click(button: BaseButton, path: String) -> String:
 	var fired := []
 	var note := func() -> void: fired.append(true)
 	button.pressed.connect(note)
-	var viewport := button.get_viewport()
-	var move := InputEventMouseMotion.new()
-	move.position = at
-	move.global_position = at
-	Input.parse_input_event(move)
-	Input.flush_buffered_events()
-	var hovered := viewport.gui_get_hovered_control()
-	var taker := _name_of(hovered) if hovered != null and hovered != button and not button.is_ancestor_of(hovered) else ""
+	_move_mouse(at)
+	if button is TextureButton and (button as TextureButton).texture_click_mask != null:
+		at = _point_in_mask(button as TextureButton, at)
+	var taker := _over(button, at)
 	# A button may take another mouse button than the left one (button_mask).
 	var index := MOUSE_BUTTON_LEFT
 	for other: MouseButton in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:
@@ -312,36 +315,91 @@ func _click(button: BaseButton, path: String) -> String:
 		button.pressed.disconnect(note)
 	if not fired.is_empty():
 		return ""
-	if not is_instance_valid(button):
-		return "%s was freed by the click before it was pressed" % path
+	if not is_instance_valid(button) or not button.is_inside_tree():
+		return "%s left the tree during the click, before it was pressed" % path
 	if not button.can_process():
-		return "%s did not take the click: the tree is paused and its process_mode does not run then" % path
+		return "%s did not take the click: %s" % [path, "the tree is paused and its process_mode does not run then" if paused else "its process_mode, or a parent's, is Disabled"]
 	if taker != "":
 		return "%s did not take the click: %s is over it at %s" % [path, taker, at.round()]
 	if button.mouse_filter == Control.MOUSE_FILTER_IGNORE:
 		return "%s did not take the click: its mouse_filter is Ignore" % path
-	return "%s did not take the click at %s: a popup, a clipping parent or an _input handler took it" % [path, at.round()]
+	return "%s did not take the click at %s: a parent clips it there (scroll it into view) or an _input handler took it" % [path, at.round()]
 
 
-# The middle of a Control in the root window's pixels, where a mouse event needs it: through the stretch transform, and out of
+func _move_mouse(at: Vector2) -> void:
+	var move := InputEventMouseMotion.new()
+	move.position = at
+	move.global_position = at
+	Input.parse_input_event(move)
+	Input.flush_buffered_events()
+	_mouse_moved = true
+
+
+# A click mask may leave the button's middle out: the point of a 9 x 9 grid nearest the middle that the button takes, with the mouse
+# left on it, else the middle.
+func _point_in_mask(button: TextureButton, middle: Vector2) -> Vector2:
+	var points: Array[Vector2] = [Vector2(0.5, 0.5)]
+	for x in 9:
+		for y in 9:
+			points.append(Vector2(x + 0.5, y + 0.5) / 9.0)
+	points.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.distance_squared_to(Vector2(0.5, 0.5)) < b.distance_squared_to(Vector2(0.5, 0.5)))
+	for part in points:
+		var at: Vector2 = _window_point(button, button.size * part)
+		_move_mouse(at)
+		if button.get_viewport().gui_get_hovered_control() == button:
+			return at
+	_move_mouse(middle)
+	return middle
+
+
+# A point of a Control in the root window's pixels, where a mouse event needs it: through the stretch transform, and out of
 # every SubViewportContainer and embedded Window it is in. Null in a SubViewport no container shows.
-func _window_point(control: Control) -> Variant:
-	var at := control.get_global_transform_with_canvas() * (control.size / 2.0)
+func _window_point(control: Control, local: Vector2) -> Variant:
+	var at := control.get_global_transform_with_canvas() * local
 	var viewport := control.get_viewport()
 	while viewport != root:
+		at = viewport.get_final_transform() * at
 		if viewport is Window:
-			at = (viewport as Window).get_final_transform() * at + Vector2((viewport as Window).position)
-			viewport = viewport.get_parent().get_viewport()
-			continue
-		var container := viewport.get_parent() as SubViewportContainer
-		if container == null:
-			return null
-		if container.stretch:
-			at *= container.stretch_shrink
-		at = container.get_global_transform_with_canvas() * at
-		viewport = container.get_viewport()
+			at += Vector2((viewport as Window).position)
+		else:
+			var container := viewport.get_parent() as SubViewportContainer
+			if container == null:
+				return null
+			if container.stretch:
+				at *= container.stretch_shrink
+			at = container.get_global_transform_with_canvas() * at
+		viewport = _shown_in(viewport)
 	return root.get_final_transform() * at
 
+
+# The viewport that draws this one: a SubViewport's container's, and for a Window the nearest one above that embeds windows (a dialog
+# inside a dialog is drawn by the root, not by its parent).
+func _shown_in(viewport: Viewport) -> Viewport:
+	var above := viewport.get_parent().get_viewport()
+	while viewport is Window and above != root and not above.gui_embed_subwindows:
+		above = above.get_parent().get_viewport()
+	return above
+
+
+# What lies over the button at a point of the window, "" when the mouse is on the button or on nothing that can be named: an open
+# window that blocks it, or the Control hovered in any of the viewports the button is shown through, a child of its own included.
+func _over(button: BaseButton, at: Vector2) -> String:
+	var chain: Array[Viewport] = [button.get_viewport()]
+	while chain[0] != root:
+		chain.push_front(_shown_in(chain[0]))
+	var spot := root.get_final_transform().affine_inverse() * at
+	var windows := root.get_embedded_subwindows()
+	windows.reverse()
+	for window in windows:
+		if window in chain:
+			break
+		if window.visible and (window.exclusive or window.popup_window or Rect2(window.position, window.size).has_point(spot)):
+			return "the window %s" % _name_of(window)
+	for viewport in chain:
+		var hovered := viewport.gui_get_hovered_control()
+		if hovered != null and hovered != button and not (hovered is SubViewportContainer and hovered.is_ancestor_of(button)):
+			return _name_of(hovered)
+	return ""
 
 # " (Panel is not visible)" for the nearest hidden parent, "" when it is the node itself.
 func _hidden_by(node: Node) -> String:
@@ -357,7 +415,7 @@ func _hidden_by(node: Node) -> String:
 func _name_of(node: Node) -> String:
 	if node == _scene:
 		return "the scene root"
-	return str(_scene.get_path_to(node)) if _scene.is_ancestor_of(node) else str(node.get_path())
+	return str(_scene.get_path_to(node)) if is_instance_valid(_scene) and _scene.is_ancestor_of(node) else str(node.get_path())
 
 
 # An InputEventAction reaches _input and _unhandled_input as well as Input.is_action_pressed, as a device's would.

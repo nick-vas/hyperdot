@@ -35,12 +35,12 @@ Put files anywhere outside `addons/`, named `*.flow.json` (convention: `test/flo
 | Step | Does |
 |---|---|
 | `wait: N` | N physics frames; the runner draws one frame per physics frame, so an action sent before a wait is handled before the step after it |
-| `press: "path"`, `force` | clicks the middle of a `BaseButton` with the mouse; fails, with the reason, when a player could not press it (hidden, disabled, covered, out of the window, paused). `force: true` only emits `pressed` |
+| `press: "path"`, `force` | clicks the middle of a `BaseButton` with the mouse; fails, with the reason, when a player could not press it (hidden, disabled, covered, out of the window, paused); an embedded window, a sub-viewport and a click mask are followed. `force: true` only emits `pressed` |
 | `action: "name"`, `hold`, `strength` | presses an Input Map action for `hold` frames (default 1), then releases |
 | `hold: "name"`, `strength` | presses an action and keeps it held while later steps run |
 | `release: "name"` | releases an action a `hold` step pressed |
 | `resize: [width, height]` | resizes the window, as a phone rotation or a window drag does |
-| `set: "path"`, `prop`, `value` | sets a property (`prop` may be `a:b` sub-paths) |
+| `set: "path"`, `prop`, `value` | sets a property (`prop` may be `a:b` sub-paths); fails when there is no such property after it, so a new dictionary key, metadata or shader parameter is fine |
 | `call: "path"`, `method`, `args` | calls a method |
 | `assert: {...}` | condition now |
 | `wait_until: {...}`, `timeout` | condition within `timeout` frames (default 300, at most 3600) |

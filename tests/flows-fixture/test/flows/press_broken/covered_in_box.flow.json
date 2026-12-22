@@ -1,0 +1,15 @@
+{
+  "scene": "res://press.tscn",
+  "steps": [
+    {
+      "press": "Wide/View/InWideCovered"
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "health",
+        "equals": 5
+      }
+    }
+  ]
+}

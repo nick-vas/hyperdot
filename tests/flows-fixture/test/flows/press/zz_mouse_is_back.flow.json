@@ -1,0 +1,19 @@
+{
+  "scene": "res://press.tscn",
+  "steps": [
+    {
+      "assert": {
+        "node": ".",
+        "prop": "mouse_at_start:x",
+        "equals": 0
+      }
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "mouse_at_start:y",
+        "equals": 0
+      }
+    }
+  ]
+}
