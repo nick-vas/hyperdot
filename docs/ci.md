@@ -283,7 +283,7 @@ Moving all of 1 to 5 would take about 1,650 of the 14,174 pull request minutes (
 - **`game-programme`** already runs a sample of 3 pairs on a pull request (192 pair runs on pull requests against 735 on
   `main`, 47% of all minutes and 4,453 pull request minutes, mostly before the selection). Its failures: 4 on pull requests (1
   flaky), 2 on `main`, 2 after merge. Nothing here argues for dropping the sample.
-- **`changes`, `record`, `programme-pairs`** (plumbing; 0.1% of minutes). `zero-config / Test` (0 in 768 runs, 0.6 minutes,
+- **`changes`, `record` (removed since), `programme-pairs`** (plumbing; 0.1% of minutes). `zero-config / Test` (0 in 768 runs, 0.6 minutes,
   1.1% of minutes) meets the criterion but saves almost nothing, and it is the same action as the three jobs beside it:
   leave it.
 

@@ -189,7 +189,7 @@ Each needs the owner: paste the text, save the pages and attach them, or allow t
   numbers; none is invented.
 - **Measurements postponed: done**, except the game-making label rating (above).
 - **A cache keyed by a hash of the inputs, for CI: dropped** (owner's decision of 2026-12-22). It would skip a job whose inputs
-  had already passed. Measured from October to December, it would have saved about 6% of the runner-minutes on pull requests.
+  had already passed. On the runs of 15 to 22 December it would have saved about 6% of the runner-minutes on pull requests.
   The numbers, the design and what would be worth measuring first another time: [ci-cache.md](ci-cache.md), section 7.
 
 ### From the label and the adversarial review (2026-10-23)

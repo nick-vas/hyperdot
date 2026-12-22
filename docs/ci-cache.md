@@ -32,7 +32,7 @@ How much that could save, from what the repository records:
   single prizes are the `field-test` job (1031 s, about 17 minutes, `ci.md`) and the pairs (16 to 27 minutes each).
 - On **`main` and the nightly run** the bill is 513 minutes per run. That is where the money is, and it is exactly where this
   design, as asked ("main always runs everything as now"), saves nothing. Letting `main` reuse a green result is a
-  separate, bigger decision (section 6, stage 3, and the questions at the end).
+  separate, bigger decision (section 6, stage 3, and section 7).
 
 What the repository does **not** record, so the real saving is unknown:
 
