@@ -18,7 +18,7 @@ function Get-Selection([string]$EventName = 'pull_request', [string[]]$Files = @
     if ($LASTEXITCODE) { throw "Select-Jobs failed: $text" }
     return $text | ConvertFrom-Json
 }
-$gated = 'zero-config', 'csharp', 'explicit-runners', 'action', 'local-windows', 'init', 'measure', 'game-benchmark', 'field-test', 'web'
+$gated = 'zero-config', 'csharp', 'explicit-runners', 'action', 'local-windows', 'local-macos', 'init', 'measure', 'game-benchmark', 'field-test', 'web'
 function Get-JobNames($Selection) { return @($gated | Where-Object { $Selection.$_ }) }
 function Get-PairNames($Selection) { return @($Selection.pairs | ForEach-Object { "$($_.genre)/$($_.language)" }) }
 
@@ -61,6 +61,7 @@ $cases = @(
     @{ File = 'tests/Test-Web.ps1'; Runs = 'web'; Not = 'measure', 'init', 'field-test' }
     @{ File = 'tests/web-fixture/project.godot'; Runs = 'web'; Not = 'init', 'field-test', 'game-benchmark' }
     @{ File = 'tests/Test-ProcessTimeout.ps1'; Runs = 'local-windows'; Not = 'measure', 'web', 'field-test' }
+    @{ File = 'tests/Test-Flows.ps1'; Runs = 'local-macos', 'measure'; Not = 'local-windows', 'web', 'field-test' }
     @{ File = 'tests/Test-GameProgramme.ps1'; Runs = 'game-benchmark'; Not = 'measure', 'web', 'init' }
     @{ File = 'tests/Test-FieldTest.ps1'; Runs = 'field-test'; Not = 'game-benchmark', 'measure', 'web' }
     @{ File = 'hooks/stop-gate.ps1'; Runs = 'init'; Not = 'measure', 'web', 'field-test' }

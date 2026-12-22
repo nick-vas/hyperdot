@@ -155,15 +155,13 @@ Assert-True ($autoload.Ok -and $autoload.Cases.Count -eq 2) "a relic an autoload
 Assert-True ($autoload.LogText -match 'StateBoxCs: 1 coin\(s\) left by the last flow') 'an autoload that names its method HyperdotResetFlowState (as a C# one must) is reset too'
 Assert-True ($autoload.LogText -match '@@flow note res://test/flows/autoload/a_adds_a_relic\.flow\.json StateBox: 1 relic\(s\) left by the last flow') 'the note names the autoload and what it found'
 
-# The flows run with a throwaway user:// folder (Linux and Windows), not the one where whoever ran them last keeps saved settings; it is gone afterwards.
+# The flows run with a throwaway user:// folder not the one where whoever ran them last keeps saved settings; it is gone afterwards.
 $userdir = Invoke-Flows 'flows/userdir/'
 $printed = [regex]::Match($userdir.LogText, '\[userdir\] (?<dir>.+)').Groups['dir'].Value.Trim()
 Assert-True ($userdir.Ok -and $printed) "the user-dir flow ran and the scene printed where user:// is: $printed"
-if (-not $IsMacOS) {
-    $throwaway = [regex]::Match($printed, '^.*hyperdot-user-[0-9a-f]{8}').Value
-    Assert-True ($throwaway -ne '') "user:// is inside a throwaway folder during a flows run: $printed"
-    Assert-True ($throwaway -ne '' -and -not (Test-Path -LiteralPath $throwaway)) "the throwaway folder is removed afterwards: $throwaway"
-}
+$throwaway = [regex]::Match($printed, '^.*hyperdot-user-[0-9a-f]{8}').Value
+Assert-True ($throwaway -ne '') "user:// is inside a throwaway folder during a flows run: $printed"
+Assert-True ($throwaway -ne '' -and -not (Test-Path -LiteralPath $throwaway)) "the throwaway folder is removed afterwards: $throwaway"
 
 $broken = Invoke-Flows 'flows/broken/'
 Assert-True (-not $broken.Ok) 'the broken flows fail the run'

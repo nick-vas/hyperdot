@@ -611,7 +611,7 @@ reported before any other check can fail the run; its findings are warnings in t
 **shot -Flow <file,...>** (#464) plays `*.flow.json` files instead of loading scenes and takes a picture at each `{ "shot": "<name>" }` step:
 `<name>.png` (`<name>.<locale>.png` with `-Locale`, where each flow is played again). Its `shots[]` add `flow` (the flow's file) and `name`; `scene` is
 the scene the game was in, which may be one the flow's own scene changed to. The game is paused, at time scale 0, while a picture is
-measured. Each flow, in each locale, starts with an empty throwaway `user://` folder (Linux, Windows; macOS keeps its own); an autoload keeps its state unless it
+measured. Each flow, in each locale, starts with an empty throwaway `user://` folder; an autoload keeps its state unless it
 has the reset method of `ui-flows`. Nothing is hidden unless
 `-HideGroup` is given. `-Scene`, `-Frames`, `-Options`, a flow without a `shot` step, anything else in
 a `shot` step, a picture name used twice, and `-ForceResolution` or `-RequireResolution` with a `resize` step are `invalid-arguments`. A failed step, or a game that quits before the end, is `shot-flow-failed`, with

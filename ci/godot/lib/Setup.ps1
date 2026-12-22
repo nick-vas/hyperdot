@@ -179,12 +179,14 @@ function Get-GodotPaths([string]$Version, [string]$Release, [bool]$Mono = $true,
         $dataHome = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $HOME '.local/share' }
         $templatesRoot = Join-Path $dataHome 'godot/export_templates'
     } elseif ($Os -eq 'macos') {
-        # One universal build for Intel and Apple Silicon; the zip holds the app bundle (Godot_mono.app for .NET).
+        # Up to 4.7 one universal build for Intel and Apple Silicon; since 4.8 (its first beta) one per processor (#514). The zip
+        # holds the app bundle (Godot_mono.app for .NET).
+        $macArch = if ([version]([regex]::Match($Version, '^\d+\.\d+').Value) -ge [version]'4.8') { $Arch } else { 'universal' }
         if ($Mono) {
-            $package = "Godot_v${tag}_mono_macos.universal"
+            $package = "Godot_v${tag}_mono_macos.$macArch"
             $bin = Join-Path $toolsDir 'Godot_mono.app/Contents/MacOS/Godot'
         } else {
-            $package = "Godot_v${tag}_macos.universal"
+            $package = "Godot_v${tag}_macos.$macArch"
             $bin = Join-Path $toolsDir 'Godot.app/Contents/MacOS/Godot'
         }
         $templatesRoot = Join-Path $HOME 'Library/Application Support/Godot/export_templates'

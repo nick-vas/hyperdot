@@ -1,0 +1,1 @@
+Fixed: on a Mac, `setup` installs Godot 4.8 and newer, which has one build per processor instead of a universal one (the download answered 404), and `flows` and `shot -Flow` run with a throwaway `user://` folder as on Linux and Windows, so they no longer read or overwrite the player's saves (#514). The self-test now runs on macOS too.
