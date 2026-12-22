@@ -31,8 +31,7 @@ Still open from the issue pass of 2026-11-09 (#230, #231, #221 and #212 in part;
   undone: drawing the bars into a picture of the requested size (the colour and scale could not be checked against a real window,
   where a screen grab of the virtual display came back black), and naming files by resolution (the `look` skill already uses one
   folder per resolution, and a new name would stop old `-Baseline` folders matching).
-- **`flows` on macOS still writes to the real `user://` folder.** On Linux and Windows the flows run with a throwaway user folder
-  (`XDG_DATA_HOME`, `APPDATA`); the macOS location was not moved. The engine's own "Handle is not initialized" lines that the
+- The engine's own "Handle is not initialized" lines that the
   report classifies as warnings were matched against the pattern in `Common.ps1` but never reproduced locally.
 
 ## 0.1.0: the first Hyperdot release
@@ -301,7 +300,7 @@ In the skills:
 
 ### Not run or measured here (hardware, platforms, runners)
 
-- On a real runner: `setup` and an export on `macos-latest` (tested only as names and paths), a signed Android, Windows
+- On a real runner: an export on `macos-latest`, the kit on an Intel Mac (`local-macos` in the self-test runs on Apple Silicon), a signed Android, Windows
   and macOS export through the workflow's secrets, the LFS and Gradle caches, and `environment:` left empty.
 - Headless Blender export in CI (Blender not installed); Godot's Texture Atlas importer headless (wrote no atlas, once
   hung; cause unknown).
