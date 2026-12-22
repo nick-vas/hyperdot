@@ -301,7 +301,112 @@ function Test-MaxFpsAtTickRate([string]$ProjectDir, [string]$ProjectGodot) {
     return $false
 }
 
-# Lighting traps in the game's scenes and resources (#407), each a problem whatever the art style:
+# What scripts turn on that a renderer may not draw (#481), as quality tiers and lighting built in code do: for each use a
+# Kind (forwardOnly, forwardOnlyPost, notInMobile or notInCompatibilityPost, the lists of Get-LightingProblems), an Item
+# ("res://tiers.gd:12 sdfgi_enabled") and Guarded, whether the script also asks for the renderer or the platform and so may leave
+# it off there. An assignment of false is not a use; any other value may be true (a scaling mode or screen-space AA counts only when
+# the line names FSR, FXAA or SMAA). A property counts on an object (env.ssr_enabled, not a variable of the script's own) or, in C#, in
+# an initializer; when a script of the game declares a member of the same name (a settings object), only on what reads as an
+# environment, camera or viewport. Attributes says whether a script makes CameraAttributes.
+# Comments and strings are no uses, but set("ssr_enabled", true) is. The game's own files only, not addons/ or tests/.
+$script:RenderEffects = @(
+    @{ Kind = 'forwardOnly'; Names = 'sdfgi_enabled', 'ssil_enabled', 'ssr_enabled', 'volumetric_fog_enabled'; Server = 'environment_set_' }
+    @{ Kind = 'notInMobile'; Names = @('ssao_enabled'); Server = 'environment_set_' }
+    @{ Kind = 'notInCompatibilityPost'; Names = @('glow_enabled'); Server = 'environment_set_' }
+    @{ Kind = 'notInCompatibilityPost'; Names = 'dof_blur_far_enabled', 'dof_blur_near_enabled' }
+    @{ Kind = 'forwardOnlyPost'; Names = @('use_taa'); Server = 'viewport_set_' }
+    @{ Kind = 'forwardOnlyPost'; Names = @('scaling_3d_mode'); Server = 'viewport_set_'; Value = 'FSR' }
+    @{ Kind = 'notInCompatibilityPost'; Names = @('screen_space_aa'); Server = 'viewport_set_'; Value = 'FXAA|SMAA' }
+)
+function Get-ScriptRenderEffects([string]$ProjectDir) {
+    $toPascal = { param([string]$Name) -join @($Name -split '_' | ForEach-Object { $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) }) }
+    $byName = @{}
+    $servers = [System.Collections.Generic.List[string]]::new()
+    foreach ($effect in $script:RenderEffects) {
+        foreach ($name in $effect.Names) {
+            $rule = [pscustomobject]@{ Kind = $effect.Kind; Name = $name; Value = "$($effect['Value'])" }
+            # C# spells these two Scaling3DMode and ScreenSpaceAA.
+            $pascal = (& $toPascal $name) -creplace '3d', '3D' -creplace 'Aa$', 'AA'
+            foreach ($key in $name, $pascal, "set_$name", "Set$pascal") { $byName[$key] = $rule }
+            if ($effect['Server']) {
+                $call = $effect.Server + ($name -replace '_enabled$', '')
+                foreach ($key in $call, ((& $toPascal $call) -creplace '3d', '3D' -creplace 'Aa$', 'AA')) { $byName[$key] = $rule; $servers.Add($key) }
+            }
+        }
+    }
+    $properties = @($byName.Keys | Where-Object { $_ -notin $servers -and $_ -cnotmatch '^(set_|Set)' }) -join '|'
+    $pascalProperties = @($byName.Keys | Where-Object { $_ -notin $servers -and $_ -cmatch '^[A-Z]' -and $_ -cnotmatch '^Set' }) -join '|'
+    $setters = @($byName.Keys | Where-Object { $_ -cmatch '^(set_|Set)' }) -join '|'
+    $uses = @(
+        "(?<!\b(?:self|this))\??\.(?<p>$properties)\s*=(?!=)\s*(?:\\\s*)?(?<v>[^;,}\r\n]*)"
+        "[{,]\s*(?<p>$pascalProperties)\s*=(?![=>])\s*(?<v>[^;,}\r\n]*)"
+        "\.(?<p>$setters)\s*\(\s*(?<v>[^),\r\n]*)"
+        "\.(?<p>$($servers -join '|'))\s*\((?:[^,()]|\((?:[^()]|\([^()]*\))*\))*,\s*(?<v>[^,)]*)"
+        '(?:\bnew\s+(?<p>VoxelGI|FogVolume)\b|\b(?<p>VoxelGI|FogVolume)\.new\s*\(|\b(?<p>VoxelGI|FogVolume)\??\s+\w+\s*=\s*new\s*\()'
+    )
+    $attributes = '\bCameraAttributes(?:Physical|Practical)\.new\s*\(|\bnew\s+CameraAttributes(?:Physical|Practical)\b|\bcamera_attributes_create\b|\bCameraAttributesCreate\b'
+    $anyUse = "\b(?:$(@($byName.Keys) -join '|')|VoxelGI|FogVolume|CameraAttributes\w*|camera_attributes_create)\b"
+    # Strings before comments: a # or // in a string starts no comment.
+    $plain = @{
+        '*.gd' = [regex]'"""[\s\S]*?"""|''''''[\s\S]*?''''''|"(?:[^"\\]|\\[\s\S])*"|''(?:[^''\\\r\n]|\\.)*''|#[^\r\n]*'
+        '*.cs' = [regex]'"""[\s\S]*?"""|\$?@"(?:[^"]|"")*"|"(?:[^"\\\r\n]|\\.)*"|''(?:[^''\\\r\n]|\\.)+''|//[^\r\n]*|/\*[\s\S]*?\*/'
+    }
+    $guard = 'rendering_method|RenderingMethod|\bget_rendering_device\b|\bGetRenderingDevice\b|\bGODOT_\w+|\bhas_feature\s*\(|\bHasFeature\s*\(|\bOS\.get_name\s*\(|\bOS\.GetName\s*\('
+    # The game's own members of these names, as a settings object has: var ssr_enabled, func set_glow_enabled(, bool SsrEnabled.
+    $declared = [regex]"(?:\b(?:var|func)|\b(?:bool|int|void|[A-Z]\w*Enum)\??)\s+(?<n>$(@($byName.Keys | Where-Object { $_ -notin $servers }) -join '|'))\b"
+    $own = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $engineObject = '(?i)env|world|cam|attr|lens|view|\b(?:root|window)\b'
+    $scripts = [System.Collections.Generic.List[object]]::new()
+    $hasAttributes = $false
+    foreach ($filter in '*.gd', '*.cs') {
+        foreach ($file in @(Find-ProjectFiles $ProjectDir $filter)) {
+            $path = [System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName) -replace '\\', '/'
+            if ($path -match '^(addons|tests?)/') { continue }
+            $text = [System.IO.File]::ReadAllText($file.FullName)
+            if ($text -cnotmatch $anyUse) { continue }
+            # set("ssr_enabled", ...) and Set(Environment.PropertyName.SsrEnabled, ...) read as assignments; line breaks stay before the name.
+            $text = [regex]::Replace($text, '\.(?:set|set_deferred|Set|SetDeferred)\s*\(\s*(?:[&^]?"(?<p>\w+)"|(?:\w+\.)*PropertyName\.(?<p>\w+))\s*,', {
+                    param($M) if ($byName.ContainsKey($M.Groups['p'].Value)) { ("`n" * ($M.Value.Split("`n").Count - 1)) + ".$($M.Groups['p'].Value) =" } else { $M.Value } })
+            # The guard may be a string (a project setting's name), so only the comments are out for it.
+            $guarded = $plain[$filter].Replace($text, { param($M) if ($M.Value[0] -in '#', '/') { '' } else { $M.Value } }) -cmatch $guard
+            $text = $plain[$filter].Replace($text, { param($M) $(if ($M.Value[0] -in '#', '/') { '' } else { '""' }) + ("`n" * ($M.Value.Split("`n").Count - 1)) })
+            # The kit's mirror gives its own camera a neutral exposure, which is none for the player's. C# may name the type and
+            # write new() elsewhere.
+            if ($file.Name -notin 'planar_reflection.gd', 'PlanarReflection.cs' -and ($text -cmatch $attributes -or
+                    ($filter -eq '*.cs' -and $text -cmatch '\bCameraAttributes(?:Physical|Practical)\b' -and $text -cmatch '\bnew\s*\('))) { $hasAttributes = $true }
+            foreach ($m in $declared.Matches($text)) { $null = $own.Add($byName[$m.Groups['n'].Value].Name) }
+            $scripts.Add([pscustomobject]@{ Path = $path; Text = $text; Guarded = $guarded })
+        }
+    }
+    $found = [System.Collections.Generic.List[object]]::new()
+    foreach ($script in $scripts) {
+        foreach ($use in $uses) {
+            foreach ($m in [regex]::Matches($script.Text, $use)) {
+                $name = $m.Groups['p'].Value
+                $kind = 'forwardOnly'
+                if ($byName.ContainsKey($name)) {
+                    $rule = $byName[$name]
+                    $value = $m.Groups['v'].Value.Trim()
+                    # false, also in brackets or at the end of a chain (env.SsrEnabled = env.SsilEnabled = false).
+                    if ($value -match '^(?:[\w.]+\s*=\s*)*\(*\s*false\b[\s)]*$' -or ($rule.Value -and $value -notmatch $rule.Value)) { continue }
+                    if ($name -notin $servers -and $own.Contains($rule.Name)) {
+                        # What it is set on: the expression before the dot, or what stands before the initializer's brace.
+                        $before = $script.Text.Substring(0, $m.Index)
+                        $brace = $(if ($m.Value[0] -eq '{') { $before.Length } elseif ($m.Value[0] -eq ',') { $before.LastIndexOf('{') } else { -1 })
+                        $on = $(if ($brace -ge 0) { [regex]::Match($before.Substring(0, $brace), '[^;{}]*$').Value } else { [regex]::Match($before, '[\w.()\[\]"$%/]*\s*$').Value })
+                        if ($on -notmatch $engineObject) { continue }
+                    }
+                    $kind = $rule.Kind; $name = $rule.Name
+                }
+                $line = $script.Text.Substring(0, $m.Groups['p'].Index).Split("`n").Count
+                $found.Add([pscustomobject]@{ Kind = $kind; Item = "res://$($script.Path):$line $name"; Line = $line; Guarded = $script.Guarded })
+            }
+        }
+    }
+    return [pscustomobject]@{ Attributes = $hasAttributes; Uses = @($found | Sort-Object { $_.Item -replace ':\d+ .*$', '' }, Line) }
+}
+
+# Lighting traps in the game's scenes, resources and, for what a renderer does not draw, scripts (#407, #481), each a problem whatever the art style:
 #   a LightmapGI with no baked data draws no lightmap (INFO: it may be baked later, on a machine with a GPU);
 #   light_temperature or light_intensity_lux/_lumens written with physical light units off do nothing (Godot 4.8 neither
 #   applies nor saves them then: measured, and their property usage has no storage flag), so someone wrote them by hand;
@@ -413,6 +518,22 @@ function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
         # Counted per scene file: probes a level gets by instancing or inheriting another scene are not added up.
         if ($fileAlways.Count -gt 1) { $alwaysProbes.AddRange($fileAlways) }
     }
+    # The same in scripts (#481). One that asks for the renderer or the platform may already leave the effect off there: INFO.
+    $code = Get-ScriptRenderEffects $ProjectDir
+    if ($code.Attributes) { $hasAttributes = $true }
+    $guardedUses = [System.Collections.Generic.List[string]]::new()
+    foreach ($use in $code.Uses) {
+        if ($use.Guarded) { if ($use.Kind -in 'forwardOnly', 'forwardOnlyPost') { $guardedUses.Add($use.Item) }; continue }
+        switch ($use.Kind) {
+            'forwardOnly' { $forwardOnly.Add($use.Item) }
+            'notInMobile' { $notInMobile.Add($use.Item) }
+            'notInCompatibilityPost' { $notInCompatibilityPost.Add($use.Item) }
+            'forwardOnlyPost' {
+                $forwardOnlyPost.Add($use.Item)
+                foreach ($target in $notForward) { if (-not $notForwardPost.Contains($target)) { $notForwardPost.Add($target) } }
+            }
+        }
+    }
     $list = { param($Items) (@($Items | Select-Object -First 3) -join '; ') + $(if (@($Items).Count -gt 3) { " and $(@($Items).Count - 3) more" } else { '' }) }
     if ($unbaked.Count) {
         $problems.Add([pscustomobject]@{ Status = 'INFO'; Message = "LightmapGI with no baked lightmap (no light_data), so it lights nothing yet: $(& $list $unbaked)"
@@ -423,12 +544,16 @@ function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
                 Fix = 'Turn on Rendering > Lights and Shadows > Use Physical Light Units and add CameraAttributes, or set light_color and light_energy instead (lighting skill)' })
     }
     if ($physical -and -not $hasAttributes) {
-        $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = 'Physical light units are on, but no scene or resource has CameraAttributes: a sun of 100,000 lux with no exposure draws a white screen'
+        $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = 'Physical light units are on, but no scene or resource has CameraAttributes and no script makes one: a sun of 100,000 lux with no exposure draws a white screen'
                 Fix = 'Give the WorldEnvironment (camera_attributes) or the Camera3D (attributes) a CameraAttributesPhysical or CameraAttributesPractical (lighting skill)' })
     }
     if ($notForward.Count -and $forwardOnly.Count) {
         $problems.Add([pscustomobject]@{ Status = 'WARN'; Message = "VoxelGI, SDFGI, SSIL, SSR, contact shadows and volumetric fog (FogVolume too) are Forward+ only, but $((@($notForward | ForEach-Object { & $describe $_ })) -join ' and '): $(& $list $forwardOnly)"
-                Fix = 'Use LightmapGI and ReflectionProbes (or the kit''s planar reflection template for a floor or water), which every renderer draws, and depth or height fog for volumetric fog; or switch to Forward+ (lighting skill, atmosphere.md)' })
+                Fix = 'Use LightmapGI and ReflectionProbes (or the kit''s planar reflection template for a floor or water), which every renderer draws, and depth or height fog for volumetric fog; or switch to Forward+; a script sets them only where RenderingServer.get_current_rendering_method() is "forward_plus" (lighting skill, atmosphere.md)' })
+    }
+    if ($notForward.Count -and $guardedUses.Count) {
+        $problems.Add([pscustomobject]@{ Status = 'INFO'; Message = "Scripts that ask for the renderer or the platform turn on Forward+ only effects; $((@($notForward | ForEach-Object { & $describe $_ })) -join ' and '): $(& $list $guardedUses)"
+                Fix = 'Check that the script leaves them off there: doctor reads the assignment, not the condition around it (lighting skill)' })
     }
     if ($compatibility.Count -and $notInCompatibility.Count) {
         $problems.Add([pscustomobject]@{ Status = 'INFO'; Message = "Compatibility ($((@($compatibility | ForEach-Object Name)) -join ', ')) does not draw light projectors, area-light shadows or area-light textures: $(& $list $notInCompatibility)"

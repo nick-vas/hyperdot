@@ -122,6 +122,65 @@ try {
     Assert-True ([bool]($overriddenPost -match '^WARN TAA and FSR upscaling are Forward\+ only, but the Android preset draws with Mobile, which draws without them \(FSR as bilinear\): project\.godot FSR 1\.0 \(scaling_3d/mode\)$') -and -not ($overriddenPost -match 'TAA \(anti_aliasing|Web preset draws with Compatibility, which|draws no FXAA')) "feature-tag overrides (.mobile, .web) turn TAA, FSR and FXAA off for those presets, and .android wins over .mobile: $($overriddenPost -match 'TAA|FXAA')"
     Assert-True ($compatPost.Count -eq 1 -and $compatPost[0] -match 'project\.godot FXAA' -and $compatPost[0] -match 'res://view\.tscn:\d+ Environment glow_enabled \(emissive surfaces only\)' -and $compatPost[0] -match 'res://view\.tscn:\d+ CameraAttributesPractical dof_blur_far_enabled') "FXAA, far blur and glow are noted for the Web preset: $compatPost"
 
+    # Set in scripts (#481), as a quality tier does: the reproduction warns once a Web preset draws with Compatibility and names
+    # the script's line; false, a comment, a string, a comparison, the script's own variable and an add-on are no uses.
+    $web = "[preset.0]`n`nname=`"Web`"`nplatform=`"Web`"`n"
+    $tier = New-FixtureCopy 'tier' { param($t) $t }
+    Set-Content -LiteralPath (Join-Path $tier 'tiers.gd') "extends Node`n`nfunc _ready() -> void:`n`tget_viewport().world_3d.environment.sdfgi_enabled = true`n" -NoNewline
+    Assert-True (-not (@(Get-DoctorChecks $tier) -match 'Forward\+ only')) 'SDFGI turned on in a script is fine while every target draws with Forward+'
+    Set-Content -LiteralPath (Join-Path $tier 'export_presets.cfg') $web -NoNewline
+    $tierWarn = @(@(Get-DoctorChecks $tier) -match '^WARN .*are Forward\+ only')
+    Assert-True ($tierWarn.Count -eq 1 -and $tierWarn[0] -match 'the Web preset draws with Compatibility: res://tiers\.gd:4 sdfgi_enabled$') "SDFGI turned on in a script warns for a Web preset, with its line: $tierWarn"
+    Set-Content -LiteralPath (Join-Path $tier 'tiers.gd') "extends Node`n`"`"`"env.ssr_enabled = true`n`"`"`"`nvar ssr_enabled := true  # env.ssr_enabled = true`nfunc low(env: Environment) -> void:`n`tself.ssr_enabled = true`n`tenv.sdfgi_enabled = false`n`tenv.set(`"ssil_enabled`", false)`n`tRenderingServer.environment_set_glow(env.get_rid(), false)`n`tif env.ssr_enabled == true:`n`t`tprint(`"env.ssr_enabled = true`")`n" -NoNewline
+    Set-Content -LiteralPath (Join-Path $tier 'Low.cs') "using Godot;`n/* env.SsrEnabled = true; */`npublic partial class Low : Node { void A(Environment env) { env.SsrEnabled = false; env.SdfgiEnabled = false; } } // env.SsrEnabled = true`n" -NoNewline
+    New-Item -ItemType Directory (Join-Path $tier 'addons/sky') | Out-Null
+    Set-Content -LiteralPath (Join-Path $tier 'addons/sky/sky.gd') "extends Node`nfunc a(env):`n`tenv.sdfgi_enabled = true`n" -NoNewline
+    $lowTier = @(Get-DoctorChecks $tier)
+    Assert-True (-not ($lowTier -match 'Forward\+ only|its glow takes')) "effects a script turns off, and comments, strings, comparisons, its own variables and add-ons, are no uses: $($lowTier -match 'Forward\+ only|its glow takes')"
+    # Every way to turn one on, in both languages.
+    Set-Content -LiteralPath (Join-Path $tier 'tiers.gd') "extends Node`nfunc high(env: Environment, on: bool) -> void:`n`tenv.set(`"volumetric_fog_enabled`", true)`n`tenv.ssil_enabled = on`n`tRenderingServer.environment_set_ssr(env.get_rid(), true, 64, 0.1, 0.2, 0.2)`n" -NoNewline
+    $ways = @(@(Get-DoctorChecks $tier) -match '^WARN .*are Forward\+ only')
+    Assert-True ($ways.Count -eq 1 -and $ways[0] -match 'res://tiers\.gd:3 volumetric_fog_enabled; res://tiers\.gd:4 ssil_enabled; res://tiers\.gd:5 ssr_enabled$') "set(), a value that may be true and the RenderingServer count: $ways"
+    Set-Content -LiteralPath (Join-Path $tier 'tiers.gd') "extends Node`nfunc high(view: Viewport) -> void:`n`tview.use_taa = true`n`tview.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR`n" -NoNewline
+    Set-Content -LiteralPath (Join-Path $tier 'Low.cs') "using Godot;`npublic partial class High : Node {`n  Environment _env = new() {`n    SdfgiEnabled = true, GlowEnabled = true };`n  void A() {`n    GetViewport().Scaling3DMode = Viewport.Scaling3DModeEnum.Fsr2;`n    GetViewport().ScreenSpaceAA = Viewport.ScreenSpaceAAEnum.Smaa;`n    AddChild(new FogVolume()); } }`n" -NoNewline
+    $high = @(Get-DoctorChecks $tier)
+    Assert-True ([bool]($high -match '^WARN VoxelGI.*: res://Low\.cs:4 sdfgi_enabled; res://Low\.cs:8 FogVolume$')) "a C# initializer and a node made in code warn: $($high -match '^WARN VoxelGI')"
+    Assert-True ([bool]($high -match '^WARN TAA and FSR upscaling.*: res://Low\.cs:6 scaling_3d_mode; res://tiers\.gd:3 use_taa$')) "TAA and FSR set in scripts warn, bilinear scaling does not: $($high -match 'TAA and FSR')"
+    Assert-True ([bool]($high -match '^INFO Compatibility \(the Web preset\) draws no FXAA.*: res://Low\.cs:4 glow_enabled; res://Low\.cs:7 screen_space_aa$')) "glow and SMAA set in scripts are noted: $($high -match 'draws no FXAA')"
+    # A script that asks for the renderer may already leave it off: a note, no warning.
+    Remove-Item -LiteralPath (Join-Path $tier 'Low.cs')
+    Set-Content -LiteralPath (Join-Path $tier 'tiers.gd') "extends Node`nfunc high(env: Environment) -> void:`n`tif RenderingServer.get_current_rendering_method() == `"forward_plus`":`n`t`tenv.sdfgi_enabled = true`n" -NoNewline
+    $guardedTier = @(Get-DoctorChecks $tier)
+    Assert-True (-not ($guardedTier -match '^WARN .*Forward\+ only') -and [bool]($guardedTier -match '^INFO Scripts that ask for the renderer or the platform.*: res://tiers\.gd:4 sdfgi_enabled$')) "a script that asks for the renderer is noted, not warned about: $($guardedTier -match 'Forward\+ only')"
+    # The rest on the scan itself, in this process: what counts as a use, at which line, and what does not.
+    foreach ($lib in 'Common', 'WorkingTree', 'Doctor') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
+    function Assert-Effects([string]$What, [System.Collections.IDictionary]$Files, [string]$Expected, [bool]$Attributes = $false) {
+        $game = Join-Path $work "effects-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
+        New-Item -ItemType Directory $game | Out-Null
+        foreach ($name in $Files.Keys) { [System.IO.File]::WriteAllText((Join-Path $game $name), $Files[$name]) }
+        $scan = Get-ScriptRenderEffects $game
+        $got = @($scan.Uses | ForEach-Object { "$($_.Item -replace '^res://', '')$(if ($_.Guarded) { ' guarded' })" }) -join '; '
+        Assert-True ($got -ceq $Expected -and $scan.Attributes -eq $Attributes) "script effects, ${What}: [$got] attributes $($scan.Attributes)"
+    }
+    $gd = "extends Node`nfunc a(env):`n"
+    Assert-Effects 'the renderer read from the project setting' @{ 'a.gd' = "$gd`tif ProjectSettings.get_setting_with_override(`"rendering/renderer/rendering_method`") == `"forward_plus`":`n`t`tenv.sdfgi_enabled = true" } 'a.gd:4 sdfgi_enabled guarded'
+    Assert-Effects 'a C# platform define' @{ 'A.cs' = "class A {`n#if !GODOT_WEB`nvoid B() { env.SsrEnabled = true; }`n#endif`n}" } 'A.cs:3 ssr_enabled guarded'
+    Assert-Effects 'a comment that names the renderer asks for nothing' @{ 'a.gd' = "$gd`t# rendering_method`n`tenv.ssr_enabled = true" } 'a.gd:4 ssr_enabled'
+    Assert-Effects 'a settings object of the game is no Environment' @{ 's.gd' = "extends Node`nvar ssr_enabled := false`nfunc set_glow_enabled(on): pass`n"; 'm.gd' = "extends Node`nfunc a(on):`n`tGameSettings.ssr_enabled = on`n`tSettings.set_glow_enabled(on)`n`tget_viewport().world_3d.environment.ssr_enabled = GameSettings.ssr_enabled" } 'm.gd:5 ssr_enabled'
+    Assert-Effects 'nor is one in C#' @{ 'S.cs' = "class Preset { public bool SsrEnabled { get; set; }`npublic Preset() { SsrEnabled = true; }`nstatic Preset High = new() { SsrEnabled = true };`nEnvironment e = new() { SsrEnabled = true }; }" } 'S.cs:4 ssr_enabled'
+    Assert-Effects 'false in brackets, over two lines and in a chain' @{ 'a.gd' = "$gd`tenv.sdfgi_enabled = \`n`t`tfalse`n`tenv.ssr_enabled = (false)`n"; 'A.cs' = 'class A { void B() { env.SsrEnabled = env.SsilEnabled = false; } }' } ''
+    Assert-Effects 'line numbers after calls over several lines' @{ 'a.gd' = "$gd`tn.set(`n`t`t`"position`", 1)`n`tenv.ssr_enabled = true`n`tenv.set(`n`t`t`"ssil_enabled`", true)" } 'a.gd:5 ssr_enabled; a.gd:7 ssil_enabled'
+    Assert-Effects 'PropertyName and new()' @{ 'A.cs' = "class A { void B() { env.Set(Environment.PropertyName.SdfgiEnabled, true);`nFogVolume f = new(); } }" } 'A.cs:1 sdfgi_enabled; A.cs:2 FogVolume'
+    Assert-Effects 'a server call with calls inside' @{ 'a.gd' = "$gd`tRenderingServer.environment_set_ssr(get_env(get_world(0)).get_rid(), true)" } 'a.gd:3 ssr_enabled'
+    Assert-Effects 'CameraAttributes in a C# field, made later' @{ 'A.cs' = "class A { CameraAttributesPhysical _a;`nvoid B() { _a = new(); } }" } '' $true
+    Assert-Effects 'CameraAttributes only named' @{ 'A.cs' = 'class A { [Export] public CameraAttributesPhysical E { get; set; } }' } ''
+    # CameraAttributes made in code are an exposure; the kit's mirror's neutral one is not the player's.
+    $codeUnits = New-FixtureCopy 'code-units' { param($t) "$t`n[rendering]`n`nlights_and_shadows/use_physical_light_units=true`n" }
+    Copy-Item -LiteralPath (Join-Path $root 'ci/godot/templates/reflection/planar_reflection.gd') -Destination $codeUnits
+    Assert-True ([bool](@(Get-DoctorChecks $codeUnits) -match '^WARN Physical light units are on, but no scene or resource has CameraAttributes and no script makes one')) 'physical units with only the mirror''s neutral exposure still warn'
+    Set-Content -LiteralPath (Join-Path $codeUnits 'exposure.gd') "extends Camera3D`nfunc _ready() -> void:`n`tattributes = CameraAttributesPhysical.new()`n" -NoNewline
+    Assert-True (-not (@(Get-DoctorChecks $codeUnits) -match 'white screen')) 'CameraAttributes made in a script quiet the white-screen warning'
+
     # Deprecated animation APIs (#415): SkeletonIK3D in a scene, a GDScript and a C# file, and Skeleton3D's pose override
     # and a _process_modification override in each language. A comment that names them, and an add-on's or a test's use,
     # are not reported.
