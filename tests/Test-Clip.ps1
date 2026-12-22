@@ -2,7 +2,8 @@
 # Self-test of `clip`: a scene recorded with Godot's Movie Maker and encoded with ffmpeg. A copy of examples/gdscript gets
 # a scene that fills the window with red, so the frames can be checked: the MP4 lasts the seconds asked for and shows red,
 # the GIF is there, clip.json describes both. Then the refusals: -Seconds out of range, two scenes, a scene that does not
-# exist (clip-failed), and no display (no-display). Needs Godot, a display (Xvfb on Linux) and ffmpeg with ffprobe.
+# exist (clip-failed), and no display (no-display). A Forward+ scene that fades in from black covers what the footage is (#474): the
+# renderer, the black start, -Skip, the picture's shape. Needs Godot, a display (Xvfb on Linux) and ffmpeg with ffprobe.
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -15,6 +16,17 @@ $game = Join-Path ([System.IO.Path]::GetTempPath()) "clip-$([guid]::NewGuid().To
 Copy-Item -LiteralPath (Join-Path $root 'examples/gdscript') -Destination $game -Recurse
 Set-Content -LiteralPath (Join-Path $game 'red.tscn') -Value "[gd_scene format=3]`n`n[node name=`"Red`" type=`"ColorRect`"]`noffset_right = 4000.0`noffset_bottom = 4000.0`ncolor = Color(1, 0, 0, 1)"
 $out = Join-Path $game 'out'
+Set-Content -LiteralPath (Join-Path $game 'fade.gd') -Value "extends Control`nvar t := 0.0`nfunc _process(delta: float) -> void:`n`tt += delta`n`t`$Black.color.a = clampf(1.0 - t / 3.0, 0.0, 1.0)`n`t`$Dot.position.x = t * 40.0`n`tif `"--quit`" in OS.get_cmdline_user_args() and t > 0.5:`n`t`tget_tree().quit()"
+$rect = { param($Name, $Size, $Color) "`n`n[node name=`"$Name`" type=`"ColorRect`" parent=`".`"]`noffset_right = $Size`noffset_bottom = $Size`ncolor = Color($Color)" }
+Set-Content -LiteralPath (Join-Path $game 'fade.tscn') -Value ("[gd_scene format=3]`n`n[ext_resource type=`"Script`" path=`"res://fade.gd`" id=`"1`"]`n`n[node name=`"Fade`" type=`"Control`"]`nscript = ExtResource(`"1`")" +
+    (& $rect 'White' 4000.0 '1, 1, 1, 1') + (& $rect 'Dot' 8.0 '1, 0, 0, 1') + (& $rect 'Black' 4000.0 '0, 0, 0, 1'))
+Set-Content -LiteralPath (Join-Path $game 'black.tscn') -Value "[gd_scene format=3]`n`n[node name=`"Black`" type=`"ColorRect`"]`noffset_right = 4000.0`noffset_bottom = 4000.0`ncolor = Color(0, 0, 0, 1)"
+# The brightness (0 to 255) of one spot of one frame.
+function Get-Brightness([string]$File, [string]$At, [int]$X, [int]$Y) {
+    $raw = Join-Path $game 'spot.gray'
+    & ffmpeg -hide_banner -loglevel error -y -ss $At -i $File -frames:v 1 -vf "crop=2:2:${X}:$Y" -f rawvideo -pix_fmt gray $raw
+    return [int]([System.IO.File]::ReadAllBytes($raw)[0])
+}
 function Invoke-Kit([string[]]$Arguments) {
     $text = & pwsh -NoProfile -NonInteractive -File $ci clip @Arguments -Json -Quiet -Project $game 2>$null | Out-String
     return @{ code = $LASTEXITCODE; doc = ($text | ConvertFrom-Json -Depth 10) }
@@ -39,6 +51,49 @@ try {
     $json = Get-Content -LiteralPath (Join-Path $out 'clip.json') -Raw | ConvertFrom-Json
     Assert-True ($json.mp4 -eq $mp4 -and $json.gif -eq $gif -and $json.width -gt 0 -and $json.mp4Bytes -gt 0 -and $json.scene -eq 'res://red.tscn') 'clip.json names the files, the size and the scene'
 
+    Assert-True ($clip.content.frozen -ge 1.5 -and @($run.doc.warnings | Where-Object { $_ -match '^Nothing moves for ' }).Count -eq 1) "a clip in which nothing moves is a warning: $(@($run.doc.warnings) -join ' | ')"
+
+    # The game's own renderer is Forward+ here; the recording's shape (the example's window) is not the square asked for.
+    $settingsFile = Join-Path $game 'project.godot'
+    $original = Get-Content -LiteralPath $settingsFile -Raw
+    $plain = ($original -replace '(?m)^renderer/rendering_method.*$', '') -replace '(?m)^\[rendering\]\s*$', "[rendering]`n`nrenderer/rendering_method=`"forward_plus`""
+    if ($plain -notmatch '(?m)^\[rendering\]') { $plain += "`n[rendering]`n`nrenderer/rendering_method=`"forward_plus`"`n" }
+    Set-Content -LiteralPath $settingsFile -Value $plain -NoNewline
+    $run = Invoke-Kit @('-Scene', 'res://fade.tscn', '-Seconds', '3', '-Resolution', '640x640', '-Renderer', 'compatibility', '-Label', 'fade', '-Output', $out)
+    $clip = $run.doc.clip
+    Assert-True ($run.code -eq 0 -and $clip.renderer -eq 'gl_compatibility' -and $clip.projectRenderer -eq 'forward_plus' -and @($run.doc.warnings | Where-Object { $_ -match "^Recorded with the Compatibility renderer, not the project's Forward\+" }).Count -eq 1) "a clip drawn with another renderer than the project's says so: $(@($run.doc.warnings) -join ' | ')"
+    Assert-True ($clip.content.blackStart -ge 0.25 -and $clip.content.blackStart -lt 1 -and @($run.doc.warnings | Where-Object { $_ -match '^The clip starts with .* s of black: -Skip 1 ' }).Count -eq 1) "a fade-in from black is a warning: $($clip.content.blackStart) s"
+    $file = Join-Path $out 'fade.mp4'
+    $barLines = [int]((640 - 640 * $clip.sourceHeight / $clip.sourceWidth) / 2)
+    $bar = Get-Brightness $file '2.8' 320 ([math]::Max(0, $barLines - 8)); $picture = Get-Brightness $file '2.8' 320 ($barLines + 8)
+    Assert-True ($clip.width -eq 640 -and $clip.height -eq 640 -and $clip.scaled -and $clip.padded -and $barLines -gt 20 -and $bar -lt 40 -and $picture -gt 180) "-Resolution keeps the picture's shape, with bars: $($clip.sourceWidth)x$($clip.sourceHeight), brightness $bar in the bar and $picture below it"
+    $saved = Get-Content -LiteralPath (Join-Path $out 'clip.json') -Raw | ConvertFrom-Json
+    Assert-True (@($saved.warnings).Count -eq 2 -and $saved.renderer -eq 'gl_compatibility' -and $saved.content.blackStart -eq $clip.content.blackStart) 'clip.json keeps the warnings and the conditions'
+
+    $run = Invoke-Kit @('-Scene', 'res://fade.tscn', '-Seconds', '1', '-Skip', '2', '-Renderer', 'project', '-Label', 'skipped', '-Output', $out)
+    $clip = $run.doc.clip
+    $file = Join-Path $out 'skipped.mp4'
+    $duration = [double]::Parse((@(& ffprobe -v error -show_entries format=duration -of csv=p=0 $file)[0]), [cultureinfo]::InvariantCulture)
+    $first = Get-Brightness $file '0' 300 300
+    Assert-True ($run.code -eq 0 -and $clip.skip -eq 2 -and [math]::Abs($duration - 1) -lt 0.1 -and $first -gt 130 -and $clip.content.blackStart -eq 0) "-Skip starts past the fade: $duration s, brightness $first in the first frame"
+    # Without Vulkan Godot falls back to Compatibility, and the clip says so.
+    $told = @(if ($run.doc.PSObject.Properties['warnings']) { $run.doc.warnings }) -match '^Recorded with the '
+    Assert-True (($clip.renderer -eq 'forward_plus') -eq (@($told).Count -eq 0)) "-Renderer project draws with the project's renderer, or says it could not: $($clip.renderer)"
+
+    $run = Invoke-Kit @('-Scene', 'res://black.tscn', '-Seconds', '1', '-Label', 'black', '-Output', $out)
+    $about = @($run.doc.warnings | Where-Object { $_ -match 'black|Nothing moves' })
+    Assert-True ($about.Count -eq 1 -and $about[0] -match '^The clip is black for ') "a black clip is one warning: $($about -join ' | ')"
+    $run = Invoke-Kit @('-Scene', 'res://fade.tscn', '-Seconds', '1', '-Skip', '2', '-GameArgs', '--quit', '-Label', 'ended', '-Output', $out)
+    Assert-True ($run.code -ne 0 -and $run.doc.error.code -eq 'clip-failed' -and $run.doc.error.message -match 'ended within the 2 s') "a game that ends within -Skip is clip-failed: $(if ($run.doc.PSObject.Properties['error']) { $run.doc.error.message })"
+    Set-Content -LiteralPath $settingsFile -Value $original -NoNewline
+
+    # Only pixel art is scaled with nearest neighbour; a shape a pixel or two off is scaled, without bars.
+    . (Join-Path $root 'ci/godot/lib/Clip.ps1')
+    $wide = [ordered]@{ width = 1152; height = 648 }
+    Assert-True ((Get-ClipScale '1920x1080' $wide $true).filter -match 'flags=neighbor' -and (Get-ClipScale '1920x1080' $wide $false).filter -match 'flags=lanczos' -and
+        (Get-ClipScale '' $wide $true).filter -match 'flags=neighbor' -and (Get-ClipScale '' $wide $false).filter -match 'flags=lanczos') 'nearest neighbour is for pixel art'
+    Assert-True (-not (Get-ClipScale '640x360' ([ordered]@{ width = 427; height = 241 }) $true).padded -and (Get-ClipScale '1280x800' $wide $false).padded -and (Get-ClipScale '640x360' $null $false).padded) 'bars only where the shape differs'
+
     # A pixel-art viewport of odd size: H.264 needs even sides, and a small one is scaled up to 720 lines.
     $settings = Get-Content -LiteralPath (Join-Path $game 'project.godot') -Raw
     $display = "`n[display]`n`nwindow/size/viewport_width=427`nwindow/size/viewport_height=241`n"
@@ -52,6 +107,10 @@ try {
     foreach ($bad in '0', '31') {
         $run = Invoke-Kit @('-Seconds', $bad, '-Output', $out)
         Assert-True ($run.code -ne 0 -and $run.doc.error.code -eq 'invalid-arguments') "-Seconds $bad is invalid-arguments"
+    }
+    foreach ($bad in @(@('-Skip', '31'), @('-Skip', '-1'), @('-Renderer', 'vulkan'))) {
+        $run = Invoke-Kit ($bad + @('-Output', $out))
+        Assert-True ($run.code -ne 0 -and $run.doc.error.code -eq 'invalid-arguments') "$($bad -join ' ') is invalid-arguments"
     }
     $run = Invoke-Kit @('-Scene', 'res://red.tscn,res://main.tscn', '-Output', $out)
     Assert-True ($run.doc.error.code -eq 'invalid-arguments') 'clip records one scene'

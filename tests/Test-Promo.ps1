@@ -26,10 +26,10 @@ Assert-True ((& $stageOf @{ date = '2026-11-16'; nextFest = '2026-10-01' }) -eq 
 Assert-True ((Protect-PromoMentions 'thanks @alice and @bob-2, not @ alone') -eq "thanks @${zwsp}alice and @${zwsp}bob-2, not @ alone") 'an @name gets a zero-width space after the @'
 $trailers = @(Get-PromoTrailers "Title`n`nMarketing: One`nmarketing: Two`nMarketing-Priority: HIGH`nMarketing-Visual: yes" ('a' * 40) 'commit')
 Assert-True ($trailers.Count -eq 2 -and $trailers[0].priority -eq 'high' -and $trailers[1].visual -and $trailers[0].text -eq 'One') 'every Marketing line is an item, with the message''s priority and visual flag (any case)'
-$clipTrailers = @(Get-PromoTrailers "x`n`nMarketing: A`nMarketing-Scene: res://levels/storm.tscn`nMarketing-Seconds: 12" ('a' * 40) 'commit')
-Assert-True ($clipTrailers[0].visual -and $clipTrailers[0].scene -eq 'res://levels/storm.tscn' -and $clipTrailers[0].seconds -eq 12 -and @($clipTrailers[0].gameArgs).Count -eq 0) 'Marketing-Scene names the clip and makes the change visual; Marketing-Seconds sets its length'
-$bad = @(Get-PromoTrailers "x`n`nMarketing: B`nMarketing-Scene: levels/storm`nMarketing-Seconds: 45" ('a' * 40) 'commit')
-Assert-True ($null -eq $bad[0].scene -and $bad[0].seconds -eq 5 -and @($bad[0].problems).Count -eq 2 -and -not $bad[0].visual) "a scene that is not a res:// scene, or seconds out of 1 to 30, is a problem and no clip: $(@($bad[0].problems) -join ' | ')"
+$clipTrailers = @(Get-PromoTrailers "x`n`nMarketing: A`nMarketing-Scene: res://levels/storm.tscn`nMarketing-Seconds: 12`nMarketing-Skip: 3" ('a' * 40) 'commit')
+Assert-True ($clipTrailers[0].visual -and $clipTrailers[0].scene -eq 'res://levels/storm.tscn' -and $clipTrailers[0].seconds -eq 12 -and $clipTrailers[0].skip -eq 3 -and @($clipTrailers[0].gameArgs).Count -eq 0) 'Marketing-Scene names the clip and makes the change visual; Marketing-Seconds sets its length'
+$bad = @(Get-PromoTrailers "x`n`nMarketing: B`nMarketing-Scene: levels/storm`nMarketing-Seconds: 45`nMarketing-Skip: 31" ('a' * 40) 'commit')
+Assert-True ($null -eq $bad[0].scene -and $bad[0].seconds -eq 5 -and $bad[0].skip -eq 0 -and @($bad[0].problems).Count -eq 3 -and -not $bad[0].visual) "a scene that is not a res:// scene, or seconds out of 1 to 30, is a problem and no clip: $(@($bad[0].problems) -join ' | ')"
 $longText = @(Get-PromoTrailers "x`n`nMarketing: $('a' * 400)`u{0007} tail" ('a' * 40) 'commit')
 Assert-True ($longText[0].text.Length -eq 280 -and $longText[0].text.EndsWith([string][char]0x2026) -and $longText[0].text -notmatch '\p{Cc}' -and @($longText[0].problems | Where-Object { $_ -match 'cut to 280' }).Count -eq 1) 'a Marketing line is cleaned of control characters and cut to 280 characters, with a warning'
 $argsBad = @(Get-PromoTrailers "x`n`nMarketing: C`nMarketing-Scene: res://a.tscn`nMarketing-Args: --level=1,2" ('a' * 40) 'commit')
@@ -312,7 +312,7 @@ try {
     # --- promo -Do clips: one comment on the brief with what the clip job recorded, and what it did not ---
     $clipDir = Join-Path $work 'clips'
     New-Item -ItemType Directory -Force (Join-Path $clipDir 'one') | Out-Null
-    [ordered]@{ name = 'one'; mp4 = (Join-Path $clipDir 'one/one.mp4'); gif = (Join-Path $clipDir 'one/one.gif'); seconds = 5; width = 1280; height = 720; mp4Bytes = 2097152; gifBytes = 1 } |
+    [ordered]@{ name = 'one'; mp4 = (Join-Path $clipDir 'one/one.mp4'); gif = (Join-Path $clipDir 'one/one.gif'); seconds = 5; width = 1280; height = 720; mp4Bytes = 2097152; gifBytes = 1; warnings = @('The clip starts with 1 s of black') } |
         ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $clipDir 'one/clip.json')
     $env:HYPERDOT_CLIPS = ConvertTo-Json -Compress -Depth 3 -InputObject @(
         [ordered]@{ name = 'one'; text = 'Storms from @someone'; scene = 'res://storm.tscn'; seconds = 5; gameArgs = @() },
@@ -324,6 +324,7 @@ try {
     $comment = if ($posts.Count) { ($posts[0].body | ConvertFrom-Json).body } else { '' }
     Assert-True ($run.code -eq 0 -and $run.doc.promo.clipComment.posted -and $posts.Count -eq 1 -and $posts[0].path -eq '/repos/o/r/issues/4/comments') 'promo -Do clips comments once on the brief'
     Assert-True ($comment.Contains('[download them](https://github.com/o/r/actions/runs/1/artifacts/2) (kept 14 days)') -and $comment.Contains("- Storms from @${zwsp}someone: ``one/one.mp4`` (5 s, 1280x720, 2 MB) and a GIF") -and $comment.Contains('- Night mode: not recorded (`res://night.tscn`)')) "the comment links the artifact, lists each clip, and says which were not recorded: $comment"
+    Assert-True ($comment.Contains("and a GIF`n  - Check it: The clip starts with 1 s of black`n") -and @($run.doc.promo.clipComment.recorded[0].warnings).Count -eq 1) 'what is wrong with a clip is under it'
     Assert-True (@($run.doc.promo.clipComment.recorded).Count -eq 1 -and @($run.doc.promo.clipComment.failed).Count -eq 1) 'the result lists the recorded and the failed'
     Set-Routes @{}
     $run = Invoke-PromoCli @('-Do', 'clips', '-Results', $clipDir)

@@ -135,10 +135,11 @@ Needs ffmpeg; -Mix needs a display. -24 LUFS for PC and console, -18 for phones 
 ### clip
 Record a scene as a short MP4 and GIF, for a post, a trailer or the weekly marketing brief.
 
-    hyperdot.ps1 clip [-Scene res://levels/storm.tscn] [-Seconds 5] [-GameArgs '--seed=3'] [-Label storm] -Json
+    hyperdot.ps1 clip [-Scene res://levels/storm.tscn] [-Seconds 5] [-Skip 2] [-GameArgs '--seed=3'] [-Label storm] -Json
 
 Godot's Movie Maker plays the scene at a fixed 30 fps, so every machine records the same clip; ffmpeg makes an H.264 MP4 and a
-480-wide GIF in clips/. Needs a display (Xvfb on Linux) and ffmpeg; -Seconds is 1 to 30.
+480-wide GIF in clips/. Needs a display (Xvfb on Linux) and ffmpeg; -Seconds is 1 to 30. -Skip leaves out a fade-in. Read the
+warnings: on Linux it draws with the Compatibility renderer unless -Renderer project, and a black or frozen clip is named.
 
 ### palette
 Write the Palette table of docs/STYLE.md as palette files for art tools and as code.
