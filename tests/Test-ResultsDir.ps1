@@ -1,7 +1,7 @@
 #!/usr/bin/env pwsh
 # Self-test of test's -Results guard (unsafe-results-dir): the folder is wiped before each run, so the kit refuses the
-# project, the current folder and their parents, and a non-empty folder it did not make, inside the project (-Results test would
-# delete the game's tests) or anywhere else (#525), also after build left its run log in it; it accepts a new or empty folder and one holding its own earlier results. The refusals
+# project, the current folder and their parents, and a non-empty folder that is not from a test run, inside the project (-Results test would
+# delete the game's tests) or anywhere else (#525), also when build made the folder or left its log in it; it accepts a new or empty folder and one holding its own earlier results. The refusals
 # come before any setup; the accepted runs use the architecture runner on a copy of examples/gdscript and need Godot
 # (GODOT_BIN, or the kit installs it); -NoGodot runs only the refusals.
 param([switch]$NoGodot)
@@ -28,11 +28,15 @@ try {
     foreach ($dir in $keep, $report, $notes) { Set-Content -LiteralPath (Join-Path $dir 'thesis.txt') -Value 'thesis' }
     Set-Content -LiteralPath (Join-Path $report 'summary.json') -Value '{ "title": "mine" }'
     Set-Content -LiteralPath (Join-Path $notes 'summary.json') -Value 'not JSON'
+    $hidden = Join-Path $work 'hidden'; New-Item -ItemType Directory -Force $hidden | Out-Null
+    $secret = New-Item -ItemType File (Join-Path $hidden '.env')
+    if ($IsWindows) { $secret.Attributes = 'Hidden' }
     $refused = @(
         @{ Name = 'a project folder with files the kit did not make'; Results = (Join-Path $project 'test') }
         @{ Name = 'a folder outside the project with files the kit did not make'; Results = $keep }
         @{ Name = 'a folder with another tool''s summary.json'; Results = $report }
         @{ Name = 'a folder in the project with a summary.json that is not JSON'; Results = $notes }
+        @{ Name = 'a folder with only a hidden file'; Results = $hidden }
         @{ Name = 'the project'; Results = $project }
         @{ Name = 'the current folder'; Results = '.' }
     )
@@ -40,6 +44,7 @@ try {
         $d = Invoke-KitTest $case.Results
         if ($d.ok -or $d.error.code -ne 'unsafe-results-dir') { $failures += "$($case.Name): should be refused with unsafe-results-dir, got $($d | ConvertTo-Json -Depth 3 -Compress)" }
     }
+    if (-not (Test-Path -LiteralPath $secret.FullName)) { $failures += 'a refused -Results deleted a hidden file' }
     foreach ($dir in $keep, $report, $notes) { if (-not (Test-Path -LiteralPath (Join-Path $dir 'thesis.txt'))) { $failures += "a refused -Results deleted the files in $dir" } }
     if (-not (Test-Path -LiteralPath (Join-Path $project 'test/test_score.gd'))) { $failures += 'a refused -Results deleted the project''s tests' }
 
@@ -70,6 +75,21 @@ try {
         if (-not $d.ok) { $failures += "a folder that holds only what build wrote should be accepted: $($d.error | ConvertTo-Json -Depth 10 -Compress)" }
         $d = Invoke-KitTest $keep
         if ($d.ok -or $d.error.code -ne 'unsafe-results-dir' -or -not (Test-Path -LiteralPath (Join-Path $keep 'thesis.txt'))) { $failures += "build's log in somebody's folder should not make it the kit's: $($d | ConvertTo-Json -Depth 3 -Compress)" }
+        # A folder build made, a file added later, build again: the first log says nothing about the file.
+        $later = Join-Path $work 'later'
+        & pwsh -NoProfile -NonInteractive -File $kit build -Project $project -Results $later -Json *> $null
+        Set-Content -LiteralPath (Join-Path $later 'thesis.txt') -Value 'thesis'
+        & pwsh -NoProfile -NonInteractive -File $kit build -Project $project -Results $later -Json *> $null
+        $d = Invoke-KitTest $later
+        if ($d.ok -or $d.error.code -ne 'unsafe-results-dir' -or -not (Test-Path -LiteralPath (Join-Path $later 'thesis.txt'))) { $failures += "a file added to a folder build made should be safe: $($d | ConvertTo-Json -Depth 3 -Compress)" }
+        # A test run that was stopped (a log, no summary), also with a build after it; and a summary without a log.
+        Remove-Item -LiteralPath (Join-Path $outside 'summary.json')
+        & pwsh -NoProfile -NonInteractive -File $kit build -Project $project -Results $outside -Json *> $null
+        $d = Invoke-KitTest $outside
+        if (-not $d.ok) { $failures += "a stopped test run's folder should be accepted: $($d.error | ConvertTo-Json -Depth 10 -Compress)" }
+        Remove-Item -LiteralPath (Join-Path $outside 'hyperdot.log')
+        $d = Invoke-KitTest $outside
+        if (-not $d.ok) { $failures += "earlier results without their log should be accepted: $($d.error | ConvertTo-Json -Depth 10 -Compress)" }
     }
 } finally {
     Pop-Location
@@ -77,6 +97,6 @@ try {
 }
 
 if ($failures) { $failures | ForEach-Object { Write-Host "FAIL $_" -ForegroundColor Red }; exit 1 }
-Write-Host "test refuses a -Results folder whose wiping would delete files the kit did not make, inside the project or not, and accepts new, empty and its own folders$(if ($NoGodot) { ' (-NoGodot: refusals only)' })"
+Write-Host "test refuses a -Results folder whose wiping would delete files that are not from a test run, inside the project or not, and accepts new, empty and its own folders$(if ($NoGodot) { ' (-NoGodot: refusals only)' })"
 # The refused kit runs above failed on purpose; GitHub's pwsh wrapper would exit with their code.
 exit 0
