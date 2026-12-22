@@ -161,10 +161,10 @@ try {
     $suite = [pscustomobject]@{ id = 'beta.tests'; check = 'tests' }
     $bot = [pscustomobject]@{ id = 'production.playthrough'; check = 'runner:playthrough' }
     # One test line on the files as they are now; -Runners (not a full run), -Filter, -NoScope (it stopped before its runners).
-    function Add-TestLine([string[]]$Failed = @(), [string[]]$Runners, [string]$Filter = '', [switch]$NoScope, $Coverage = $null, [string]$Code = '') {
+    function Add-TestLine([string[]]$Failed = @(), [string[]]$Runners, [string]$Filter = '', [switch]$NoScope, $Coverage = $null, [string]$Code = '', [string[]]$Quarantined = @()) {
         $ok = $Failed.Count -eq 0 -and -not $Code
         $line = [ordered]@{ time = '2026-11-20T10:05:00Z'; started = '2026-11-20T10:00:00Z'; command = 'test'; ok = $ok
-            code = $(if ($Code) { $Code } elseif ($ok) { '' } else { 'tests-failed' }); failedRunners = $Failed; tree = (Get-WorkingTreeId $testDir); coverage = $Coverage }
+            code = $(if ($Code) { $Code } elseif ($ok) { '' } else { 'tests-failed' }); failedRunners = $Failed; tree = (Get-WorkingTreeId $testDir); coverage = $Coverage; quarantined = $Quarantined }
         if (-not $NoScope) {
             $line.scope = [ordered]@{ runners = @($Runners ? $Runners : $all); filter = $Filter }
             if (-not $Runners -and -not $Filter) { $line.scope.full = $true }
@@ -216,11 +216,15 @@ try {
     Add-TestLine -Coverage 64.5
     Assert-Gate $floor $false 'Line coverage is 64\.5%, below the gate''s 70%' 'coverage below the floor'
     Add-TestLine -Coverage 71.2
+    Set-Content -LiteralPath (Join-Path $testDir 'notes.md') -Value 'another document'
     Add-TestLine
     Assert-Gate $floor $true 'passed' 'a plain run after one that met the floor, on the same files'
     Set-Content -LiteralPath (Join-Path $testDir 'main.gd') -Value "extends Node`nvar speed = 2"
     Add-TestLine
     Assert-Gate $floor $false 'measured no coverage' 'the coverage of other files does not count'
+    Add-Content -LiteralPath $testHistory -Value '{"time":"2026-11-21T10:00:00Z","command":"test","ok":false,"code":"x","scope":{"runners":["playthrough"],"filter":""}}'
+    $testInfo.Runners = @($all) + 'playthrough'
+    Assert-Gate $bot $false 'The last playthrough run failed' 'a failed line that does not name its runners'
     foreach ($bad in @(@('tests', 0), @('tests', 'high'), @('tests', 101), @('manual', 70))) {
         $said = @(Get-PlanProblems ([pscustomobject]@{ wipLimit = 2; phases = @([pscustomobject]@{ id = 'p'; gates = @([pscustomobject]@{ id = 'g'; check = $bad[0]; minCoverage = $bad[1] }) }) }))
         Assert-True ($said.Count -eq 1 -and $said[0] -match 'minCoverage goes with the check tests') "minCoverage $($bad[1]) on $($bad[0]) is a problem: $($said -join '; ')"
@@ -249,6 +253,37 @@ try {
     Add-TestLine -Failed 'gut'
     $d = & $askPlan
     Assert-True ($d.currentPhase.id -eq 'launch' -and @($d.warnings | Where-Object { $_ -match "Gate 'beta\.tests' \(Beta\) no longer holds" }).Count -eq 1) 'a red suite in the next phase is a warning'
+
+    # Beta reopened by hand: its test gate counts again, and closing beta without a run is a warning.
+    $kitPlan = { param([string[]]$More) pwsh -NoProfile -NonInteractive -File $ci plan -Json -Project $testDir @More 2>$null | ConvertFrom-Json }
+    function Set-TestPlan([scriptblock]$Change) {
+        $p = Get-Content -LiteralPath $testPlan -Raw | ConvertFrom-Json
+        & $Change $p
+        $p | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $testPlan
+    }
+    Set-TestPlan { param($p) $p.phases[0].gates = @($p.phases[0].gates) + [pscustomobject]@{ id = 'beta.play'; text = 't' } }
+    $d = & $askPlan
+    Assert-True ($d.currentPhase.id -eq 'beta' -and (@($d.nextActions | ForEach-Object id) -join ',') -eq 'beta.tests,beta.play') "a reopened phase asks for a run again: $(@($d.nextActions | ForEach-Object id) -join ',')"
+    Set-TestPlan { param($p) $p.phases[0].gates = @($p.phases[0].gates) + [pscustomobject]@{ id = 'beta.more'; text = 't' } }
+    $d = & $kitPlan @('-Do', 'done', '-Id', 'beta.more')
+    Assert-True ($d.currentPhase.id -eq 'beta' -and @($d.warnings | Where-Object { $_ -match 'had no passing run' }).Count -eq 0) 'marking a gate that does not close the phase says nothing'
+    $d = & $kitPlan @('-Do', 'done', '-Id', 'beta.play')
+    Assert-True ($d.currentPhase.id -eq 'launch' -and @($d.warnings | Where-Object { $_ -match "Gate 'beta\.tests' had no passing run" }).Count -eq 1) "closing it without one warns: $($d.warnings -join ' | ')"
+
+    # A plan from before, whose later clocks never started: falling back to a phase for want of a run does not start its clock.
+    Set-TestPlan { param($p) $p.phases = @([pscustomobject]@{ id = 'concept'; name = 'Concept'; goal = 'g'; startedAt = '2026-10-01T00:00:00Z'; gates = @([pscustomobject]@{ id = 'c'; text = 't'; done = $true }) },
+            [pscustomobject]@{ id = 'slice'; name = 'Slice'; goal = 'g'; gates = @([pscustomobject]@{ id = 'slice.tests'; text = 't'; check = 'tests' }) },
+            [pscustomobject]@{ id = 'production'; name = 'Production'; goal = 'g'; startedAt = $null; gates = @([pscustomobject]@{ id = 'p'; text = 't' }) }) }
+    $before = Get-Content -LiteralPath $testPlan -Raw
+    $d = & $askPlan
+    Assert-True ($d.currentPhase.id -eq 'slice' -and (Get-Content -LiteralPath $testPlan -Raw) -ceq $before -and @($d.warnings | Where-Object { $_ -match "'slice\.tests' now waits for a passing full run.*tests-setup" }).Count -eq 1) "an old plan: no false clock, and a hint at tests-setup: $($d.warnings -join ' | ')"
+    Add-TestLine -Quarantined 'gut|test/test_a.gd.test_a'
+    $d = & $askPlan
+    $saved = Get-Content -LiteralPath $testPlan -Raw | ConvertFrom-Json
+    Assert-True ($d.currentPhase.id -eq 'production' -and $saved.phases[2].startedAt -and -not $saved.phases[1].PSObject.Properties['startedAt']) 'after a green run production begins, its "startedAt": null filled in'
+    Set-TestPlan { param($p) $p.phases[2].startedAt = $null }
+    $testState = Get-PlanState (Read-Plan $testPlan) $testInfo
+    Assert-True (@($testState.warnings | Where-Object { $_ -match "'slice\.tests' holds, but 1 failing test\(s\) are quarantined.*test_a" }).Count -eq 1) "a quarantined failure is a warning: $($testState.warnings -join ' | ')"
 } finally {
     Remove-Item -LiteralPath $testDir -Recurse -Force -ErrorAction SilentlyContinue
 }

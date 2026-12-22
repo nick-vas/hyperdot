@@ -456,7 +456,8 @@ function Invoke-Status($Info) {
     $runs = Get-LastRuns $history
     $lastTest = $runs.Contains('test') ? $runs['test'] : $null
     $lastFullTest = Get-LastFullTestRun $history @($Info.Runners)
-    $script:TreeCache = @{}   # the plan's gates ask about the same tree again
+    $script:TreeCache = @{}   # the plan's gates ask about the same tree and history again
+    $script:PlanRunCache = @{ history = @($history) }
     $evidence = Get-FullTestEvidence $lastFullTest $Info
 
     $plan = $null; $tasks = @(); $planDoc = $null

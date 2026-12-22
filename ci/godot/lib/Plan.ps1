@@ -77,7 +77,7 @@ function Get-ExportRunGate($Info) {
         $platforms = @($details.Values | ForEach-Object { $_.Platform } | Where-Object { $_ } | Select-Object -Unique)
         return [ordered]@{ met = $null; detail = "Not checked here: this machine can launch none of the presets ($($platforms -join ', ')). Run export -Run where one can be launched, then $(Format-KitCommand 'plan -Do done -Id <gate>')"; lastGood = $null }
     }
-    $runs = @(Read-RunHistory $Info.ProjectDir | Where-Object { $_.command -eq 'export' -and $_.PSObject.Properties['run'] -and $_.run -eq $true })
+    $runs = @(Get-PlanHistory $Info | Where-Object { $_.command -eq 'export' -and $_.PSObject.Properties['run'] -and $_.run -eq $true })
     [array]::Reverse($runs)
     $format = { param($Time) ([datetime]$Time).ToUniversalTime().ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture) + ' UTC' }
     $never = [System.Collections.Generic.List[string]]::new()
@@ -161,19 +161,35 @@ function Get-StyleGate($Info, [datetime]$Today = (Get-Date).Date) {
     return [ordered]@{ met = $false; detail = "docs/STYLE.md has no dated ""style target:"" line under Choices: $how" }
 }
 
+# The run history and the answers of the gates that read it, kept for one command when it sets this to @{} (Invoke-Plan,
+# Invoke-Status): several gates ask, and a long history takes a second to read.
+$script:PlanRunCache = $null
+function Get-PlanHistory($Info) {
+    if ($null -eq $script:PlanRunCache) { return @(Read-RunHistory $Info.ProjectDir) }
+    if (-not $script:PlanRunCache.ContainsKey('history')) { $script:PlanRunCache['history'] = @(Read-RunHistory $Info.ProjectDir) }
+    return $script:PlanRunCache['history']
+}
+function Get-TestRunGate($Info, [string]$Runner = '', $MinCoverage = $null) {
+    if ($null -eq $script:PlanRunCache) { return Read-TestRunGate $Info $Runner $MinCoverage }
+    $key = "gate|$Runner|$MinCoverage"
+    if (-not $script:PlanRunCache.ContainsKey($key)) { $script:PlanRunCache[$key] = Read-TestRunGate $Info $Runner $MinCoverage }
+    return $script:PlanRunCache[$key]
+}
+
 # The gates that say the tests passed, `tests` (the whole suite) and `runner:<name>` (that runner alone), from this machine's
 # run history (#483). A run counts for the game files it started on, by the rule the Stop hook and status use (WorkingTree.ps1).
 #   tests: the newest full run passed, a test framework among its runners, with at least the gate's "minCoverage" (percent of
 #     lines) when it has one; the coverage may come from an earlier passing full run on the same files.
 #   runner:<name>: that runner passed in the newest run that had it, without -Filter. What other runners did does not matter.
 # detail says why a gate is open and what to run. red is $true when that run failed: not when nothing ran here or files changed.
-function Get-TestRunGate($Info, [string]$Runner = '', $MinCoverage = $null) {
+# quarantined are the failing tests a passing suite excused (quarantine.json).
+function Read-TestRunGate($Info, [string]$Runner = '', $MinCoverage = $null) {
     $command = Format-KitCommand $(if ($Runner) { "test -Runners $Runner" } elseif ($null -ne $MinCoverage) { "test -MinCoverage $MinCoverage" } else { 'test' })
-    $gate = { param([bool]$Met, [string]$Detail, [bool]$Red = $false) [ordered]@{ met = $Met; detail = $Detail; red = $Red } }
+    $gate = { param([bool]$Met, [string]$Detail, [bool]$Red = $false) [ordered]@{ met = $Met; detail = $Detail; red = $Red; quarantined = @() } }
     $frameworks = @($Info.Runners | Where-Object { $_ -in $script:TestFrameworkRunners })
     if ($Runner -and @($Info.Runners) -notcontains $Runner) { return & $gate $false "The $Runner runner is not set up in this project (docs/reference.md of the kit says what it needs)" }
     if (-not $Runner -and $frameworks.Count -eq 0) { return & $gate $false 'No test framework is set up: the project has no tests to run' }
-    $history = @(Read-RunHistory $Info.ProjectDir)
+    $history = @(Get-PlanHistory $Info)
     $run = $null
     if ($Runner) {
         foreach ($entry in $history) {
@@ -189,7 +205,8 @@ function Get-TestRunGate($Info, [string]$Runner = '', $MinCoverage = $null) {
     if (-not $run) { return & $gate $false "No $what is recorded on this machine. Run: $command" }
     $when = { param($Run) (Get-RunStart $Run).ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture) + ' UTC' }
     $failed = @(Get-RunField $run 'failedRunners' | Where-Object { $_ })
-    $passed = if ($Runner -and (Get-RunField $run 'scope')) { $failed -notcontains $Runner } else { $run.ok }
+    # A line that failed without naming its runners says nothing good about this one.
+    $passed = if ($Runner -and $failed.Count) { $failed -notcontains $Runner } else { $run.ok }
     if (-not $passed) {
         $why = @(Get-RunField $run 'code' | Where-Object { $_ }) + @(if (-not $Runner -and $failed.Count) { $failed -join ', ' })
         return & $gate $false "The last $what failed$(if ($why.Count) { " ($($why -join ': '))" }), on $(& $when $run). Fix it, then run: $command" $true
@@ -203,17 +220,22 @@ function Get-TestRunGate($Info, [string]$Runner = '', $MinCoverage = $null) {
     if (-not $Runner -and $null -ne $MinCoverage) {
         $measurable = @($frameworks | Where-Object { $_ -ne 'gut' })
         if ($measurable.Count -eq 0) { return & $gate $false 'This gate has a "minCoverage", but GUT measures no coverage: remove it from the gate in plan.json' }
-        # A plain run after the one with coverage measures none; on the same files the earlier number still holds.
-        $tree = Get-RunField $run 'tree'
+        # A plain run after the one with coverage measures none: the newest passing full run that did still counts when the
+        # game files are the same (git compares them, so not outside a repository).
         $percent = Get-RunField $run 'coverage'
-        for ($i = $history.Count - 1; $i -ge 0 -and $null -eq $percent -and $tree; $i--) {
+        for ($i = $history.Count - 1; $i -ge 0 -and $null -eq $percent; $i--) {
             $entry = $history[$i]
-            if ((Test-RunLine $entry) -and $entry.ok -and (Test-FullRun $entry) -and (Get-RunField $entry 'tree') -eq $tree) { $percent = Get-RunField $entry 'coverage' }
+            if ($null -eq (Get-RunField $entry 'coverage') -or -not (Test-RunLine $entry) -or -not $entry.ok -or -not (Test-FullRun $entry)) { continue }
+            $between = Get-GameChanges $Info.ProjectDir "$(Get-RunField $entry 'tree')" "$(Get-RunField $run 'tree')"
+            if ($null -ne $between -and @($between).Count -eq 0) { $percent = $entry.coverage }
+            break
         }
         if ($null -eq $percent) { return & $gate $false "The last full test run passed but measured no coverage, and the gate asks for $MinCoverage%. Run: $command" }
         if ($percent -lt $MinCoverage) { return & $gate $false "Line coverage is $percent%, below the gate's $MinCoverage%. Add tests, then run: $command" $true }
     }
-    return & $gate $true "The last $what passed on the game as it is now, on $(& $when $run)"
+    $result = & $gate $true "The last $what passed on the game as it is now, on $(& $when $run)"
+    if (-not $Runner) { $result.quarantined = @(Get-RunField $run 'quarantined' | Where-Object { $_ }) }
+    return $result
 }
 
 # A gate's "minCoverage", or $null.
@@ -517,11 +539,16 @@ function Get-PlanVerifyLimit($Plan) {
 
 # Starts the current phase's clock when it has none: the last gate of the phase before it just closed (plan -Do done, a
 # task moved to done that its gate waited for, or an automatic gate, which `plan` sees).
+# Not for a phase that waits only for a passing test run: an edit opens those gates again, so in a plan without its later clocks
+# (automatic gates did not start them before #483) it may be a phase finished long ago. A phase just begun has other open gates.
+# Returns whether it started one.
 function Start-PlanPhaseClock($Plan, $Info) {
     $state = Get-PlanState $Plan $Info
-    if (-not $state.current) { return }
+    if (-not $state.current -or $state.current.startedAt) { return $false }
+    if (@($state.current.gates | Where-Object { -not $_.done -and -not $_.optional -and -not $_.testRun }).Count -eq 0) { return $false }
     $phase = $Plan.phases | Where-Object { $_.id -eq $state.current.id }
-    if (-not $phase.PSObject.Properties['startedAt']) { $phase | Add-Member -NotePropertyName startedAt -NotePropertyValue ([datetime]::UtcNow.ToString('o')) }
+    $phase | Add-Member -NotePropertyName startedAt -NotePropertyValue ([datetime]::UtcNow.ToString('o')) -Force
+    return $true
 }
 
 # A gate by id with the phase that holds it, or $null.
@@ -566,10 +593,13 @@ function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date)
                 $testRun = Get-TestRunGate $Info "$($Matches['runner'])" (Get-GateMinCoverage $gate)
                 $auto = $testRun.met
                 $detail = $testRun.detail
-                # Every edit opens these until the next run, so a finished phase keeps them; a failing run is still a warning.
-                if (-not $auto -and $laterStarted) {
-                    if ($testRun.red) { $warnings.Add("Gate '$($gate.id)' ($($phase.name)) no longer holds, but a later phase has begun, so it stays met: $detail") }
-                    $auto = $true
+                if ($auto -and $testRun.quarantined.Count -and -not $laterStarted) {
+                    $names = @($testRun.quarantined | Select-Object -First 3 | ForEach-Object { "$_" -replace '^[^|]*\|', '' }) -join ', '
+                    $warnings.Add("Gate '$($gate.id)' holds, but $($testRun.quarantined.Count) failing test(s) are quarantined, so the suite is not green without them: $names$(if ($testRun.quarantined.Count -gt 3) { ', ...' })")
+                }
+                # Kit templates before tests-setup gave these two the check of beta.tests, though they ask only for a framework.
+                if (-not $auto -and -not $laterStarted -and $check -eq 'tests' -and $gate.id -in 'slice.tests', 'jam.tests') {
+                    $warnings.Add("Gate '$($gate.id)' now waits for a passing full run: if it only means that a test framework is set up, set its ""check"" to ""tests-setup"" in plan.json")
                 }
             } elseif ($check -match '^verdict:(?<path>.+)$') {
                 $verdict = Get-VerdictGate $Info $Matches.path
@@ -613,8 +643,19 @@ function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date)
             [ordered]@{ id = $gate.id; text = $gate.text; check = $check
                 done = $met; auto = ($null -ne $auto); detail = $detail
                 optional = [bool]($gate.PSObject.Properties['optional'] -and $gate.optional -eq $true)
-                tasks = @($own | ForEach-Object { "$($_.id)" }); openTasks = $open; overridden = $overridden }
+                tasks = @($own | ForEach-Object { "$($_.id)" }); openTasks = $open; overridden = $overridden
+                testRun = ($check -match '^(tests|runner:.+)$'); minCoverage = (Get-GateMinCoverage $gate) }
         })
+        # Every edit opens the test gates until the next run, so a finished phase keeps them once a later one has begun; a failed
+        # run is a warning. Not while another gate holds the phase (plan -Do reopen): it is being worked on again.
+        if ($laterStarted -and @($gates | Where-Object { -not $_.done -and -not $_.optional -and -not $_.testRun }).Count -eq 0) {
+            foreach ($gate in @($gates | Where-Object { $_.testRun -and -not $_.done })) {
+                if ((Get-TestRunGate $Info ($gate.check -replace '^(tests|runner:)', '') $gate.minCoverage).red) {
+                    $warnings.Add("Gate '$($gate.id)' ($($phase.name)) no longer holds, but a later phase has begun, so it stays met: $($gate.detail)")
+                }
+                $gate.done = $true
+            }
+        }
         # A phase is sized in weeks (timeboxWeeks) or, in a jam plan, in days (timeboxDays); both are reported.
         $byDays = [bool]$phase.PSObject.Properties['timeboxDays']
         $timeboxDays = $byDays ? [double]$phase.timeboxDays : ($phase.PSObject.Properties['timeboxWeeks'] ? [double]$phase.timeboxWeeks * 7 : $null)
@@ -1091,6 +1132,8 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
     $dir = Split-Path $path
     # Several gates, and the plan read again after a change, ask about the same working tree: one `git add` answers them all.
     $script:TreeCache = @{}
+    $script:PlanRunCache = @{}
+    $doneWarnings = [System.Collections.Generic.List[string]]::new()
     switch ($Action) {
         'init' {
             if (Test-Path -LiteralPath $path) { Write-CiLog "Plan already exists: $path"; Set-JsonField plan $path; return }
@@ -1130,8 +1173,15 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
                 Stop-GodotCi "Gate '$Id' has $($open.Count) open task(s): $($open -join ', '). Finish them (plan -Do move -Id $($open -join ',') -Column done), unlink them (plan -Do link -Id <task> -Gate none), or add -Override" 'gate-tasks-open'
             }
             if ($open.Count) { $gate | Add-Member -NotePropertyName overriddenTasks -NotePropertyValue $open -Force; Write-CiLog "WARN: $Id marked done with open tasks: $($open -join ', ')" }
+            # A finished phase that was reopened (plan -Do reopen) closes again with this gate: its test gates then stay met
+            # whatever changed meanwhile, so say when no run covers it.
+            $unproven = @((Get-PlanState $plan $Info).phases | ForEach-Object { $_.gates } | Where-Object { $_.testRun -and -not $_.done })
             $gate | Add-Member -NotePropertyName done -NotePropertyValue $true -Force
-            Start-PlanPhaseClock $plan $Info
+            $metNow = @((Get-PlanState $plan $Info).phases | ForEach-Object { $_.gates } | Where-Object { $_.done } | ForEach-Object { $_.id })
+            foreach ($open in @($unproven | Where-Object { $_.id -in $metNow })) {
+                $doneWarnings.Add("Gate '$($open.id)' had no passing run on the game as it is now when $Id closed its phase again: $($open.detail)")
+            }
+            $null = Start-PlanPhaseClock $plan $Info
             Save-Plan $plan $path
             Write-PlanMarkdown $plan (Get-PlanState $plan $Info) (Join-Path $dir 'PLAN.md')
             Write-CiLog "Marked $Id done"
@@ -1208,7 +1258,7 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
                 $task.column = $column
             }
             # The last task of a gate moved to done can complete a phase: the next one's clock starts, as with plan -Do done.
-            Start-PlanPhaseClock $plan $Info
+            $null = Start-PlanPhaseClock $plan $Info
             Save-Plan $plan $path
             Write-PlanMarkdown $plan (Get-PlanState $plan $Info) (Join-Path $dir 'PLAN.md')
             Write-CiLog "Moved $($ids -join ', ') to $column"
@@ -1349,13 +1399,15 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
     # reads otherwise, so whatever stops the writing is a warning, not a failure.
     if ($state.current -and -not $state.current.startedAt -and $state.current.id -ne @($state.phases)[0].id -and -not (Get-PartialResult)) {
         try {
-            Start-PlanPhaseClock $plan $Info
-            Save-Plan $plan $path
-            $state = Get-PlanState $plan $Info
-            Write-PlanMarkdown $plan $state (Join-Path $dir 'PLAN.md')
-            Write-CiLog "$($state.current.name) has begun: its clock started"
+            if (Start-PlanPhaseClock $plan $Info) {
+                Save-Plan $plan $path
+                $state = Get-PlanState $plan $Info
+                Write-PlanMarkdown $plan $state (Join-Path $dir 'PLAN.md')
+                Write-CiLog "$($state.current.name) has begun: its clock started"
+            }
         } catch { Write-CiLog "WARN: could not start the clock of $($state.current.name) in ${path}: $($_.Exception.Message)" }
     }
+    foreach ($warning in $doneWarnings) { $state.warnings += $warning }
     Set-JsonField plan $path
     Set-JsonField currentPhase ($state.current ? [ordered]@{ id = $state.current.id; name = $state.current.name; goal = $state.current.goal
         timeboxWeeks = $state.current.timeboxWeeks; elapsedWeeks = ($state.current.Contains('elapsedWeeks') ? $state.current.elapsedWeeks : $null)

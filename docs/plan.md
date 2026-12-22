@@ -79,7 +79,9 @@ run started on, the rule the Stop hook uses: after an edit they are open until t
 why (never run here, failed and when, or which file changed) and what to run. For a coverage floor, add
 `"minCoverage": <percent>` to a `tests` gate and run `test -MinCoverage <percent>`; GUT measures no coverage, so a GDScript
 game leaves it out. They are per machine too: a fresh clone starts with them open, and a green CI run does not count. Once a
-later phase has begun they stay met, with a warning while the newest run is a failed one. When an automatic gate closes a
+later phase has begun they stay met, with a warning while the newest run is a failed one, unless another gate of their phase
+is open (`plan -Do reopen`): then they count again, and closing the phase without a run is a warning. A failing test in
+`quarantine.json` does not hold `tests` open, but is a warning. When an automatic gate closes a
 phase, the next `plan` starts the next phase's clock (`startedAt` in `plan.json`). Before this, both checks were met as soon
 as the runner was set up; a plan made then keeps `tests` on `slice.tests` and `jam.tests`, which now ask for a passing run:
 set `tests-setup` there for the old meaning.
