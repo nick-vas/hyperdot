@@ -17,7 +17,7 @@
 # art-inventory.json: every colour the scenes and resources set, with the files and lines that set it.
 
 $script:ArtKeys = 'style', 'tolerance', 'groups', 'classes', 'lineup', 'reference', 'checks', 'exceptions', 'strict', 'foreground'
-$script:ArtChecks = 'colours', 'fonts', 'lineup', 'imports', 'sources', 'environment', 'budgets', 'materials', 'albedo', 'shapes', 'icons'
+$script:ArtChecks = 'colours', 'fonts', 'lineup', 'imports', 'sources', 'environment', 'budgets', 'materials', 'albedo', 'shapes', 'icons', 'textures'
 $script:ArtClassRules = 'glob', 'lineup', 'grid', 'palette', 'import', 'texelDensity', 'maxTriangles', 'height', 'icons'
 $script:ArtRules = [ordered]@{
     'palette'  = 'A colour set in a Theme, a node override, a ColorRect or a StyleBoxFlat that is not in the palette group of the scenes using it (look)'
@@ -51,7 +51,9 @@ $script:ArtMaterialSlots = [ordered]@{
 $script:ArtNormalSlots = 'normal_texture', 'detail_normal', 'bent_normal_texture'
 $script:ArtColourSlots = 'albedo_texture', 'detail_albedo', 'emission_texture'
 # Poly Haven and ambientCG names end in a resolution (rock_nor_gl_1k, Rock_Color_2K).
-$script:ArtNormalName = '(?i)[_\-.](n|nrm|nor|norm|normal|normals|normalmap)([_\-.]?(gl|dx|opengl|directx))?([_\-.]\d+k)?$'
+# Seconds a run spends decoding images the texture inventory has not cached yet (Get-ArtTextureInventory).
+$script:ArtTextureBudgetSeconds = 10
+$script:ArtNormalName ='(?i)[_\-.](n|nrm|nor|norm|normal|normals|normalmap)([_\-.]?(gl|dx|opengl|directx))?([_\-.]\d+k)?$'
 $script:ArtColourName = '(?i)[_\-.](albedo|basecolou?r|base_colou?r|diffuse|diff|col|colou?r)([_\-.]\d+k)?$'
 
 # art.json, read and checked: Config (every key, with defaults) and Problems (messages; the runner fails on them, doctor
@@ -595,9 +597,12 @@ function Get-ArtFindings($Info, $Config, [string]$ResultsDir = '') {
     if (& $checkOn 'environment') { foreach ($f in @(Get-ArtGradingFindings $projectDir $Config $files $styleGuide $groupOf $notes)) { & $add $f.Rule $f.File $f.Line $f.Message } }
     if (& $checkOn 'budgets') { foreach ($f in @(Get-ArtMeshFindings $projectDir $Config $ResultsDir $notes)) { & $add $f.Rule $f.File $f.Line $f.Message } }
     if (& $checkOn 'sources') { foreach ($f in @(Get-ArtSourceFindings $projectDir $Config $files $styleGuide)) { & $add $f.Rule $f.File $f.Line $f.Message } }
+    $stats = New-ArtTextureStats $projectDir $notes
     if ((& $checkOn 'materials') -or (& $checkOn 'albedo')) {
-        foreach ($f in @(Get-ArtMaterialFindings $projectDir $Config $files (& $checkOn 'materials') (& $checkOn 'albedo') $notes)) { & $add $f.Rule $f.File $f.Line $f.Message }
+        foreach ($f in @(Get-ArtMaterialFindings $projectDir $Config $files (& $checkOn 'materials') (& $checkOn 'albedo') $notes $stats)) { & $add $f.Rule $f.File $f.Line $f.Message }
     }
+    $textures = if (& $checkOn 'textures') { Get-ArtTextureInventory $projectDir $files (Read-StylePaletteRows $styleGuide) $stats } else { $null }
+    Save-ArtTextureStats $stats
 
     $lineupClasses = @($Config.classes.Keys | Where-Object { $Config.classes[$_].Contains('lineup') -and $Config.classes[$_]['lineup'] -eq $true })
     if ((& $checkOn 'lineup') -and $lineupClasses.Count) {
@@ -632,7 +637,7 @@ function Get-ArtFindings($Info, $Config, [string]$ResultsDir = '') {
             }
         }
     }
-    return [pscustomobject]@{ Findings = @($findings); Notes = @($notes); Inventory = @(Get-ArtColourInventory $files) }
+    return [pscustomobject]@{ Findings = @($findings); Notes = @($notes); Inventory = @(Get-ArtColourInventory $files); Textures = $textures }
 }
 
 # The images a node's texture property reaches: an image itself, or through a resource file or a sub_resource (a SpriteFrames,
@@ -778,7 +783,7 @@ function Get-ArtImportFindings([string]$ProjectDir, $Config, $Files, [string]$Pr
 # metallic between 0.1 and 0.9 without a texture. The albedo rule: albedo outside the range of real opaque surfaces
 # (physicallybased.info): sRGB luminance 30-240 for a non-metal, 160 and up for a metal. PNG results are cached in
 # .godot/hyperdot-material-cache.json.
-function Get-ArtMaterialFindings([string]$ProjectDir, $Config, $Files, [bool]$Materials, [bool]$Albedo, $Notes) {
+function Get-ArtMaterialFindings([string]$ProjectDir, $Config, $Files, [bool]$Materials, [bool]$Albedo, $Notes, $Stats) {
     $found = [System.Collections.Generic.List[object]]::new()
     $inv = [cultureinfo]::InvariantCulture
     $add = { param([string]$Rule, [string]$File, [int]$Line, [string]$Message) $found.Add([pscustomobject]@{ Rule = $Rule; File = $File; Line = $Line; Message = $Message }) }
@@ -798,48 +803,7 @@ function Get-ArtMaterialFindings([string]$ProjectDir, $Config, $Files, [bool]$Ma
     }
     $number = { param($Prop, [double]$Default) if ($null -eq $Prop) { $Default } else { $v = 0.0; if ([double]::TryParse($Prop.Value, [System.Globalization.NumberStyles]::Float, $inv, [ref]$v)) { $v } else { $Default } } }
     $isTrue = { param($Props, [string]$Name) $Props.Contains($Name) -and $Props[$Name].Value -eq 'true' }
-    # Decoded PNGs: cached by the decoder, the file's size and time, and the tint.
-    $decoder = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot '../tools/Palette.cs') -Algorithm SHA256).Hash.Substring(0, 12)
-    $cacheFile = Join-Path $ProjectDir '.godot/hyperdot-material-cache.json'
-    $cache = @{}
-    if (Test-Path -LiteralPath $cacheFile) {
-        try {
-            $read = Get-Content -LiteralPath $cacheFile -Raw | ConvertFrom-Json -AsHashtable
-            if ($read -is [System.Collections.IDictionary] -and $read['version'] -eq 1 -and $read['files'] -is [System.Collections.IDictionary]) { $cache = $read['files'] }
-        } catch { $cache = @{} }
-    }
-    $fresh = @{}
-    $unreadable = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    $statsOf = {
-        param([string]$Path, [double[]]$Tint, [bool]$Normal)
-        if ($Path -notmatch '(?i)\.png$') { return $null }
-        $full = Join-Path $ProjectDir $Path
-        if (-not (Test-Path -LiteralPath $full)) { return $null }
-        $info = Get-Item -LiteralPath $full
-        $tintKey = ($Tint | ForEach-Object { $_.ToString('0.####', $inv) }) -join ','
-        $slot = "$Path|$tintKey|$(if ($Normal) { 'n' } else { 'c' })"
-        $key = "$decoder|$($info.Length)|$($info.LastWriteTimeUtc.Ticks)"
-        $hit = $fresh.ContainsKey($slot) ? $fresh[$slot] : ($cache.ContainsKey($slot) ? $cache[$slot] : $null)
-        if ($hit -is [System.Collections.IDictionary] -and $hit['key'] -eq $key -and $hit['result'] -is [System.Collections.IDictionary]) { $result = $hit['result'] }
-        else {
-            Import-PaletteCheck
-            try {
-                $s = [GodotCi.TextureStats]::Measure([GodotCi.PngImage]::Read($info.FullName), $Tint[0], $Tint[1], $Tint[2], $Normal)
-                $result = @{ samples = $s.Samples; luma = $s.MedianLuma; r = $s.MeanR; g = $s.MeanG; b = $s.MeanB; normalLike = $s.NormalLike }
-            } catch {
-                if ($_.Exception.GetBaseException() -isnot [System.IO.InvalidDataException]) { return $null }
-                $result = @{ error = $_.Exception.GetBaseException().Message.Replace($info.FullName, "res://$Path") }
-            }
-        }
-        $fresh[$slot] = @{ key = $key; result = $result }
-        # An image that cannot be decoded (interlaced, cut short) or has no opaque pixel says nothing about the material.
-        if ($result.Contains('error')) {
-            if ($unreadable.Add($Path)) { $Notes.Add("Material check: res://$Path cannot be read ($($result['error'])); its colours and normals were not checked") }
-            return $null
-        }
-        if ([int]$result['samples'] -eq 0) { return $null }
-        $result
-    }
+    $statsOf = { param([string]$Path, [double[]]$Tint, [bool]$Normal) Get-ArtTextureStats $Stats $Path $Tint $Normal }
     $toLinear = { param([double]$c) $c = [math]::Min(1.0, [math]::Max(0.0, $c)); if ($c -le 0.04045) { $c / 12.92 } else { [math]::Pow(($c + 0.055) / 1.055, 2.4) } }
     $toSrgb255 = { param([double]$c) $c = [math]::Min(1.0, [math]::Max(0.0, $c)); [int][math]::Round(255 * $(if ($c -le 0.0031308) { $c * 12.92 } else { 1.055 * [math]::Pow($c, 1 / 2.4) - 0.055 })) }
     $importDone = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -940,13 +904,233 @@ function Get-ArtMaterialFindings([string]$ProjectDir, $Config, $Files, [bool]$Ma
             & $add 'albedo' $file.Path $line "$what has an albedo of sRGB luminance $luma ($source): real opaque surfaces run from about 39 (charcoal) to 239 (whiteboard), so it $(if ($luma -lt 30) { 'goes black and loses its shading' } else { 'glows under bright light and clips' }); keep it within 30-240"
         }
     }
-    if ($fresh.Count -or $cache.Count) {
-        try {
-            New-Item -ItemType Directory -Force (Split-Path $cacheFile) | Out-Null
-            ConvertTo-Json -InputObject ([ordered]@{ version = 1; files = $fresh }) -Depth 8 -Compress | Set-Content -LiteralPath $cacheFile -Encoding utf8
-        } catch { $Notes.Add("The material cache could not be written: $($_.Exception.Message)") }
-    }
     return @($found)
+}
+
+# Texture statistics (Palette.cs TextureStats: size, median luminance times a tint, mean colour, how normal-map-like) of
+# the PNGs the material check and the texture inventory read, cached in .godot/hyperdot-material-cache.json by the
+# decoder, the file's size and time, and the tint.
+function New-ArtTextureStats([string]$ProjectDir, $Notes) {
+    $cacheFile = Join-Path $ProjectDir '.godot/hyperdot-material-cache.json'
+    $cache = @{}
+    if (Test-Path -LiteralPath $cacheFile) {
+        try {
+            $read = Get-Content -LiteralPath $cacheFile -Raw | ConvertFrom-Json -AsHashtable
+            if ($read -is [System.Collections.IDictionary] -and $read['version'] -eq 1 -and $read['files'] -is [System.Collections.IDictionary]) { $cache = $read['files'] }
+        } catch { $cache = @{} }
+    }
+    return [pscustomobject]@{
+        ProjectDir = $ProjectDir; File = $cacheFile; Cache = $cache; Fresh = @{}; Notes = $Notes
+        Decoder = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot '../tools/Palette.cs') -Algorithm SHA256).Hash.Substring(0, 12)
+        Unreadable = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    }
+}
+
+# One PNG's statistics (a dictionary: width, height, samples, luma, r, g, b, normalLike), or $null for another format, a
+# missing file, an image that cannot be decoded (noted once) or one with no opaque pixel. With -CachedOnly, an image not
+# in the cache is not decoded: the result is @{ pending = $true }.
+function Get-ArtTextureStats($Stats, [string]$Path, [double[]]$Tint, [bool]$Normal, [switch]$CachedOnly) {
+    if ($Path -notmatch '(?i)\.png$') { return $null }
+    $full = Join-Path $Stats.ProjectDir $Path
+    if (-not (Test-Path -LiteralPath $full)) { return $null }
+    $info = Get-Item -LiteralPath $full
+    $inv = [cultureinfo]::InvariantCulture
+    $tintKey = ($Tint | ForEach-Object { $_.ToString('0.####', $inv) }) -join ','
+    $slot = "$Path|$tintKey|$(if ($Normal) { 'n' } else { 'c' })"
+    $key = "$($Stats.Decoder)|$($info.Length)|$($info.LastWriteTimeUtc.Ticks)"
+    $hit = $Stats.Fresh.ContainsKey($slot) ? $Stats.Fresh[$slot] : ($Stats.Cache.ContainsKey($slot) ? $Stats.Cache[$slot] : $null)
+    # An entry from before the size was kept is measured again.
+    if ($hit -is [System.Collections.IDictionary] -and $hit['key'] -eq $key -and $hit['result'] -is [System.Collections.IDictionary] -and
+        ($hit['result'].Contains('width') -or $hit['result'].Contains('error'))) { $result = $hit['result'] }
+    elseif ($CachedOnly) { return @{ pending = $true } }
+    else {
+        Import-PaletteCheck
+        try {
+            $s = [GodotCi.TextureStats]::Measure([GodotCi.PngImage]::Read($info.FullName), $Tint[0], $Tint[1], $Tint[2], $Normal)
+            $result = @{ width = $s.Width; height = $s.Height; samples = $s.Samples; luma = $s.MedianLuma; r = $s.MeanR; g = $s.MeanG; b = $s.MeanB; normalLike = $s.NormalLike }
+        } catch {
+            if ($_.Exception.GetBaseException() -isnot [System.IO.InvalidDataException]) { return $null }
+            $result = @{ error = $_.Exception.GetBaseException().Message.Replace($info.FullName, "res://$Path") }
+        }
+    }
+    $Stats.Fresh[$slot] = @{ key = $key; result = $result }
+    # An image that cannot be decoded (interlaced, cut short) or has no opaque pixel says nothing about its colours.
+    if ($result.Contains('error')) {
+        if ($Stats.Unreadable.Add($Path)) { $Stats.Notes.Add("res://$Path cannot be read ($($result['error'])); its colours and normals were not measured") }
+        return $null
+    }
+    if ([int]$result['samples'] -eq 0) { return $null }
+    return $result
+}
+
+# The textures and materials the project has (#459), for the step that looks at what exists before making something new
+# (look's options.md, asset-pipeline): every image outside addons/ and tests/ and every StandardMaterial3D and
+# ORMMaterial3D in a scene or resource. Each has its size (PNGs), median sRGB luminance (0-255) and mean colour, the
+# palette colour nearest that mean with the groups it belongs to (not for a normal map), the materials that use an image
+# and in which slot, and the image's assets.json entry. Written as art/art-textures.json.
+function Get-ArtTextureInventory([string]$ProjectDir, $Files, $Palette, $Stats) {
+    Import-PaletteCheck
+    $inv = [cultureinfo]::InvariantCulture
+    $paletteColours = [ordered]@{}
+    if (-not $Palette.problem) {
+        foreach ($row in $Palette.rows) {
+            foreach ($c in $row.colours) {
+                if (-not $paletteColours.Contains($c.hex)) {
+                    $paletteColours[$c.hex] = [pscustomobject]@{ Hex = $c.hex; Name = $c.name; Groups = [System.Collections.Generic.List[string]]::new()
+                        Lab = [GodotCi.ColorMath]::FromRgb([Convert]::ToInt32($c.hex.Substring(1), 16)) }
+                }
+                if (-not $paletteColours[$c.hex].Groups.Contains($row.group)) { $paletteColours[$c.hex].Groups.Add($row.group) }
+            }
+        }
+    }
+    $nearestOf = {
+        param([int]$Rgb)
+        if ($paletteColours.Count -eq 0) { return $null }
+        $lab = [GodotCi.ColorMath]::FromRgb($Rgb)
+        $best = $null; $bestDistance = [double]::MaxValue
+        foreach ($p in $paletteColours.Values) {
+            $d = [GodotCi.ColorMath]::DeltaE2000($lab, $p.Lab)
+            if ($d -lt $bestDistance) { $best = $p; $bestDistance = $d }
+        }
+        [ordered]@{ hex = $best.Hex; name = $best.Name; groups = @($best.Groups); deltaE = [math]::Round($bestDistance, 1) }
+    }
+    $toByte = { param([double]$c) [int][math]::Round(255 * [GodotCi.ColorMath]::ToSrgb([math]::Min(1.0, [math]::Max(0.0, $c)))) }
+    $rgbOf = { param([double]$R, [double]$G, [double]$B) ([int][math]::Round($R) -shl 16) -bor ([int][math]::Round($G) -shl 8) -bor [int][math]::Round($B) }
+    # The first assets.json entry with a path, source and licence that matches a file is its entry.
+    $manifest = @(foreach ($entry in @(Read-AssetManifestEntries $ProjectDir)) {
+        if ($entry['path'] -and $entry['licence'] -and $entry['source']) { [pscustomobject]@{ Regex = [regex]::new((ConvertTo-AssetPathRegex "$($entry['path'])")); Entry = $entry } }
+    })
+    # New images are decoded for a limited time per run (cached ones cost nothing): a big texture library on a fresh checkout
+    # would otherwise slow every test run. Past the budget an image is listed with measured: false.
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $statsOf = { param([string]$Path, [double[]]$Tint) Get-ArtTextureStats $Stats $Path $Tint $false -CachedOnly:($clock.Elapsed.TotalSeconds -ge $script:ArtTextureBudgetSeconds) }
+    $licenceOf = {
+        param([string]$Path)
+        foreach ($rule in $manifest) {
+            if ($rule.Regex.IsMatch($Path)) {
+                $e = $rule.Entry
+                return [ordered]@{ licence = "$($e['licence'])"; source = "$($e['source'])"; author = $(if ($e['author']) { "$($e['author'])" } else { $null }); entry = "$($e['path'])" }
+            }
+        }
+        $null
+    }
+
+    # The materials, and which images they use in which slot.
+    $usedBy = @{}
+    $materials = [System.Collections.Generic.List[object]]::new()
+    # Not tests, and not a code add-on (a folder under addons/ with a plugin.cfg: GUT's icons are not the game's art); an
+    # asset pack unpacked under addons/ is listed.
+    $addons = Join-Path $ProjectDir 'addons'
+    $packs = @(if (Test-Path -LiteralPath $addons) {
+        Get-ChildItem -LiteralPath $addons -Directory | Where-Object { -not $_.Name.StartsWith('.') -and -not (Test-Path -LiteralPath (Join-Path $_.FullName '.gdignore')) } })
+    $plugins = @($packs | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'plugin.cfg') } | ForEach-Object { "addons/$($_.Name)/" })
+    $skip = { param([string]$Path) ($Path -match '^(tests?)/|/(tests?)/') -or @($plugins | Where-Object { $Path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0 }
+    # The art checks never read addons/, so a pack's scenes and resources are read here.
+    $packFiles = @(foreach ($pack in @($packs | Where-Object { -not (& $skip "addons/$($_.Name)/") })) {
+        foreach ($filter in '*.tscn', '*.tres') {
+            foreach ($f in @(Find-ProjectFiles -Root $pack.FullName -Filter $filter)) {
+                $path = [System.IO.Path]::GetRelativePath($ProjectDir, $f.FullName) -replace '\\', '/'
+                if (-not (& $skip $path)) { Read-ArtResourceFile $f.FullName $path }
+            }
+        }
+    })
+    foreach ($file in @($Files) + $packFiles) {
+        if (& $skip $file.Path) { continue }
+        foreach ($mat in $file.Materials) {
+            $props = $mat.Props
+            $where = if ($mat.Id -eq '.') { "res://$($file.Path)" } else { "res://$($file.Path)::$($mat.Id)" }
+            $albedoTexture = $null
+            foreach ($slot in $script:ArtMaterialSlots.Keys) {
+                if (-not $props.Contains($slot)) { continue }
+                $m = [regex]::Match($props[$slot].Value, '^ExtResource\("(?<id>[^"]+)"\)$')
+                if (-not $m.Success -or -not $file.Ids.ContainsKey($m.Groups['id'].Value)) { continue }
+                $image = $file.Ids[$m.Groups['id'].Value]
+                if (-not $usedBy.ContainsKey($image)) { $usedBy[$image] = [System.Collections.Generic.List[object]]::new() }
+                $usedBy[$image].Add([ordered]@{ material = $where; slot = $slot })
+                if ($slot -eq 'albedo_texture') { $albedoTexture = $image }
+            }
+            $tint = @(1.0, 1.0, 1.0); $colourHex = $null
+            if ($props.Contains('albedo_color')) {
+                $c = [regex]::Match($props['albedo_color'].Value, '^Color\((?<r>[-\d.eE+]+), (?<g>[-\d.eE+]+), (?<b>[-\d.eE+]+)')
+                if ($c.Success) {
+                    $srgb = @(foreach ($k in 'r', 'g', 'b') { [math]::Min(1.0, [math]::Max(0.0, [double]::Parse($c.Groups[$k].Value, $inv))) })
+                    $tint = @(foreach ($v in $srgb) { [GodotCi.ColorMath]::ToLinear($v) })
+                    $colourHex = [GodotCi.ColorMath]::Hex((& $rgbOf (255 * $srgb[0]) (255 * $srgb[1]) (255 * $srgb[2])))
+                }
+            }
+            # What the surface shows: the albedo texture times albedo_color, or albedo_color alone.
+            $luma = $null; $mean = $null; $later = $false
+            if ($albedoTexture) {
+                $s = & $statsOf $albedoTexture $tint
+                if ($s -and $s.Contains('pending')) { $s = $null; $later = $true }
+                if ($s) {
+                    $luma = [int]$s['luma']
+                    $mean = & $rgbOf (& $toByte ([GodotCi.ColorMath]::ToLinear([double]$s['r'] / 255) * $tint[0])) (& $toByte ([GodotCi.ColorMath]::ToLinear([double]$s['g'] / 255) * $tint[1])) (& $toByte ([GodotCi.ColorMath]::ToLinear([double]$s['b'] / 255) * $tint[2]))
+                }
+            } elseif ($colourHex) {
+                $luma = & $toByte (0.2126 * $tint[0] + 0.7152 * $tint[1] + 0.0722 * $tint[2])
+                $mean = [Convert]::ToInt32($colourHex.Substring(1), 16)
+            }
+            $materials.Add([ordered]@{
+                path = $where; kind = 'material'; type = $mat.Type; line = $mat.Line; measured = -not $later
+                albedoTexture = $(if ($albedoTexture) { "res://$albedoTexture" } else { $null }); albedoColor = $colourHex
+                luma = $luma; mean = $(if ($null -ne $mean) { [GodotCi.ColorMath]::Hex($mean) } else { $null })
+                nearest = $(if ($null -ne $mean) { & $nearestOf $mean } else { $null })
+                licence = $(if ($albedoTexture) { & $licenceOf $albedoTexture } else { & $licenceOf $file.Path })
+            })
+        }
+    }
+
+    $imagePatterns = @($script:AssetPatterns | Where-Object { $_ -match '^\*\.(png|jpe?g|webp|svg|tga|bmp|exr|hdr|ktx2?)$' })
+    # Project walks never enter addons/: each asset pack's folder is walked on its own.
+    $roots = @($ProjectDir) + @($packs | Where-Object { -not (& $skip "addons/$($_.Name)/") } | ForEach-Object FullName)
+    $images = @(foreach ($pattern in $imagePatterns) {
+        foreach ($f in @(foreach ($root in $roots) { Find-ProjectFiles -Root $root -Filter $pattern })) {
+            $path = [System.IO.Path]::GetRelativePath($ProjectDir, $f.FullName) -replace '\\', '/'
+            if (-not (& $skip $path)) { $path }
+        }
+    }) | Sort-Object -Unique
+    # The images materials use are measured first; then the rest, until the time budget.
+    $measured = @{}
+    foreach ($path in @(@($images | Where-Object { $usedBy.ContainsKey($_) }) + @($images | Where-Object { -not $usedBy.ContainsKey($_) }))) {
+        $measured[$path] = & $statsOf $path @(1.0, 1.0, 1.0)
+    }
+    $pending = 0
+    $textures = @(foreach ($path in $images) {
+        $uses = @(if ($usedBy.ContainsKey($path)) { $usedBy[$path] })
+        $normalOnly = ($uses.Count -and @($uses | Where-Object { $_.slot -notin $script:ArtNormalSlots }).Count -eq 0) -or
+            ([System.IO.Path]::GetFileNameWithoutExtension($path) -match $script:ArtNormalName)
+        $s = $measured[$path]
+        $later = $s -and $s.Contains('pending')
+        if ($later) { $pending++; $s = $null }
+        $mean = if ($s) { & $rgbOf ([double]$s['r']) ([double]$s['g']) ([double]$s['b']) } else { $null }
+        [ordered]@{
+            path = "res://$path"; kind = 'texture'; measured = -not $later
+            width = $(if ($s) { [int]$s['width'] } else { $null }); height = $(if ($s) { [int]$s['height'] } else { $null })
+            luma = $(if ($s) { [int]$s['luma'] } else { $null }); mean = $(if ($null -ne $mean) { [GodotCi.ColorMath]::Hex($mean) } else { $null })
+            normalMap = [bool]$normalOnly
+            nearest = $(if ($null -ne $mean -and -not $normalOnly) { & $nearestOf $mean } else { $null })
+            usedBy = @($uses); licence = & $licenceOf $path
+        }
+    })
+    if ($pending) {
+        $Stats.Notes.Add("art-textures.json: $pending of $(@($images).Count) image(s) not measured yet (measured: false): a run decodes new images for $($script:ArtTextureBudgetSeconds) s and caches them, so the next run goes on")
+    }
+    return [ordered]@{ textures = @($textures); materials = @($materials | Sort-Object { $_.path }) }
+}
+
+function Save-ArtTextureStats($Stats) {
+    if ($Stats.Fresh.Count -eq 0 -and $Stats.Cache.Count -eq 0) { return }
+    # Entries this run did not read stay while their file exists (a run with a check turned off keeps the others' work).
+    $files = @{}
+    foreach ($slot in $Stats.Cache.Keys) {
+        if (-not $Stats.Fresh.ContainsKey($slot) -and (Test-Path -LiteralPath (Join-Path $Stats.ProjectDir ($slot -split '\|')[0]))) { $files[$slot] = $Stats.Cache[$slot] }
+    }
+    foreach ($slot in $Stats.Fresh.Keys) { $files[$slot] = $Stats.Fresh[$slot] }
+    try {
+        New-Item -ItemType Directory -Force (Split-Path $Stats.File) | Out-Null
+        ConvertTo-Json -InputObject ([ordered]@{ version = 1; files = $files }) -Depth 8 -Compress | Set-Content -LiteralPath $Stats.File -Encoding utf8
+    } catch { $Stats.Notes.Add("The texture cache could not be written: $($_.Exception.Message)") }
 }
 
 # Source images (#335) of the classes with "palette" or "grid": each PNG decoded (Palette.cs SpriteCheck, with its alpha and
@@ -2069,6 +2253,10 @@ function Invoke-ArtRunner($Info, [string]$ResultsDir) {
         Set-Content -LiteralPath (Join-Path $ResultsDir 'findings.json') -Encoding utf8
     ConvertTo-Json -InputObject @($result.Inventory) -Depth 4 | Set-Content -LiteralPath (Join-Path $ResultsDir 'art-inventory.json') -Encoding utf8
     Write-CiLog "art: $($findings.Count) finding(s), $(if ($strictness.Strict) { 'failures' } else { 'warnings' }): $($strictness.Source); $(@($result.Inventory).Count) colour(s) in the inventory (art-inventory.json)"
+    if ($result.Textures) {
+        ConvertTo-Json -InputObject $result.Textures -Depth 6 | Set-Content -LiteralPath (Join-Path $ResultsDir 'art-textures.json') -Encoding utf8
+        Write-CiLog "art: $(@($result.Textures.textures).Count) texture(s) and $(@($result.Textures.materials).Count) material(s) in art-textures.json"
+    }
     foreach ($note in @($result.Notes) + @($strictness.Note | Where-Object { $_ })) { Write-CiLog "art: $note" }
     foreach ($f in $findings | Select-Object -First 20) {
         Write-CiLog "art $severity [$($f.Rule)] $($f.File)$(if ($f.Line) { ":$($f.Line)" }) $($f.Message)"

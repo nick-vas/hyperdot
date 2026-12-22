@@ -426,7 +426,7 @@ try {
     Assert-True (@($material | Where-Object { $_ -match 'Haven uses res://tex/rock_nor_gl_1k\.png as albedo_texture, but its name says it is a normal map' }).Count -eq 1) 'material: a Poly Haven normal map name with its resolution'
     Assert-True ($matText -notmatch 'TwoChannel') 'material: a two-channel normal map (blue 0) is a normal map'
     Assert-True ($matText -notmatch 'Leaf') 'material: transparent black padding round a normal map is not counted'
-    Assert-True ($matText -notmatch 'Laced' -and @($matResult.Notes | Where-Object { $_ -match '^Material check: res://tex/laced\.png cannot be read \(.*interlaced' }).Count -eq 1) "material: an interlaced albedo used twice gives one note and no finding ($($matResult.Notes -join ' | '))"
+    Assert-True ($matText -notmatch 'Laced' -and @($matResult.Notes | Where-Object { $_ -match '^res://tex/laced\.png cannot be read \(.*interlaced' }).Count -eq 1) "material: an interlaced albedo used twice gives one note and no finding ($($matResult.Notes -join ' | '))"
     Assert-True ($material.Count -eq 9) "nine material findings ($($material.Count))"
     Assert-True (@($albedoFound | Where-Object { $_ -match "^res://props\.tscn:$(& $lineOf 'albedo_color = Color(0.02, 0.02, 0.02, 1)') StandardMaterial3D Half is a metal \(metallic >= 0\.5\) with an albedo of sRGB luminance 5 \(albedo_color" }).Count -eq 1) 'albedo: a near-black colour (metallic 0.5 counts as metal)'
     Assert-True (@($albedoFound | Where-Object { $_ -match 'Steel is a metal \(metallic >= 0\.5\) with an albedo of sRGB luminance 7\d ' }).Count -eq 1) 'albedo: a dark metal'
@@ -439,6 +439,63 @@ try {
     Set-Content -LiteralPath (Join-Path $mats 'art.json') -Value '{ "checks": { "albedo": false }, "exceptions": { "material": ["tex/**"] } }'
     $quiet = Get-ArtFindings ([pscustomobject]@{ ProjectDir = $mats }) (Read-ArtConfig $mats).Config
     Assert-True (@($quiet.Findings | Where-Object Rule -eq 'albedo').Count -eq 0 -and @($quiet.Findings | Where-Object Rule -eq 'material').Count -eq 6) "checks.albedo false turns the albedo rule off; an exception on tex/** drops the import findings ($(@($quiet.Findings).Count))"
+
+    # Textures and materials (#459): what the project has, for look's options and asset-pipeline to start from.
+    $stock = Join-Path $temp 'stock'
+    foreach ($dir in 'tex', 'docs', 'addons/pack', 'mats') { New-Item -ItemType Directory -Force (Join-Path $stock $dir) | Out-Null }
+    Set-Content -LiteralPath (Join-Path $stock 'project.godot') -Value 'config_version=5'
+    Set-Content -LiteralPath (Join-Path $stock 'art.json') -Value '{}'
+    Set-Content -LiteralPath (Join-Path $stock 'docs/STYLE.md') -Value @('## Palette', '', '| Group | Role | Colour |', '|---|---|---|',
+        '| Dungeon | ground | Paving #5C5957 Slab #6B6661 |', '| Forest | leaf | #3A7D2C |', '| Crypt | ground | #5C5957 |')
+    Set-Content -LiteralPath (Join-Path $stock 'assets.json') -Value '{ "assets": [ { "path": "tex/moss*", "source": "https://example.org/moss", "author": "Ann", "licence": "CC-BY-4.0" }, { "path": "tex/**", "source": "own", "licence": "proprietary" } ] }'
+    New-TestPng (Join-Path $stock 'tex/stone.png') 16 8 2 @(for ($y = 0; $y -lt 8; $y++) { , [byte[]]@(for ($x = 0; $x -lt 16; $x++) { 92, 89, 87 }) })
+    New-TestPng (Join-Path $stock 'tex/moss.png') 8 8 2 (& $solid 58 125 44)
+    New-TestPng (Join-Path $stock 'tex/stone_n.png') 8 8 2 $bumpRows
+    # An asset pack under addons/ is listed; a code add-on (plugin.cfg) and tests are not.
+    New-TestPng (Join-Path $stock 'addons/pack/grass.png') 8 8 2 (& $solid 58 125 44)
+    Set-Content -LiteralPath (Join-Path $stock 'addons/pack/grass.tres') -Value @('[gd_resource type="StandardMaterial3D" format=3]', '',
+        '[ext_resource type="Texture2D" path="res://addons/pack/grass.png" id="1_g"]', '', '[resource]', 'albedo_texture = ExtResource("1_g")')
+    New-Item -ItemType Directory -Force (Join-Path $stock 'addons/gut'), (Join-Path $stock 'tests') | Out-Null
+    Set-Content -LiteralPath (Join-Path $stock 'addons/gut/plugin.cfg') -Value '[plugin]'
+    New-TestPng (Join-Path $stock 'addons/gut/icon.png') 8 8 2 (& $solid 200 50 50)
+    Set-Content -LiteralPath (Join-Path $stock 'addons/gut/icon.tres') -Value @('[gd_resource type="StandardMaterial3D" format=3]', '', '[resource]', 'albedo_color = Color(1, 0, 0, 1)')
+    New-TestPng (Join-Path $stock 'tests/probe.png') 8 8 2 (& $solid 200 50 50)
+    Set-Content -LiteralPath (Join-Path $stock 'tex/photo.jpg') -Value 'not decoded'
+    Set-Content -LiteralPath (Join-Path $stock 'mats/floor.tres') -Value @('[gd_resource type="StandardMaterial3D" format=3]', '',
+        '[ext_resource type="Texture2D" path="res://tex/stone.png" id="1_s"]', '[ext_resource type="Texture2D" path="res://tex/stone_n.png" id="2_n"]', '',
+        '[resource]', 'albedo_color = Color(0.5, 0.5, 0.5, 1)', 'albedo_texture = ExtResource("1_s")', 'normal_enabled = true', 'normal_texture = ExtResource("2_n")')
+    Set-Content -LiteralPath (Join-Path $stock 'level.tscn') -Value @('[gd_scene load_steps=2 format=3]', '',
+        '[sub_resource type="StandardMaterial3D" id="Leaf_1"]', 'albedo_color = Color(0.2275, 0.4902, 0.1725, 1)', '', '[node name="Level" type="Node3D"]')
+    $stockResult = Get-ArtFindings ([pscustomobject]@{ ProjectDir = $stock }) (Read-ArtConfig $stock).Config
+    $tex = @{}; foreach ($t in @($stockResult.Textures.textures)) { $tex[$t.path] = $t }
+    $mat = @{}; foreach ($m in @($stockResult.Textures.materials)) { $mat[$m.path] = $m }
+    Assert-True ((($tex.Keys | Sort-Object) -join ',') -eq ((@('res://addons/pack/grass.png', 'res://tex/moss.png', 'res://tex/photo.jpg', 'res://tex/stone.png', 'res://tex/stone_n.png') | Sort-Object) -join ',')) "textures: every image but tests/ and a code add-on's ($($tex.Keys -join ', '))"
+    $stone = $tex['res://tex/stone.png']
+    Assert-True ($stone -and $stone.width -eq 16 -and $stone.height -eq 8 -and $stone.mean -eq '#5C5957' -and $stone.luma -ge 85 -and $stone.luma -le 95) "textures: size, mean colour and median luma ($($stone | ConvertTo-Json -Depth 4 -Compress))"
+    Assert-True ($stone.nearest.name -eq 'Paving' -and $stone.nearest.deltaE -eq 0 -and (@($stone.nearest.groups) -join ',') -eq 'Dungeon,Crypt') 'textures: the nearest palette colour, with every group it is in'
+    Assert-True (@($stone.usedBy).Count -eq 1 -and $stone.usedBy[0].material -eq 'res://mats/floor.tres' -and $stone.usedBy[0].slot -eq 'albedo_texture') 'textures: the materials that use it, by slot'
+    Assert-True ($stone.licence.licence -eq 'proprietary' -and $tex['res://tex/moss.png'].licence.licence -eq 'CC-BY-4.0' -and $tex['res://tex/moss.png'].licence.author -eq 'Ann') 'textures: the first assets.json entry that matches'
+    Assert-True ($tex['res://tex/moss.png'].nearest.name -eq 'leaf' -and (@($tex['res://tex/moss.png'].nearest.groups) -join ',') -eq 'Forest') 'textures: a single colour is named by its role'
+    Assert-True ($tex['res://tex/stone_n.png'].normalMap -and $null -eq $tex['res://tex/stone_n.png'].nearest) 'textures: a normal map has no nearest colour'
+    Assert-True ($null -eq $tex['res://tex/photo.jpg'].width -and $null -eq $tex['res://tex/photo.jpg'].luma -and $tex['res://tex/photo.jpg'].licence.licence -eq 'proprietary') 'textures: a format that is not decoded is listed without measurements'
+    $floor = $mat['res://mats/floor.tres']
+    Assert-True ($floor -and $floor.albedoTexture -eq 'res://tex/stone.png' -and $floor.albedoColor -eq '#808080' -and $floor.luma -lt $stone.luma -and $floor.mean -ne $stone.mean) "materials: the albedo texture times albedo_color ($($floor | ConvertTo-Json -Depth 4 -Compress))"
+    $leaf = $mat['res://level.tscn::Leaf_1']
+    Assert-True ($leaf -and $null -eq $leaf.albedoTexture -and $leaf.mean -eq '#3A7D2C' -and $leaf.nearest.hex -eq '#3A7D2C' -and $null -eq $leaf.licence) "materials: a colour-only material in a scene, by its sub-resource path ($($leaf | ConvertTo-Json -Depth 4 -Compress))"
+    Assert-True ($mat.ContainsKey('res://addons/pack/grass.tres') -and -not $mat.ContainsKey('res://addons/gut/icon.tres') -and $tex['res://addons/pack/grass.png'].usedBy[0].material -eq 'res://addons/pack/grass.tres') "materials: a pack's under addons/ are listed, a code add-on's are not ($($mat.Keys -join ', '))"
+    Set-Content -LiteralPath (Join-Path $stock 'art.json') -Value '{ "checks": { "textures": false } }'
+    Assert-True ($null -eq (Get-ArtFindings ([pscustomobject]@{ ProjectDir = $stock }) (Read-ArtConfig $stock).Config).Textures) 'checks.textures false leaves the inventory out'
+    # Past the time budget, images not cached yet are listed unmeasured, with a note; the cache keeps what was measured.
+    Set-Content -LiteralPath (Join-Path $stock 'art.json') -Value '{ "checks": { "materials": false, "albedo": false } }'
+    Assert-True (@($stockResult.Textures.textures | Where-Object { -not $_.measured }).Count -eq 0) 'textures: within the budget every image is measured'
+    New-TestPng (Join-Path $stock 'tex/slab.png') 8 8 2 (& $solid 107 102 97)
+    $script:ArtTextureBudgetSeconds = 0
+    try { $late = Get-ArtFindings ([pscustomobject]@{ ProjectDir = $stock }) (Read-ArtConfig $stock).Config } finally { $script:ArtTextureBudgetSeconds = 10 }
+    $lateTex = @{}; foreach ($t in @($late.Textures.textures)) { $lateTex[$t.path] = $t }
+    Assert-True (-not $lateTex['res://tex/slab.png'].measured -and $null -eq $lateTex['res://tex/slab.png'].luma -and $lateTex['res://tex/stone.png'].measured -and $lateTex['res://tex/stone.png'].luma -eq $stone.luma) "textures: past the budget a new image waits and a cached one is still read ($($lateTex['res://tex/slab.png'] | ConvertTo-Json -Depth 4 -Compress))"
+    Assert-True (@($late.Notes | Where-Object { $_ -match '^art-textures\.json: 1 of 6 image\(s\) not measured yet' }).Count -eq 1) "textures: a note says how many wait ($($late.Notes -join ' | '))"
+    $next = Get-ArtFindings ([pscustomobject]@{ ProjectDir = $stock }) (Read-ArtConfig $stock).Config
+    Assert-True (@($next.Textures.textures | Where-Object { $_.path -eq 'res://tex/slab.png' -and $_.measured -and $_.nearest.name -eq 'Slab' }).Count -eq 1) 'textures: the next run measures it'
 
     # Lighting (#407): the sun's elevation and azimuth from its transform, a GI node's enum, the sky's material through the
     # Environment, and the project's light units, against Grading rows; the elevation differing between levels.
@@ -596,6 +653,8 @@ try {
     $saved = @(Get-Content -LiteralPath (Join-Path $results 'findings.json') -Raw | ConvertFrom-Json)
     Assert-True (@($junit.SelectNodes('//failure')).Count -eq 0 -and $saved.Count -eq 10 -and @($saved | Where-Object severity -ne 'warning').Count -eq 0) "before the art lock: 10 warnings, no failed case (got $($saved.Count))"
     Assert-True ((Test-Path -LiteralPath (Join-Path $results 'art-inventory.json')) -and @(Get-Content -LiteralPath (Join-Path $results 'art-inventory.json') -Raw | ConvertFrom-Json).Count -eq $inventory.Count) 'the runner writes art-inventory.json'
+    $texturesFile = Join-Path $results 'art-textures.json'
+    Assert-True ((Test-Path -LiteralPath $texturesFile) -and (Get-Content -LiteralPath $texturesFile -Raw | ConvertFrom-Json).PSObject.Properties.Name -join ',' -eq 'textures,materials') 'the runner writes art-textures.json'
     Set-Content -LiteralPath (Join-Path $project 'art.json') -Value ((Get-Content -LiteralPath (Join-Path $project 'art.json') -Raw) -replace '^\{', '{ "strict": true,')
     $null = Invoke-ArtRunner $info $results
     [xml]$junit = Get-Content -LiteralPath (Join-Path $results 'art.junit.xml') -Raw

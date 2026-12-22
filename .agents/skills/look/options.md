@@ -13,11 +13,14 @@ Palette table; say so.
 
 ## 2. What exists first
 
-List the project's textures and materials of that kind before making anything. Search the project's files
-(`*.png`, `*.jpg`, `*.webp`, `*.tres`, `*.material`) by name and folder: stone, cobble, slab, moss, floor; asset packs
-often sit under `assets/` or `addons/`. (The art runner's `inventory` lists colours, not textures: an empty answer
-there does not mean nothing exists.) Build the options from them: retint to
-the ramp, rescale, blend two, overlay a detail texture, or add decals. Shades come from the group's ramp, never from a guess.
+List the project's textures and materials of that kind before making anything. `test -Runners art` writes
+`test-results/art/art-textures.json`: every image (asset packs under `addons/` included) and every StandardMaterial3D or
+ORMMaterial3D, with its size, median luminance (`luma`, 0-255) and mean colour, the nearest palette colour and its groups,
+the materials using each image, and its `assets.json` licence. Pick the ones whose name or folder fits (stone, cobble,
+slab, moss, floor) and whose `nearest.groups` holds the area's group or whose `luma` is near the ramp's; one with
+`measured: false` was not decoded yet, and running the art runner again measures it. (`runnerResults[].inventory` lists
+colours, not textures.) Build the options from them: retint to the ramp, rescale, blend two, overlay a detail texture, or
+add decals. Shades come from the group's ramp, never from a guess.
 
 - Something of that kind exists: a new or generated texture (noise, code, a new image) needs the user's yes first, with the
   reason each existing one does not fit.
