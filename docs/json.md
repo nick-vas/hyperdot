@@ -182,7 +182,7 @@ has those cases with its name first (`boss: run`, `boss: hit -> flash within 100
 case per expected line, named `reached: <text>`, failed with the last milestone reached, or `Not checked` after the first one
 missing; its log is `playthrough.log`.
 The `data` runner has a case `data.json` (files that cannot be read, references to tables it does not list) and one
-case `table <name>` per table, each listing up to 50 problems, one per line (for a `"kind": "softlock"` table, a level's
+case `table <name>` per table, each listing up to 50 problems, one per line, in the runner's JUnit file, of which the failure here shows the first six (for a `"kind": "softlock"` table, a level's
 soft-lock is one line with the steps into it; for a table with `"economy"`, each currency without a sink). A fact that a `"kind": "responses"` table's
 criteria read but no rule remembers and its `facts` do not list is a warning (`fact-never-written`, `file` the table's
 file, `line` null) in `runnerResults[].warnings`; it does not fail the run.
@@ -222,7 +222,7 @@ a case `run` when Godot fails, a scene cannot be loaded, a profile is not unders
 log is `layout.log`. A hidden screen fails, and warnings are given, as for `textsize`; `autoload-off-screen` is
 something of an autoload that is entirely off screen, such as a toast waiting to slide in (one partly off screen fails).
 The `l10n` runner has seven cases, `duplicate keys`, `untranslated`, `missing keys`, `too long`, `translation remaps`,
-`localized audio` and `missing glyphs`; a failure's message lists up to 50 entries, one per line: `res://file: 'KEY' reason` for the first four
+`localized audio` and `missing glyphs`; a failure lists up to 50 entries, one per line, in the runner's JUnit file, of which `details` here has the first six: `res://file: 'KEY' reason` for the first four
 (`too long`: `'KEY' de is 14 characters, limit 10 (_max)` or `has 3 lines, limit 2 (_lines)`), `res://target (locale) does
 not exist; ...` for remaps, and `res://target (locale, for res://source): reason; reason` for audio. Without ffmpeg and
 ffprobe, `localized audio` is skipped (`skipped` counts it) and `runnerResults[].warnings` has one with rule `no-ffmpeg`.
@@ -251,10 +251,12 @@ A font the project chose that lacks a character fails. Fonts listed in `l10n.jso
 
 `message` is the specific reason (a framework's bare "failed" is replaced by the assertion or the script error); `file`
 and `line` come from the stack trace, Godot's backtrace (`res://...:7`, frames in `addons/` skipped) or GUT's `at line 7`;
-`details` holds up to six meaningful lines, 600 characters at most. `problems` is how many things are wrong in that one failure: the bad rows
-of a `data` table, the entries of an `l10n` case, the findings on a `layout` control, a `placement` level or an `art` rule, the failed
-assertions of a GUT test; 1 for a gdUnit4Net or GoDotTest test, which stops at its first. `truncated` is `true` when `message` and `details` leave some of it out, and `report`
-is then the file that has it (the runner's JUnit file, or `gut.log`), else `null`. A `data` or `l10n` case lists its first 50 even there. When the report itself is vague, the runner's log is searched for the test.
+`details` holds up to six meaningful lines, 600 characters at most. `problems` is how many things are wrong in that one failure: the bad rows of a
+`data` table, the entries of an `l10n` case, the findings on a `layout` control, in a `placement` level or under an `art` or `architecture`
+rule, the failed assertions of a GUT test (GUT counts a test's engine errors as one), and the different errors of a file in `validate`, a flow
+or a `smoke` run (one that repeats every frame counts once). It is 1 for a gdUnit4Net or GoDotTest test, which stops at its first. `truncated` is
+`true` when `message` and `details` leave some of it out, and `report` is then the file that has more (the runner's JUnit file, or `gut.log`),
+else `null`. When the report itself is vague, the runner's log is searched for the test.
 The same data is in `test-results/summary.json`.
 
 `failureDelta` says what changed since the previous run, so a failure the latest change caused stands apart from one that

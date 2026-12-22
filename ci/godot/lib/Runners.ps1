@@ -141,7 +141,9 @@ function ConvertFrom-ValidateLog([string]$LogFile, [string]$Marker = 'validate',
             $status = $line.Substring("@@$Marker end $current ".Length)
             $problems = @(& $select $buffer $current)
             if ($status -ne 'ok') { $problems = @($status) + $problems }
-            $cases += @{ Name = $current; Failure = ($problems -join "`n") }
+            # One mistake in a script is three lines: that it does not compile, why, and that it did not load. Only the why counts.
+            $causes = @($problems | Where-Object { $_ -notmatch '^\s*script does not compile$|Failed to load script' } | Select-Object -Unique)
+            $cases += @{ Name = $current; Failure = ($problems -join "`n"); Problems = [math]::Max(1, $causes.Count) }
             $current = $null
         } elseif ($current) {
             $since += $line
