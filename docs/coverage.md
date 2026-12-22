@@ -168,7 +168,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Common.ps1` | 55/83 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Deck.ps1`, `Test-BenchSweep.ps1`, `Test-GpuValidation.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Flows.ps1` and 71 more |
 | `Content.ps1` | 0/8 | `Test-Plan.ps1`, `Test-PlanGates.ps1` |
 | `Context.ps1` | 10/12 | `Test-Context.ps1`, `Test-Help.ps1`, `Test-DoctorFixture.ps1`, `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-Workflow.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1` and 7 more |
-| `Credits.ps1` | 6/8 | `Test-Credits.ps1`, `Test-ErrorCodes.ps1` |
+| `Credits.ps1` | 6/10 | `Test-Credits.ps1`, `Test-ErrorCodes.ps1` |
 | `Data.ps1` | 0/20 | `Test-Data.ps1` |
 | `Deck.ps1` | 3/5 | `Test-Deck.ps1` |
 | `Detect.ps1` | 11/17 | `Test-Addons.ps1`, `Test-BuildSize.ps1`, `Test-Plan.ps1`, `Test-Steam.ps1`, `Test-BenchmarkRepin.ps1`, `Test-Detect.ps1`, `Test-EngineClaims.ps1`, `Test-GodotNames.ps1` and 50 more |
