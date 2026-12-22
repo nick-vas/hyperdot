@@ -119,11 +119,11 @@ function Invoke-Clip($Info, [string]$Scene, [double]$Seconds, [double]$Skip, [st
     # tools/run.gd starts the game as Godot does and marks its last frame: a game whose shutdown blocks is stopped a short
     # grace after it, and ffmpeg reads the recording Godot never closed (#471).
     $engine = @('--path', $Info.ProjectDir) + $driver +
-        @('--write-movie', $movie, '--fixed-fps', "$($script:ClipFps)", '--quit-after', "$frames") + @(Get-RunWrapperArgs $Info.ProjectDir) + $(if ($Scene) { $Scene }) + $(if ($GameArgs) { @('--') + $GameArgs })
+        @('--write-movie', $movie, '--fixed-fps', "$($script:ClipFps)", '--quit-after', "$frames") + @(Get-RunWrapperArgs $Info.ProjectDir $Scene) + $(if ($Scene) { $Scene }) + $(if ($GameArgs) { @('--') + $GameArgs })
     Start-LogGroup "Record $(if ($Scene) { $Scene } else { 'the main scene' }) for $Seconds s$(if ($Skip) { ", after its first $Skip s" })"
     $code = Invoke-Logged $env:GODOT_BIN $engine $log -DoneLine $script:RunDoneLine -Environment @{ HYPERDOT_RUN_FRAMES = $frames; HYPERDOT_RUN_RENDERER = '1' }
     Stop-LogGroup
-    $lateExit = Get-LateExit $code 'the last frame' 'the clip is kept'
+    $lateExit = Get-LateExit $code (Get-RunEnd $log) 'the clip is kept'
     if ($lateExit -or -not $script:JsonDoc.Contains('lateExit')) { Set-JsonField lateExit $lateExit }
     if ((-not $lateExit -and $code -ne 0) -or -not (Test-Path -LiteralPath $movie)) { Stop-GodotCi "Godot exited with $code while recording; see $log" 'clip-failed' }
 

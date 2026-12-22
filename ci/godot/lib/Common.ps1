@@ -351,10 +351,11 @@ function Unregister-KitChild($Tie) {
 # the program gets -DoneGraceSec more to exit, then it is stopped with its children as on a timeout and returns 124 (#461:
 # a scene that blocks Godot's shutdown would otherwise hold the run for the whole time limit). $script:LastLoggedRun says
 # how the last run ended: Pid, DoneSeen, StoppedAfterDone (true when the grace ran out) and GraceSec. -Environment adds
-# variables to the program's environment only (the kit's own is left as it is).
+# variables to the program's environment only (the kit's own is left as it is). -TimeoutSec is a time limit of its own for a
+# program known to be short; HYPERDOT_TIMEOUT, when set, goes before it.
 $script:LastLoggedRun = $null
 function Invoke-Logged {
-    param([string]$FilePath, [string[]]$ArgumentList = @(), [string]$LogFile, [string]$DoneLine, [int]$DoneGraceSec = 10, [hashtable]$Environment = @{})
+    param([string]$FilePath, [string[]]$ArgumentList = @(), [string]$LogFile, [string]$DoneLine, [int]$DoneGraceSec = 10, [hashtable]$Environment = @{}, [int]$TimeoutSec = 0)
     $show = if ($script:QuietMode) { { Write-RunLog $_ } } else { { Write-Console $_ } }
     $command = @(Get-Command $FilePath -CommandType Application -ErrorAction SilentlyContinue)
     if ($command.Count -eq 0) { Stop-GodotCi "Program not found: $FilePath" }
@@ -367,7 +368,7 @@ function Invoke-Logged {
     $info.RedirectStandardError = $true
     $info.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false)
     $info.StandardErrorEncoding = [System.Text.UTF8Encoding]::new($false)
-    $timeout = Get-ProcessTimeout
+    $timeout = if ($TimeoutSec -gt 0 -and -not $env:HYPERDOT_TIMEOUT) { $TimeoutSec } else { Get-ProcessTimeout }
     $writer = if ($LogFile) { [System.IO.StreamWriter]::new($LogFile, $false, [System.Text.UTF8Encoding]::new($false)) }
     # Tied before it starts: on Windows the job is ready, so the program and anything it starts are in it from the first instant.
     $tie = Open-KitTie
@@ -535,15 +536,73 @@ function Get-LateExit([int]$Code, [string]$Done, [string]$Kept, [switch]$CrashTo
 }
 
 # Runs of the game itself (smoke, juice, playthrough, clip) go through tools/run.gd, which starts it as Godot does and
-# prints "@@run done" in the last frame of --quit-after, given to it as HYPERDOT_RUN_FRAMES (Invoke-Logged -Environment): the run's
-# done line (#471).
-$script:RunDoneLine = '^@@run done$'
-# A game with a main loop of its own (application/run/main_loop_type) runs without the wrapper, which would replace it: no done
-# line, so a blocked shutdown still holds the run until the time limit.
-function Get-RunWrapperArgs([string]$ProjectDir) {
+# prints "@@run done" in the last frame of --quit-after, given to it as HYPERDOT_RUN_FRAMES (Invoke-Logged -Environment), or
+# "@@run done early <frame>" as the game quits before that: the run's done line (#471, #495).
+$script:RunDoneLine = '^@@run done( early \d+)?$'
+# The frame at which the game quit by itself, from its log; $null when it ran to its last frame. Godot tells nobody the exit
+# code it was asked for until it has exited, so when the kit has to stop such a game that code is lost.
+function Get-RunQuitFrame([string]$Log) {
+    foreach ($line in @(Get-Content -LiteralPath $Log)) { if ($line -match '^@@run done early (\d+)$') { return [int]$Matches[1] } }
+    return $null
+}
+# What the late exit of a run came after, for Get-LateExit's message.
+function Get-RunEnd([string]$Log) {
+    $frame = Get-RunQuitFrame $Log
+    return $(if ($null -eq $frame) { 'the last frame' } else { "quitting by itself at frame $frame, with an exit code the kit cannot know," })
+}
+# The arguments that do it. A game with a main loop of its own (application/run/main_loop_type) keeps it: when it is a GDScript
+# class on SceneTree, a small script that extends it adds the same marker (tools/run_marker.gd), and the main scene is named,
+# as Godot loads none by itself for a script. $Scene is the scene the caller adds after these arguments. Another main loop (C#,
+# a GDExtension, one that is no SceneTree) runs as it is: no done line, so a blocked shutdown holds it until the time limit.
+function Get-RunWrapperArgs([string]$ProjectDir, [string]$Scene) {
+    $tool = { param([string]$Name) (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "../tools/$Name")).Path -replace '\\', '/' }
     $settings = Join-Path $ProjectDir 'project.godot'
-    if ((Test-Path -LiteralPath $settings) -and (Get-Content -LiteralPath $settings -Raw) -match '(?m)^run/main_loop_type="(?!SceneTree")') { return @() }
-    return @('-s', ((Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/run.gd')).Path -replace '\\', '/'))
+    $text = if (Test-Path -LiteralPath $settings) { Get-Content -LiteralPath $settings -Raw } else { '' }
+    if ($text -notmatch '(?m)^run/main_loop_type="(?!SceneTree")(?<c>[^"]*)"') { return @('-s', (& $tool 'run.gd')) }
+    $class = $Matches.c
+    $main = if ($Scene) { $Scene } elseif ($text -match '(?m)^run/main_scene="(?<s>[^"]+)"' -and $text -notmatch '(?m)^run/main_scene\.') { $Matches.s } else { '' }
+    if (-not $main -or -not (Test-GDScriptSceneTree $ProjectDir $class)) { return @() }
+    # Godot 4.4 runs no scene at all for a uid:// on the command line, so the scene goes by its path.
+    if (-not $Scene -and $main -like 'uid://*') {
+        $main = Find-SceneByUid $ProjectDir $main
+        if (-not $main) { return @() }
+    }
+    # A member, not an _init: GDScript would skip the game's own _init for it, and super() does not parse when there is none.
+    $file = Join-Path $ProjectDir '.godot/hyperdot-run-loop.gd'
+    Set-Content -LiteralPath $file -Encoding utf8NoBOM -Value @("extends $class", '', '@warning_ignore("unsafe_method_access")', "var _hyperdot_marker: Node = load(`"$(& $tool 'run_marker.gd')`").new().watch(root)")
+    return @('-s', ((Resolve-Path -LiteralPath $file).Path -replace '\\', '/')) + $(if (-not $Scene) { @($main) })
+}
+
+# The res:// path of the text scene whose header has this uid; '' when none has (a binary scene).
+function Find-SceneByUid([string]$ProjectDir, [string]$Uid) {
+    foreach ($file in @(Find-ProjectFiles $ProjectDir '*.tscn')) {
+        $first = @(Get-Content -LiteralPath $file.FullName -TotalCount 1)
+        if ($first.Count -and "$($first[0])".Contains("uid=`"$Uid`"")) {
+            return 'res://' + ([System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName) -replace '\\', '/')
+        }
+    }
+    return ''
+}
+
+# Whether a class_name is a GDScript class on SceneTree, directly or through other GDScript classes, by the list Godot keeps of
+# the project's classes. A constructor that takes arguments cannot be extended blindly, so it does not count.
+function Test-GDScriptSceneTree([string]$ProjectDir, [string]$Class) {
+    $cache = Join-Path $ProjectDir '.godot/global_script_class_cache.cfg'
+    if (-not (Test-Path -LiteralPath $cache)) { return $false }
+    $classes = @{}
+    foreach ($m in [regex]::Matches((Get-Content -LiteralPath $cache -Raw), '\{[^{}]*\}')) {
+        $entry = @{}
+        foreach ($p in [regex]::Matches($m.Value, '"(?<k>base|class|language|path)": &?"(?<v>[^"]*)"')) { $entry[$p.Groups['k'].Value] = $p.Groups['v'].Value }
+        if ($entry['class']) { $classes[$entry['class']] = $entry }
+    }
+    foreach ($step in 1..20) {
+        if ($Class -ceq 'SceneTree') { return $true }
+        if (-not $classes.ContainsKey($Class) -or $classes[$Class]['language'] -ne 'GDScript') { return $false }
+        $script = Join-Path $ProjectDir ("$($classes[$Class]['path'])" -replace '^res://', '')
+        if (-not (Test-Path -LiteralPath $script) -or (Get-Content -LiteralPath $script -Raw) -match '(?m)^func _init\(\s*[^\s)]') { return $false }
+        $Class = $classes[$Class]['base']
+    }
+    return $false
 }
 
 # True for an exit code that is a crash: 128 and up is a signal (134 is an abort), a negative one is a Windows NTSTATUS code.
