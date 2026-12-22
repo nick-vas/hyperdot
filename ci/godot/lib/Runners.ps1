@@ -205,11 +205,16 @@ function Get-RunnerExitVerdict([int]$Code, [string]$LogFile, [string]$Marker, [o
     return $verdict
 }
 
+# The flows with no assert or wait_until step (#478): tools/flows.gd prints `@@flow unchecked <path>` for each.
+function Get-UncheckedFlows([string]$LogFile) {
+    return @(Get-Content -LiteralPath $LogFile | ForEach-Object { if ($_ -match '^@@flow unchecked (?<path>.+)$') { $Matches.path } })
+}
+
 # The errors Godot's own C# bindings logged while a runner ran (ConvertFrom-ValidateLog's $EngineErrors): they fail nothing, so they go to
 # findings.json as warnings (rule engine-internal-error; runnerResults[].warnings, and the pull request comment) with the file that was running.
 function Write-EngineErrorFindings($EngineErrors, [string]$Runner, [string]$ResultsDir) {
     if ($EngineErrors.Count -eq 0) { return }
-    # An entry may name its rule (exit-leak); the rest are engine-internal-error.
+    # An entry may name its rule (exit-leak, flow-without-check); the rest are engine-internal-error.
     $findings = @($EngineErrors | ForEach-Object { [ordered]@{ rule = ($_.Contains('rule') ? $_['rule'] : 'engine-internal-error'); severity = 'warning'; file = $_.where; line = $null; message = $_.text } })
     ConvertTo-Json -InputObject $findings -Depth 4 | Set-Content -LiteralPath (Join-Path $ResultsDir 'findings.json') -Encoding utf8
     $internal = @($EngineErrors | Where-Object { -not $_.Contains('rule') })
@@ -388,6 +393,9 @@ function Invoke-TestRunner {
             $cases = @(ConvertFrom-ValidateLog $log 'flow' $engineErrors)
             $verdict = Get-RunnerExitVerdict $code $log 'flow' $cases $engineErrors 'flow'
             if ($verdict.Failure) { $cases += @{ Name = 'flows'; Failure = $verdict.Failure } }
+            foreach ($path in @(Get-UncheckedFlows $log)) {
+                $engineErrors.Add([ordered]@{ where = $path; text = 'the flow has no assert or wait_until step, so it passes whatever the game does: add one that checks what the steps should cause'; rule = 'flow-without-check' })
+            }
             # A Godot stopped a grace after its done line had run every flow: its 124 is not the run's (#471).
             if ($code -eq 124 -and $script:LastLoggedRun.DoneSeen) { $code = 0 }
             Write-EngineErrorFindings $engineErrors 'flows' $ResultsDir

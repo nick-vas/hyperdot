@@ -1,0 +1,28 @@
+{
+  "name": "a press finds the button under an icon, turned, on the right button, in a list, a viewport, a layer and a dialog",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "press": "Badge" },
+    { "assert": { "node": ".", "prop": "last", "equals": "Badge" } },
+    { "press": "Tilted" },
+    { "assert": { "node": ".", "prop": "last", "equals": "Tilted" } },
+    { "press": "Context" },
+    { "assert": { "node": ".", "prop": "last", "equals": "Context" } },
+    { "set": "List", "prop": "scroll_vertical", "value": 1000 },
+    { "wait": 1 },
+    { "press": "List/Rows/Row9" },
+    { "assert": { "node": ".", "prop": "last", "equals": "Row9" } },
+    { "press": "Box/View/Inner" },
+    { "assert": { "node": ".", "prop": "last", "equals": "Inner" } },
+    { "set": "Layer", "prop": "visible", "value": true },
+    { "press": "Layer/OnLayer" },
+    { "assert": { "node": ".", "prop": "last", "equals": "OnLayer" } },
+    { "press": "Closing" },
+    { "assert": { "node": ".", "prop": "last", "equals": "Closing" } },
+    { "assert": { "node": "Closing", "exists": false } },
+    { "set": "Dialog", "prop": "visible", "value": true },
+    { "wait": 1 },
+    { "press": "Dialog/Ok" },
+    { "assert": { "node": ".", "prop": "last", "equals": "Ok" } }
+  ]
+}

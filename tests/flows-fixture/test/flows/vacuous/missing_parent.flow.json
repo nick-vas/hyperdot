@@ -1,0 +1,7 @@
+{
+  "name": "exists false on a mistyped path",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "assert": { "node": "Pausee/Resume", "exists": false } }
+  ]
+}

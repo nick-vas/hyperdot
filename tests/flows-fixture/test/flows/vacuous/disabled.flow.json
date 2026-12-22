@@ -1,0 +1,8 @@
+{
+  "name": "a button that is off",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "press": "Buy" },
+    { "assert": { "node": "Buy", "prop": "disabled", "equals": true } }
+  ]
+}

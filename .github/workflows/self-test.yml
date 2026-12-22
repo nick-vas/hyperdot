@@ -852,7 +852,7 @@ jobs:
         if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-PerformanceSkill.ps1
-      - name: UI flows rotate the window with an action held, and name every bad resize, hold and release
+      - name: UI flows click buttons as a player would, rotate the window with an action held, and name every step that cannot do what it says
         if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-Flows.ps1

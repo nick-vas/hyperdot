@@ -1,0 +1,7 @@
+{
+  "name": "a property that is not there",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "assert": { "node": ".", "prop": "pressses", "not_equals": 0 } }
+  ]
+}

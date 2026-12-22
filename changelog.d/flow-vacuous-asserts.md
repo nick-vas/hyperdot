@@ -1,0 +1,1 @@
+Fixed: a flow fails on a `prop` its node does not have (in `assert`, `wait_until` and `set`) and on `exists: false` when the path's parent is missing too, instead of passing on a typo; a flow with no `assert` or `wait_until` is a `flow-without-check` warning (#478).

@@ -1,0 +1,8 @@
+{
+  "name": "a button on a hidden layer",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "press": "Layer/OnLayer" },
+    { "assert": { "node": "Layer", "prop": "visible", "equals": false } }
+  ]
+}
