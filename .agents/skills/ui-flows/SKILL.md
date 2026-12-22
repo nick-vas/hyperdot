@@ -104,8 +104,8 @@ held fails: release it, so a missing release in the game cannot hide behind the 
 
 A flow fails on its own end line (anything but `ok`, with the step) or on an error of its own printed between its markers. The errors
 Godot's C# bindings log (`Handle is not initialized.`, a collected wrapper; godotengine/godot#124587) are `warnings[]` of the run, with the
-flow that was running, not failures: rerun, or load every C# resource through one cache. The flows run with a throwaway `user://` folder
-(Linux, Windows), so a setting saved by an earlier run does not reach them.
+flow that was running, not failures: rerun, or load every C# resource through one cache. The flows run with a throwaway `user://` folder,
+so a setting saved by an earlier run does not reach them.
 
 ## Tutorials and notices
 

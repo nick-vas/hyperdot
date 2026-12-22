@@ -1069,6 +1069,7 @@ jobs:
       explicit-runners: ${{ steps.select.outputs.explicit-runners }}
       action: ${{ steps.select.outputs.action }}
       local-windows: ${{ steps.select.outputs.local-windows }}
+      local-macos: ${{ steps.select.outputs.local-macos }}
       init: ${{ steps.select.outputs.init }}
       measure: ${{ steps.select.outputs.measure }}
       game-benchmark: ${{ steps.select.outputs.game-benchmark }}
@@ -1090,7 +1091,9 @@ jobs:
       hash-action: ${{ steps.hash.outputs.action }}
       hit-action: ${{ steps.lookup-action.outputs.cache-hit }}
       hash-local-windows: ${{ steps.hash.outputs.local-windows }}
+      hash-local-macos: ${{ steps.hash.outputs.local-macos }}
       hit-local-windows: ${{ steps.lookup-local-windows.outputs.cache-hit }}
+      hit-local-macos: ${{ steps.lookup-local-macos.outputs.cache-hit }}
       hash-init: ${{ steps.hash.outputs.init }}
       hit-init: ${{ steps.lookup-init.outputs.cache-hit }}
       hash-measure: ${{ steps.hash.outputs.measure }}
@@ -1123,7 +1126,7 @@ jobs:
         shell: pwsh
         env:
           # The jobs that do not run on this ubuntu image get their runner label in the key instead of its image version.
-          RUNNER_BY_JOB: '{"local-windows":"windows-latest","csharp":"ubuntu-latest+windows-latest+macos-latest"}'
+          RUNNER_BY_JOB: '{"local-windows":"windows-latest","local-macos":"macos-latest","csharp":"ubuntu-latest+windows-latest+macos-latest"}'
         run: ./.github/scripts/Get-InputHash.ps1
       - id: lookup-lint
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -1166,6 +1169,12 @@ jobs:
         with:
           path: ${{ runner.temp }}/ci-marker
           key: ci-job-local-windows-${{ steps.hash.outputs.local-windows }}
+          lookup-only: true
+      - id: lookup-local-macos
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/ci-marker
+          key: ci-job-local-macos-${{ steps.hash.outputs.local-macos }}
           lookup-only: true
       - id: lookup-init
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -1452,12 +1461,49 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The kit on a Mac (#514): setup fetches the build for its processor, and flows leave the player's saves alone. Apple Silicon only: that is
+  # what macos-latest is. Nothing here needs a window.
+  local-macos:
+    needs: changes
+    if: needs.changes.outputs.local-macos == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # Every kit run in this job records the functions it entered and the error code it stopped with; the coverage job
+      # at the end adds them up (tests/Get-KitCoverage.ps1).
+      - name: Record what the kit reaches
+        shell: pwsh
+        run: '"HYPERDOT_COVERAGE=$env:RUNNER_TEMP/hyperdot-coverage" >> $env:GITHUB_ENV'
+      - name: GDScript example (setup installs Godot)
+        shell: pwsh
+        run: ./ci/godot/hyperdot.ps1 test -Project examples/gdscript
+      - name: UI flows play in a throwaway user folder, which is gone afterwards
+        shell: pwsh
+        run: ./tests/Test-Flows.ps1
+      - name: The C# example's flows (the .NET build of Godot)
+        shell: pwsh
+        run: ./ci/godot/hyperdot.ps1 test -Project examples/csharp/game -Runners validate,flows
+      - name: No throwaway user folder is left behind
+        shell: pwsh
+        run: |
+          $left = @(Get-ChildItem -LiteralPath $env:RUNNER_TEMP, ([IO.Path]::GetTempPath()) -Directory -Filter 'hyperdot-user-*')
+          if ($left.Count) { throw "throwaway user folders left behind: $($left.FullName -join ', ')" }
+      - name: Keep what this job's kit runs reached
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-local-macos
+          path: ${{ runner.temp }}/hyperdot-coverage
+          if-no-files-found: ignore
+          retention-days: 14
+
   # What the self-tests reach, from every job's records: commands, functions, documented error codes. A drop below the
   # floors fails the run, so coverage cannot fall unnoticed. The floors are for the whole suite: a pull request may skip
   # jobs (the change filter) and steps (kept for main and the nightly run), whose records are then missing by design, so
   # it only reports what was reached. Pushes to main, the nightly run and manual runs enforce the floors.
   coverage:
-    needs: [changes, lint, plan, zero-config, csharp, explicit-runners, init, measure, game-benchmark, field-test, web, action, local-windows]
+    needs: [changes, lint, plan, zero-config, csharp, explicit-runners, init, measure, game-benchmark, field-test, web, action, local-windows, local-macos]
     # Not on a cancelled run (a newer push, a covered nightly run): its jobs stopped part-way and the floors would fail.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
@@ -1509,7 +1555,7 @@ jobs:
   # when no marker for its hash existed, and never for a pull request from a fork. Nothing reads a marker to skip a job.
   # The observations of every job (hash, hit, selected, result) are kept for 14 days for the analysis of the two weeks.
   record:
-    needs: [changes, lint, plan, zero-config, csharp, explicit-runners, action, local-windows, init, measure, game-benchmark, field-test, web]
+    needs: [changes, lint, plan, zero-config, csharp, explicit-runners, action, local-windows, local-macos, init, measure, game-benchmark, field-test, web]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1557,6 +1603,11 @@ jobs:
         with:
           path: ${{ runner.temp }}/ci-marker
           key: ci-job-local-windows-${{ needs.changes.outputs.hash-local-windows }}
+      - if: ${{ steps.observe.outputs.save-local-macos == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/ci-marker
+          key: ci-job-local-macos-${{ needs.changes.outputs.hash-local-macos }}
       - if: ${{ steps.observe.outputs.save-init == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
