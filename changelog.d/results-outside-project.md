@@ -1,0 +1,1 @@
+Fixed: `test -Results <folder>` wiped a folder outside the project whatever was in it. It now wipes only a new or empty folder or one of earlier test results, wherever it is, and refuses any other (`unsafe-results-dir`): the log that `build`, `export` or `shot` left there, or another tool's `summary.json`, no longer makes the whole folder the kit's (#525).
