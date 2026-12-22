@@ -437,14 +437,18 @@ function Invoke-Logged {
     return $process.ExitCode
 }
 
-# A time limit for a read-only command (status, plan), set by -TimeoutSec: every step that can wait on something outside the script (git, gh,
+# A time limit for a read-only command (status, plan, doctor), set by -TimeoutSec: every step that can wait on something outside the script (git, gh,
 # a long folder walk) is bounded by what is left of it, and a step that ran out is skipped and listed in the result's "partial" field, with
 # what it was waiting for, so a hang on one thing (an editor holding git, a GitHub call) costs the limit and not the whole run.
+# -CallShare (doctor, #513): the share of the limit one outside program may take, so that a hung git or Godot leaves time for the checks
+# that need neither; once a git call has outlived it, the git calls after it are skipped.
 $script:CommandDeadline = $null
+$script:GitHung = $false
 $script:PartialSteps = [System.Collections.Generic.List[object]]::new()
-function Set-CommandDeadline([int]$Seconds) {
+function Set-CommandDeadline([int]$Seconds, [double]$CallShare = 1) {
     $script:PartialSteps.Clear()
-    $script:CommandDeadline = if ($Seconds -gt 0) { [pscustomobject]@{ Seconds = $Seconds; Clock = [System.Diagnostics.Stopwatch]::StartNew() } } else { $null }
+    $script:GitHung = $false
+    $script:CommandDeadline = if ($Seconds -gt 0) { [pscustomobject]@{ Seconds = $Seconds; CallShare = $CallShare; Clock = [System.Diagnostics.Stopwatch]::StartNew() } } else { $null }
 }
 # Milliseconds left, 0 when the limit has passed, $null without a limit.
 function Get-DeadlineLeftMs {
@@ -457,11 +461,14 @@ function Add-PartialStep([string]$Step, [string]$WaitingOn) {
     if (@($script:PartialSteps | Where-Object { $_.step -eq $Step }).Count -gt 0) { return }
     $script:PartialSteps.Add([ordered]@{ step = $Step; waitingOn = $WaitingOn })
 }
+function Test-PartialStep([string]$Step) { return @($script:PartialSteps | Where-Object { $_.step -eq $Step }).Count -gt 0 }
 # The result's "partial" field: $null when nothing was cut short.
 function Get-PartialResult {
     if ($script:PartialSteps.Count -eq 0) { return $null }
+    $share = $script:CommandDeadline.CallShare
+    $ranOut = "The time limit (-TimeoutSec $($script:CommandDeadline.Seconds)$(if ($share -lt 1) { "; one outside call may take $([int]($share * 100))% of it" })) ran out"
     return [ordered]@{ reason = 'timeout'; timeoutSec = $script:CommandDeadline.Seconds
-        skipped = @($script:PartialSteps); note = "The time limit (-TimeoutSec $($script:CommandDeadline.Seconds)) ran out: the facts below are what was gathered; raise -TimeoutSec, or run the command again once what it waited for answers" }
+        skipped = @($script:PartialSteps); note = "${ranOut}: the facts below are what was gathered; raise -TimeoutSec, or run the command again once what it waited for answers" }
 }
 
 # Runs a program for its output, bounded by what is left of the command's time limit (none: it waits as long as the program runs). Returns
@@ -483,6 +490,7 @@ function Invoke-ExternalBounded([string]$FilePath, [string[]]$ArgumentList = @()
     $out = $process.StandardOutput.ReadToEndAsync()
     $err = $process.StandardError.ReadToEndAsync()
     $left = Get-DeadlineLeftMs
+    if ($null -ne $left) { $left = [Math]::Min($left, [long]($script:CommandDeadline.Seconds * 1000 * $script:CommandDeadline.CallShare)) }
     $exited = if ($null -eq $left) { $process.WaitForExit(); $true } else { $process.WaitForExit([int][Math]::Min([int]::MaxValue, $left)) }
     if (-not $exited) {
         try { $process.Kill($true) } catch [System.InvalidOperationException] { Write-Verbose 'It exited meanwhile.' }
@@ -498,8 +506,12 @@ function Invoke-ExternalBounded([string]$FilePath, [string[]]$ArgumentList = @()
 # git in $Dir, bounded by the command's time limit; a call that ran out is noted as a partial step ($What names the step, the git
 # subcommand is what it waited for). Returns the same object as Invoke-ExternalBounded.
 function Invoke-GitBounded([string]$Dir, [string[]]$GitArgs, [string]$What) {
+    if ($script:GitHung) { Add-PartialStep $What "git $($GitArgs[0]) (not run: an earlier git call hung)"; return [pscustomobject]@{ Lines = @(); Code = 124; TimedOut = $true } }
     $result = Invoke-ExternalBounded 'git' (@('-C', $Dir) + $GitArgs)
-    if ($result.TimedOut) { Add-PartialStep $What "git $($GitArgs[0])" }
+    if ($result.TimedOut) {
+        Add-PartialStep $What "git $($GitArgs[0])"
+        $script:GitHung = $script:CommandDeadline.CallShare -lt 1
+    }
     return $result
 }
 
@@ -1224,7 +1236,7 @@ $script:KitCommandFlags = [ordered]@{
     export    = @('Preset', 'Run', 'DebugBuild', 'Browser', 'GameVersion', 'GitHubOutput', 'Frames', 'GameArgs', 'GpuValidation')
     setup     = @('Templates')
     detect    = @('Runners', 'Preset', 'GitHubOutput')
-    doctor    = @('Runners', 'ReportIssue')
+    doctor    = @('Runners', 'ReportIssue', 'TimeoutSec')
     init      = @('Agents', 'Plugin', 'CopySkills', 'PluginSource', 'Mcp', 'McpDiagnostics', 'McpAseprite', 'Promo')
     plan      = @('Do', 'Id', 'Game', 'Title', 'Column', 'Board', 'Feature', 'Item', 'PlanProfile', 'Gate', 'Phase', 'Override', 'TimeoutSec')
     status    = @('Runners', 'Handoff', 'Checked', 'Verdict', 'TimeoutSec')

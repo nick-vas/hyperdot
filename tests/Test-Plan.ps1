@@ -1039,7 +1039,8 @@ try {
 
 # -TimeoutSec: a git or gh that hangs costs the limit, not the run. A fake git and gh that sleep stand in for an editor holding git and a hung GitHub call
 # (a shell script, so not on Windows). status and a plain plan print what they gathered, with "partial" naming each step that was skipped and what it waited
-# for; plan -Do sync stops with command-timeout and names the call; -TimeoutSec on another command is refused.
+# for; plan -Do sync stops with command-timeout and names the call; doctor gives a hung git or GODOT_BIN a quarter of the limit, makes its other
+# checks, and warns about the rest (#513); -TimeoutSec on another command is refused.
 if (-not $IsWindows) {
     $slow = Join-Path ([IO.Path]::GetTempPath()) "plan-slow-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     $hang = Join-Path ([IO.Path]::GetTempPath()) "plan-hang-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
@@ -1050,7 +1051,7 @@ if (-not $IsWindows) {
         pwsh -NoProfile -NonInteractive -File $ci plan -Do init -Project $hang *> $null
         # Real git first, for the repository the project is in; then fakes that never answer.
         & git -C $hang init -q
-        foreach ($name in 'git', 'gh') {
+        foreach ($name in 'git', 'gh', 'godot') {
             Set-Content -LiteralPath (Join-Path $slow $name) -Value "#!/bin/sh`nexec sleep 60`n"
             & chmod +x (Join-Path $slow $name)
         }
@@ -1069,12 +1070,33 @@ if (-not $IsWindows) {
         $env:PATH = "$slow$([IO.Path]::PathSeparator)$env:PATH"
         $sync = pwsh -NoProfile -NonInteractive -File $ci plan -Do sync -Board 'someone/1' -TimeoutSec 3 -Json -Project $hang 2>$null | ConvertFrom-Json
         Assert-True (-not $sync.ok -and $sync.error.code -eq 'command-timeout' -and $sync.error.message -match 'gh project') "plan -Do sync with a gh that never answers stops with command-timeout naming the call: $($sync.error.message)"
+        # doctor: a script to scan, so there is a check left to make after the hang.
+        Set-Content -LiteralPath (Join-Path $hang 'talk.gd') -Value "extends Node`n`nfunc talk() -> void:`n`tDisplayServer.tts_speak(`"hi`", `"`")`n"
+        $savedGodot = $env:GODOT_BIN; $savedInstalled = $env:HYPERDOT_INSTALLED
+        $isCutShort = { param($d) @($d.checks | Where-Object { $_.status -eq 'WARN' -and $_.message -like 'Not checked within the time limit*' }).Count -eq 1 }
+        try {
+            $clock.Restart()
+            $d = pwsh -NoProfile -NonInteractive -File $ci doctor -Json -TimeoutSec 12 -Project $hang 2>$null | ConvertFrom-Json
+            $took = $clock.Elapsed.TotalSeconds
+            $steps = @($d.partial.skipped | ForEach-Object step)
+            Assert-True ($took -lt 40 -and $d.partial.timeoutSec -eq 12 -and 'git version' -in $steps -and 'key scan' -in $steps -and 'text-to-speech calls' -notin $steps -and (& $isCutShort $d)) "doctor with a git that never answers returned in $([math]::Round($took, 1)) s with a WARN: $($steps -join ', ')"
+            Assert-True (@($d.checks | Where-Object message -like 'Scripts speak with text-to-speech*').Count -eq 1 -and @($d.checks | Where-Object message -like '*not in a git repository*').Count -eq 0) 'it still scans the project, and does not say there is no repository'
+            $env:PATH = $savedPath
+            $env:GODOT_BIN = Join-Path $slow 'godot'; $env:HYPERDOT_INSTALLED = $null
+            $d = pwsh -NoProfile -NonInteractive -File $ci doctor -Json -TimeoutSec 12 -Project $hang 2>$null | ConvertFrom-Json
+            Assert-True ((@($d.partial.skipped | ForEach-Object step) -join ',') -eq 'Godot version' -and (& $isCutShort $d) -and @($d.checks | Where-Object message -like 'GODOT_BIN is Godot*').Count -eq 0) "a GODOT_BIN that never answers is the one thing not checked: $(@($d.partial.skipped | ForEach-Object step) -join ', ')"
+            $d = pwsh -NoProfile -NonInteractive -File $ci doctor -Json -TimeoutSec 1 -Project $hang 2>$null | ConvertFrom-Json
+            Assert-True ($null -ne $d.checks -and @($d.partial.skipped).Count -ge 10 -and (& $isCutShort $d)) "with the limit gone every scan is skipped by name, and doctor still answers: $(@($d.partial.skipped).Count) skipped"
+            $env:GODOT_BIN = $savedGodot; $env:HYPERDOT_INSTALLED = $savedInstalled
+            $d = pwsh -NoProfile -NonInteractive -File $ci doctor -Json -Project $hang 2>$null | ConvertFrom-Json
+            Assert-True ($null -ne $d.checks -and $null -eq $d.partial -and -not (& $isCutShort $d)) 'without a hang doctor has no partial result and no such WARN'
+        } finally { $env:GODOT_BIN = $savedGodot; $env:HYPERDOT_INSTALLED = $savedInstalled }
     } finally {
         $env:PATH = $savedPath
         Remove-Item -LiteralPath $slow, $hang -Recurse -Force -ErrorAction SilentlyContinue
     }
-    $other = pwsh -NoProfile -NonInteractive -File $ci doctor -Json -TimeoutSec 5 -Project $dir 2>$null | ConvertFrom-Json
-    Assert-True (-not $other.ok -and $other.error.code -eq 'invalid-arguments' -and $other.error.message -match 'is for plan, status, not doctor') '-TimeoutSec on another command is refused (invalid-arguments)'
+    $other = pwsh -NoProfile -NonInteractive -File $ci detect -Json -TimeoutSec 5 -Project $dir 2>$null | ConvertFrom-Json
+    Assert-True (-not $other.ok -and $other.error.code -eq 'invalid-arguments' -and $other.error.message -match 'is for (?=.*plan)(?=.*status)(?=.*doctor).* not detect') '-TimeoutSec on another command is refused (invalid-arguments)'
 }
 
 if ($failures.Count) { throw "$($failures.Count) plan check(s) failed" }

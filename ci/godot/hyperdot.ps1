@@ -379,9 +379,9 @@ if ($Command -eq 'brief') {
 }
 
 $GameArgs = @(Split-GameArgs $GameArgs)
-# -TimeoutSec (status and plan only) starts its limit before the project is detected, which is a slow step on a large game.
-$readOnlyCommand = $Command -eq 'status' -or ($Command -eq 'plan' -and $Do -eq 'status')
-Set-CommandDeadline $(if ($TimeoutSec -ge 0) { $TimeoutSec } elseif ($readOnlyCommand) { 120 } else { 0 })
+# -TimeoutSec (status, plan and doctor only) starts its limit before the project is detected, which is a slow step on a large game.
+$readOnlyCommand = $Command -in 'status', 'doctor' -or ($Command -eq 'plan' -and $Do -eq 'status')
+Set-CommandDeadline $(if ($TimeoutSec -ge 0) { $TimeoutSec } elseif ($readOnlyCommand) { 120 } else { 0 }) $(if ($Command -eq 'doctor') { 0.25 } else { 1 })
 $info = Get-ProjectInfo -Project $Project -Solution $Solution -GodotVersion $GodotVersion -Runners $Runners -SkipRunners:($Command -eq 'export')
 Move-OldKitState $info.ProjectDir
 $script:KitScript = $PSCommandPath

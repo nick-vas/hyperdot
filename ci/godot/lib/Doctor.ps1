@@ -92,7 +92,7 @@ function Get-RepositoryHygiene([string]$ProjectDir) {
         # One call per file, checked for any output: git quotes non-ASCII names in what it prints (and the console's code
         # page may not be UTF-8), so comparing its output with the names missed keys in a folder with an accented name.
         $result.secrets = @(foreach ($candidate in $candidates) {
-            $listed = @(& git -C $root ls-files -- ":(literal)$candidate" 2>$null)
+            $listed = @((Invoke-GitBounded $root @('ls-files', '--', ":(literal)$candidate") 'committed key files').Lines)
             if ($listed.Count) { $candidate }
         })
     }
@@ -933,8 +933,8 @@ function Get-UncommittedKitFiles([string]$ProjectDir) {
     $found = [System.Collections.Generic.List[object]]::new()
     $gitRoot = Get-GitRoot $ProjectDir
     if (-not $gitRoot) { return @() }
-    $prefix = ("$(& git -C $ProjectDir rev-parse --show-prefix 2>$null)").Trim()
-    $raw = & git -C $ProjectDir status --porcelain=v1 -z --untracked-files=all -- @($script:KitManagedFiles) 2>$null | Out-String
+    $prefix = "$(@((Invoke-GitBounded $ProjectDir @('rev-parse', '--show-prefix') 'uncommitted kit files').Lines) | Select-Object -First 1)".Trim()
+    $raw = @((Invoke-GitBounded $ProjectDir (@('status', '--porcelain=v1', '-z', '--untracked-files=all', '--') + @($script:KitManagedFiles)) 'uncommitted kit files').Lines) -join "`n"
     foreach ($entry in @($raw -split "`0" | Where-Object { $_.Length -gt 3 })) {
         $state = $entry.Substring(0, 2)
         $path = $entry.Substring(3)
@@ -1012,6 +1012,12 @@ function Invoke-KitFilesIssueReport($Files) {
     }
 }
 
+# A check that reads the project's files, unless the time limit (-TimeoutSec) has passed: then it is listed in "partial" and $Skipped comes back.
+function Get-DoctorScan([string]$Step, [scriptblock]$Read, $Skipped = $null) {
+    if (Test-DeadlinePassed) { Add-PartialStep $Step 'the time limit, before it was checked'; if ($null -ne $Skipped) { $Skipped }; return }
+    & $Read
+}
+
 function Invoke-Doctor($Info, [switch]$ReportIssue) {
     $checks = [System.Collections.Generic.List[object]]::new()
     function Add-Check([string]$Status, [string]$Message, [string]$Fix = '') {
@@ -1025,7 +1031,10 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
 
     # --- Tools ------------------------------------------------------------------------------------
     Add-Check OK "PowerShell $($PSVersionTable.PSVersion)"
-    if (Get-Command git -ErrorAction SilentlyContinue) { Add-Check OK "Git $((& git --version) -replace '^git version ', '')" }
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        $gitVersion = Invoke-GitBounded $project @('--version') 'git version'
+        if (-not $gitVersion.TimedOut) { Add-Check OK "Git $($gitVersion.Lines -replace '^git version ', '')" }
+    }
     else { Add-Check FAIL 'Git not found' 'winget install Git.Git' }
     if ($isCSharp) {
         # Godot 4.8 needs .NET 10, 4.7 .NET 8; a newer netN.0 a csproj targets needs that SDK or a newer one (Get-DotnetChannels).
@@ -1033,7 +1042,7 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
         for ($i = 0; $i -lt $channels.Count; $i++) {
             $major = $channels[$i].Split('.')[0]
             if (Test-DotnetSdk $channels[$i] -OrNewer:($i -gt 0)) { Add-Check OK ".NET $major SDK$(if ($i -gt 0) { ' or newer' }) found" }
-            else { Add-Check FAIL ".NET $major SDK not found (needed for this C# project)" "winget install Microsoft.DotNet.SDK.$major" }
+            elseif (-not (Test-PartialStep '.NET SDK')) { Add-Check FAIL ".NET $major SDK not found (needed for this C# project)" "winget install Microsoft.DotNet.SDK.$major" }
         }
     }
     $version, $release = $Info.GodotVersion -split '-', 2
@@ -1047,13 +1056,15 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
         if (-not (Test-Path -LiteralPath $env:GODOT_BIN)) {
             Add-Check FAIL "GODOT_BIN points to a file that does not exist: $env:GODOT_BIN" 'Set GODOT_BIN to the full path of the Godot executable, or remove it to let the kit download Godot'
         } else {
-            $reported = (& $env:GODOT_BIN --version 2>$null | Select-Object -Last 1) -as [string]
+            $answer = Invoke-ExternalBounded $env:GODOT_BIN @('--version')
+            $reported = ($answer.Lines | Select-Object -Last 1) -as [string]
             $wanted = "$version.$($release ? $release : 'stable')"
             # A pin of only major.minor ("4.7", what a Godot.NET.Sdk/4.7.0 pin or "4.7" in config/features becomes) is met by any
             # patch release of that minor: Godot 4.7.2 reports 4.7.2.stable.
             $isMinorPin = $version -match '^\d+\.\d+$'
             $patchOk = $isMinorPin -and $reported -and $reported -match ('^' + [regex]::Escape($version) + '\.\d+\.' + [regex]::Escape($release ? $release : 'stable') + '(\.|$)')
-            if (-not $reported -or -not ($reported.StartsWith($wanted) -or $patchOk)) {
+            if ($answer.TimedOut) { Add-PartialStep 'Godot version' "$env:GODOT_BIN --version" }
+            elseif (-not $reported -or -not ($reported.StartsWith($wanted) -or $patchOk)) {
                 Add-Check FAIL "GODOT_BIN is Godot $reported, but the project needs $($Info.GodotVersion)" "Point GODOT_BIN at Godot $($Info.GodotVersion)$(if ($isCSharp) { ' (.NET)' })"
             } elseif ($isCSharp -and $reported -notmatch '\.mono\.') {
                 Add-Check FAIL "GODOT_BIN is not the .NET (mono) build of Godot, which C# projects need: $env:GODOT_BIN" 'Use the Godot .NET download'
@@ -1145,25 +1156,25 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     $presetDetails = @((Get-ExportPresetDetails $project).Values)
     $exportPlatforms = @($presetDetails | ForEach-Object Platform)
     # Each GDExtension's library for each preset's builds, as Godot picks it, and add-on mistakes (lib/Addons.ps1).
-    foreach ($problem in @(Get-GdextensionProblems $project $presetDetails $Info.GodotVersion)) { Add-Check $problem.Status $problem.Message $problem.Fix }
-    foreach ($problem in @(Get-GdextensionHostProblems $project)) { Add-Check $problem.Status $problem.Message $problem.Fix }
-    $csProblem = Get-CsWithoutProjectProblem $project ([bool]($isCSharp -or $Info.Solution))
+    foreach ($problem in @(Get-DoctorScan 'GDExtensions' { Get-GdextensionProblems $project $presetDetails $Info.GodotVersion })) { Add-Check $problem.Status $problem.Message $problem.Fix }
+    foreach ($problem in @(Get-DoctorScan 'GDExtensions' { Get-GdextensionHostProblems $project })) { Add-Check $problem.Status $problem.Message $problem.Fix }
+    $csProblem = Get-DoctorScan 'C# files without a project' { Get-CsWithoutProjectProblem $project ([bool]($isCSharp -or $Info.Solution)) }
     if ($csProblem) { Add-Check $csProblem.Status $csProblem.Message $csProblem.Fix }
-    foreach ($problem in @(Get-LightingProblems $project $projectGodot)) { Add-Check $problem.Status $problem.Message $problem.Fix }
-    $worldCallbacks = Get-WorldCallbackProblem $project $Info.GodotVersion
+    foreach ($problem in @(Get-DoctorScan 'lighting' { Get-LightingProblems $project $projectGodot })) { Add-Check $problem.Status $problem.Message $problem.Fix }
+    $worldCallbacks = Get-DoctorScan 'world callbacks' { Get-WorldCallbackProblem $project $Info.GodotVersion }
     if ($worldCallbacks) { Add-Check $worldCallbacks.Status $worldCallbacks.Message $worldCallbacks.Fix }
-    foreach ($problem in @(Get-DeprecatedAnimationProblems $project)) { Add-Check $problem.Status $problem.Message $problem.Fix }
-    foreach ($problem in @(Get-ShaderBakerProblems $project)) { Add-Check $problem.Status $problem.Message $problem.Fix }
-    $foliageAlpha = Get-FoliageAlphaProblems $project $projectGodot
+    foreach ($problem in @(Get-DoctorScan 'deprecated animation calls' { Get-DeprecatedAnimationProblems $project })) { Add-Check $problem.Status $problem.Message $problem.Fix }
+    foreach ($problem in @(Get-DoctorScan 'shader baker' { Get-ShaderBakerProblems $project })) { Add-Check $problem.Status $problem.Message $problem.Fix }
+    $foliageAlpha = Get-DoctorScan 'foliage' { Get-FoliageAlphaProblems $project $projectGodot }
     if ($foliageAlpha) { Add-Check $foliageAlpha.Status $foliageAlpha.Message $foliageAlpha.Fix }
-    $physicsSources = Get-PhysicsSources $project
-    $physicsEngine = Get-PhysicsEngineProblem $projectGodot $physicsSources
+    $physicsSources = Get-DoctorScan 'physics scripts' { Get-PhysicsSources $project }
+    $physicsEngine = if (-not (Test-PartialStep 'physics scripts')) { Get-PhysicsEngineProblem $projectGodot $physicsSources }
     if ($physicsEngine) { Add-Check $physicsEngine.Status $physicsEngine.Message $physicsEngine.Fix }
-    $uncappedBodies = Get-UncappedBodyProblem $physicsSources
+    $uncappedBodies = if (-not (Test-PartialStep 'physics scripts')) { Get-UncappedBodyProblem $physicsSources }
     if ($uncappedBodies) { Add-Check $uncappedBodies.Status $uncappedBodies.Message $uncappedBodies.Fix }
-    $multiMesh = Get-MultiMeshCandidates $project
+    $multiMesh = Get-DoctorScan 'repeated meshes' { Get-MultiMeshCandidates $project }
     if ($multiMesh) { Add-Check $multiMesh.Status $multiMesh.Message $multiMesh.Fix }
-    $staticSuites = Get-StaticTestSuiteProblem $project
+    $staticSuites = Get-DoctorScan 'static test suites' { Get-StaticTestSuiteProblem $project }
     if ($staticSuites) { Add-Check $staticSuites.Status $staticSuites.Message $staticSuites.Fix }
     if ($isCSharp) {
         # A copy of the kit inside a csproj's folder: Godot skips it (.gdignore), MSBuild compiles its C# into the game.
@@ -1183,13 +1194,13 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
         }
     }
     foreach ($problem in @(Get-CiVersionProblems $project $Info.GodotVersion)) { Add-Check $problem.Status $problem.Message $problem.Fix }
-    foreach ($problem in @(Get-AddonProblems $project $projectGodot $presetDetails $Info.GodotVersion)) { Add-Check $problem.Status $problem.Message $problem.Fix }
+    foreach ($problem in @(Get-DoctorScan 'add-ons' { Get-AddonProblems $project $projectGodot $presetDetails $Info.GodotVersion })) { Add-Check $problem.Status $problem.Message $problem.Fix }
     $steamProblems = Get-SteamPackageProblems $gameCsproj $exportPlatforms
     foreach ($problem in $steamProblems) { Add-Check $problem[0] $problem[1] $problem[2] }
     # Steamworks files in steam/ against the code: rich presence tokens, achievement and stat names, app build scripts.
     # The solution's C# outside the Godot folder counts too (the C# example keeps its Steam names in src/).
     $solutionDir = if ($Info.Solution) { Split-Path -Parent $Info.Solution } else { $null }
-    $steamworksProblems = Get-SteamworksProblems $project @($solutionDir)
+    $steamworksProblems = Get-DoctorScan 'Steamworks files' { Get-SteamworksProblems $project @($solutionDir) }
     foreach ($problem in $steamworksProblems) { Add-Check $problem[0] $problem[1] $problem[2] }
     if (Test-UsesSteam $project) {
         foreach ($problem in (Get-ReviewPromptProblems $project)) { Add-Check $problem[0] $problem[1] $problem[2] }
@@ -1258,7 +1269,7 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     if ($custom -and -not $noPad -and -not $noKeys -and -not $menuPad) { Add-Check OK "Input: $($custom.Count) action(s), each with keyboard and gamepad bindings" }
 
     # Sound: players expect a volume per kind of sound (Xbox Accessibility Guideline 105), which needs a bus per kind.
-    $soundFiles = @(Get-AudioFiles $project)
+    $soundFiles = @(Get-DoctorScan 'sound files' { Get-AudioFiles $project })
     if ($soundFiles.Count -gt 0) {
         $buses = Get-AudioBusNames $project $projectGodot
         if ($null -eq $buses) {
@@ -1277,14 +1288,14 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     # call instead of at launch. Read in 4.7.2's source: Android then waits up to 1 s on the main thread and drops the line
     # if speech is still not ready; Linux opens Speech Dispatcher on a thread that the first line can overtake, which loses it.
     # Narration that is slow or silent the first time breaks the player's trust in it (ui-accessibility).
-    $ttsCalls = @(@(Find-ProjectFiles -Root $project -Filter '*.gd') + @(Find-ProjectFiles -Root $project -Filter '*.cs') |
-        Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match '\btts_speak\s*\(|\bTtsSpeak\s*\(' })
+    $ttsCalls = @(Get-DoctorScan 'text-to-speech calls' { @(Find-ProjectFiles -Root $project -Filter '*.gd') + @(Find-ProjectFiles -Root $project -Filter '*.cs') |
+        Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match '\btts_speak\s*\(|\bTtsSpeak\s*\(' } })
     $ttsOn = (Get-GodotProjectSetting $projectGodot 'audio/general/text_to_speech') -eq 'true'
     if ($ttsCalls -and -not $ttsOn) {
         Add-Check WARN "Scripts speak with text-to-speech, but audio/general/text_to_speech is off, so the first line is late or lost: $(($ttsCalls | ForEach-Object { ConvertTo-ResPath $project $_.FullName } | Select-Object -First 3) -join ', ')" `
             'Project Settings > Audio > General > Text to Speech on ([audio] general/text_to_speech=true in project.godot; ui-accessibility)'
     } elseif ($ttsCalls) { Add-Check OK 'Text-to-speech: started at launch (audio/general/text_to_speech)' }
-    elseif ($ttsOn) { Add-Check INFO 'audio/general/text_to_speech is on but no script calls tts_speak or TtsSpeak; Godot says it costs idle CPU' 'Turn it off unless an add-on speaks' }
+    elseif ($ttsOn -and -not (Test-PartialStep 'text-to-speech calls')) { Add-Check INFO 'audio/general/text_to_speech is on but no script calls tts_speak or TtsSpeak; Godot says it costs idle CPU' 'Turn it off unless an add-on speaks' }
 
     # Screen readers: Godot 4.7.2 and 4.8.0 save Disabled as accessibility/general/accessibility_support=2 (0 is Auto, the default,
     # 1 Always Active), and the dummy driver has the same effect. Either one hides every menu from blind players
@@ -1299,7 +1310,7 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     }
 
     # Occluders cull nothing while occlusion culling is off, Godot's default: the work of placing them is lost.
-    $occluders = @(Get-OccluderFiles $project)
+    $occluders = @(Get-DoctorScan 'occluders' { Get-OccluderFiles $project })
     if ($occluders -and (Get-GodotProjectSetting $projectGodot 'rendering/occlusion_culling/use_occlusion_culling') -ne 'true') {
         Add-Check WARN "OccluderInstance3D nodes cull nothing, since rendering/occlusion_culling/use_occlusion_culling is off: $(($occluders | Select-Object -First 3) -join ', ')$(if ($occluders.Count -gt 3) { " and $($occluders.Count - 3) more" })" `
             'Project Settings > Rendering > Occlusion Culling > Use Occlusion Culling on, then bake the occluders; or delete them (performance)'
@@ -1307,7 +1318,7 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     # A body moved per physics tick (60 a second by default) without physics interpolation judders on a faster screen.
     # Quiet when interpolation is on, or the frame rate is capped at the tick rate.
     if ((Get-GodotProjectSetting $projectGodot 'physics/common/physics_interpolation') -ne 'true') {
-        $movers = @(Get-PhysicsBodyMovers $project)
+        $movers = @(Get-DoctorScan 'physics interpolation' { Get-PhysicsBodyMovers $project })
         if ($movers -and -not (Test-MaxFpsAtTickRate $project $projectGodot)) {
             Add-Check WARN "Physics bodies moved in _physics_process with physics/common/physics_interpolation off, so they judder on screens faster than the tick rate: $(($movers | Select-Object -First 3) -join ', ')$(if ($movers.Count -gt 3) { " and $($movers.Count - 3) more" })" `
                 'Project Settings > Physics > Common > Physics Interpolation on, and call reset_physics_interpolation() after a teleport (performance)'
@@ -1326,12 +1337,12 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
         } else { Add-Check OK 'Sentry: started by the game after consent, no log attached' }
     }
     # A privacy policy when the game collects player data or goes to a phone store, naming the version the code asks consent for.
-    $privacyProblems = Get-PrivacyProblems $project $projectGodot (Get-ExportPresetDetails $project)
+    $privacyProblems = Get-DoctorScan 'privacy policy' { Get-PrivacyProblems $project $projectGodot (Get-ExportPresetDetails $project) }
     foreach ($problem in $privacyProblems) { Add-Check $problem[0] $problem[1] $problem[2] }
 
     # Assets: every image, sound, model, font and shader has a source and a licence in assets.json (asset-pipeline).
-    $assets = Get-AssetManifestReport $project
-    if ($assets.files -gt 0) {
+    $assets = Get-DoctorScan 'asset licences' { Get-AssetManifestReport $project }
+    if ($assets -and $assets.files -gt 0) {
         $fix = 'assets.json in the project: one entry per file or folder with path, source and licence (an SPDX id); asset-pipeline'
         $list = { param([string[]]$Files) "$(($Files | Select-Object -First 5) -join ', ')$(if ($Files.Count -gt 5) { " and $($Files.Count - 5) more" })" }
         if (-not $assets.manifest) {
@@ -1359,13 +1370,13 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
         }
     }
     # Add-on code ships in the game, so its licence notice does too; credits writes notices only for assets.json entries.
-    foreach ($gap in @(Get-AddonLicenceGaps $project)) {
+    foreach ($gap in @(Get-DoctorScan 'add-on licences' { Get-AddonLicenceGaps $project })) {
         Add-Check WARN "$($gap.Addon) has a licence file ($($gap.LicenceFile)$(if ($gap.Licence -ne '<SPDX id>') { ", $($gap.Licence)" })) but no assets.json entry covers its code, so credits writes no notice for it" `
             "Add this entry to assets.json with the real source: $($gap.Entry) (godot-addons)"
     }
     # Placeholders: stand-ins to replace before release. Past its due date one fails, as an ended quarantine does: the date
     # was the team's own promise; replace the asset or set a new date.
-    $placeholders = Get-AssetPlaceholders $project
+    $placeholders = Get-DoctorScan 'placeholders' { Get-AssetPlaceholders $project } @{ problems = @(); entries = @() }
     foreach ($problem in $placeholders.problems) { Add-Check WARN "assets.json: $problem" 'due is yyyy-MM-dd; status is needed or in-progress (asset-pipeline)' }
     $describe = {
         param($Items)
@@ -1377,14 +1388,14 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     if ($late) { Add-Check FAIL "Placeholders past their due date in assets.json: $(& $describe $late)" 'Replace each with the real asset and remove "placeholder" from its entry, or agree a new "due" date (asset-pipeline)' }
     if ($open) { Add-Check WARN "$($open.Count) placeholder(s) in assets.json to replace before release: $(& $describe $open)" 'Replace each with the real asset, then remove "placeholder" from its entry (asset-pipeline)' }
     # Copies of one file: each is imported and shipped, and a fix to one misses the others.
-    $duplicates = @(Get-DuplicateAssetFiles $project)
+    $duplicates = @(Get-DoctorScan 'duplicate files' { Get-DuplicateAssetFiles $project })
     if ($duplicates) {
         Add-Check WARN "Files with the same content, each imported and shipped on its own: $(($duplicates | Select-Object -First 3 | ForEach-Object { $_.Files -join ' = ' }) -join '; ')$(if ($duplicates.Count -gt 3) { " and $($duplicates.Count - 3) more" })" `
             'Keep one copy, point the scenes, resources and code that use the others at it, then delete the others'
     }
 
     # Pixel art: Nearest filtering declared, so check the imports that would blur or smear it (asset-pipeline).
-    $pixel = Get-PixelArtImportReport $project $projectGodot
+    $pixel = Get-DoctorScan 'pixel art imports' { Get-PixelArtImportReport $project $projectGodot } @{ pixelArt = $false }
     if ($pixel.pixelArt) {
         $list = { param([string[]]$Files) "$(($Files | Select-Object -First 5) -join ', ')$(if ($Files.Count -gt 5) { " and $($Files.Count - 5) more" })" }
         if ($pixel.mipmaps) { Add-Check WARN "Pixel art textures with mipmaps (blurred when scaled down, a third more memory): $(& $list $pixel.mipmaps)" 'Import dock: Mipmaps > Generate off, then Reimport; or a PixelArt import preset' }
@@ -1394,7 +1405,7 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
         if (-not ($pixel.mipmaps -or $pixel.lossy -or $pixel.vram)) { Add-Check OK "Pixel art: $($pixel.textures) texture(s) imported without mipmaps, lossy or VRAM compression" }
     }
 
-    $hygiene = Get-RepositoryHygiene $project
+    $hygiene = Get-DoctorScan 'repository files' { Get-RepositoryHygiene $project } @{ lfsPointers = @(); secrets = @(); reserved = @(); caseTwins = @(); wrongCase = @() }
     $first = { param($items) "$((@($items) | Select-Object -First 5) -join ', ')$(if (@($items).Count -gt 5) { " and $(@($items).Count - 5) more" })" }
     if ($hygiene.lfsPointers) {
         Add-Check FAIL "Git LFS pointer files instead of assets (LFS was not pulled): $(& $first $hygiene.lfsPointers)" 'git lfs install; git lfs pull (in CI: actions/checkout with lfs: true, or the workflow''s lfs input)'
@@ -1403,7 +1414,7 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
         Add-Check FAIL "Signing keys or login files are committed: $(& $first $hygiene.secrets)" 'git rm --cached them, add them to .gitignore, replace the keys (they are public now), and pass them to CI as secrets'
     }
     # Every key has to be revoked, so up to 20 places are named, not 5.
-    $keys = Get-TrackedKeys $project
+    $keys = Get-DoctorScan 'key scan' { Get-TrackedKeys $project } @{ keys = @(); envFiles = @() }
     if ($keys.keys) {
         $places = "$((@($keys.keys) | Select-Object -First 20) -join ', ')$(if (@($keys.keys).Count -gt 20) { " and $(@($keys.keys).Count - 20) more" })"
         Add-Check FAIL "API keys or private keys in tracked files (anyone who can clone the repository can use them): $places" 'Revoke each key and make a new one now: once committed it stays in the git history, so deleting the line is not enough. Then keep keys out of the repository: read them at run time from an untracked .env (init ignores .env files) or from CI secrets'
@@ -1422,14 +1433,15 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     }
 
     # The instructions every agent session loads, against the kit's real flags and the project's real files.
-    foreach ($problem in @(Get-InstructionProblems $project)) { Add-Check $problem.Status $problem.Message $problem.Fix }
+    foreach ($problem in @(Get-DoctorScan 'agent instructions' { Get-InstructionProblems $project })) { Add-Check $problem.Status $problem.Message $problem.Fix }
     $copyProblem = Get-PluginCopyProblem $project
     if ($copyProblem) { Add-Check $copyProblem.Status $copyProblem.Message $copyProblem.Fix }
 
     # Work that lives on one disk is lost with it (Eastshade postmortem); keep the game in git with a remote.
     $gitRoot = Get-GitRoot $project
-    $remotes = @(if ($gitRoot) { & git -C $gitRoot remote 2>$null })
-    if (-not $gitRoot) {
+    $remotes = @(if ($gitRoot) { (Invoke-GitBounded $gitRoot @('remote') 'git remote').Lines })
+    if ((Test-PartialStep 'git repository') -or (Test-PartialStep 'git remote')) { Write-Verbose 'Listed in "partial": nothing is known about the repository.' }
+    elseif (-not $gitRoot) {
         Add-Check WARN 'The project is not in a git repository, so there is no history or backup' 'git init, commit, and push to a private remote'
     } elseif ($remotes.Count -eq 0) {
         Add-Check WARN 'The git repository has no remote, so the only copy is on this disk' 'git remote add origin <url>; git push -u origin HEAD'
@@ -1502,8 +1514,8 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
         Add-Check WARN 'gdUnit4Net generates gdunit4_testadapter_v5/ in the project, and .gitignore does not exclude it' 'Add gdunit4_testadapter*/ to .gitignore (or run init)'
     }
     $searchRoot = if ($Info.Solution) { Split-Path $Info.Solution } else { $project }
-    $testsWithoutCoverage = @(Find-ProjectFiles -Root $searchRoot -Filter '*.csproj' |
-        Where-Object { $c = Get-Content -LiteralPath $_.FullName -Raw; $c -match 'Microsoft\.NET\.Test\.Sdk' -and $c -notmatch 'coverlet\.collector' })
+    $testsWithoutCoverage = @(Get-DoctorScan 'coverage packages' { Find-ProjectFiles -Root $searchRoot -Filter '*.csproj' |
+        Where-Object { $c = Get-Content -LiteralPath $_.FullName -Raw; $c -match 'Microsoft\.NET\.Test\.Sdk' -and $c -notmatch 'coverlet\.collector' } })
     if ($testsWithoutCoverage.Count -gt 0) {
         Add-Check INFO "No coverage for $($testsWithoutCoverage.Name -join ', ') (-Coverage needs coverlet.collector)" 'dotnet add package coverlet.collector'
     }
@@ -1522,8 +1534,8 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
         # bench counts the managed bytes each frame allocates only through a monitor the game registers (issue 392): a
         # gen-0 collection count stays at 0 for small steady garbage, which still collects later as a hitch.
         # The solution folder, so a library beside the game that registers them counts; a comment naming it does not.
-        $registers = @(Find-ProjectFiles -Root $searchRoot -Filter '*.cs' | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match '"hyperdot/allocated_bytes"' })
-        if ($registers.Count -eq 0) {
+        $registers = @(Get-DoctorScan 'allocation monitor' { Find-ProjectFiles -Root $searchRoot -Filter '*.cs' | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match '"hyperdot/allocated_bytes"' } })
+        if ($registers.Count -eq 0 -and -not (Test-PartialStep 'allocation monitor')) {
             Add-Check INFO 'bench cannot count what each frame allocates: no C# file registers the monitor hyperdot/allocated_bytes' 'Register it in an autoload (the performance skill, "C#: zero garbage in the frame loop"); bench then reports allocations and takes -MaxAllocBytesPerFrame'
         }
     }
@@ -1557,8 +1569,8 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
         Add-Check INFO 'No export presets yet' 'Project > Export > Add...'
     }
     # Godot exports resources only; notes and design documents ship only when a preset's include_filter pulls them in.
-    $documents = @(Find-ProjectFiles -Root $project -Filter '*.*' | Where-Object { $_.Extension -in '.md', '.pdf' } |
-        ForEach-Object { [System.IO.Path]::GetRelativePath($project, $_.FullName) -replace '\\', '/' })
+    $documents = @(Get-DoctorScan 'exported documents' { Find-ProjectFiles -Root $project -Filter '*.*' | Where-Object { $_.Extension -in '.md', '.pdf' } |
+        ForEach-Object { [System.IO.Path]::GetRelativePath($project, $_.FullName) -replace '\\', '/' } })
     $presetsText = if ($details.Count -gt 0) { Get-Content -LiteralPath (Join-Path $project 'export_presets.cfg') -Raw } else { '' }
     foreach ($preset in $details.Values) {
         $filter = $presetsText -match "(?ms)name=""$([regex]::Escape($preset.Name))"".*?^exclude_filter=""(?<f>[^""]*)""" ? $Matches.f : ''
@@ -1580,6 +1592,15 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     $platformProblems = Get-PlatformPresetProblems $project $projectGodot $gameCsproj $details
     foreach ($problem in $platformProblems) { Add-Check $problem[0] $problem[1] $problem[2] }
 
+    # Without the repository's root these found nothing to read, which is not the same as nothing wrong.
+    if (Test-PartialStep 'git repository') { foreach ($step in 'key scan', 'committed key files', 'uncommitted kit files') { Add-PartialStep $step 'git rev-parse' } }
+    # A doctor cut short must not read as a healthy project (#513).
+    $partial = Get-PartialResult
+    if ($partial) {
+        Add-Check WARN "Not checked within the time limit (-TimeoutSec $($partial.timeoutSec)): $(($partial.skipped | ForEach-Object { "$($_.step) (waiting for $($_.waitingOn))" }) -join '; ')" `
+            'See to what it waited for (an editor holding git, a GODOT_BIN that opens a window), or raise -TimeoutSec (0: no limit), and run doctor again'
+    }
+
     # --- Report -----------------------------------------------------------------------------------
     $colors = @{ OK = 'Green'; INFO = 'Cyan'; WARN = 'Yellow'; FAIL = 'Red' }
     foreach ($check in $checks) {
@@ -1594,6 +1615,7 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     Write-CiLog "$fails problem(s), $warns warning(s)"
     Set-JsonField checks @($checks | ForEach-Object { [ordered]@{ status = $_.Status; message = $_.Message; fix = $_.Fix ? $_.Fix : $null } })
     Set-JsonField problems $fails
+    Set-JsonField partial $partial
     Set-JsonField warnings $warns
     if ($ReportIssue) { Invoke-KitFilesIssueReport @($kitFiles) }
     if ($fails -gt 0) {

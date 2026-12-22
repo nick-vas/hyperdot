@@ -54,13 +54,15 @@ Print what the kit found: project, Godot version, solution, test runners, export
 ### doctor
 Check the machine and the project; each problem comes with a fix.
 
-    hyperdot.ps1 doctor -Json [-ReportIssue]
+    hyperdot.ps1 doctor -Json [-ReportIssue] [-TimeoutSec 120]
 
 Covers tools, solution_directory, tests in release builds, GUT files, add-ons and GDExtensions, store art, Steam,
 Web and Android presets, the repository, and agent instructions that name flags or files that do not exist, and kit skills copied into the game that the enabled plugin also lists. Run it
 after changing a csproj, project.godot or export presets. It also warns about files the kit wrote that are not
 committed (`AGENTS.md`, `.claude/settings.json` and the like); -ReportIssue shows the issue it would file in the kit's
 repository about them and creates it with gh only after a yes.
+-TimeoutSec (default 120; 0 turns it off) bounds what can wait on something else: git, GODOT_BIN --version, dotnet, the scans of a large project. One such
+call may take a quarter of it, so a hung git or Godot leaves time for the other checks. `partial` and a WARN list what was not checked and why.
 
 ### init
 Wire the kit into a game: a starter test, a CI workflow pinned at @v1, .gitignore lines and export exclusions.
@@ -123,7 +125,7 @@ Everything computable about where the game is, in one read-only pass: GDD featur
 
 suggestedCommands[] says which commands are due and why (when to run what: docs/workflow.md). /game judges what it returns. -Handoff records one subagent handoff in .godot/hyperdot-handoffs.jsonl (the newest 200
 are kept); status returns the newest as handoffs[].
--TimeoutSec (status and plan; default 120 for status and a plain plan, none for plan -Do sync|move|...; 0 turns it off) bounds what can wait on
+-TimeoutSec (status, plan and doctor; default 120 for status, doctor and a plain plan, none for plan -Do sync|move|...; 0 turns it off) bounds what can wait on
 something outside the script: git, a GitHub call, a long folder walk. When it runs out status and plan still return what they gathered, `partial` lists
 the steps skipped and what each waited for (an editor holding git, a slow folder), and the text output starts with PARTIAL. A GitHub call of
 plan -Do sync that outlives it stops the command with `command-timeout`, naming the call.
