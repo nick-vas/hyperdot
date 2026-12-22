@@ -147,8 +147,9 @@ renderers: [particles.md](particles.md). Rigid-body debris and destruction: the 
   it pops out at the screen edge; too big, and it is never culled.
 - Change `AmountRatio`, not `Amount`, at run time (`Amount` restarts the system). `Preprocess` warms a loop up but runs the
   simulation many times at start; keep it short.
-- Cost: sweep 100, 1000 and 10000 particles with `bench -Sweep particles=100,1000,10000` (a test scene reads
-  `--particles=<n>`; `sweep.rows[]` gives p99 per value), and sweep particle *size*, since overdraw usually dominates.
+- Cost: sweep 100, 1000 and 10000 particles with `bench -Sweep particles=100,1000,10000 -Expect monitor:vfx/particles=sweep`
+  (a test scene reads `--particles=<n>` and registers a monitor that reads the system's own `Amount`;
+  `sweep.rows[]` gives p99 per value), and sweep particle *size*, since overdraw usually dominates.
 
 ## 5. Post-processing and quality tiers
 
@@ -187,7 +188,9 @@ Switching on an unsupported effect only prints a warning; check `RenderingServer
 Keep tonemapping and glow the same in every tier: they are the look, not a cost. Apply a tier in one function that sets the
 `Viewport`, the `Environment` and the sun (`RenderingServer.DirectionalShadowAtlasSetSize`,
 `DirectionalSoftShadowFilterSetQuality`, `EnvironmentSetSsaoQuality`), and let `--quality=low` select it so `bench` can
-compare tiers in one run: `bench -Sweep quality=low,medium,high`. Turn SSR, SSIL, SDFGI and volumetric fog on only where
+compare tiers in one run: `bench -Sweep quality=low,medium,high -Expect monitor:view/quality=sweep`, a monitor that reads
+the tier applied as 0, 1 or 2, or a game that ignored the flag shows three tiers that cost the same. Turn SSR,
+SSIL, SDFGI and volumetric fog on only where
 `RenderingServer.get_current_rendering_method()` is `forward_plus`: `doctor` warns about a tier that does not ask.
 
 ## 6. Shaders from GodotShaders.com and elsewhere

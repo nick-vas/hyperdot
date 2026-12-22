@@ -2,7 +2,7 @@ extends Node3D
 # The foliage page's grass recipe (#413): grass blades (foliage.gdshader, two triangles each) over a 128 m square, in
 # MultiMesh chunks of 16 m (scatter.gd) that stop drawing past 60 m, swaying with the Wind; the camera at eye height.
 # Run by tests/Test-Foliage.ps1 as
-#   hyperdot.ps1 bench -Scene res://grass_field.tscn -Sweep count=10000,40000,160000
+#   hyperdot.ps1 bench -Scene res://grass_field.tscn -Sweep count=10000,40000,160000 -Expect monitor:foliage/blades=sweep
 # so the game gets --count=N, the number of blades. bench's primitives and draw calls say what each costs.
 
 
@@ -31,9 +31,13 @@ func _ready() -> void:
 		var x := -64.0 + (i % side + rng.randf()) * step
 		var z := -64.0 + (i / side + rng.randf()) * step
 		blades.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(x, 0.0, z)))
+	var planted := 0
 	for chunk: MultiMeshInstance3D in load("res://scatter.gd").to_multimeshes(blades, mesh, 16.0):
 		chunk.visibility_range_end = 60.0
+		planted += chunk.multimesh.instance_count
 		add_child(chunk)
+	# The blades planted, not the flag's text: a run that ignored --count fails.
+	Performance.add_custom_monitor(&"foliage/blades", func() -> int: return planted)
 	var ground := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(128, 128)

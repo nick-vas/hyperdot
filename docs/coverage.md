@@ -10,7 +10,7 @@ gives the percentages and the floors CI holds them to.
 | Part | Items | Covered |
 |---|---|---|
 | [Commands](#commands) | 24 | 24 |
-| [Error codes](#error-codes) | 92 | 89 |
+| [Error codes](#error-codes) | 93 | 90 |
 | [Library files](#library-files) | 47 | 45 |
 | [Tools](#tools) | 33 | 32 |
 | [Skills](#skills) | 61 | 61 |
@@ -92,7 +92,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `bench-size` | `Test-BenchScene.ps1`, `Test-Deck.ps1` |
 | `bench-failed` | `Test-ErrorCodes.ps1` |
 | `bench-sweep-failed` | `Test-BenchSubjects.ps1`, `Test-BenchSweep.ps1` |
-| `bench-subject-missing` | `Test-BenchAllocations.ps1`, `Test-BenchSubjects.ps1` |
+| `bench-subject-missing` | `Test-BenchAllocations.ps1`, `Test-BenchSubjects.ps1`, `Test-BenchSweep.ps1` |
 | `shot-failed` | `Test-ErrorCodes.ps1` |
 | `deck-failed` | `Test-Deck.ps1` |
 | `gpu-validation-errors` | `Test-GpuValidation.ps1` |
@@ -105,6 +105,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `no-browser` | `Test-ErrorCodes.ps1` |
 | `shot-changed` | `Test-ShotChanged.ps1` |
 | `shot-size` | `Test-Deck.ps1`, `Test-ShotChanged.ps1`, `Test-ShotSize.ps1` |
+| `shot-expect-unmet` | `Test-ShotOptions.ps1` |
 | `shot-text` | `Test-TextFonts.ps1`, self-test.yml measure: shot -Locale -Pseudo finds cut-off |
 | `shot-off-palette` | `Test-Palette.ps1`, `Test-ShotOptions.ps1` |
 | `shot-subject-missing` | `Test-ShotOptions.ps1` |
@@ -175,7 +176,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Juice.ps1` | 2/7 | `Test-JuiceLog.ps1`, `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-AssetManifest.ps1`, `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Handoffs.ps1`, `Test-Workflow.ps1` |
 | `Layout.ps1` | 3/3 | `Test-Deck.ps1`, `Test-Layout.ps1` |
 | `Localization.ps1` | 19/22 | `Test-Localization.ps1`, `Test-Data.ps1`, `Test-Detect.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-BenchHotspots.ps1`, `Test-BenchSweep.ps1` and 34 more |
-| `Measure.ps1` | 12/28 | `Test-GpuValidation.ps1`, `Test-PerformanceSkill.ps1`, `Test-SelectJobs.ps1`, `Test-ShotSize.ps1`, `Test-BenchSweep.ps1`, `Test-Deck.ps1`, `Test-ErrorCodes.ps1`, `Test-BenchHotspots.ps1` and 44 more |
+| `Measure.ps1` | 12/33 | `Test-GpuValidation.ps1`, `Test-PerformanceSkill.ps1`, `Test-SelectJobs.ps1`, `Test-ShotSize.ps1`, `Test-BenchSweep.ps1`, `Test-Deck.ps1`, `Test-ErrorCodes.ps1`, `Test-BenchHotspots.ps1` and 44 more |
 | `Palette.ps1` | 3/19 | `Test-Palette.ps1`, `Test-Art.ps1`, `Test-Atmosphere.ps1`, `Test-Look.ps1`, `Test-Plan.ps1`, `Test-PlanGates.ps1`, `Test-ShotOverlays.ps1`, `Test-Capture.ps1` and 5 more |
 | `Placement.ps1` | 2/2 | `Test-Placement.ps1` |
 | `Plan.ps1` | 37/53 | `Test-Plan.ps1`, `Test-Calendar.ps1`, `Test-Promo.ps1`, `Test-Art.ps1`, `Test-PlanGates.ps1`, `Test-Sfx.ps1`, `Test-ProjectSync.ps1`, `Test-ErrorCodes.ps1` and 6 more |

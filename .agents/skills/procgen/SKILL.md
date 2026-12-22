@@ -198,6 +198,7 @@ time flipping between two); build the scene from the data after. Then check the 
 - **A pinned seed**: one seed's fingerprint is written into a test, so an unintended change to the generator shows up. When the
   change is intended, update the number in the same commit and say so.
 - **In the running game**: a flow or smoke run with `-GameArgs '--seed=7'`, and screenshots of a few seeds compared with
-  `shot -Baseline` after generator changes (`look`).
+  `shot -Baseline` after generator changes (`look`). Register a monitor that reads the generator's seed and add
+  `-Expect monitor:procgen/seed=7`: seeds that look alike may be one seed the game never read.
 
 Tag these tests with the GDD feature they prove (`GDD:F<n>`).

@@ -31,17 +31,18 @@ for the `godot-verifier` subagent, which returns the numbers without the logs. `
 - **Sweep one knob** to find where it crosses the budget: `bench -Sweep enemies=10,50,200 -BudgetMs 16.7` runs once per
   value with `--enemies=<n>`, one CSV row each; `sweep.lastWithinLimits` is the last value under the budget.
 - **A level that goes to a menu** fails (`bench-scene-replaced`).
-- **Prove the run measured its subject.** A feature that costs nothing in a scene where it never appeared has not been
+- **Prove the run measured its subject.** A feature that never appeared in the scene has not been
   measured. Put its nodes in a group (the hair, not the character) and pass `-Expect hair=16`: fewer than 16 drawn in 95%
-  of samples fails the run (`bench-subject-missing`, `bench.subjects[]`), and so does an empty group. A count only the
+  of samples, or an empty group, fails the run (`bench-subject-missing`, `bench.subjects[]`). A count only the
   game knows (strands after LOD) goes in a custom monitor: `-Expect monitor:hair/strands=4000`. In a sweep,
-  `-Expect hair=sweep` expects exactly each run's value, so a game that ignores `--hair` fails.
+  `-Expect hair=sweep` expects exactly each run's value, so a game ignoring `--hair` fails; for words
+  (`quality=low,medium,high`), a monitor reading 0, 1, 2.
 - **A/B with rounds, not one run each.** `bench -Sweep hair=0,16 -Rounds 5 -Expect hair=sweep` runs both values five
   times, every other round in reverse order, and gives each value's median. Claim a cost only when
   `sweep.rows[].vsFirst.withinNoise` is `false`; `true` means the rounds overlap, `null` too few rounds to tell.
 - **Uncapped, then capped.** `-Uncapped` (V-Sync off) shows the headroom; `-MaxFps 60` or V-Sync on shows whether pacing is stable.
-- **Skip the warm-up** (`-Warmup`); first frames compile shaders and fill caches.
-- **Use a display.** `-Headless` draws nothing: it measures CPU time only (draw calls 0) and is what CI can run.
+- **Skip the warm-up** (`-Warmup`): shaders compile and caches fill.
+- **Use a display.** `-Headless` draws nothing: CPU time only (draw calls 0), what CI can run.
 - **Read the hitch timestamps.** If a hitch moves when you change `-Warmup`, it is a measurement artifact; if it stays tied to a
   game event (first hit of a fight), it is real.
 - **Find the scripting layer's limits in the first week.** Bench the hot loop (pathfinding, the simulation tick, many

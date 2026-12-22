@@ -147,7 +147,10 @@ param(
     [int]$Rounds = 1,
     # bench: what the run must have measured, <subject>=<count>[@<percent>]: a node group (its members drawn) or
     # monitor:<name> (a Performance monitor of the game) reaching the count in that share of samples (95% when left out);
-    # the count may be "sweep", exactly the -Sweep value of each run. Not met: bench-subject-missing.
+    # the count may be "sweep", exactly the -Sweep value of each run (a monitor reads a value that is no number as its place
+    # in the list, from 0). Not met: bench-subject-missing.
+    # shot: monitor:<name>=<number>, what the game's monitor must read as each picture is taken, so a flag the game never
+    # read fails (shot-expect-unmet); =option with -Options, each option's value or place in the list.
     [string[]]$Expect,
     # bench, shot: window size, e.g. 1920x1080.
     [string]$Resolution,
@@ -880,7 +883,7 @@ if ($Command -in 'bench', 'audio', 'clip' -and $scenes.Count -gt 1) {
 }
 # bench -Sweep, checked before Godot is set up.
 $benchSweep = if ($Sweep) { ConvertFrom-BenchSweep $Sweep } else { $null }
-$benchExpect = @(if ($Expect) { ConvertFrom-BenchExpect $Expect $benchSweep })
+$benchExpect = @(if ($Command -eq 'bench' -and $PSBoundParameters.ContainsKey('Expect')) { ConvertFrom-BenchExpect $Expect $benchSweep })
 if ($PSBoundParameters.ContainsKey('Rounds')) {
     if (-not $benchSweep) { Stop-GodotCi '-Rounds repeats a -Sweep; a single bench is one run (run it again to compare)' 'invalid-arguments' }
     if ($Rounds -lt 1 -or $Rounds -gt 20) { Stop-GodotCi "-Rounds must be 1 to 20, not $Rounds" 'invalid-arguments' }
@@ -989,16 +992,18 @@ switch ($Command) {
         if ($Options) {
             $notWith = @(foreach ($flag in 'Baseline', 'MaxChangedPercent', 'Locale', 'Pseudo') { if ($PSBoundParameters.ContainsKey($flag)) { "-$flag" } })
             if ($notWith) { Stop-GodotCi "-Options compares the options with each other; $($notWith -join ', ') cannot be used with it" 'invalid-arguments' }
-            [void](Resolve-ShotOptions -Options $Options -Scene $Scene -GameArgs $GameArgs -MinOptionDifference $MinOptionDifference -RampTolerance $RampTolerance -MinSubjectPercent $MinSubjectPercent)
+            $optionsPlan = Resolve-ShotOptions -Options $Options -Scene $Scene -GameArgs $GameArgs -MinOptionDifference $MinOptionDifference -RampTolerance $RampTolerance -MinSubjectPercent $MinSubjectPercent
+            $shotExpect = @(if ($PSBoundParameters.ContainsKey('Expect')) { ConvertFrom-ShotExpect $Expect $optionsPlan.Name @($optionsPlan.Options | ForEach-Object { $_.Value }) })
             Invoke-Setup; Invoke-Build
             Invoke-ShotOptions -Info $info -Options $Options -Scene $Scene -Frames $Frames -Resolution $Resolution -GameArgs $GameArgs -ColorVision $ColorVision -HideGroup $HideGroup -Wait $Wait -ForceResolution:$ForceResolution `
                 -MaxOffPalettePercent $MaxOffPalettePercent -PaletteTolerance $(if ($PSBoundParameters.ContainsKey('PaletteTolerance')) { $PaletteTolerance } else { -1 }) -Palette $Palette `
                 -OutputDir $commandResultsDir -GpuValidation:$GpuValidation -RequireResolution:$RequireResolution -NameBySize:$NameBySize `
-                -MinOptionDifference $MinOptionDifference -RampTolerance $RampTolerance -MinSubjectPercent $MinSubjectPercent
+                -MinOptionDifference $MinOptionDifference -RampTolerance $RampTolerance -MinSubjectPercent $MinSubjectPercent -Expect $shotExpect
             break
         }
+        $shotExpect = @(if ($PSBoundParameters.ContainsKey('Expect')) { ConvertFrom-ShotExpect $Expect })
         Invoke-Setup; Invoke-Build
-        Invoke-Shot -Info $info -Scene $Scene -Frames $Frames -Resolution $Resolution -GameArgs $GameArgs -HideGroup $HideGroup -Wait $Wait -ForceResolution:$ForceResolution -Baseline $Baseline -MaxChangedPercent $MaxChangedPercent -Locale $Locale -Pseudo:$Pseudo -ColorVision $ColorVision `
+        Invoke-Shot -Info $info -Expect $shotExpect -Scene $Scene -Frames $Frames -Resolution $Resolution -GameArgs $GameArgs -HideGroup $HideGroup -Wait $Wait -ForceResolution:$ForceResolution -Baseline $Baseline -MaxChangedPercent $MaxChangedPercent -Locale $Locale -Pseudo:$Pseudo -ColorVision $ColorVision `
             -MaxOffPalettePercent $MaxOffPalettePercent -PaletteTolerance $(if ($PSBoundParameters.ContainsKey('PaletteTolerance')) { $PaletteTolerance } else { -1 }) -Palette $Palette -OutputDir $commandResultsDir -GpuValidation:$GpuValidation -RequireResolution:$RequireResolution -NameBySize:$NameBySize
     }
     'deck' {
