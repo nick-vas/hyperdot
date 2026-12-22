@@ -1,0 +1,7 @@
+{
+  "name": "a vector and three numbers",
+  "scene": "res://values.tscn",
+  "steps": [
+    { "assert": { "node": ".", "prop": "pos", "not_equals": [3, 4, 5] } }
+  ]
+}

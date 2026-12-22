@@ -46,8 +46,13 @@ Put files anywhere outside `addons/`, named `*.flow.json` (convention: `test/flo
 | `wait_until: {...}`, `timeout` | condition within `timeout` frames (default 300, at most 3600) |
 | `shot: "name"` | a picture, `name.png`, when `shot -Flow` plays the flow; the headless runner goes on without one and logs a note |
 
-Condition: `node` (path from the scene root, `.` for the root, or absolute `/root/...`), `prop` and one of `equals`, `not_equals`,
-`gt`, `ge`, `lt`, `le`, `contains`; or `node` with `exists: true|false`. `seed` fixes the random generator so a flow is repeatable.
+Condition: `node` (path from the scene root, `.` for the root, or absolute `/root/...`), `prop` and one or more of `equals`, `not_equals`,
+`gt`, `ge`, `lt`, `le`, `contains`, which must all hold (`"gt": 0, "lt": 10`); or `node` with `exists: true|false`. A vector, colour or
+rectangle compares with a list of its numbers (`"equals": [3, 4]`). `seed` fixes the random generator so a flow is repeatable.
+
+Nothing a step says is ignored: steps written in one object run in the order they are written (`{ "press": "Buttons/Start", "assert": {...} }`;
+only `shot` stands alone), and a key the step does not take fails with the nearest one (`action takes no "holdd"; did you mean "hold"?`).
+`name`, `note`, `comment`, `description` and keys starting with `_`, `/` or `$` are yours to write in.
 
 A name that is not there fails: a `prop` the node lacks (`set` too), and `exists: false` when the
 path's parent is missing as well, unless an earlier step found the node (a button freed with its menu).

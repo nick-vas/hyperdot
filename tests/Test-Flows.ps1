@@ -3,7 +3,8 @@
 # portrait and back (the scene sees one size_changed per resize, the action still held, its layout in the new shape, and
 # the release afterwards), rotate during a loading screen, and check that the next flow starts at the project's window
 # size with nothing held. The press flows click buttons as a player would, and the vacuous ones fail where they once passed without doing
-# what they say. The broken flows fail with the reason each one gives: a bad size, an unknown or numeric hold,
+# what they say. The keys flows write several steps and operators together, and the ignored ones fail where part of a step was once dropped.
+# The broken flows fail with the reason each one gives: a bad size, an unknown or numeric hold,
 # a release of an action not held, an action step on a held action, a flow that ends with an action held, and a loading
 # screen that picks its layout before the rotation. A flow fails on its own end line or on an error of its own between its markers; the errors
 # Godot's C# bindings log ("Handle is not initialized.") are warnings that name the flow that was running (fake logs, no Godot), and the flows
@@ -213,7 +214,7 @@ $want = [ordered]@{
     'eaten.flow.json'           = 'step 2 .*: the click at .* did not press Play: a node handled the click before the button'
     'in_world.flow.json'        = 'step 1 .*: Screen/InWorld is in Screen, which no SubViewportContainer shows'
     'ignores_mouse.flow.json'   = 'step 1 .*: the click at .* did not press Ghost: its mouse_filter is Ignore'
-    'set_without_prop.flow.json' = 'step 1 .*: set needs a prop'
+    'set_without_prop.flow.json' = 'step 1 .*: set takes no "porp"; did you mean "prop"\?'
     'set_without_value.flow.json' = 'step 1 .*: set needs a value'
     'misspelled_uniform.flow.json' = 'step 1 .*: \. has no property material:shader_parameter/glowe'
     'misspelled.flow.json'      = 'step 1 .*: \. has no property pressses'
@@ -226,6 +227,39 @@ foreach ($file in $want.Keys) {
     Assert-True ($message -match $want[$file]) "$file fails with its reason: $message"
 }
 Assert-True ($vacuous.Cases.Count -eq $want.Count) "every vacuous flow ran: $($vacuous.Cases.Count) of $($want.Count)"
+
+# Everything a step says is done or checked (#527): steps written together run in their order, every part of a condition counts, a list is
+# compared with a vector or a colour member by member, and notes are let through.
+$keys = Invoke-Flows 'flows/keys/'
+Assert-True ($keys.Ok -and $keys.Cases.Count -eq 5) "steps, conditions and notes written together pass: $(@($keys.Cases | Where-Object Message | ForEach-Object { "$($_.Name): $($_.Message)" }) -join ' | ')"
+
+# What was ignored without a word until #527: each fails, naming the step and the key.
+$ignored = Invoke-Flows 'flows/ignored/'
+Assert-True (-not $ignored.Ok) 'the flows with something that was ignored fail the run'
+$want = [ordered]@{
+    'press_assert.flow.json'          = 'step 1 .*: \.\.score is 3, expected equals 999'
+    'wait_assert.flow.json'           = 'step 1 .*: \.\.score is 3, expected equals 999'
+    'assert_wait_until.flow.json'     = 'step 1 .*: condition not met after 5 frames: \.\.score is 3, expected equals 999'
+    'two_operators.flow.json'         = 'step 1 .*: \.\.score is 3, expected gt 100'
+    'exists_and_prop.flow.json'       = 'step 1 .*: \.\.score is 3, expected equals 999'
+    'exists_false_and_prop.flow.json' = 'step 1 .*: with "exists": false there is no node whose prop could be checked'
+    'misspelt_option.flow.json'       = 'step 1 .*: action takes no "holdd"; did you mean "hold"\?'
+    'option_elsewhere.flow.json'      = 'step 1 .*: "timeout" goes with wait_until, which this step does not have'
+    'misspelt_step.flow.json'         = 'step 2 .*: unknown step "asert"; did you mean "assert"\?'
+    'misspelt_beside.flow.json'       = 'step 1 .*: wait takes no "asert"; did you mean "assert"\?'
+    'misspelt_operator.flow.json'     = 'step 1 .*: a condition has no "equal"; did you mean "equals"\?'
+    'wait_word.flow.json'             = 'step 1 .*: wait is a whole number of frames, not "sixty"'
+    'wait_seconds.flow.json'          = 'step 1 .*: wait is a whole number of frames, not 0\.5'
+    'hold_name.flow.json'             = 'step 1 .*: hold beside action is a whole number of frames, not "jump"'
+    'misspelt_steps.flow.json'        = '^unknown key "step"; did you mean "steps"\?'
+    'not_equals_vector.flow.json'     = 'step 1 .*: \.\.pos is \(3\.0, 4\.0\), expected not_equals'
+    'vector_size.flow.json'           = 'step 1 .*: \.\.pos is the Vector2 \(3\.0, 4\.0\): compare it with 2 numbers, not \[3'
+}
+foreach ($file in $want.Keys) {
+    $message = Get-Message $ignored $file
+    Assert-True ($message -match $want[$file]) "$file fails with its reason: $message"
+}
+Assert-True ($ignored.Cases.Count -eq $want.Count) "every flow with something ignored ran: $($ignored.Cases.Count) of $($want.Count)"
 
 $nocheck = Invoke-Flows 'flows/nocheck/'
 $unchecked = @($nocheck.Warnings | Where-Object { $_.rule -eq 'flow-without-check' })

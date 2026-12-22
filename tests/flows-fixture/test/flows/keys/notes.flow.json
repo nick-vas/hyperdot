@@ -1,0 +1,11 @@
+{
+  "name": "notes are the author's",
+  "description": "why this flow is here",
+  "owner": "ui",
+  "_todo": "more steps",
+  "scene": "res://values.tscn",
+  "steps": [
+    { "wait": 1, "note": "the first frame" },
+    { "assert": { "node": ".", "prop": "score", "equals": 3, "comment": "three at start" }, "//": "checked" }
+  ]
+}

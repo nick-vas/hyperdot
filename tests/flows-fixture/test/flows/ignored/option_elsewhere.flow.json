@@ -1,0 +1,7 @@
+{
+  "name": "a timeout with nothing to wait for",
+  "scene": "res://values.tscn",
+  "steps": [
+    { "assert": { "node": ".", "prop": "score", "equals": 3 }, "timeout": 30 }
+  ]
+}

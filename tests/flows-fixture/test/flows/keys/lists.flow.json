@@ -1,0 +1,13 @@
+{
+  "name": "a list is compared member by member",
+  "scene": "res://values.tscn",
+  "steps": [
+    { "assert": { "node": ".", "prop": "pos", "equals": [3, 4], "not_equals": [3, 5] } },
+    { "assert": { "node": ".", "prop": "pos", "equals": "(3.0, 4.0)" } },
+    { "assert": { "node": ".", "prop": "tint", "equals": [1, 0.5, 0] } },
+    { "assert": { "node": ".", "prop": "tint", "equals": [1, 0.5, 0, 1] } },
+    { "assert": { "node": ".", "prop": "slots", "equals": [1, 2], "not_equals": [1] } },
+    { "assert": { "node": ".", "prop": "weights", "equals": [0.5, 1] } },
+    { "assert": { "node": ".", "prop": "bag", "equals": { "gems": 3 }, "not_equals": { "gems": 4 } } }
+  ]
+}
