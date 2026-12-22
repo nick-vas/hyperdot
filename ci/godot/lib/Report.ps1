@@ -2,9 +2,11 @@
 
 function New-TestTotals { [pscustomobject]@{ Total = 0; Passed = 0; Failed = 0; Skipped = 0; Failures = [System.Collections.Generic.List[object]]::new(); SkippedNames = [System.Collections.Generic.List[string]]::new() } }
 
-function Add-Failure($Totals, [string]$Name, [string]$Message, [string]$Details) {
+# $Problems: how many things are wrong in this one failure (a table's bad rows); $Report: the file that lists them; $Cut: whether
+# that list itself stops short.
+function Add-Failure($Totals, [string]$Name, [string]$Message, [string]$Details, [int]$Problems = 1, [string]$Report = '', [bool]$Cut = $false) {
     $Totals.Failed++
-    $Totals.Failures.Add([pscustomobject]@{ Name = $Name; Message = $Message; Details = $Details })
+    $Totals.Failures.Add([pscustomobject]@{ Name = $Name; Message = $Message; Details = $Details; Problems = $Problems; Report = $Report; Cut = $Cut })
 }
 
 function Read-JUnit([string]$Path, $Totals) {
@@ -14,7 +16,10 @@ function Read-JUnit([string]$Path, $Totals) {
         $problem = $case.SelectSingleNode('failure|error')
         if ($problem) {
             $name = (@($case.GetAttribute('classname'), $case.GetAttribute('name')) | Where-Object { $_ }) -join '.'
-            Add-Failure $Totals $name $problem.GetAttribute('message') $problem.InnerText
+            # The kit's own runners write the count (Write-JUnitCases); a test framework's failure is one, but see Get-GutFailureCount.
+            $count = 0
+            [void][int]::TryParse($problem.GetAttribute('problems'), [ref]$count)
+            Add-Failure $Totals $name $problem.GetAttribute('message') $problem.InnerText ([math]::Max(1, $count)) $Path ($problem.GetAttribute('cut') -eq 'true')
         } elseif ($case.SelectSingleNode('skipped') -or $case.GetAttribute('status') -in 'pending', 'skipped') {
             $Totals.Skipped++
             $Totals.SkippedNames.Add((@($case.GetAttribute('classname'), $case.GetAttribute('name')) | Where-Object { $_ }) -join '.')
@@ -39,7 +44,7 @@ function Read-Trx([string]$Path, $Totals, [bool]$Filtered = $false) {
                 { $_ -in 'Failed', 'Error', 'Timeout', 'Aborted' } {
                     $message = $result.SelectSingleNode('t:Output/t:ErrorInfo/t:Message', $ns)
                     $stack = $result.SelectSingleNode('t:Output/t:ErrorInfo/t:StackTrace', $ns)
-                    Add-Failure $Totals $result.GetAttribute('testName') ($message ? $message.InnerText : $_) ($stack ? $stack.InnerText : '')
+                    Add-Failure $Totals $result.GetAttribute('testName') ($message ? $message.InnerText : $_) ($stack ? $stack.InnerText : '') 1 $Path
                 }
                 default { $Totals.Skipped++; $Totals.SkippedNames.Add($result.GetAttribute('testName')) }
             }
@@ -55,7 +60,7 @@ function Read-Trx([string]$Path, $Totals, [bool]$Filtered = $false) {
         $reason = @($out.InnerText -split '\r?\n' | Where-Object { $_ -match 'compilation (TIMEOUT|failure)|did not complete within|fails with' } |
             ForEach-Object { $_.Trim(' ', [char]0x2551, [char]0x2554, [char]0x2557, [char]0x2550) } | Select-Object -First 2) -join ' '
         if ($ran -lt $found -and (-not $Filtered -or $reason)) {
-            Add-Failure $Totals 'gdUnit4 (tests not run)' "gdUnit4 found $found tests but ran $ran$(if ($reason) { ": $reason" })" $out.InnerText
+            Add-Failure $Totals 'gdUnit4 (tests not run)' "gdUnit4 found $found tests but ran $ran$(if ($reason) { ": $reason" })" $out.InnerText 1 $Path
         }
     }
 }
@@ -125,7 +130,11 @@ function Write-TestSummary([string]$Runner, [string]$ResultsDir, [int]$ExitCode,
         Reason = $reason
         Runner = $Runner; Ok = $ok; Total = $totals.Total; Passed = $totals.Passed
         Failed = $totals.Failed; Skipped = $totals.Skipped; ExitCode = $ExitCode
-        Failures = @($totals.Failures | Select-Object -First 10 | ForEach-Object { Resolve-FailureDetail $_ $logLines })
+        Failures = @($totals.Failures | Select-Object -First 10 | ForEach-Object { 
+            # GUT's report leaves out what its log has.
+            if ($Runner -eq 'gut') { $_.Problems = Get-GutFailureCount $_.Name $logLines; $_.Report = Join-Path $ResultsDir 'gut.log' }
+            Resolve-FailureDetail $_ $logLines
+        })
         # Every failing test's name, for comparing with the previous run (Get-FailureIds); Failures keeps the first 10 only.
         FailedNames = @($totals.Failures | ForEach-Object Name)
         SkippedNames = @($totals.SkippedNames | Where-Object { $_ })
@@ -138,6 +147,22 @@ function Get-MeaningfulLines([string]$Text) {
         Where-Object { $_ -notmatch '^\[\d+\] \S+ \((res://|/|[A-Za-z]:)' } |
         ForEach-Object { $_ -replace '^\[\d+\]\s*<engine-\d+>', '' -replace '^\[Failed\]:\s*', '' -replace '^(SCRIPT ERROR|USER ERROR|ERROR):\s*', '' } |
         Where-Object { $_ -and $_ -notmatch '^(Unexpected Errors:|at line -?\d+$|at: |GDScript backtrace|Test failed$|fail(ed)?$)' })
+}
+
+# How many assertions of a GUT test failed: its report has only the first, its log a "[Failed]" line for each, under the script's line
+# (res://test/x.gd) and "* <test>". 1 when the log does not have it.
+function Get-GutFailureCount([string]$Name, [string[]]$LogLines) {
+    $dot = $Name.LastIndexOf('.')
+    if ($dot -lt 1) { return 1 }
+    $script = "res://$($Name.Substring(0, $dot))"; $test = "* $($Name.Substring($dot + 1))"
+    $inScript = $false; $inTest = $false; $count = 0
+    foreach ($line in $LogLines) {
+        $text = ($line -replace "`e\[[0-9;]*m", '').TrimEnd()
+        if ($text.StartsWith('res://')) { if ($count) { break }; $inScript = $text -ceq $script; $inTest = $false }
+        elseif ($text.StartsWith('* ') -or $text -match '^\d+/\d+ passed') { if ($count) { break }; $inTest = $inScript -and $text -ceq $test }
+        elseif ($inTest -and $text -match '^\s*\[Failed\]') { $count++ }
+    }
+    return [math]::Max(1, $count)
 }
 
 # Turns a parsed failure into what an agent needs without opening a log: a specific message, the file and line in the
@@ -168,7 +193,8 @@ function Resolve-FailureDetail($Failure, [string[]]$LogLines) {
         if ($specific) { $message = $specific[0] }
     }
     if (-not $message) { $message = 'failed' }
-    $detail = (@($lines | Select-Object -Unique | Select-Object -First 6) -join "`n")
+    $all = @($lines | Select-Object -Unique)
+    $detail = (@($all | Select-Object -First 6) -join "`n")
     if ($detail.Length -gt 600) { $detail = $detail.Substring(0, 600) }
     $file = if ($at) { $at.File } elseif ($Failure.Name -match 'res://(?<f>\S+?\.(?:gd|cs|tscn|tres|json))') { $Matches.f }
         elseif ($Failure.Name -match '^(?<f>.+?\.(?:gd|cs))[.:]') { $Matches.f } else { $null }
@@ -176,7 +202,11 @@ function Resolve-FailureDetail($Failure, [string[]]$LogLines) {
     # "Expecting be equal:" says nothing without the line after it.
     $parts = @(Get-MeaningfulLines $message)
     $message = if ($parts.Count -gt 1 -and $parts[0].EndsWith(':')) { "$($parts[0]) $($parts[1])" } elseif ($parts) { $parts[0] } else { $message }
-    return [pscustomobject]@{ Name = $Failure.Name; Message = $message; File = $file; Line = $line; Details = $detail }
+    # Something is left out when a line is in neither text, or when the runner itself stopped listing (data and l10n, after 50).
+    $shown = $detail -split "`n"
+    $truncated = @($all | Where-Object { $_ -cnotin $shown -and $_ -cne $message }).Count -gt 0 -or $Failure.Cut
+    return [pscustomobject]@{ Name = $Failure.Name; Message = $message; File = $file; Line = $line; Details = $detail
+        Problems = $Failure.Problems; Truncated = $truncated; Report = $(if ($truncated -and $Failure.Report) { $Failure.Report } else { $null }) }
 }
 
 # Text for an XML 1.0 document: drops the characters XML cannot hold (NUL, BEL, ESC and other controls, lone surrogates,
@@ -187,7 +217,8 @@ function Remove-XmlInvalidChar([string]$Text) {
 }
 
 # JUnit for runners without their own report. Each case: @{ Name = ...; Failure = '' or the reason }, and optionally
-# Skipped = the reason a case could not run, ClassName (default: the suite) and Time (seconds).
+# Skipped = the reason a case could not run, ClassName (default: the suite), Time (seconds) and Problems = how many things the
+# failure is about, when that is not its number of lines (several on one line), with Cut = $true when it lists only some of them.
 function Write-JUnitCases([string]$Path, [string]$Suite, [object[]]$Cases) {
     $e = { param($t) [System.Security.SecurityElement]::Escape((Remove-XmlInvalidChar ([string]$t))) }
     $failed = @($Cases | Where-Object { $_.Failure }).Count
@@ -200,7 +231,8 @@ function Write-JUnitCases([string]$Path, [string]$Suite, [object[]]$Cases) {
         $time = if ($dict -and $null -ne $case['Time']) { ' time="{0}"' -f ([double]$case['Time']).ToString('0.###', [cultureinfo]::InvariantCulture) } else { '' }
         $xml.Add("  <testcase classname=""$(& $e $class)"" name=""$(& $e $case.Name)""$time>")
         if ($case.Failure) {
-            $xml.Add("    <failure message=""$(& $e ($case.Failure -split "`n")[0])"">$(& $e $case.Failure)</failure>")
+            $problems = if ($dict -and $case['Problems']) { $case['Problems'] } else { [math]::Max(1, @(Get-MeaningfulLines $case.Failure).Count) }
+            $xml.Add("    <failure message=""$(& $e ($case.Failure -split "`n")[0])"" problems=""$problems""$(if ($dict -and $case['Cut']) { ' cut="true"' })>$(& $e $case.Failure)</failure>")
         } elseif ($case -is [System.Collections.IDictionary] -and $case['Skipped']) {
             $xml.Add("    <skipped message=""$(& $e $case['Skipped'])"" />")
         }
@@ -208,6 +240,12 @@ function Write-JUnitCases([string]$Path, [string]$Suite, [object[]]$Cases) {
     }
     $xml.Add('</testsuite></testsuites>')
     Set-Content -LiteralPath $Path -Value $xml -Encoding utf8
+}
+
+# A case that lists its problems, one per line, the first 50 of them; no items, no failure.
+function New-ListCase([string]$Name, [object[]]$Items) {
+    $list = @($Items | Where-Object { $_ })
+    return @{ Name = $Name; Failure = @($list | Select-Object -First 50) -join "`n"; Problems = $list.Count; Cut = $list.Count -gt 50 }
 }
 
 function Write-SingleCaseJUnit([string]$Path, [string]$Name, [bool]$Passed, [string]$Message) {
@@ -358,7 +396,7 @@ function Write-RunSummary([string]$ResultsDir, $Info, [object[]]$Results, $Cover
         if ($MinCoverage -gt 0) { $line += " (minimum $MinCoverage%: $(& $mark $coverageOk))" }
         $md.Add(''); $md.Add($line)
     }
-    $failures = @($Results | ForEach-Object { $runner = $_.Runner; $_.Failures | ForEach-Object { "- ``$runner`` **$($_.Name)**: $($_.Message)" } })
+    $failures = @($Results | ForEach-Object { $runner = $_.Runner; $_.Failures | ForEach-Object { "- ``$runner`` **$($_.Name)**: $($_.Message)$(if ($_.Problems -gt 1) { " ($($_.Problems) problems)" })" } })
     if ($failures) { $md.Add(''); $md.Add('**Failures**'); $failures | Select-Object -First 15 | ForEach-Object { $md.Add($_) } }
     # A pass on a retry and an excused failure are never silent: both are listed under the table.
     $flaky = @($Results | ForEach-Object { $runner = $_.Runner; & $listOf $_ 'Flaky' | ForEach-Object { "- ``$runner`` **$($_.Name)** failed on attempt $($_.FailedAttempt), then passed: $($_.Message)" } })

@@ -66,7 +66,7 @@ function Invoke-DeckPart([string]$Name, [scriptblock]$Body) {
 
 # A runner's result (Write-TestSummary's) as a deck part's fields.
 function ConvertTo-DeckRunnerPart($Result) {
-    $failures = @($Result.Failures | ForEach-Object { [ordered]@{ name = $_.Name; message = $_.Message } })
+    $failures = @($Result.Failures | ForEach-Object { [ordered]@{ name = $_.Name; message = $_.Message; problems = $_.Problems } })
     return [ordered]@{
         ok = [bool]$Result.Ok; total = $Result.Total; failed = $Result.Failed; failures = $failures
         warnings = @($Result.Warnings | Where-Object { $_ } | ForEach-Object { [ordered]@{ rule = $_.rule; file = $_.file; message = $_.message } })

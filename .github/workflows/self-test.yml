@@ -231,6 +231,10 @@ jobs:
         if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-FailureDelta.ps1
+      - name: A failure says how many problems it has, and whether the JSON shows them all
+        if: matrix.part == 2
+        shell: pwsh
+        run: ./tests/Test-FailureProblems.ps1
       - name: gdUnit4 tests that were found but never ran fail the dotnet runner
         if: matrix.part == 2
         shell: pwsh

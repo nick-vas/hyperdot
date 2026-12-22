@@ -153,7 +153,8 @@ project.godot, `runners`, the selected runners it reaches (smoke, dotnet, gdunit
 ```json
 { "runner": "gut", "ok": false, "total": 3, "passed": 2, "failed": 1, "skipped": 0,
   "failures": [ { "name": "test/test_score.gd.test_x", "message": "[20] expected to equal [25]:", "file": "test/test_score.gd",
-                  "line": 7, "details": "[20] expected to equal [25]:" } ] }
+                  "line": 7, "details": "[20] expected to equal [25]:",
+                  "problems": 1, "truncated": false, "report": null } ] }
 ```
 The `architecture` runner's entry also has `warnings[]` (`rule`, `file`, `line`, `message`): findings that do not fail the
 run. The `flows` and `validate` runners' entries have `warnings[]` with rule `engine-internal-error` when Godot's own C# bindings logged
@@ -250,7 +251,10 @@ A font the project chose that lacks a character fails. Fonts listed in `l10n.jso
 
 `message` is the specific reason (a framework's bare "failed" is replaced by the assertion or the script error); `file`
 and `line` come from the stack trace, Godot's backtrace (`res://...:7`, frames in `addons/` skipped) or GUT's `at line 7`;
-`details` holds up to six meaningful lines. When the report itself is vague, the runner's log is searched for the test.
+`details` holds up to six meaningful lines, 600 characters at most. `problems` is how many things are wrong in that one failure: the bad rows
+of a `data` table, the entries of an `l10n` case, the findings on a `layout` control, a `placement` level or an `art` rule, the failed
+assertions of a GUT test; 1 for a gdUnit4Net or GoDotTest test, which stops at its first. `truncated` is `true` when `message` and `details` leave some of it out, and `report`
+is then the file that has it (the runner's JUnit file, or `gut.log`), else `null`. A `data` or `l10n` case lists its first 50 even there. When the report itself is vague, the runner's log is searched for the test.
 The same data is in `test-results/summary.json`.
 
 `failureDelta` says what changed since the previous run, so a failure the latest change caused stands apart from one that
@@ -463,7 +467,7 @@ many values, some will look different by chance.
 **deck**: `deck` with `resolution` (`1280x800`), `budgetMs` (`-BudgetMs`, 33.3 by default), `ok`, and `parts[]`, one per
 part in the order run: `part` (`textsize`, `layout`, `shot`, `bench`), `ok`, `code` (`null` when it passed; `tests-failed`
 for a runner with failing cases, else the code the part stopped with, such as `bench-over-budget`, `shot-text` or
-`no-display`) and `message`. The runner parts add `total`, `failed`, `failures[]` (`name`, `message`: the runner's
+`no-display`) and `message`. The runner parts add `total`, `failed`, `failures[]` (`name`, `message`, `problems`: the runner's
 JUnit cases, such as `textsize.1280x800` and `layout.steam_deck res://ui/menu.tscn Quit`) and `warnings[]` (`rule`,
 `file`, `message`); `shot` adds `folder` and fails with `shot-size` when the window was not 1280x800 (bars inside it, from the stretch aspect or a content scale, are only a warning; a project that starts fullscreen or maximized gets a window of that size). `bench` runs on every scene given and adds `scenes[]` (`scene`, `ok`, `code`, `message`, `p99Ms`, `fpsAvg`, `resolution`, `allocMaxBytes`, `allocMainMaxBytes`, `warning`, the run's `sceneWarning`, `gpuValidation` with `-GpuValidation`, `engineErrors[]`, and `result`, its file: `bench.json`, or `bench.<n>-<scene>.json` for several); its own `p99Ms`, `fpsAvg`, `resolution`, `allocMaxBytes` and `allocMainMaxBytes` (`null` without the monitor) are the slowest scene's, and its `code` the first failure's. `framePacing` holds `maxFps` (the project's `application/run/max_fps`, 0 for none), `displays` (the Deck's displays and their default rates: OLED 90, LCD 60) and `warnings[]`: one message per display the cap is below and does not divide, where frames alternate between two rates (never a failure). The parts' own fields sit beside it as their
 commands write them: `shots[]` and `palette` from `shot`, `bench` from `bench` (the slowest scene's), `engineErrors[]` and, with
