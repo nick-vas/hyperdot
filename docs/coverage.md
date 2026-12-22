@@ -12,7 +12,7 @@ gives the percentages and the floors CI holds them to.
 | [Commands](#commands) | 24 | 24 |
 | [Error codes](#error-codes) | 92 | 89 |
 | [Library files](#library-files) | 47 | 45 |
-| [Tools](#tools) | 30 | 29 |
+| [Tools](#tools) | 31 | 30 |
 | [Skills](#skills) | 61 | 61 |
 | [Subagents](#subagents) | 2 | 2 |
 | [Workflow jobs, actions and hooks](#workflow-jobs-actions-and-hooks) | 37 | 34 |
@@ -56,7 +56,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 |---|---|
 | `build-failed` | `Test-ErrorCodes.ps1`, `Test-PlanGates.ps1` |
 | `import-failed` | `Test-ErrorCodes.ps1` |
-| `engine-errors` | `Test-BenchSweep.ps1`, `Test-Capture.ps1`, `Test-CrashRetry.ps1`, `Test-ExportRun.ps1` |
+| `engine-errors` | `Test-BenchSweep.ps1`, `Test-Capture.ps1`, `Test-CrashRetry.ps1`, `Test-Deck.ps1`, `Test-ExportRun.ps1` |
 | `tests-failed` | `Test-Deck.ps1`, `Test-ErrorKeys.ps1`, `Test-Evidence.ps1`, `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-Handoffs.ps1`, `Test-Layout.ps1`, `Test-Localization.ps1` and 9 more |
 | `invalid-quarantine` | `Test-Flaky.ps1` |
 | `coverage-below-minimum` | `Test-ErrorCodes.ps1`, `Test-PlanGates.ps1` |
@@ -227,6 +227,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `run.gd` | `Test-Clip.ps1`, `Test-Deck.ps1`, `Test-ErrorCodes.ps1`, `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-Layout.ps1`, `Test-Localization.ps1` and 7 more |
 | `Sfxr.cs` | `Test-Sfx.ps1` |
 | `shot.gd` | `Test-Capture.ps1`, `Test-ColorVision.ps1`, `Test-Deck.ps1`, `Test-ErrorCodes.ps1`, `Test-GpuValidation.ps1`, `Test-Palette.ps1`, `Test-ShotChanged.ps1` |
+| `stage.gd` | Test-Audio.ps1 (through mix.gd), Test-BenchHotspots.ps1 (through bench.gd), Test-BenchSweep.ps1 (through bench.gd), Test-Capture.ps1 (through shot.gd), Test-ColorVision.ps1 (through shot.gd), Test-Deck.ps1 (through bench.gd), Test-Deck.ps1 (through shot.gd), Test-ErrorCodes.ps1 (through bench.gd) and 7 more |
 | `styles.gd` | `Test-Art.ps1` |
 | `Test-Skills.ps1` | `Test-SkillFixtures.ps1`, `Test-UpdatePins.ps1`, self-test.yml lint |
 | `textsize.gd` | `Test-Deck.ps1`, `Test-TextSize.ps1` |

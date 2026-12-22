@@ -98,6 +98,10 @@ func _initialize() -> void:
 	_left = passes.size() * scenes.size()
 	# The window takes its size (--resolution) only once the main loop runs: in _initialize it is still the default.
 	await process_frame
+	# --shot-window=<WxH> (deck, #472): the window of a project that starts fullscreen or maximized gets that size.
+	var window := str(_options.get("window", "")).split("x")
+	if window.size() == 2 and load((get_script() as Script).resource_path.get_base_dir().path_join("stage.gd")).use_window(root, Vector2i(int(window[0]), int(window[1]))):
+		await process_frame
 	_start_size = root.size
 	_start_scale = root.content_scale_size
 	var forced := str(_options.get("force-size", "")).split("x")

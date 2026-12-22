@@ -109,7 +109,7 @@ function Invoke-Deck {
             $file = Join-Path $benchDir "bench$(if ($runName) { ".$runName" }).json"
             Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
             $row = [ordered]@{ scene = $name; ok = $true; code = $null; message = $null; p99Ms = $null; fpsAvg = $null; resolution = $null
-                allocMaxBytes = $null; allocMainMaxBytes = $null; warning = $null; result = $null }
+                allocMaxBytes = $null; allocMainMaxBytes = $null; warning = $null; result = $null; gpuValidation = $null; engineErrors = @() }
             try {
                 Invoke-Bench -Info $Info -Scene $name -Seconds $Seconds -Warmup $Warmup -Resolution $script:DeckResolution `
                     -BudgetMs $budget -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -Label 'steam deck' -GameArgs $GameArgs -GpuValidation:$GpuValidation `
@@ -118,6 +118,11 @@ function Invoke-Deck {
                 $row.ok = $false
                 $row.code = if ($_.Exception.Data.Contains('HyperdotCode')) { $_.Exception.Data['HyperdotCode'] } else { 'unexpected-error' }
                 $row.message = $_.Exception.Message
+            }
+            # The next scene's run writes these fields again: each scene keeps its own, and the run the first failing one's.
+            if ($script:JsonMode) {
+                if ($GpuValidation) { $row.gpuValidation = $script:JsonDoc['gpuValidation'] }
+                if ($row.code -eq 'engine-errors') { $row.engineErrors = @($script:JsonDoc['engineErrors']) }
             }
             if (Test-Path -LiteralPath $file) {
                 $result = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable
@@ -133,6 +138,10 @@ function Invoke-Deck {
         }
         if ($slowest) { Set-JsonField bench $slowest.bench }
         $bad = @($rows | Where-Object { -not $_.ok })
+        foreach ($field in @{ gpuValidation = 'gpu-validation-errors'; engineErrors = 'engine-errors' }.GetEnumerator()) {
+            $first = @($bad | Where-Object { $_.code -eq $field.Value } | Select-Object -First 1)
+            if ($first -and $script:JsonMode) { Set-JsonField $field.Key $first[0][$field.Key] }
+        }
         $numbers = if ($slowest) { $slowest.row } else { $rows[0] }
         $part = [ordered]@{ ok = $bad.Count -eq 0 }
         foreach ($key in 'p99Ms', 'fpsAvg', 'resolution', 'allocMaxBytes', 'allocMainMaxBytes') { $part[$key] = $numbers[$key] }

@@ -49,12 +49,8 @@ const ALLOCATED_MAIN := &"hyperdot/allocated_bytes_main"
 const MAX_ALLOCATING_FRAMES := 10
 
 var _options := {}
-# The scene asked for, the current scene last seen and its name, when another was first seen (usec, -1: never), and the measured
-# frames and milliseconds of each scene by name.
-var _asked := ""
-var _seen: Node
-var _seen_name := ""
-var _replaced_at := -1
+# Which scene the game is in (stage.gd), and the measured frames and milliseconds of each scene by name ("" for none).
+var _stage: RefCounted
 var _scenes := {}
 # One entry per --bench-subject: name, expected (the count a sample must reach, or equal when exact), monitor (true for
 # "monitor:<name>"), and
@@ -99,12 +95,15 @@ func _initialize() -> void:
 	var instantiated := Time.get_ticks_usec()
 	root.add_child(scene)
 	current_scene = scene
-	_asked = scene.scene_file_path if scene.scene_file_path != "" else scene_path
+	_stage = load((get_script() as Script).resource_path.get_base_dir().path_join("stage.gd")).new()
+	_stage.start(self, scene, scene.scene_file_path if scene.scene_file_path != "" else scene_path)
 	_note_scene()
 	# The scene's _ready runs on the next frame, not inside _initialize; custom monitors it registers exist only after that.
 	await process_frame
 	var first_frame := Time.get_ticks_usec()
 	var pipelines_loaded := _pipelines()
+	if not _headless() and _stage.use_window(root, _options_size()):
+		await process_frame
 
 	# Warm-up: first frames compile pipelines and fill caches, and would otherwise dominate the worst-case numbers. Their
 	# times are kept apart, in "warmup".
@@ -160,6 +159,7 @@ func _initialize() -> void:
 	var asked_size := _options_size()
 	var check_size := asked_size != Vector2i.ZERO and not _headless()
 	var other_size := Vector2i.ZERO
+	var other_size_frames := 0
 	print("@@bench-measuring")
 	var start := Time.get_ticks_usec()
 	var last := start
@@ -187,6 +187,7 @@ func _initialize() -> void:
 		_note_scene(times[-1])
 		if check_size and root.size != asked_size:
 			other_size = root.size
+			other_size_frames += 1
 		stamps.append((now - start) / 1000000.0)
 		draw_calls.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 		primitives.append(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
@@ -268,19 +269,17 @@ func _initialize() -> void:
 		draw_total += d
 		draw_max = maxf(draw_max, d)
 
-	if not is_instance_valid(current_scene) and _replaced_at < 0:
-		_replaced_at = last
 	var scenes := []
 	for scene_name in _scenes:
-		scenes.append({"scene": scene_name, "frames": _scenes[scene_name].frames, "seconds": snappedf(_scenes[scene_name].ms / 1000.0, 0.01)})
+		scenes.append({"scene": scene_name if scene_name != "" else null, "frames": _scenes[scene_name].frames, "seconds": snappedf(_scenes[scene_name].ms / 1000.0, 0.01)})
 	var size := other_size if other_size != Vector2i.ZERO else root.size
 
 	_finish({
 		"scene": scene_path,
-		"askedScene": _asked,
+		"askedScene": _stage.asked,
 		"scenes": scenes,
-		"sceneAtEnd": _scene_name(current_scene) if is_instance_valid(current_scene) else null,
-		"sceneReplacedAt": snappedf((_replaced_at - first_frame) / 1000000.0, 0.01) if _replaced_at >= 0 else null,
+		"sceneAtEnd": _stage.name if _stage.name != "" else null,
+		"sceneReplacedAt": snappedf(maxi(0, _stage.replaced_at - first_frame) / 1000000.0, 0.01) if _stage.replaced_at >= 0 else null,
 		"seconds": seconds,
 		"warmupSeconds": warmup,
 		"frames": count,
@@ -348,28 +347,18 @@ func _initialize() -> void:
 		"maxFps": Engine.max_fps,
 		"resolution": "%dx%d" % [size.x, size.y],
 		"sizeMatches": other_size == Vector2i.ZERO if check_size else null,
+		"otherSizeFrames": other_size_frames if check_size else null,
 	})
 
 
-# Which scene is current, counted for one measured frame of ms when that is given. Between two scenes there is none for a moment:
-# that frame counts for the scene before.
+# Which scene the game is in, counted for one measured frame of ms when that is given.
 func _note_scene(ms := -1.0) -> void:
-	var now: Node = current_scene
-	if is_instance_valid(now) and (not is_instance_valid(_seen) or now != _seen):
-		_seen = now
-		_seen_name = _scene_name(now)
-		if _seen_name != _asked and _replaced_at < 0:
-			_replaced_at = Time.get_ticks_usec()
+	var scene_name: String = _stage.look()
 	if ms >= 0.0:
-		if not _scenes.has(_seen_name):
-			_scenes[_seen_name] = {"frames": 0, "ms": 0.0}
-		_scenes[_seen_name].frames += 1
-		_scenes[_seen_name].ms += ms
-
-
-# A scene by its file, or by its node's name when it was built in code.
-func _scene_name(node: Node) -> String:
-	return node.scene_file_path if node.scene_file_path != "" else "%s (%s, made in code)" % [node.name, node.get_class()]
+		if not _scenes.has(scene_name):
+			_scenes[scene_name] = {"frames": 0, "ms": 0.0}
+		_scenes[scene_name].frames += 1
+		_scenes[scene_name].ms += ms
 
 
 func _options_size() -> Vector2i:

@@ -338,12 +338,12 @@ $script:MixOrder = @(
 # A window counts as playing when the bus is within this of full scale.
 $script:MixActiveDb = -60
 
-# The scenes the recording played in, as tools/mix.gd saw them: scene, asked (the one it was started with), ui (a Control root)
+# The scenes the recording played in, as tools/mix.gd saw them: scene ($null while there was none), asked (the one it was started with), ui (a Control root)
 # and seconds.
 function Get-MixScenes([string[]]$Lines) {
     @(foreach ($line in $Lines) {
             if ($line -notmatch '^@@mix scene (?<path>[^|]*)\|(?<asked>[01])\|(?<ui>[01])\|(?<frames>\d+)$') { continue }
-            [ordered]@{ scene = [uri]::UnescapeDataString($Matches['path']); asked = $Matches['asked'] -eq '1'; ui = $Matches['ui'] -eq '1'
+            [ordered]@{ scene = $(if ($Matches['path']) { [uri]::UnescapeDataString($Matches['path']) }); asked = $Matches['asked'] -eq '1'; ui = $Matches['ui'] -eq '1'
                 seconds = [math]::Round([int]$Matches['frames'] / 60.0, 2) }
         })
 }
@@ -353,7 +353,7 @@ function Get-MixScenes([string[]]$Lines) {
 # a level may end: it never fails a run.
 function Get-MixSceneWarning([object[]]$Scenes, [string]$Scene) {
     if (-not $Scenes) { return $null }
-    $list = @($Scenes | ForEach-Object { "$($_.scene) ($($_.seconds) s)" }) -join ', '
+    $list = @($Scenes | ForEach-Object { "$(if ($_.scene) { $_.scene } else { 'no scene Godot knows of' }) ($($_.seconds) s)" }) -join ', '
     if (-not $Scene) {
         if (@($Scenes | Where-Object { -not $_.ui }).Count) { return $null }
         return [ordered]@{ file = $Scenes[0].scene; rule = 'mix-menu'; message = "the recording never left the UI: $list. If that is a menu, this is the menu's loudness, not the game's: pass -Scene with a level, or -GameArgs with the game's autoplay flag" }

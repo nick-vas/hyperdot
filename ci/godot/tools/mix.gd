@@ -11,7 +11,7 @@
 #   @@mix window <ms>
 #   @@mix bus <name>|<volume dB at the end, or "gone">|<send>|<effects>|<receives sends: 1 or 0>|<dB in the mix per window>|<own fader dB per window>
 #   @@mix player <node path>|<class>|<bus>|<stream class>|<stream path>|<files under it, comma-separated>
-#   @@mix scene <path, or node name>|<asked for: 1 or 0>|<its root is a Control: 1 or 0>|<frames>    in the order they came
+#   @@mix scene <path, or node name, empty for none>|<asked for: 1 or 0>|<its root is a Control: 1 or 0>|<frames>    in the order they came
 #   @@mix done
 # Not in _finalize: Godot calls it only after every node has left the tree, and a game whose shutdown blocks (a thread joined
 # in _exit_tree) never gets there; the kit stops such a Godot a short grace after "@@mix done" and keeps the mix (#471).
@@ -30,7 +30,8 @@ var _total := -1             # frames to measure (HYPERDOT_MIX_FRAMES); -1: unti
 var _reported := false
 var _players := {}
 var _asked := ""
-var _scenes := {}            # scene file (or node name) -> [root is a Control, frames]
+var _stage: RefCounted
+var _scenes := {}            # scene file (or node name, "" for none) -> [root is a Control, frames]
 
 
 func _initialize() -> void:
@@ -148,13 +149,16 @@ func _process(_delta: float) -> bool:
 	return false
 
 
-# Which scene played (#472): the main scene is often a menu, and a scene can send the game to another one.
+# Which scene played (#472, stage.gd): the main scene is often a menu, and a scene can send the game to another one.
 func _note_scene() -> void:
-	if not is_instance_valid(current_scene):
-		return
-	var key := current_scene.scene_file_path if current_scene.scene_file_path != "" else str(current_scene.name)
+	if _stage == null:
+		_stage = load((get_script() as Script).resource_path.get_base_dir().path_join("stage.gd")).new()
+		_stage.start(self, null, _asked)
+	var key: String = _stage.look()
+	if key == "" and not _stage.gone:
+		return  # the first one is not in yet
 	if not _scenes.has(key):
-		_scenes[key] = [current_scene is Control, 0]
+		_scenes[key] = [_stage.ui, 0]
 	_scenes[key][1] += 1
 
 

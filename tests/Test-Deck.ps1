@@ -80,6 +80,18 @@ try {
     (Get-Content -LiteralPath (Join-Path $kept 'project.godot') -Raw) -replace 'aspect="expand"', 'aspect="keep"' | Set-Content -LiteralPath (Join-Path $fixture 'project.godot') -NoNewline
     $d = Invoke-Deck @('-Scene', 'res://good.tscn', '-BudgetMs', '1000')
     Assert-True ((Get-Part $d 'shot').ok -and (Get-Part $d 'bench').ok) "bars from the stretch aspect do not fail it: $(Format-Parts $d)"
+    # So are bars from a content scale a scene sets, and a project that starts fullscreen gets a window of the Deck's size.
+    (Get-Content -LiteralPath (Join-Path $fixture 'project.godot') -Raw) -replace 'window/stretch/mode', "window/size/mode=3`nwindow/stretch/mode" | Set-Content -LiteralPath (Join-Path $fixture 'project.godot') -NoNewline
+    Set-Content -LiteralPath (Join-Path $fixture 'scaled.gd') -Value "extends Control`n`n`nfunc _ready() -> void:`n`tget_window().content_scale_size = Vector2i(1280, 720)"
+    Set-Content -LiteralPath (Join-Path $fixture 'scaled.tscn') -Value "[gd_scene format=3]`n`n[ext_resource type=`"Script`" path=`"res://scaled.gd`" id=`"1`"]`n`n[node name=`"Scaled`" type=`"Control`"]`nscript = ExtResource(`"1`")"
+    $d = Invoke-Deck @('-Scene', 'res://good.tscn,res://scaled.tscn', '-BudgetMs', '1000')
+    $bench = Get-Part $d 'bench'
+    Assert-True ((Get-Part $d 'shot').ok -and $bench.ok -and @($bench.scenes | Where-Object { $_.resolution -eq '1280x800' }).Count -eq 2) "a fullscreen project and a content scale do not either: $(Format-Parts $d)"
+    # A scene's engine errors stay its own when a later scene is clean.
+    Set-Content -LiteralPath (Join-Path $fixture 'scaled.gd') -Value "extends Control`n`n`nfunc _ready() -> void:`n`tpush_error(`"first scene broke`")"
+    $d = Invoke-Deck @('-Scene', 'res://scaled.tscn,res://good.tscn', '-BudgetMs', '1000')
+    $bench = Get-Part $d 'bench'
+    Assert-True ($bench.code -eq 'engine-errors' -and @($bench.scenes[0].engineErrors).Count -ge 1 -and @($bench.scenes[1].engineErrors).Count -eq 0 -and $bench.scenes[1].ok) "each scene keeps its own engine errors: $(Format-Parts $d)"
     $fixture = $kept
 
     $d = Invoke-Deck @('-Resolution', '1920x1080')

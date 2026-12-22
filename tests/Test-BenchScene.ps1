@@ -37,10 +37,17 @@ try {
     Assert-True ((Get-Code $d) -eq 'bench-scene-replaced' -and @($d.bench.scenes).Count -eq 2 -and $d.bench.sceneReplacedAt -gt 0.6 -and $d.bench.sceneReplacedAt -lt 1.2) "one that leaves during the run fails too, with the moment: $(Show-Doc $d)"
 
     $d = Invoke-SceneBench 'gone' ($level + @('-GameArgs', '--gone'))
-    Assert-True ((Get-Code $d) -eq 'bench-scene-replaced' -and $d.error.message -match 'ended with no scene' -and $null -eq $d.bench.sceneAtEnd) "a scene that removes itself fails: $(Show-Doc $d)"
+    Assert-True ((Get-Code $d) -eq 'bench-scene-replaced' -and $d.error.message -match 'but in no scene' -and $null -eq $d.bench.sceneAtEnd -and @($d.bench.scenes | Where-Object { $null -eq $_.scene }).Count -eq 1 -and $d.bench.sceneReplacedAt -lt 0.3) "a scene that removes itself fails: $(Show-Doc $d)"
 
     $d = Invoke-SceneBench 'reload' ($level + @('-GameArgs', '--reload'))
     Assert-True ($d -and $d.ok -and @($d.bench.scenes).Count -eq 1) "a level that loads itself again is still that level: $(Show-Doc $d)"
+
+    $d = Invoke-SceneBench 'viewport' ($level + @('-GameArgs', '--in-viewport'))
+    Assert-True ($d -and $d.ok -and @($d.bench.scenes).Count -eq 1 -and $null -eq $d.bench.sceneReplacedAt) "a level a shell moves into a SubViewport is still that level: $(Show-Doc $d)"
+    $d = Invoke-SceneBench 'own-switch' ($level + @('-GameArgs', '--own-switch'))
+    Assert-True ($d -and $d.ok -and @($d.bench.scenes).Count -eq 1) "so is a copy a hand-written switcher adds without current_scene: $(Show-Doc $d)"
+    $d = Invoke-SceneBench 'own-menu' ($level + @('-GameArgs', '--own-switch-menu'))
+    Assert-True ((Get-Code $d) -eq 'bench-scene-replaced' -and $d.error.message -match '^100% ') "a menu it adds that way is not: $(Show-Doc $d)"
 
     $d = Invoke-SceneBench 'main' @('-Headless', '-GameArgs', '--to-menu')
     Assert-True ($d -and $d.ok -and $d.bench.sceneWarning -match 'res://menu\.tscn') "without -Scene a boot scene that moves on is a warning: $(Show-Doc $d)"
@@ -56,7 +63,15 @@ try {
         $d = Invoke-SceneBench 'size' $window
         Assert-True ($d -and $d.ok -and $d.bench.sizeMatches -eq $true -and $d.bench.resolution -eq '640x360') "the size asked for passes: $(Show-Doc $d)"
         $d = Invoke-SceneBench 'size-off' ($window + @('-GameArgs', '--size=400x300'))
-        Assert-True ((Get-Code $d) -eq 'bench-size' -and $d.bench.sizeMatches -eq $false -and $d.bench.resolution -eq '400x300' -and $d.error.message -match '400x300, not the 640x360') "a game that sets its own size fails: $(Show-Doc $d)"
+        Assert-True ((Get-Code $d) -eq 'bench-size' -and $d.bench.sizeMatches -eq $false -and $d.bench.resolution -eq '400x300' -and $d.error.message -match '400x300, not the 640x360 asked for, in \d+ of \d+ frames') "a game that sets its own size fails: $(Show-Doc $d)"
+        # A project that starts fullscreen or maximized ignores --resolution: the kit gives its window the size.
+        $text = Get-Content -LiteralPath $project -Raw
+        foreach ($mode in 2, 3) {
+            Set-Content -LiteralPath $project -Value "$text`n[display]`n`nwindow/size/mode=$mode"
+            $d = Invoke-SceneBench "mode-$mode" $window
+            Assert-True ($d -and $d.ok -and $d.bench.sizeMatches -eq $true) "a project of window mode $mode is measured at the size asked for: $(Show-Doc $d)"
+        }
+        Set-Content -LiteralPath $project -Value $text -NoNewline
         $d = Invoke-SceneBench 'size-free' @('-Scene', 'res://moves_on.tscn', '-GameArgs', '--size=400x300')
         Assert-True ($d -and $d.ok -and $null -eq $d.bench.sizeMatches) "without -Resolution no size is asked for: $(Show-Doc $d)"
     }

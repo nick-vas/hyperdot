@@ -149,10 +149,10 @@ function Invoke-Bench {
     # Numbers of another scene, or size, come before any limit, and before -Expect, whose subject is missing because of it.
     if ($sceneFails) {
         Stop-GodotCi ("$elsewhere. Something sent the game elsewhere (a boot or save autoload, the scene's own _ready): start it where it stays, " +
-            'with a flag the game reads (-GameArgs), or prove the run with -Expect when it is meant to move on') 'bench-scene-replaced'
+            'with a flag the game reads (-GameArgs), or, for a run meant to move on, prove what bench measured with -Expect') 'bench-scene-replaced'
     }
     if ($sizeFails) {
-        Stop-GodotCi ("The benchmark ran at $($result.resolution), not the $Resolution asked for: the game set its own window size (a settings autoload " +
+        Stop-GodotCi ("The benchmark ran at $($result.resolution), not the $Resolution asked for, in $($result.otherSizeFrames) of $($result.frames) frames: the game set its own window size (a settings autoload " +
             'restoring a saved one, fullscreen), or the screen is too small for it. The game can skip that when OS.get_environment("HYPERDOT_RUN") is "1"') 'bench-size'
     }
     # A run that did not measure its subject has numbers about something else: that comes before any limit.
@@ -180,13 +180,12 @@ function Invoke-Bench {
 # scene that left and came back during the warm-up is fine: the measured frames are what counts.
 function Get-BenchSceneProblem($Result) {
     $others = @($Result['scenes'] | Where-Object { $_['scene'] -ne $Result['askedScene'] })
-    if ($others.Count -eq 0 -and $null -ne $Result['sceneAtEnd']) { return $null }
-    $at = "$($Result['sceneReplacedAt']) s after $($Result['scene']) started"
-    if ($others.Count -eq 0) { return "The benchmark ended with no scene: the game removed it about $at" }
+    if ($others.Count -eq 0) { return $null }
     $total = 0.0; $away = 0.0
     foreach ($s in @($Result['scenes'])) { $total += $s['frames'] }
     foreach ($s in $others) { $away += $s['frames'] }
-    return "$([math]::Round(100 * $away / $total))% of the measured frames were not in $($Result['scene']) but in $(@($others | ForEach-Object { $_['scene'] }) -join ', ') (the scene changed $at)"
+    $where = @($others | ForEach-Object { if ($null -eq $_['scene']) { 'no scene Godot knows of (current_scene was null)' } else { $_['scene'] } }) -join ', '
+    return "$([math]::Round(100 * $away / $total))% of the measured frames were not in $($Result['scene']) but in $where (the scene changed $($Result['sceneReplacedAt']) s after it started)"
 }
 
 # -MaxAllocBytesPerFrame: -1 is off (the default), 0 allows no allocation at all (unlike -MaxDrawCalls and -MaxLoadMs, where
@@ -698,6 +697,7 @@ function Invoke-Shot {
     if ($hide) { $user = @("--shot-hide=$($hide -join ',')") + @($user) }
     # -ForceResolution (#463): a window size or content scale a scene or autoload sets is put back before each picture.
     if ($ForceResolution) { $user = @("--shot-force-size=$Resolution") + @($user) }
+    if ($RequireWindow) { $user = @("--shot-window=$Resolution") + @($user) }
     if ($Wait -gt 0) { $user = @("--shot-wait=$($Wait.ToString([cultureinfo]::InvariantCulture))") + @($user) }
 
     $log = Join-Path $dir 'shot.log'
@@ -967,8 +967,8 @@ function Invoke-Shot {
     if ($RequireResolution -and $sizeOff) {
         Stop-GodotCi "-RequireResolution: not $($Resolution): $($sizeCauses -join '; '). To fix it, $sizeAdvice" 'shot-size'
     }
-    # deck (#472): the window must have the size; bars a stretch aspect leaves inside it are the game's own choice.
-    if ($RequireWindow -and @($sizeOff | Where-Object { $_.sizeCause.kind -ne 'stretch' }).Count) {
+    # deck (#472): the window must have the size; bars inside it, from a stretch aspect or a content scale, are the game's own choice.
+    if ($RequireWindow -and @($sizeOff | Where-Object { -not $_.Contains('window') -or $_.window.atPicture -ne $Resolution }).Count) {
         Stop-GodotCi "Not $($Resolution): $($sizeCauses -join '; '). To fix it, $sizeAdvice" 'shot-size'
     }
     $missing = @(foreach ($shot in $shots) {
@@ -1258,7 +1258,7 @@ function Get-ShotSizeAdvice([object[]]$Shots) {
     $kinds = @($Shots | Where-Object { $_.Contains('sizeCause') } | ForEach-Object { $_.sizeCause.kind } | Select-Object -Unique)
     $advice = @()
     if (@($kinds | Where-Object { $_ -ne 'stretch' }).Count) {
-        $advice += 'a game that sets its own window size (get_window().size, content_scale_size or DisplayServer.window_set_size, such as a settings autoload restoring a saved resolution) can skip it when OS.get_environment("HYPERDOT_RUN") is "1", or take the pictures with -ForceResolution'
+        $advice += 'a game that sets its own window size (get_window().size, content_scale_size or DisplayServer.window_set_size, such as a settings autoload restoring a saved resolution) can skip it when OS.get_environment("HYPERDOT_RUN") is "1", or take the pictures with shot -ForceResolution'
     }
     if ($kinds -contains 'stretch') { $advice += 'set Project Settings > Display > Window > Stretch > Aspect to expand (or keep_width, keep_height), or take the picture at the base size' }
     return $advice -join '; '
