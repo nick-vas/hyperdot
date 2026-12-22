@@ -226,7 +226,7 @@ func _ready() -> void:
 } finally {
     Remove-Item Env:HYPERDOT_TIMEOUT -ErrorAction SilentlyContinue
     # Godot of this run, should one outlive its kit.
-    Get-Process | Where-Object { $_.Id -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($temp) -and $_.CommandLine -notmatch 'hyperdot\.ps1' } |
+    Get-Process | Where-Object { $line = "$($_.CommandLine)"; $_.Id -ne $PID -and $line.Contains($temp) -and $line -notmatch 'hyperdot\.ps1' } |
         ForEach-Object { $failures.Add("Godot of this run is still alive: $($_.Id)"); $_.Kill($true) }
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
 }

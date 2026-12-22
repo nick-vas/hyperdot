@@ -27,7 +27,8 @@ function Start-Quiet([string]$File, [string[]]$Arguments) {
     return $process
 }
 # Godot's own processes of this run, found by the project path on their command line.
-function Get-RunGodot { @(Get-Process | Where-Object { $_.Id -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($project) -and $_.CommandLine -notmatch 'hyperdot\.ps1' }) }
+# The command line is read once: a process may end between two reads.
+function Get-RunGodot { @(Get-Process | Where-Object { $line = "$($_.CommandLine)"; $_.Id -ne $PID -and $line.Contains($project) -and $line -notmatch 'hyperdot\.ps1' }) }
 
 # A time limit far above the grace, so returning in time can only be the grace's doing.
 $env:HYPERDOT_TIMEOUT = '300'
