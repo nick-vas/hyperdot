@@ -76,7 +76,14 @@ try {
     $duration = [double]::Parse((@(& ffprobe -v error -show_entries format=duration -of csv=p=0 $file)[0]), [cultureinfo]::InvariantCulture)
     $first = Get-Brightness $file '0' 300 300
     Assert-True ($run.code -eq 0 -and $clip.skip -eq 2 -and [math]::Abs($duration - 1) -lt 0.1 -and $first -gt 130 -and $clip.content.blackStart -eq 0) "-Skip starts past the fade: $duration s, brightness $first in the first frame"
-    # Without Vulkan Godot falls back to Compatibility, and the clip says so.
+    # A computer without Vulkan (hidden here, so every Linux tests it): Godot falls back to Compatibility, and the clip says so.
+    if ($IsLinux) {
+        $env:VK_DRIVER_FILES = $env:VK_ICD_FILENAMES = Join-Path $game 'no-vulkan.json'
+        $bare = Invoke-Kit @('-Scene', 'res://fade.tscn', '-Seconds', '1', '-Renderer', 'project', '-Label', 'bare', '-Output', $out)
+        Remove-Item Env:VK_DRIVER_FILES, Env:VK_ICD_FILENAMES
+        Assert-True ($bare.code -eq 0 -and $bare.doc.clip.renderer -eq 'gl_compatibility' -and @($bare.doc.warnings | Where-Object { $_ -match 'Godot could not use Forward\+ here' }).Count -eq 1) "without Vulkan -Renderer project still records, and says what it drew with: $($bare.doc | ConvertTo-Json -Depth 5 -Compress)"
+    }
+    # The run above, on whatever this computer has.
     $told = @(if ($run.doc.PSObject.Properties['warnings']) { $run.doc.warnings }) -match '^Recorded with the '
     Assert-True (($clip.renderer -eq 'forward_plus') -eq (@($told).Count -eq 0)) "-Renderer project draws with the project's renderer, or says it could not: $($clip.renderer)"
 

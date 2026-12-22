@@ -114,7 +114,7 @@ function Invoke-Clip($Info, [string]$Scene, [double]$Seconds, [double]$Skip, [st
     $frames = [int][math]::Ceiling($Seconds * $script:ClipFps) + [int][math]::Round($Skip * $script:ClipFps)
     $skipAt = ([math]::Round($Skip * $script:ClipFps) / $script:ClipFps).ToString([cultureinfo]::InvariantCulture)
     $godotProject = [System.IO.File]::ReadAllText((Join-Path $Info.ProjectDir 'project.godot'))
-    $driver = if ($Renderer -eq 'compatibility' -or (-not $Renderer -and $IsLinux)) { @('--rendering-driver', 'opengl3') } else { @() }
+    $driver = @(if ($Renderer -eq 'compatibility' -or (-not $Renderer -and $IsLinux)) { '--rendering-driver', 'opengl3' })
     # OpenGL asks the least of a virtual display; Movie Maker renders every frame at the fixed rate, however long each takes.
     # tools/run.gd starts the game as Godot does and marks its last frame: a game whose shutdown blocks is stopped a short
     # grace after it, and ffmpeg reads the recording Godot never closed (#471).
