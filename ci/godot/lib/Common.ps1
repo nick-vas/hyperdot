@@ -1290,7 +1290,7 @@ function Get-KitFlagName($Parameter) {
 # no command's own code reads a parameter its row leaves out.
 # -Results and -Output only say where files go: every command takes them, so a script can hand the same folders to each
 # command it runs, and one that writes nothing there ignores them without hiding a check that did not run. (test wants a results folder of
-# its own: it wipes it, so it refuses one where bench, soak or shot left files.)
+# its own: it refuses one that bench, soak or shot made, and wipes what they added to one of its own.)
 $script:KitAnyCommandFlags = @('Command', 'Project', 'Solution', 'GodotVersion', 'Json', 'Quiet', 'UnboundArguments', 'Results', 'Output')
 $script:KitCommandFlags = [ordered]@{
     test      = @('Runners', 'Filter', 'Retry', 'Coverage', 'MinCoverage', 'Frames', 'FixedFps', 'GameArgs')
