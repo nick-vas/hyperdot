@@ -1,0 +1,21 @@
+{
+  "scene": "res://values.tscn",
+  "steps": [
+    { "set": ".", "prop": "ids", "value": [5, 6] },
+    { "assert": { "prop": "ids", "equals": [5, 6] } },
+    { "set": ".", "prop": "names", "value": ["x"] },
+    { "assert": { "prop": "names", "equals": ["x"] } },
+    { "set": ".", "prop": "path", "value": [[5, 6], [7, 8]] },
+    { "assert": { "prop": "path", "equals": [[5, 6], [7, 8]] } },
+    { "set": ".", "prop": "cell", "value": [16777217, 2] },
+    { "assert": { "prop": "cell", "equals": [16777217, 2] } },
+    { "set": ".", "prop": "score", "value": "7" },
+    { "assert": { "prop": "score", "equals": 7 } },
+    { "set": ".", "prop": "capped", "value": 50 },
+    { "assert": { "prop": "capped", "equals": 10 } },
+    { "set": ".", "prop": "label", "value": 5 },
+    { "set": ".", "prop": "label", "value": 5 },
+    { "assert": { "prop": "none", "equals": "(inf, inf)" } },
+    { "assert": { "prop": "pos", "not_equals": "(inf, inf)" } }
+  ]
+}

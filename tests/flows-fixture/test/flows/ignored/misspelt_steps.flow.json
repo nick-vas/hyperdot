@@ -1,0 +1,7 @@
+{
+  "name": "step",
+  "scene": "res://values.tscn",
+  "step": [
+    { "assert": { "node": ".", "prop": "score", "equals": 999 } }
+  ]
+}

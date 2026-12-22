@@ -1,0 +1,7 @@
+{
+  "name": "the prop beside exists",
+  "scene": "res://values.tscn",
+  "steps": [
+    { "assert": { "node": ".", "exists": true, "prop": "score", "equals": 999 } }
+  ]
+}

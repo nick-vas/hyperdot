@@ -8,6 +8,17 @@ const FRAME_LIMIT := 3600
 const MAX_SIZE := 16384
 # What an autoload names its reset method: GDScript style, and C# style.
 const RESET_METHODS := ["hyperdot_reset_flow_state", "HyperdotResetFlowState"]
+# Each step and the other keys it reads. A step may hold several, which run in the order they are written, but a "shot" step stands alone.
+# "hold" is a step of its own and, beside "action", its number of frames.
+const STEPS := {
+	"wait": [], "press": ["force"], "action": ["hold", "strength"], "hold": ["strength"], "release": [], "resize": [],
+	"set": ["prop", "value"], "call": ["method", "args"], "assert": [], "wait_until": ["timeout"], "shot": [],
+}
+const OPERATORS := ["equals", "not_equals", "gt", "ge", "lt", "le", "contains"]
+const FLOW_KEYS := ["scene", "seed", "steps"]
+# JSON has no comments: these keys, and any that starts with "_", "/" or "$", are the author's own notes, in a flow, a step or a condition.
+const WHOLE_TYPES := [TYPE_VECTOR2I, TYPE_VECTOR3I, TYPE_VECTOR4I, TYPE_RECT2I]
+const NOTE_KEYS := ["name", "note", "comment", "description"]
 const SIZE_HINT := "resize needs [width, height] in pixels, whole numbers from 1 to %d" % MAX_SIZE
 
 var tree: SceneTree
@@ -79,10 +90,19 @@ func play(path: String) -> void:
 		failure = "not a JSON object"
 		return
 	var flow: Dictionary = parsed
+	failure = _repeated_key(FileAccess.get_file_as_string(path))
+	if failure == "":
+		failure = _flow_key_problem(flow)
+	if failure != "":
+		return
 	var scene_path: String = str(flow.get("scene", ""))
 	if scene_path == "":
 		failure = "missing \"scene\""
 		return
+	if typeof(flow.get("steps", [])) != TYPE_ARRAY:
+		failure = "\"steps\" is not a list"
+		return
+	var steps: Array = flow.get("steps", [])
 	var packed := load(scene_path) as PackedScene
 	if packed == null:
 		failure = "cannot load %s" % scene_path
@@ -105,7 +125,6 @@ func play(path: String) -> void:
 	# let a drawn frame pass. Set after the scene's _ready, so a game that sets its own value is overridden for the run.
 	Engine.max_physics_steps_per_frame = 1
 
-	var steps: Array = flow.get("steps", [])
 	if not steps.any(func(step: Variant) -> bool: return typeof(step) == TYPE_DICTIONARY and (step.has("assert") or step.has("wait_until"))):
 		print("@@flow unchecked %s" % path)
 	for i in steps.size():
@@ -191,15 +210,34 @@ func _reset_autoload_state() -> Array[String]:
 	return notes
 
 
-# Returns "" when the step passed, else the reason it failed.
+# Returns "" when the step passed, else the reason it failed. Whatever the step says is done or checked, or the step fails.
 func _step(step: Dictionary) -> String:
-	if step.has("shot") and step.size() > 1:
-		return "a shot step holds only its name; give the rest a step of its own"
-	if step.has("wait"):
-		for _n in int(step["wait"]):
+	var verbs := _verbs(step)
+	var problem := _step_key_problem(step, verbs)
+	if problem != "":
+		return problem
+	for verb in verbs:
+		problem = await _do(verb, step)
+		if problem != "":
+			return problem
+	return ""
+
+
+# What the step does, in the order it is written (a parsed JSON object keeps it).
+func _verbs(step: Dictionary) -> Array[String]:
+	var verbs: Array[String] = []
+	for key: String in step:
+		if STEPS.has(key) and not (key == "hold" and step.has("action")):
+			verbs.append(key)
+	return verbs
+
+
+func _do(verb: String, step: Dictionary) -> String:
+	if verb == "wait":
+		for _n in _frames(step["wait"]):
 			await tree.physics_frame
 		return ""
-	if step.has("press"):
+	if verb == "press":
 		var button := _node(str(step["press"]))
 		if button == null:
 			return "no node %s" % step["press"]
@@ -213,19 +251,19 @@ func _step(step: Dictionary) -> String:
 			await tree.process_frame
 			return ""
 		return await _click(button as BaseButton, str(step["press"]))
-	if step.has("action"):
+	if verb == "action":
 		var action := str(step["action"])
 		if not InputMap.has_action(action):
 			return "no input action %s (see Project Settings > Input Map)" % action
 		if action in _held:
 			return "%s is held by a hold step; release it first" % action
 		_send_action(action, true, float(step.get("strength", 1.0)))
-		for _n in maxi(int(step.get("hold", 1)), 1):
+		for _n in maxi(_frames(step.get("hold", 1)), 1):
 			await tree.physics_frame
 		_send_action(action, false)
 		await tree.physics_frame
 		return ""
-	if step.has("hold"):
+	if verb == "hold":
 		if typeof(step["hold"]) != TYPE_STRING:
 			return "hold needs an input action name (to hold for N frames, use { \"action\": \"name\", \"hold\": N })"
 		var action := str(step["hold"])
@@ -237,7 +275,7 @@ func _step(step: Dictionary) -> String:
 		_held.append(action)
 		await tree.physics_frame
 		return ""
-	if step.has("release"):
+	if verb == "release":
 		var action := str(step["release"])
 		if not InputMap.has_action(action):
 			return "no input action %s (see Project Settings > Input Map)" % action
@@ -247,7 +285,7 @@ func _step(step: Dictionary) -> String:
 		_held.erase(action)
 		await tree.physics_frame
 		return ""
-	if step.has("resize"):
+	if verb == "resize":
 		var size := _size(step["resize"])
 		if size == Vector2i.ZERO:
 			return "%s, got %s" % [SIZE_HINT, JSON.stringify(step["resize"])]
@@ -256,7 +294,7 @@ func _step(step: Dictionary) -> String:
 		root.size = size
 		await tree.process_frame
 		return ""
-	if step.has("set"):
+	if verb == "set":
 		var target := _node(str(step["set"]))
 		if target == null:
 			return "no node %s" % step["set"]
@@ -267,9 +305,20 @@ func _step(step: Dictionary) -> String:
 		var unknown := _missing_property(target, str(step["prop"]), str(step["set"]), true)
 		if unknown != "":
 			return unknown
-		target.set_indexed(NodePath(str(step["prop"])), step["value"])
-		return ""
-	if step.has("call"):
+		var current: Variant = target.get_indexed(NodePath(str(step["prop"])))
+		var numbers := _member_count(current)
+		var value: Variant = step["value"]
+		if typeof(value) == TYPE_ARRAY and numbers > 0:
+			# Godot leaves a vector as it is when given a list, without an error.
+			value = _from_numbers(current, value)
+			if value == null:
+				return "%s.%s is the %s %s: set it to %d %snumbers, not %s" % [step["set"], step["prop"], type_string(typeof(current)),
+					str(current), numbers, "whole " if typeof(current) in WHOLE_TYPES else "", JSON.stringify(step["value"])]
+		elif typeof(value) == TYPE_ARRAY and _is_list(current):
+			value = _as_list(current, value)
+		target.set_indexed(NodePath(str(step["prop"])), value)
+		return _not_taken_by(target, step, current)
+	if verb == "call":
 		var callee := _node(str(step["call"]))
 		if callee == null:
 			return "no node %s" % step["call"]
@@ -279,16 +328,16 @@ func _step(step: Dictionary) -> String:
 		callee.callv(method, step.get("args", []))
 		await tree.process_frame
 		return ""
-	if step.has("assert"):
+	if verb == "assert":
 		return _check(step["assert"])
-	if step.has("wait_until"):
-		var limit := mini(int(step.get("timeout", 300)), FRAME_LIMIT)
+	if verb == "wait_until":
+		var limit := mini(_frames(step.get("timeout", 300)), FRAME_LIMIT)
 		for _n in limit:
 			if _check(step["wait_until"]) == "":
 				return ""
 			await tree.physics_frame
 		return "condition not met after %d frames: %s" % [limit, _check(step["wait_until"])]
-	if step.has("shot"):
+	if verb == "shot":
 		var picture: Variant = step["shot"]
 		if typeof(picture) != TYPE_STRING or RegEx.create_from_string("^[A-Za-z0-9_-]+$").search(picture) == null:
 			return "shot needs a name for the picture: letters, digits, _ and -"
@@ -296,7 +345,133 @@ func _step(step: Dictionary) -> String:
 			_not_taken.append(picture)
 			return ""
 		return await shoot.call(picture)
-	return "unknown step (use wait, press, action, hold, release, resize, set, call, assert, wait_until, shot)"
+	return "unknown step %s" % verb
+
+
+# Why a key of the flow itself would be ignored, or "". A key that is close to one the flow or a step takes is a slip ("step"); any other
+# is left to its author.
+func _flow_key_problem(flow: Dictionary) -> String:
+	for key: String in flow:
+		if key in FLOW_KEYS or _is_note(key):
+			continue
+		if STEPS.has(key):
+			return "\"%s\" is a step: put it in \"steps\"" % key
+		var near := _closest(key, FLOW_KEYS + STEPS.keys())
+		if near != "":
+			return "unknown key \"%s\"; did you mean \"%s\"? (a note of your own starts with \"_\")" % [key, near]
+		for verb: String in STEPS:
+			if key in STEPS[verb]:
+				return "\"%s\" goes with a %s step: put it there" % [key, verb]
+	return ""
+
+
+# Why something the step says would be ignored or cannot be used, or "".
+func _step_key_problem(step: Dictionary, verbs: Array[String]) -> String:
+	var notes := step.keys().filter(_is_note).size()
+	if verbs.is_empty():
+		if notes > 0 and notes == step.size():
+			return ""
+		for key: String in step:
+			var near := "" if _is_note(key) else _closest(key, STEPS.keys())
+			if near != "":
+				return "unknown step \"%s\"; did you mean \"%s\"?" % [key, near]
+		return "unknown step (use %s)" % ", ".join(STEPS.keys())
+	if step.has("shot") and step.size() - notes > 1:
+		return "a shot step holds only its name; give the rest a step of its own"
+	var options: Array = []
+	for verb in verbs:
+		options.append_array(STEPS[verb])
+	for key: String in step:
+		if key in verbs or key in options or _is_note(key):
+			continue
+		for verb: String in STEPS:
+			if key in STEPS[verb]:
+				return "\"%s\" goes with %s, which this step does not have" % [key, verb]
+		return "%s takes no \"%s\"%s" % [" and ".join(verbs), key, _hint(key, options + STEPS.keys())]
+	for key: String in ["wait", "timeout"]:
+		if step.has(key) and _frames(step[key]) < 0:
+			return "%s is a whole number of frames, not %s" % [key, JSON.stringify(step[key])]
+	if step.has("action") and step.has("hold") and _frames(step["hold"]) < 0:
+		return "hold beside action is a whole number of frames, not %s (to keep an action held, give it a hold step of its own)" % JSON.stringify(step["hold"])
+	if step.has("strength") and not _is_number(step["strength"]):
+		return "strength is a number, not %s" % JSON.stringify(step["strength"])
+	if step.has("args") and typeof(step["args"]) != TYPE_ARRAY:
+		return "args is a list, not %s" % JSON.stringify(step["args"])
+	for key: String in ["assert", "wait_until"]:
+		var problem := _condition_key_problem(step[key]) if step.has(key) else ""
+		if problem != "":
+			return problem
+	return ""
+
+
+func _condition_key_problem(cond: Variant) -> String:
+	if typeof(cond) != TYPE_DICTIONARY:
+		return "condition must be an object"
+	var known: Array = ["node", "prop", "exists"] + OPERATORS
+	for key: String in cond:
+		if not key in known and not _is_note(key):
+			return "a condition has no \"%s\"%s" % [key, _hint(key, known)]
+	if cond.has("exists"):
+		if typeof(cond["exists"]) != TYPE_BOOL and not _is_number(cond["exists"]):
+			return "exists is true or false, not %s" % JSON.stringify(cond["exists"])
+		if not bool(_number(cond["exists"])) and (cond.has("prop") or OPERATORS.any(func(op: String) -> bool: return cond.has(op))):
+			return "with \"exists\": false there is no node whose prop could be checked; check the prop in a step of its own"
+	return ""
+
+
+func _is_note(key: String) -> bool:
+	return key in NOTE_KEYS or key.begins_with("_") or key.begins_with("/") or key.begins_with("$")
+
+
+func _is_number(value: Variant) -> bool:
+	return typeof(value) in [TYPE_INT, TYPE_FLOAT] or (typeof(value) == TYPE_STRING and (value as String).is_valid_float())
+
+
+func _number(value: Variant) -> float:
+	return (value as String).to_float() if typeof(value) == TYPE_STRING else float(value)
+
+
+# A whole number of frames, also written as text ("60"), else -1.
+func _frames(value: Variant) -> int:
+	if not _is_number(value) or _number(value) < 0 or _number(value) != floorf(_number(value)):
+		return -1
+	return int(_number(value))
+
+
+# "; did you mean "x"?", or the keys there are when none is close.
+func _hint(key: String, names: Array) -> String:
+	var near := _closest(key, names)
+	return "; did you mean \"%s\"?" % near if near != "" else " (it takes %s)" % ", ".join(names)
+
+
+# The name a slip or two away from the key (one for a short name), or "".
+func _closest(key: String, names: Array) -> String:
+	var best := ""
+	var least := 3
+	for name: String in names:
+		var slips := _slips(key.to_lower(), name)
+		if slips < least and slips <= maxi(1, floori(name.length() / 3.0)):
+			best = name
+			least = slips
+	return best
+
+
+# How many letters to add, drop, change or swap with the next one to make a into b.
+func _slips(a: String, b: String) -> int:
+	var rows: Array[PackedInt32Array] = []
+	for i in a.length() + 1:
+		var row := PackedInt32Array()
+		row.resize(b.length() + 1)
+		for j in b.length() + 1:
+			if i == 0 or j == 0:
+				row[j] = i + j
+				continue
+			var change := 0 if a[i - 1] == b[j - 1] else 1
+			row[j] = mini(mini(rows[i - 1][j] + 1, row[j - 1] + 1), rows[i - 1][j - 1] + change)
+			if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+				row[j] = mini(row[j], rows[i - 2][j - 2] + 1)
+		rows.append(row)
+	return rows[a.length()][b.length()]
 
 
 # Clicks the button as a player would, at its centre with the mouse button it takes, so a hidden, disabled, covered or
@@ -518,46 +693,212 @@ func _node(path: String) -> Node:
 	return node
 
 
-# Condition: { node, [prop], equals | not_equals | gt | ge | lt | le | contains | exists }
-func _check(cond: Variant) -> String:
-	if typeof(cond) != TYPE_DICTIONARY:
-		return "condition must be an object"
-	var node := _node(str(cond.get("node", ".")))
+# Condition: { node, [exists], [prop with one or more of OPERATORS] }; every part of it must hold.
+func _check(cond: Dictionary) -> String:
+	var path := str(cond.get("node", "."))
+	var node := _node(path)
+	var asked := OPERATORS.filter(func(op: String) -> bool: return cond.has(op))
 	if cond.has("exists"):
+		var wanted := bool(_number(cond["exists"]))
 		var found := node != null
-		var parent := str(cond.get("node", ".")).get_base_dir()
-		if not found and not bool(cond["exists"]) and not _found.has(str(cond.get("node", "."))) and _node(parent) == null:
-			return "node %s is missing, and so is its parent %s: is the path right? (a node an earlier step found may go with its parent)" % [
-				cond.get("node", "."), parent]
-		return "" if found == bool(cond["exists"]) else "node %s %s" % [cond.get("node", "."), "is missing" if not found else "exists"]
+		var parent := path.get_base_dir()
+		if not found and not wanted and not _found.has(path) and _node(parent) == null:
+			return "node %s is missing, and so is its parent %s: is the path right? (a node an earlier step found may go with its parent)" % [path, parent]
+		if found != wanted:
+			return "node %s %s" % [path, "is missing" if not found else "exists"]
+		if not cond.has("prop") and asked.is_empty():
+			return ""
 	if node == null:
-		return "no node %s" % cond.get("node", ".")
+		return "no node %s" % path
 	var prop := str(cond.get("prop", ""))
 	if prop == "":
 		return "condition needs a prop"
-	var unknown := _missing_property(node, prop, str(cond.get("node", ".")))
+	var unknown := _missing_property(node, prop, path)
 	if unknown != "":
 		return unknown
+	if asked.is_empty() and not cond.has("exists"):
+		return "condition has no operator (%s, exists)" % ", ".join(OPERATORS)
 	var actual: Variant = node.get_indexed(NodePath(prop))
-	for op in ["equals", "not_equals", "gt", "ge", "lt", "le", "contains"]:
-		if not cond.has(op):
-			continue
+	for op: String in asked:
 		var expected: Variant = cond[op]
 		var ok := false
 		match op:
-			"equals": ok = _same(actual, expected)
-			"not_equals": ok = not _same(actual, expected)
+			"equals", "not_equals":
+				var numbers := _member_count(actual)
+				if typeof(expected) == TYPE_ARRAY and numbers > 0 and (expected as Array).size() != numbers and not (actual is Color and (expected as Array).size() == 3):
+					return "%s.%s is the %s %s: compare it with %d numbers, not %s" % [path, prop, type_string(typeof(actual)), str(actual), numbers, JSON.stringify(expected)]
+				if (typeof(expected) == TYPE_DICTIONARY and numbers > 0) or (typeof(expected) == TYPE_ARRAY and numbers == 0 and actual != null and not _is_list(actual)):
+					return "%s.%s is the %s %s, which %s cannot equal" % [path, prop, type_string(typeof(actual)), str(actual), JSON.stringify(expected)]
+				ok = _same(actual, expected) == (op == "equals")
 			"gt": ok = actual > expected
 			"ge": ok = actual >= expected
 			"lt": ok = actual < expected
 			"le": ok = actual <= expected
 			"contains": ok = str(expected) in str(actual)
-		return "" if ok else "%s.%s is %s, expected %s %s" % [cond.get("node", "."), prop, str(actual), op, str(expected)]
-	return "condition has no operator (equals, not_equals, gt, ge, lt, le, contains, exists)"
+		if not ok:
+			return "%s.%s is %s, expected %s %s" % [path, prop, str(actual), op, str(expected)]
+	return ""
 
 
-# JSON numbers arrive as floats, so compare numbers by value.
+# JSON numbers arrive as floats, so compare numbers by value; JSON has no vectors or colours, so compare those with a list member by member
+# ([3, 4]; a Color also without its alpha), as well as lists and dictionaries.
 func _same(a: Variant, b: Variant) -> bool:
-	if (typeof(a) == TYPE_INT or typeof(a) == TYPE_FLOAT) and (typeof(b) == TYPE_INT or typeof(b) == TYPE_FLOAT):
+	if typeof(a) == TYPE_INT and typeof(b) in [TYPE_INT, TYPE_FLOAT]:
+		return float(a) == float(b)
+	if typeof(a) == TYPE_FLOAT and typeof(b) in [TYPE_INT, TYPE_FLOAT]:
 		return is_equal_approx(float(a), float(b))
+	# "(3, 4)", as Godot prints a vector.
+	if typeof(b) == TYPE_STRING and _member_count(a) > 0 and (b as String).begins_with("(") and (b as String).ends_with(")"):
+		# (Not JSON.parse_string, which logs an error for the "inf" of Vector2.INF, and that fails the flow.)
+		var json := JSON.new()
+		if json.parse("[%s]" % (b as String).substr(1, (b as String).length() - 2)) == OK:
+			return _same(a, json.data)
+	if typeof(b) == TYPE_ARRAY:
+		var members := _members(a)
+		if a is Color and (b as Array).size() == 3:
+			members.resize(3)
+		if members.size() != (b as Array).size() or (members.is_empty() and not _is_list(a)):
+			return false
+		for i in members.size():
+			if not _same(members[i], b[i]):
+				return false
+		return true
+	if typeof(a) == TYPE_DICTIONARY and typeof(b) == TYPE_DICTIONARY:
+		if a.size() != b.size():
+			return false
+		for key: Variant in b:
+			if not a.has(key) or not _same(a[key], b[key]):
+				return str(a) == str(b)
+		return true
 	return str(a) == str(b)
+
+
+# How many numbers a vector, a colour or a rectangle is made of, 0 for anything else.
+func _member_count(value: Variant) -> int:
+	return 0 if _is_list(value) else _members(value).size()
+
+
+func _is_list(value: Variant) -> bool:
+	return typeof(value) == TYPE_ARRAY or typeof(value) >= TYPE_PACKED_BYTE_ARRAY
+
+
+func _members(value: Variant) -> Array:
+	match typeof(value):
+		TYPE_VECTOR2, TYPE_VECTOR2I:
+			return [value.x, value.y]
+		TYPE_VECTOR3, TYPE_VECTOR3I:
+			return [value.x, value.y, value.z]
+		TYPE_VECTOR4, TYPE_VECTOR4I, TYPE_QUATERNION:
+			return [value.x, value.y, value.z, value.w]
+		TYPE_COLOR:
+			return [value.r, value.g, value.b, value.a]
+		TYPE_RECT2, TYPE_RECT2I:
+			return [value.position.x, value.position.y, value.size.x, value.size.y]
+		TYPE_PLANE:
+			return [value.x, value.y, value.z, value.d]
+		TYPE_AABB:
+			return [value.position.x, value.position.y, value.position.z, value.size.x, value.size.y, value.size.z]
+	return Array(value) if _is_list(value) else []
+
+
+# A list of numbers as the type of the value it replaces (a Color also without its alpha), or null when they do not fit it.
+func _from_numbers(like: Variant, list: Array) -> Variant:
+	if list.size() != _member_count(like) and not (like is Color and list.size() == 3):
+		return null
+	var n: Array[float] = []
+	for item: Variant in list:
+		if not _is_number(item):
+			return null
+		if typeof(like) in WHOLE_TYPES and _number(item) != floorf(_number(item)):
+			return null
+		n.append(_number(item))
+	match typeof(like):
+		TYPE_VECTOR2:
+			return Vector2(n[0], n[1])
+		TYPE_VECTOR2I:
+			return Vector2i(int(n[0]), int(n[1]))
+		TYPE_VECTOR3:
+			return Vector3(n[0], n[1], n[2])
+		TYPE_VECTOR3I:
+			return Vector3i(int(n[0]), int(n[1]), int(n[2]))
+		TYPE_VECTOR4:
+			return Vector4(n[0], n[1], n[2], n[3])
+		TYPE_VECTOR4I:
+			return Vector4i(int(n[0]), int(n[1]), int(n[2]), int(n[3]))
+		TYPE_QUATERNION:
+			return Quaternion(n[0], n[1], n[2], n[3])
+		TYPE_COLOR:
+			return Color(n[0], n[1], n[2], n[3] if n.size() == 4 else (like as Color).a)
+		TYPE_RECT2:
+			return Rect2(n[0], n[1], n[2], n[3])
+		TYPE_RECT2I:
+			return Rect2i(int(n[0]), int(n[1]), int(n[2]), int(n[3]))
+		TYPE_PLANE:
+			return Plane(n[0], n[1], n[2], n[3])
+		TYPE_AABB:
+			return AABB(Vector3(n[0], n[1], n[2]), Vector3(n[3], n[4], n[5]))
+	return null
+
+
+# A JSON list for a property that holds a list: Godot leaves an Array[int] as it is when given an untyped one, and makes a [3, 4] in a
+# PackedVector2Array (0, 0).
+func _as_list(like: Variant, list: Array) -> Variant:
+	var member: Variant = null
+	match typeof(like):
+		TYPE_PACKED_VECTOR2_ARRAY: member = Vector2.ZERO
+		TYPE_PACKED_VECTOR3_ARRAY: member = Vector3.ZERO
+		TYPE_PACKED_VECTOR4_ARRAY: member = Vector4.ZERO
+		TYPE_PACKED_COLOR_ARRAY: member = Color.BLACK
+		TYPE_ARRAY:
+			if not (like as Array).is_typed():
+				return list
+			member = type_convert(null, (like as Array).get_typed_builtin())
+	var items: Array = list.map(func(item: Variant) -> Variant:
+		var made: Variant = _from_numbers(member, item) if typeof(item) == TYPE_ARRAY and _member_count(member) > 0 else null
+		return item if made == null else made)
+	if typeof(like) != TYPE_ARRAY:
+		return items
+	var typed: Array = (like as Array).duplicate()
+	typed.assign(items)
+	return typed
+
+
+# Why a set step did nothing, or "": Godot drops a value of a type the property cannot hold, without an error. A setter may still change
+# what it is given (clamp it, refuse it), so a value of the right type that did not stay is the game's own doing, and passes.
+func _not_taken_by(target: Variant, step: Dictionary, was: Variant) -> String:
+	if not is_instance_valid(target):
+		return ""
+	var value: Variant = step["value"]
+	var now: Variant = (target as Node).get_indexed(NodePath(str(step["prop"])))
+	if value == null or typeof(value) == typeof(now) or _same(now, value):
+		return ""
+	var dropped := false
+	if typeof(now) in [TYPE_INT, TYPE_FLOAT]:
+		dropped = typeof(value) == TYPE_STRING and not (value as String).is_valid_float()
+	elif not (_is_number(value) and _member_count(now) == 0) and not (typeof(value) == TYPE_ARRAY and (_is_list(now) or _member_count(now) > 0)):
+		dropped = typeof(now) == typeof(was) and _same(now, was)
+	if not dropped:
+		return ""
+	var numbers := _member_count(now)
+	return "%s.%s is the %s %s, which cannot be set to %s%s" % [step["set"], step["prop"], type_string(typeof(was)), str(was), JSON.stringify(value),
+		" (give it a list of %d numbers)" % numbers if numbers > 0 else ""]
+
+
+# Why an object of this (valid) JSON text that holds a key twice cannot be played, "" when none does: the parser keeps only the last, so what
+# the first one says would be ignored. The author's notes may repeat.
+func _repeated_key(text: String) -> String:
+	var tokens := RegEx.create_from_string("\"(?:[^\"\\\\]|\\\\.)*\"(\\s*:)?|[{}]")
+	var objects: Array[Dictionary] = []
+	for token in tokens.search_all(text):
+		var part := token.get_string()
+		if part == "{":
+			objects.append({})
+		elif part == "}":
+			objects.pop_back()
+		elif token.get_string(1) != "" and not objects.is_empty():
+			var key := str(JSON.parse_string(part.substr(0, part.rfind("\"") + 1)))
+			if objects.back().has(key) and not _is_note(key):
+				return "line %d has \"%s\" a second time in one object, where only the last counts: give each a step of its own" % [
+					text.count("\n", 0, token.get_start()) + 1, key]
+			objects.back()[key] = true
+	return ""

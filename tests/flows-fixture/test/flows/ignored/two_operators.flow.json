@@ -1,0 +1,7 @@
+{
+  "name": "the second operator",
+  "scene": "res://values.tscn",
+  "steps": [
+    { "assert": { "node": ".", "prop": "score", "equals": 3, "gt": 100 } }
+  ]
+}

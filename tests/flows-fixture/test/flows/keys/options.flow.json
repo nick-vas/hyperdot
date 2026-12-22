@@ -1,0 +1,13 @@
+{
+  "name": "every documented option is accepted",
+  "scene": "res://values.tscn",
+  "steps": [
+    { "action": "jump", "hold": 3, "strength": 0.5 },
+    { "hold": "jump", "strength": 1 },
+    { "release": "jump" },
+    { "press": "Add", "force": false },
+    { "wait": "2" },
+    { "set": ".", "prop": "score", "value": 7 },
+    { "assert": { "prop": "score", "equals": 7 } }
+  ]
+}
