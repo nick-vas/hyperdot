@@ -172,6 +172,10 @@ param(
     # shot: hide the nodes of these groups just before each picture (default hud, the debug-tools convention), so a HUD or a
     # title overlay does not cover what is being judged; -HideGroup none keeps them. deck always keeps its HUD.
     [string[]]$HideGroup = @('hud'),
+    # shot: play these flows (*.flow.json, comma-separated) instead of loading scenes, and take a picture at each of their { "shot": "<name>" }
+    # steps, <name>.png: a state reached by playing, such as an open panel. A flow that stops fails the run (shot-flow-failed). Nothing is
+    # hidden unless -HideGroup is given, and -Wait counts before each picture.
+    [string[]]$Flow = @(),
     # shot: wait this many seconds of real time after the frames, for a title card or a fade (frames run uncapped under Xvfb).
     [double]$Wait = 0,
     # clip: leave out the scene's first seconds (0 to 30), a fade-in or a loading screen.
@@ -989,6 +993,14 @@ switch ($Command) {
             -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -GpuValidation:$GpuValidation -GpuProfile:$GpuProfile -Expect $benchExpect -MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
     }
     'shot' {
+        $flows = @()
+        if ($PSBoundParameters.ContainsKey('Flow')) {
+            $notWith = @(foreach ($flag in 'Scene', 'Frames', 'Options') { if ($PSBoundParameters.ContainsKey($flag)) { "-$flag" } })
+            if ($notWith) { Stop-GodotCi "-Flow names its own scene and waits in its own steps; $($notWith -join ', ') cannot be used with it" 'invalid-arguments' }
+            $flows = @(Resolve-ShotFlows $info $Flow -ForceResolution:$ForceResolution -RequireResolution:$RequireResolution)
+            # What a flow opens is often the interface itself.
+            if (-not $PSBoundParameters.ContainsKey('HideGroup')) { $HideGroup = @('none') }
+        }
         if ($Options) {
             $notWith = @(foreach ($flag in 'Baseline', 'MaxChangedPercent', 'Locale', 'Pseudo') { if ($PSBoundParameters.ContainsKey($flag)) { "-$flag" } })
             if ($notWith) { Stop-GodotCi "-Options compares the options with each other; $($notWith -join ', ') cannot be used with it" 'invalid-arguments' }
@@ -1003,7 +1015,7 @@ switch ($Command) {
         }
         $shotExpect = @(if ($PSBoundParameters.ContainsKey('Expect')) { ConvertFrom-ShotExpect $Expect })
         Invoke-Setup; Invoke-Build
-        Invoke-Shot -Info $info -Expect $shotExpect -Scene $Scene -Frames $Frames -Resolution $Resolution -GameArgs $GameArgs -HideGroup $HideGroup -Wait $Wait -ForceResolution:$ForceResolution -Baseline $Baseline -MaxChangedPercent $MaxChangedPercent -Locale $Locale -Pseudo:$Pseudo -ColorVision $ColorVision `
+        Invoke-Shot -Info $info -Expect $shotExpect -Scene $Scene -Flow $flows -Frames $Frames -Resolution $Resolution -GameArgs $GameArgs -HideGroup $HideGroup -Wait $Wait -ForceResolution:$ForceResolution -Baseline $Baseline -MaxChangedPercent $MaxChangedPercent -Locale $Locale -Pseudo:$Pseudo -ColorVision $ColorVision `
             -MaxOffPalettePercent $MaxOffPalettePercent -PaletteTolerance $(if ($PSBoundParameters.ContainsKey('PaletteTolerance')) { $PaletteTolerance } else { -1 }) -Palette $Palette -OutputDir $commandResultsDir -GpuValidation:$GpuValidation -RequireResolution:$RequireResolution -NameBySize:$NameBySize
     }
     'deck' {

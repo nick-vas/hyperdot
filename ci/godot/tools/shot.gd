@@ -23,8 +23,9 @@
 # After each picture it prints "@@shot window <window before>|<window at the picture>|<content scale before>|<at the picture>";
 # with --shot-force-size=<WxH> it puts back that window size and the project's content scale before each scene, after its first frame
 # and just before the picture.
-# "@@shot done" is printed once the last picture is measured, before its scene is freed: from there the kit waits only a
-# short grace for Godot to exit.
+# With --shot-flow=<res://a.flow.json,...> it plays those flows instead (flow_player.gd) and takes a picture at each "shot" step.
+# "@@shot done" is printed once the last picture is measured (or the last flow played), before its scene is freed: from there
+# the kit waits only a short grace for Godot to exit.
 extends SceneTree
 
 const TextFonts = preload("text_fonts.gd")
@@ -60,6 +61,9 @@ void fragment() {
 """
 
 var _options := {}
+# --shot-dir and the valid kinds of --shot-colorvision.
+var _dir := ""
+var _kinds := PackedStringArray()
 # --shot-expect: [monitor name, number it must read] for each.
 var _expect := []
 # Pictures still to take; at 0 "@@shot done" is printed (_count_down).
@@ -91,14 +95,13 @@ func _initialize() -> void:
 	if scenes.is_empty():
 		scenes.append(str(ProjectSettings.get_setting("application/run/main_scene", "")))
 	var frames := maxi(int(_options.get("frames", "60")), 1)
-	var dir := str(_options.get("dir", "user://screenshots"))
-	DirAccess.make_dir_recursive_absolute(dir)
-	var kinds := PackedStringArray()
+	_dir = str(_options.get("dir", "user://screenshots"))
+	DirAccess.make_dir_recursive_absolute(_dir)
 	for kind in str(_options.get("colorvision", "")).split(",", false):
 		if not COLOR_VISION.has(kind.strip_edges()):
 			print("@@shot error colour vision %s: not one of %s" % [kind, ", ".join(COLOR_VISION.keys())])
-		elif not kinds.has(kind.strip_edges()):
-			kinds.append(kind.strip_edges())
+		elif not _kinds.has(kind.strip_edges()):
+			_kinds.append(kind.strip_edges())
 
 	var names := _shot_names(scenes)
 
@@ -106,7 +109,8 @@ func _initialize() -> void:
 	var passes := PackedStringArray([""])
 	passes.append_array(str(_options.get("locales", "")).split(",", false))
 	var own_locale := TranslationServer.get_locale()
-	_left = passes.size() * scenes.size()
+	var flows := str(_options.get("flow", "")).split(",", false)
+	_left = passes.size() * (scenes.size() if flows.is_empty() else flows.size())
 	# The window takes its size (--resolution) only once the main loop runs: in _initialize it is still the default.
 	await process_frame
 	# --shot-window=<WxH> (deck, #472): the window of a project that starts fullscreen or maximized gets that size.
@@ -120,6 +124,9 @@ func _initialize() -> void:
 	if force:
 		_force_size = Vector2i(int(forced[0]), int(forced[1]))
 		_force_scale = _project_scale()
+	if not flows.is_empty():
+		await _take_flows(flows, passes, own_locale)
+		scenes.clear()
 	for pass_name in passes:
 		_set_pass(pass_name, own_locale)
 		for scene_path in scenes:
@@ -142,85 +149,181 @@ func _initialize() -> void:
 				# ...nor one this scene sets in _ready or its first frame.
 				if force and n == 0:
 					_restore_size()
-			# --shot-wait=<seconds> (#465): real time on top of the frames, for a title card or a fade: frames run uncapped
-			# under Xvfb, so they are not time. The timer runs while paused and ignores the time scale.
-			var wait := float(_options.get("wait", "0"))
-			if wait > 0.0:
-				await create_timer(wait, true, false, true).timeout
-			# --shot-hide=<group,...> (#465): what the game draws over the subject (the hud group by default) is hidden
-			# just before the picture, so a node spawned late is caught too; it stays hidden for the passes below, and is
-			# shown again once this scene is done (a HUD autoload outlives the scene).
-			var hidden := _hide_groups(scene)
-			# ...nor one it sets later (a timer, a tween, a settings autoload): put back once more, and let a frame draw it.
-			if force and _restore_size():
-				await process_frame
-			await RenderingServer.frame_post_draw
-			var image := root.get_texture().get_image()
-			if image == null or image.is_empty():
-				print("@@shot error %s: the viewport returned no image" % scene_path)
-			else:
-				# --shot-name-by-size=1: the picture's own size goes in its name (main.1920x1080.png), so the pictures of one scene at several
-				# sizes sit side by side and a picture that is not the size asked for says so in its name.
-				var stem := str(names[scene_path]) + ("." + pass_name if pass_name != "" else "")
-				var sized := "%s.%dx%d" % [stem, image.get_width(), image.get_height()] if str(_options.get("name-by-size", "")) == "1" else stem
-				var file := dir.path_join(sized + ".png")
-				var err := image.save_png(file)
-				if err == OK:
-					print("@@shot ok %s|%s|%d|%d|%s" % [scene_path, file, image.get_width(), image.get_height(), pass_name])
-					# The sizes before the scene and at the picture, so shot can tell which scene changed them (#463).
-					print("@@shot window %s|%s|%s|%s" % [_size_text(size_before), _size_text(root.size), _size_text(scale_before), _size_text(root.content_scale_size)])
-					_print_expected()
-					# What was still hidden when the picture was drawn: a game that shows a node again every frame wins.
-					for group in hidden:
-						var again := 0
-						for node in hidden[group]:
-							if is_instance_valid(node) and node.get("visible"):
-								again += 1
-						print("@@shot hidden %s|%d|%d" % [group, hidden[group].size() - again, again])
-					var baseline_dir := str(_options.get("baseline", ""))
-					if baseline_dir != "":
-						# A baseline taken before the names carried the size is still found under its old name.
-						var baseline_file := baseline_dir.path_join(file.get_file())
-						if not FileAccess.file_exists(baseline_file):
-							baseline_file = baseline_dir.path_join(stem + ".png")
-						_compare(scene_path, image, baseline_file, file.get_basename() + ".compare.png")
-					_save_look(file)
-					# The text check sees the hidden nodes too: cut-off HUD text in another language is still a finding.
-					_set_shown(hidden, true)
-					_check_text(scene)
-					_set_shown(hidden, false)
-					if pass_name == "":
-						await _save_background(scene_path, file, str(_options.get("foreground", "hyperdot_foreground")))
-						await _save_silhouettes(scene_path, file, str(_options.get("foreground", "hyperdot_foreground")))
-						# shot -Options (#459): the subject the options change, measured the same way.
-						if str(_options.get("subject", "")) != "":
-							await _save_background(scene_path, file, str(_options.get("subject", "")), "subject")
-					if not kinds.is_empty():
-						await _save_color_vision(scene_path, image, file, kinds)
-				else:
-					print("@@shot error %s: save_png failed (%s)" % [scene_path, error_string(err)])
-			_set_shown(hidden, true)
+			await _wait()
+			await _take(scene, scene_path, str(names[scene_path]) + ("." + pass_name if pass_name != "" else ""), pass_name, size_before, scale_before)
 			_count_down()
 			scene.queue_free()
 			await process_frame
 			# A monitor outlives the scene that registered it: left there, it would answer for the next scene (or stop that one
 			# registering its own). Those registered before the scene, an autoload's, stay.
-			if not _expect.is_empty():
-				for monitor in Performance.get_custom_monitor_names():
-					if not monitors_before.has(monitor):
-						Performance.remove_custom_monitor(monitor)
+			_remove_monitors(monitors_before)
 	_set_pass("", own_locale)
 	print("@@shot done")
 	quit(0)
 
 
-# One picture fewer to take. After the last, every picture is saved and measured: the kit gives Godot a short grace to exit
+# --shot-wait=<seconds> (#465): real time on top of the frames, for a title card or a fade: frames run uncapped under Xvfb, so
+# they are not time. The timer runs while paused and ignores the time scale.
+func _wait() -> void:
+	var wait := float(_options.get("wait", "0"))
+	if wait > 0.0:
+		await create_timer(wait, true, false, true).timeout
+
+
+# Takes the picture of the scene as it is now and measures it; returns whether it was saved. For a "shot" step of a flow
+# (--shot-flow), flow is its file and step the name it gives the picture.
+func _take(scene: Node, scene_path: String, stem: String, pass_name: String, size_before: Vector2i, scale_before: Vector2i, flow := "", step := "") -> bool:
+	var saved := false
+	var force := _force_size != Vector2i.ZERO
+	# --shot-hide=<group,...> (#465): what the game draws over the subject (the hud group by default) is hidden
+	# just before the picture, so a node spawned late is caught too; it stays hidden for the passes below, and is
+	# shown again once this scene is done (a HUD autoload outlives the scene).
+	var hidden := _hide_groups(scene)
+	# ...nor one it sets later (a timer, a tween, a settings autoload): put back once more, and let a frame draw it.
+	if force and _restore_size():
+		await process_frame
+	await RenderingServer.frame_post_draw
+	var image := root.get_texture().get_image()
+	# A flow goes on after this picture from the moment it shows: the game waits while the picture is measured, paused and at time
+	# scale 0, which also stops the timers of create_timer() (they run on while the tree is paused).
+	var was_paused := paused
+	var time_scale := Engine.time_scale
+	if flow != "":
+		paused = true
+		Engine.time_scale = 0.0
+	if image == null or image.is_empty():
+		print("@@shot error %s: the viewport returned no image" % scene_path)
+	else:
+		# --shot-name-by-size=1: the picture's own size goes in its name (main.1920x1080.png), so the pictures of one scene at several
+		# sizes sit side by side and a picture that is not the size asked for says so in its name.
+		var sized := "%s.%dx%d" % [stem, image.get_width(), image.get_height()] if str(_options.get("name-by-size", "")) == "1" else stem
+		var file := _dir.path_join(sized + ".png")
+		var err := image.save_png(file)
+		if err == OK:
+			saved = true
+			print("@@shot ok %s|%s|%d|%d|%s" % [scene_path, file, image.get_width(), image.get_height(), pass_name])
+			if flow != "":
+				print("@@shot flow %s|%s" % [flow, step])
+			# The sizes before the scene and at the picture, so shot can tell which scene changed them (#463).
+			print("@@shot window %s|%s|%s|%s" % [_size_text(size_before), _size_text(root.size), _size_text(scale_before), _size_text(root.content_scale_size)])
+			_print_expected()
+			# What was still hidden when the picture was drawn: a game that shows a node again every frame wins.
+			for group in hidden:
+				var again := 0
+				for node in hidden[group]:
+					if is_instance_valid(node) and node.get("visible"):
+						again += 1
+				print("@@shot hidden %s|%d|%d" % [group, hidden[group].size() - again, again])
+			var baseline_dir := str(_options.get("baseline", ""))
+			if baseline_dir != "":
+				# A baseline taken before the names carried the size is still found under its old name.
+				var baseline_file := baseline_dir.path_join(file.get_file())
+				if not FileAccess.file_exists(baseline_file):
+					baseline_file = baseline_dir.path_join(stem + ".png")
+				_compare(scene_path, image, baseline_file, file.get_basename() + ".compare.png")
+			_save_look(file)
+			# The text check sees the hidden nodes too: cut-off HUD text in another language is still a finding.
+			_set_shown(hidden, true)
+			if is_instance_valid(scene):   # a flow's game may be changing scene
+				_check_text(scene)
+			_set_shown(hidden, false)
+			if pass_name == "":
+				await _save_background(scene_path, file, str(_options.get("foreground", "hyperdot_foreground")))
+				await _save_silhouettes(scene_path, file, str(_options.get("foreground", "hyperdot_foreground")))
+				# shot -Options (#459): the subject the options change, measured the same way.
+				if str(_options.get("subject", "")) != "":
+					await _save_background(scene_path, file, str(_options.get("subject", "")), "subject")
+			if not _kinds.is_empty():
+				await _save_color_vision(scene_path, image, file, _kinds)
+		else:
+			print("@@shot error %s: save_png failed (%s)" % [scene_path, error_string(err)])
+	_set_shown(hidden, true)
+	if flow != "":
+		# The time the measuring took is over before the game goes on.
+		await process_frame
+		await process_frame
+		# Not over a change the game made meanwhile (a node that always processes).
+		if paused:
+			paused = was_paused
+		if Engine.time_scale == 0.0:
+			Engine.time_scale = time_scale
+	return saved
+
+
+# --shot-flow=<res://a.flow.json,...> (#464): plays each flow, in each locale, with a picture at each of its "shot" steps. Prints
+# "@@shot flow <flow>|<step's name>" after each picture's own line, and "@@shot flow-failed <flow>|<why>" for a flow that stopped:
+# the steps after it took no picture.
+func _take_flows(flows: PackedStringArray, passes: PackedStringArray, own_locale: String) -> void:
+	var player: RefCounted = load((get_script() as Script).resource_path.get_base_dir().path_join("flow_player.gd")).new()
+	player.size = _force_size if _force_size != Vector2i.ZERO else _start_size
+	player.begin(self)
+	var scale_size := root.content_scale_size
+	var scale_factor := root.content_scale_factor
+	var first := true
+	for pass_name in passes:
+		_set_pass(pass_name, own_locale)
+		for path in flows:
+			# Every flow, in every locale, starts from the same state: without what one before it saved, or the scale it set.
+			if not first:
+				_empty_user_folder(OS.get_user_data_dir())
+				root.content_scale_size = scale_size
+				root.content_scale_factor = scale_factor
+			first = false
+			if _force_size != Vector2i.ZERO:
+				_restore_size()
+			var scale_before := root.content_scale_size
+			var monitors_before := Performance.get_custom_monitor_names()
+			player.shoot = func(step: String) -> String:
+				await _wait()
+				var scene: Node = player.scene()
+				if scene == null:
+					return "the game is between two scenes; wait until the next one is there"
+				var scene_path := scene.scene_file_path if scene.scene_file_path != "" else str(scene.name)
+				# null when a script error stopped it half way.
+				var saved: Variant = await _take(scene, scene_path.replace("|", "_"), step + ("." + pass_name if pass_name != "" else ""), pass_name, player.size, scale_before, path, step)
+				return "" if saved == true else "the picture could not be taken"
+			print("@@flow begin %s" % path)
+			await player.play(path)
+			if player.failure != "":
+				print("@@shot flow-failed %s|%s" % [path, player.failure])
+			print("@@flow end %s %s" % [path, player.failure if player.failure != "" else "ok"])
+			_count_down()
+			await player.clean_up(path)
+			_remove_monitors(monitors_before)
+	player.end()
+	# The callable holds the player it belongs to.
+	player.shoot = Callable()
+
+
+# Empties user://, only when it is the throwaway folder the kit made for this run (never on macOS, which has none): not Godot's own
+# logs and shader caches, which it holds open.
+func _empty_user_folder(dir: String, top := true) -> void:
+	if not dir.contains("hyperdot-user-"):
+		return
+	for sub in DirAccess.get_directories_at(dir):
+		if not (top and sub in ["logs", "shader_cache", "vulkan"]):
+			_empty_user_folder(dir.path_join(sub), false)
+			DirAccess.remove_absolute(dir.path_join(sub))
+	for file in DirAccess.get_files_at(dir):
+		DirAccess.remove_absolute(dir.path_join(file))
+
+
+# One picture (or flow) fewer to take. After the last, every picture is saved and measured: the kit gives Godot a short grace to exit
 # from here, so an autoload or the last scene blocking shutdown (a thread joined in _exit_tree) cannot hold the run for its
 # whole time limit (#461). A scene freed earlier, before the last picture, still can.
 func _count_down() -> void:
 	_left -= 1
 	if _left == 0:
 		print("@@shot done")
+
+
+# Removes the monitors registered since `before` was read, when --shot-expect reads monitors.
+func _remove_monitors(before: Array[StringName]) -> void:
+	if _expect.is_empty():
+		return
+	for monitor in Performance.get_custom_monitor_names():
+		if not before.has(monitor):
+			Performance.remove_custom_monitor(monitor)
 
 
 # What each --shot-expect monitor reads now. A whole number must match exactly, a fraction as near as a 32-bit float holds

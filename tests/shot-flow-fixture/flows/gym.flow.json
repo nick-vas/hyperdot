@@ -1,0 +1,6 @@
+{ "scene": "res://gym.tscn", "steps": [
+  { "call": ".", "method": "launch" },
+  { "wait": 2 },
+  { "assert": { "node": "Floor", "prop": "visible", "equals": true } },
+  { "shot": "level" }
+] }

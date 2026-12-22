@@ -21,7 +21,7 @@ On a pull request `.github/scripts/Select-Jobs.ps1` (the `changes` job) lists th
 | Change | Runs |
 |---|---|
 | Documentation only (`docs/` except `docs/json.md`, Markdown outside the skills, subagents and templates, `site/`) | `lint` and `plan` alone. `lint` holds every test that needs no Godot and the tests that read the docs; `plan` holds the plan's self-test (`Test-Plan.ps1`), out of `lint` because it takes 13 to 18 minutes and pushed `lint` past its 45-minute limit on `main`. |
-| The shared core: the workflow, its actions and scripts, `hyperdot.ps1`, `Common`, `Runners`, `Setup`, `Detect` and `Report`, `validate.gd`, `flows.gd`, `examples/` | Every job, except the field test (which follows the benchmark's code) and the staged programme (below). |
+| The shared core: the workflow, its actions and scripts, `hyperdot.ps1`, `Common`, `Runners`, `Setup`, `Detect` and `Report`, `validate.gd`, `flows.gd`, `flow_player.gd`, `examples/` | Every job, except the field test (which follows the benchmark's code) and the staged programme (below). |
 | A lib or tool | The jobs that exercise it: `measure` (Measure, Audio, TextSize, Layout, Deck, Palette, Playthrough, Soak, Credits, Localization and the tools they start, `docs/json.md`), `web` (Web, BuildSize, Measure, Platforms), `game-benchmark` (the libs a game's checks and doctor reach), and `init` and the reusable-workflow jobs for any change under `ci/godot/`. |
 | A test, or its fixture | The jobs that run it. This is read from the workflow, so a test added to a job selects that job; a file no test names runs every job. |
 | `benchmark/` outside `benchmark/games/` | `game-benchmark` and `field-test`. |

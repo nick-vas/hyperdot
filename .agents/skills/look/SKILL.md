@@ -78,6 +78,9 @@ Hand the screenshots to the `godot-verifier` subagent so the images stay out of 
 pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 shot -Json -Quiet -Scene res://ui/Menu.tscn,res://ui/Hud.tscn -HideGroup none -Resolution 1920x1080 -RequireResolution -Output screenshots/1920x1080
 ```
 
+A state reached only by playing (an open panel, a multiball, a level launched from a gym) is pictured with `shot -Flow <file>` instead of
+`-Scene`: a flow with a `{ "shot": "<name>" }` step where the picture is wanted (`ui-flows`). Do not leave such a state unseen.
+
 `-RequireResolution` makes a picture of another size fail with `shot-size`. A project whose stretch aspect is `keep` (Godot's default) renders its base
 size with bars in any window, so `-Resolution 2560x1080` would otherwise hand back a 1920x1080 picture that looks like a wide layout and is not one
 (six rounds once passed without judging 21:9 and 4:3 for that reason; `doctor` warns about it too). When a resolution fails with `shot-size`, that

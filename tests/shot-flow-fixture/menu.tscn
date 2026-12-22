@@ -1,0 +1,31 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://menu.gd" id="1"]
+
+[node name="Menu" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("1")
+
+[node name="Back" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+color = Color(0, 0, 1, 1)
+
+[node name="Open" type="Button" parent="."]
+offset_right = 120.0
+offset_bottom = 40.0
+text = "Options"
+
+[node name="Options" type="ColorRect" parent="." groups=["hud", "hyperdot_foreground"]]
+visible = false
+offset_left = 220.0
+offset_top = 100.0
+offset_right = 420.0
+offset_bottom = 260.0
+color = Color(1, 0, 0, 1)

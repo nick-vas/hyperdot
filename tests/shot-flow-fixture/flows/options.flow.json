@@ -1,0 +1,7 @@
+{ "scene": "res://menu.tscn", "steps": [
+  { "shot": "menu" },
+  { "press": "Open" },
+  { "wait": 2 },
+  { "shot": "panel" },
+  { "assert": { "node": "Options", "prop": "visible", "equals": true } }
+] }
