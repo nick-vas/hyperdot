@@ -826,7 +826,7 @@ in `.gitignore`).
 **promo** (reads git and the GitHub API; without `-DryRun` opens one issue, creates one tag and closes the previous briefs; never
 touches the game's files): `promo [-DryRun] [-GitHubOutput]`. Changes come from `Marketing:` trailers (with `Marketing-Priority: high|normal|low`,
 `Marketing-Visual: yes`, and for a clip `Marketing-Scene: res://...tscn`, `Marketing-Args: --flag --other` (no comma and no bare `--`,
-which cannot reach the game: no clip then) `Marketing-Seconds: 1-30`, default 5, and `Marketing-Skip: 0-30`, the scene's first seconds to leave out; a scene makes the change visual) in commit messages, and in the description of the merged pull request of a main-line commit that
+which cannot reach the game: no clip then), `Marketing-Seconds: 1-30`, default 5, and `Marketing-Skip: 0-30`, the scene's first seconds to leave out; a scene makes the change visual) in commit messages, and in the description of the merged pull request of a main-line commit that
 has none. `-GitHubOutput` writes `clips` (the `clips[]` below, as JSON), `issue` and `green` (the commit's sha) to `$GITHUB_OUTPUT`
 for the workflow's clip job. `-DryRun` on another command, or `-Promo` on any command but `init`, is `invalid-arguments`. The result is `promo`:
 - `repository`, `check` (the gating check run, `<job> / Test`, its job read from `workflow`, the file that calls `godot.yml`),
@@ -889,10 +889,12 @@ renderer), which a virtual display can run, elsewhere with the project's rendere
 GPU, or Mesa's lavapipe, which is slow). `-Skip` leaves out the scene's first seconds.
 `-Seconds` outside 1 to 30, `-Skip` outside 0 to 30 or more than one `-Scene` is `invalid-arguments`. The result is `clip`: `name` (`-Label`, else the scene's
 file name, else `main`), `scene`, `seconds`, `skip`, `fps`, `gameArgs[]`, `mp4`, `gif`, `log`, `width`, `height` (the MP4's), `sourceWidth`, `sourceHeight`
-(the recording's), `scaled`, `padded`, `renderer` (what drew it, as Godot reports it: `forward_plus`, `mobile` or `gl_compatibility`), `projectRenderer`,
-`content` (seconds: `blackStart`, `black`, `frozen`, the last for identical frames), `warnings[]`, `mp4Bytes`, `gifBytes`. The sizes are `null` without ffprobe.
-`warnings[]` holds a renderer other than the project's, a clip that starts with 0.25 s of black or more, and one that is black, or stands still, for half
-its length; the document's `warnings[]` has them too, and errors the game printed while recorded. None of them fails the command.
+(the recording's), `scaled`, `padded`, `renderer` (what drew it, as Godot reports it: `forward_plus`, `mobile` or `gl_compatibility`; `null` when a game with
+its own main loop does not say), `projectRenderer` (what the project asks for on this platform), `content`, `warnings[]`, `mp4Bytes`, `gifBytes`. The sizes, and
+`padded` with a `-Resolution`, are `null` without ffprobe. `content` is in seconds: `seconds` (the clip's real length), `blackStart` (a fade-in included), `black` (no pixel over 8%
+bright), `frozenStart`, `frozen` and `frozenLongest` (identical frames for a second or more, so a loading screen with a spinner is not still). `warnings[]` holds a
+renderer other than the project's, a game that ended early, a clip that starts with 0.25 s of black or 1 s of stillness, and one that is black, or stands
+still in one stretch, for half its length; the document's `warnings[]` has them too, and errors the game printed while recorded. None of them fails the command.
 
 **calendar** (reads the network or its cache, writes `calendar.ics` and the cache, never the game; it never fails on what it
 finds, only with `calendar-unavailable` when no source could be read): `calendar [-Source steam,itch,epic,lootradar] [-Days 365]

@@ -137,7 +137,7 @@ Record a scene as a short MP4 and GIF, for a post, a trailer or the weekly marke
 
     hyperdot.ps1 clip [-Scene res://levels/storm.tscn] [-Seconds 5] [-Skip 2] [-GameArgs '--seed=3'] [-Label storm] -Json
 
-Godot's Movie Maker plays the scene at a fixed 30 fps, so every machine records the same clip; ffmpeg makes an H.264 MP4 and a
+Godot's Movie Maker plays the scene at a fixed 30 fps, so a slow machine drops no frame; ffmpeg makes an H.264 MP4 and a
 480-wide GIF in clips/. Needs a display (Xvfb on Linux) and ffmpeg; -Seconds is 1 to 30. -Skip leaves out a fade-in. Read the
 warnings: on Linux it draws with the Compatibility renderer unless -Renderer project, and a black or frozen clip is named.
 

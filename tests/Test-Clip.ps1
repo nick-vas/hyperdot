@@ -51,7 +51,7 @@ try {
     $json = Get-Content -LiteralPath (Join-Path $out 'clip.json') -Raw | ConvertFrom-Json
     Assert-True ($json.mp4 -eq $mp4 -and $json.gif -eq $gif -and $json.width -gt 0 -and $json.mp4Bytes -gt 0 -and $json.scene -eq 'res://red.tscn') 'clip.json names the files, the size and the scene'
 
-    Assert-True ($clip.content.frozen -ge 1.5 -and @($run.doc.warnings | Where-Object { $_ -match '^Nothing moves for ' }).Count -eq 1) "a clip in which nothing moves is a warning: $(@($run.doc.warnings) -join ' | ')"
+    Assert-True ($clip.content.frozen -ge 1.5 -and @($run.doc.warnings | Where-Object { $_ -match '^Nothing moves for 2 of the clip' }).Count -eq 1) "a clip in which nothing moves is a warning: $(@($run.doc.warnings) -join ' | ')"
 
     # The game's own renderer is Forward+ here; the recording's shape (the example's window) is not the square asked for.
     $settingsFile = Join-Path $game 'project.godot'
@@ -84,7 +84,29 @@ try {
     $about = @($run.doc.warnings | Where-Object { $_ -match 'black|Nothing moves' })
     Assert-True ($about.Count -eq 1 -and $about[0] -match '^The clip is black for ') "a black clip is one warning: $($about -join ' | ')"
     $run = Invoke-Kit @('-Scene', 'res://fade.tscn', '-Seconds', '1', '-Skip', '2', '-GameArgs', '--quit', '-Label', 'ended', '-Output', $out)
-    Assert-True ($run.code -ne 0 -and $run.doc.error.code -eq 'clip-failed' -and $run.doc.error.message -match 'ended within the 2 s') "a game that ends within -Skip is clip-failed: $(if ($run.doc.PSObject.Properties['error']) { $run.doc.error.message })"
+    Assert-True ($run.code -ne 0 -and $run.doc.error.code -eq 'clip-failed' -and $run.doc.error.message -match 'ended within the 2 s' -and -not @(Get-ChildItem -LiteralPath $out -Filter 'ended.*' | Where-Object Extension -in '.avi', '.mp4', '.gif').Count) "a game that ends within -Skip is clip-failed: $(if ($run.doc.PSObject.Properties['error']) { $run.doc.error.message })"
+    # A night scene with one lit thing that moves is not black; a game that ends early gives a shorter clip, and its real length.
+    Set-Content -LiteralPath (Join-Path $game 'night.tscn') -Value ("[gd_scene format=3]`n`n[ext_resource type=`"Script`" path=`"res://night.gd`" id=`"1`"]`n`n[node name=`"Night`" type=`"Control`"]`nscript = ExtResource(`"1`")" +
+        (& $rect 'Sky' 4000.0 '0.05, 0.06, 0.09, 1') + (& $rect 'Hero' 60.0 '1, 0.6, 0.1, 1'))
+    Set-Content -LiteralPath (Join-Path $game 'night.gd') -Value "extends Control`nvar t := 0.0`nfunc _process(delta: float) -> void:`n`tt += delta`n`t`$Hero.position = Vector2(100.0 + t * 40.0, 200.0)`n`tif t > 1.5:`n`t`tget_tree().quit()"
+    # The project asks for Compatibility on every desktop here, so that is no other renderer than its own.
+    Set-Content -LiteralPath (Join-Path $game 'override.cfg') -Value "[rendering]`n`nrenderer/rendering_method=`"gl_compatibility`""
+    $run = Invoke-Kit @('-Scene', 'res://night.tscn', '-Seconds', '3', '-Label', 'night', '-Output', $out)
+    Remove-Item -LiteralPath (Join-Path $game 'override.cfg')
+    $clip = $run.doc.clip
+    Assert-True ($run.code -eq 0 -and $clip.content.black -eq 0 -and $clip.content.blackStart -eq 0 -and $clip.content.frozen -eq 0 -and $clip.content.seconds -lt 2 -and @($run.doc.warnings).Count -eq 1 -and
+        $run.doc.warnings[0] -match '^The game ended early: the clip is 1\.\d+ s long, not 3 s$') "a dark game is not black, and one that ends early says so: $(@($run.doc.warnings) -join ' | ')"
+    Assert-True ($clip.projectRenderer -eq 'gl_compatibility') "the project's renderer is the one it asks for with its overrides: $($clip.projectRenderer)"
+
+    # A still title card, then the game; the game has its own main loop, so tools/run.gd cannot say what drew it.
+    Set-Content -LiteralPath (Join-Path $game 'card.gd') -Value "extends Control`nvar t := 0.0`nfunc _process(delta: float) -> void:`n`tt += delta`n`tif t > 1.4:`n`t`t`$Dot.position.x = t * 40.0"
+    Set-Content -LiteralPath (Join-Path $game 'card.tscn') -Value ("[gd_scene format=3]`n`n[ext_resource type=`"Script`" path=`"res://card.gd`" id=`"1`"]`n`n[node name=`"Card`" type=`"Control`"]`nscript = ExtResource(`"1`")" +
+        (& $rect 'White' 4000.0 '1, 1, 1, 1') + (& $rect 'Dot' 8.0 '1, 0, 0, 1'))
+    Set-Content -LiteralPath (Join-Path $game 'my_loop.gd') -Value "class_name MyLoop`nextends SceneTree"
+    Set-Content -LiteralPath $settingsFile -Value ($plain -replace '(?m)^\[application\]\s*$', "[application]`n`nrun/main_loop_type=`"MyLoop`"") -NoNewline
+    $run = Invoke-Kit @('-Scene', 'res://card.tscn', '-Seconds', '4', '-Renderer', 'compatibility', '-Label', 'card', '-Output', $out)
+    Assert-True ($run.code -eq 0 -and @($run.doc.warnings | Where-Object { $_ -match "^Nothing moves in the clip's first 1\.\d+ s .*: -Skip 2 starts past it$" }).Count -eq 1) "a still title card before the game is a warning: $(@($run.doc.warnings) -join ' | ')"
+    Assert-True ($run.doc.clip.renderer -eq 'gl_compatibility' -and @($run.doc.warnings) -match "not the project's Forward\+") "a game with its own main loop still says which renderer the kit used: $($run.doc.clip.renderer)"
     Set-Content -LiteralPath $settingsFile -Value $original -NoNewline
 
     # Only pixel art is scaled with nearest neighbour; a shape a pixel or two off is scaled, without bars.
@@ -92,7 +114,10 @@ try {
     $wide = [ordered]@{ width = 1152; height = 648 }
     Assert-True ((Get-ClipScale '1920x1080' $wide $true).filter -match 'flags=neighbor' -and (Get-ClipScale '1920x1080' $wide $false).filter -match 'flags=lanczos' -and
         (Get-ClipScale '' $wide $true).filter -match 'flags=neighbor' -and (Get-ClipScale '' $wide $false).filter -match 'flags=lanczos') 'nearest neighbour is for pixel art'
-    Assert-True (-not (Get-ClipScale '640x360' ([ordered]@{ width = 427; height = 241 }) $true).padded -and (Get-ClipScale '1280x800' $wide $false).padded -and (Get-ClipScale '640x360' $null $false).padded) 'bars only where the shape differs'
+    Assert-True (-not (Get-ClipScale '640x360' ([ordered]@{ width = 427; height = 241 }) $true).padded -and (Get-ClipScale '1280x800' $wide $false).padded -and $null -eq (Get-ClipScale '640x360' $null $false).padded) 'bars only where the shape differs'
+
+    $about = { param($Black, $BlackStart, $FrozenStart, $Longest, $Skip) @(Get-ClipWarnings ([ordered]@{ seconds = 5; blackStart = $BlackStart; black = $Black; frozenStart = $FrozenStart; frozen = $Longest; frozenLongest = $Longest }) 5 $Skip) -join '|' }
+    Assert-True ((& $about 0 0 0 1.5 0) -eq '' -and (& $about 0.5 0.5 0.4 0.4 0.5) -match '-Skip 1 starts' -and (& $about 1 1 0 0 30) -match '-GameArgs' -and (& $about 1 1 0 0 30) -notmatch '-Skip 31') '-Skip is suggested from the skip in use and never past its limit'
 
     # A pixel-art viewport of odd size: H.264 needs even sides, and a small one is scaled up to 720 lines.
     $settings = Get-Content -LiteralPath (Join-Path $game 'project.godot') -Raw
@@ -108,7 +133,7 @@ try {
         $run = Invoke-Kit @('-Seconds', $bad, '-Output', $out)
         Assert-True ($run.code -ne 0 -and $run.doc.error.code -eq 'invalid-arguments') "-Seconds $bad is invalid-arguments"
     }
-    foreach ($bad in @(@('-Skip', '31'), @('-Skip', '-1'), @('-Renderer', 'vulkan'))) {
+    foreach ($bad in @(@('-Skip', '31'), @('-Skip', '-1'), @('-Renderer', 'vulkan'), @('-Resolution', '99999999999x720'))) {
         $run = Invoke-Kit ($bad + @('-Output', $out))
         Assert-True ($run.code -ne 0 -and $run.doc.error.code -eq 'invalid-arguments') "$($bad -join ' ') is invalid-arguments"
     }

@@ -6,7 +6,8 @@
 # as Godot does (autoloads first, current_scene set before any _ready). Godot keeps --quit-after to itself, so the frame
 # count comes by environment, which leaves the game's own arguments untouched. Godot calls _finalize only after every
 # node has left the tree, so a done line there would come too late.
-# With HYPERDOT_RUN_RENDERER set it also prints "@@run renderer <method>", the renderer Godot draws with (clip records it).
+# With HYPERDOT_RUN_RENDERER set it also prints "@@run renderer <method> <method>": the renderer
+# Godot draws with, and the one the project asks for on this platform, overrides included (clip records both).
 extends SceneTree
 
 var _last := -1
@@ -17,7 +18,7 @@ func _initialize() -> void:
 	if frames.is_valid_int() and int(frames) > 0:
 		_last = int(frames) - 1
 	if OS.get_environment("HYPERDOT_RUN_RENDERER") != "":
-		print("@@run renderer " + RenderingServer.get_current_rendering_method())
+		print("@@run renderer %s %s" % [RenderingServer.get_current_rendering_method(), ProjectSettings.get_setting_with_override("rendering/renderer/rendering_method")])
 	if current_scene == null:
 		var path := str(ProjectSettings.get_setting("application/run/main_scene", ""))
 		var packed := load(path) as PackedScene if path != "" else null

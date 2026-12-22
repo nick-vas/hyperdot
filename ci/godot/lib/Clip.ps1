@@ -7,7 +7,8 @@
 # needs. Pixel art (Nearest as the project's texture filter) is scaled with nearest neighbour, everything else smoothly.
 # On Linux the scene is drawn with OpenGL (the Compatibility renderer), what a virtual display can draw, unless -Renderer
 # project; elsewhere with the project's own renderer. clip.json says which one drew it, and a clip drawn with another than
-# the project's, starting black, mostly black or mostly frozen is a warning: footage of a fade-in shows no game (#474).
+# the project's, starting black or still, mostly black or still, or shorter than asked is a warning: footage of a fade-in
+# or a loading screen shows no game (#474).
 
 $script:ClipFps = 30
 $script:ClipMaxSeconds = 30
@@ -32,42 +33,75 @@ function Get-ClipSize([string]$File) {
 }
 
 # How the recording becomes the MP4: ffmpeg's filter, and whether it adds bars. A shape within 1% of the one asked for is
-# scaled to it exactly, which nobody sees, instead of getting bars a pixel or two wide.
+# scaled to it exactly, which nobody sees, instead of getting bars a pixel or two wide. Without the recording's size
+# (no ffprobe) whether bars were needed is unknown.
 function Get-ClipScale([string]$Resolution, $Source, [bool]$PixelArt) {
     $flags = if ($PixelArt) { 'neighbor' } else { 'lanczos' }
     if (-not $Resolution) {
-        return [ordered]@{ filter = "scale=-2:'if(lt(ih,$($script:ClipMinHeight)),$($script:ClipMinHeight),trunc(ih/2)*2)':flags=$flags"; padded = $false }
+        return [ordered]@{ filter = "scale=-2:'if(lt(ih,$($script:ClipMinHeight)),$($script:ClipMinHeight),trunc(ih/2)*2)':flags=$flags,setsar=1"; padded = $false }
     }
     $w, $h = @($Resolution -split 'x' | ForEach-Object { [math]::Max(2, [int]$_ - [int]$_ % 2) })
     if ($Source -and [math]::Abs(($Source.width / $Source.height) / ($w / $h) - 1) -lt 0.01) {
         return [ordered]@{ filter = "scale=${w}:${h}:flags=$flags,setsar=1"; padded = $false }
     }
-    return [ordered]@{ filter = "scale=${w}:${h}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=$flags,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1"; padded = $true }
+    return [ordered]@{ filter = "scale=${w}:${h}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=$flags,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1"; padded = $($Source ? $true : $null) }
 }
 
-# What the recording shows, from ffmpeg's blackdetect and freezedetect over the part that is kept: the seconds it starts
-# black, is black and stands still. Only identical frames are frozen, so one small thing that moves is enough.
-function Measure-ClipContent([string]$Movie, [double]$Skip, [double]$Seconds) {
-    $at = $Skip.ToString([cultureinfo]::InvariantCulture)
-    $lines = @(& ffmpeg -hide_banner -nostats -loglevel info -ss $at -i $Movie -an -vf 'blackdetect=d=0.1:pix_th=0.10,freezedetect=n=0:d=0.5' -f null - 2>&1 | ForEach-Object { "$_" })
+# What the part of the recording that is kept shows, from ffmpeg's per-frame statistics, in seconds: how long it is, the
+# black it starts with and has in all, and the stillness it starts with, has in all and has at its longest.
+# A black frame has no pixel brighter than 8%, so a night scene with one lit thing in it is not black. A fade-in counts as
+# black while a frame is under 10% bright and under a quarter of the clip's usual brightness. Still means identical frames
+# for a second or more: one small thing that moves is enough, and so is a sprite animated twice a second.
+function Measure-ClipContent([string]$Movie, [string]$SkipAt) {
+    $lines = @(& ffmpeg -hide_banner -loglevel error -ss $SkipAt -i $Movie -an -vf 'freezedetect=n=0:d=1,scale=320:-2:out_range=full,format=yuv444p,signalstats,metadata=print:file=-' -f null - 2>$null)
     if ($LASTEXITCODE -ne 0) { return $null }
-    $number = { param([string]$Text) [double]::Parse($Text, [cultureinfo]::InvariantCulture) }
-    $black = 0.0; $blackStart = 0.0; $frozen = 0.0; $frozenFrom = $null
+    $average = [System.Collections.Generic.List[double]]::new(); $brightest = [System.Collections.Generic.List[double]]::new()
+    $freezes = [System.Collections.Generic.List[object]]::new(); $from = $null
     foreach ($line in $lines) {
-        if ($line -match 'black_start:(?<s>[\d.]+) black_end:(?<e>[\d.]+)') {
-            $from = & $number $Matches.s; $to = & $number $Matches.e
-            $black += $to - $from
-            if ($from -lt 0.05) { $blackStart = $to }
-        } elseif ($line -match 'freeze_start: (?<s>[\d.]+)') { $frozenFrom = & $number $Matches.s }
-        elseif ($line -match 'freeze_end: (?<e>[\d.]+)' -and $null -ne $frozenFrom) { $frozen += (& $number $Matches.e) - $frozenFrom; $frozenFrom = $null }
+        if ($line -notmatch '^lavfi\.(?:signalstats|freezedetect)\.(?<k>YAVG|YMAX|freeze_start|freeze_end)=(?<v>[\d.]+)') { continue }
+        $value = [double]::Parse($Matches.v, [cultureinfo]::InvariantCulture)
+        switch ($Matches.k) {
+            'YAVG' { $average.Add($value / 255) }
+            'YMAX' { $brightest.Add($value / 255) }
+            'freeze_start' { $from = $value }
+            'freeze_end' { if ($null -ne $from) { $freezes.Add(@($from, $value)); $from = $null } }
+        }
     }
-    if ($null -ne $frozenFrom) { $frozen += [math]::Max(0, $Seconds - $frozenFrom) }  # still frozen at the end
-    return [ordered]@{ blackStart = [math]::Round($blackStart, 2); black = [math]::Round($black, 2); frozen = [math]::Round($frozen, 2) }
+    $count = $average.Count
+    $length = $count / $script:ClipFps
+    if ($null -ne $from) { $freezes.Add(@($from, $length)) }  # still at the end
+    $usual = if ($count) { @($average | Sort-Object)[[int][math]::Floor($count / 2)] } else { 0 }
+    $black = @($brightest | Where-Object { $_ -le 0.08 }).Count
+    $start = 0
+    while ($start -lt $count -and ($brightest[$start] -le 0.08 -or ($average[$start] -lt 0.1 -and $average[$start] -lt $usual / 4))) { $start++ }
+    $still = 0.0; $stillStart = 0.0; $stillLongest = 0.0
+    foreach ($freeze in $freezes) {
+        $long = [math]::Max(0.0, $freeze[1] - $freeze[0])
+        $still += $long; $stillLongest = [math]::Max($stillLongest, $long)
+        if ($freeze[0] -lt 0.05) { $stillStart = $long }
+    }
+    return [ordered]@{ seconds = [math]::Round($length, 2); blackStart = [math]::Round($start / $script:ClipFps, 2); black = [math]::Round($black / $script:ClipFps, 2)
+        frozenStart = [math]::Round($stillStart, 2); frozen = [math]::Round($still, 2); frozenLongest = [math]::Round($stillLongest, 2) }
+}
+
+# What about the footage a person should know before posting it.
+function Get-ClipWarnings($Content, [double]$Seconds, [double]$Skip) {
+    if (-not $Content) { return }
+    $length = $Content.seconds
+    # A start to leave out: the -Skip that does, up to its limit.
+    $past = { param([double]$Start)
+        $to = [math]::Ceiling([math]::Round($Skip + $Start, 2))
+        if ($to -le $script:ClipMaxSkip) { "-Skip $to starts past it" } else { 'a flag of the game (-GameArgs) can start past it' } }
+    if ($length -lt $Seconds - 0.1) { "The game ended early: the clip is $length s long, not $Seconds s" }
+    if ($Content.black -ge $length / 2) { "The clip is black for $($Content.black) of its $length s: is it the right scene, and does it start with a loading screen?"; return }
+    if ($Content.blackStart -ge 0.25) { "The clip starts with $($Content.blackStart) s of black: $(& $past $Content.blackStart)" }
+    if ($Content.frozenLongest -ge $length / 2) { "Nothing moves for $($Content.frozenLongest) of the clip's $length s (a loading screen, a title card, a menu?)" }
+    elseif ($Content.frozenStart -ge 1 -and $Content.frozenStart -gt $Content.blackStart) { "Nothing moves in the clip's first $($Content.frozenStart) s (a loading screen or a title card?): $(& $past $Content.frozenStart)" }
 }
 
 function Invoke-Clip($Info, [string]$Scene, [double]$Seconds, [double]$Skip, [string]$Resolution, [string]$Renderer, [string[]]$GameArgs, [string]$Label, [string]$OutputDir) {
     if ($Seconds -lt 1 -or $Seconds -gt $script:ClipMaxSeconds) { Stop-GodotCi "-Seconds for clip is 1 to $($script:ClipMaxSeconds), not $Seconds" 'invalid-arguments' }
-    if ($Resolution -and $Resolution -notmatch '^\d+x\d+$') { Stop-GodotCi "-Resolution is WIDTHxHEIGHT, like 1280x720, not $Resolution" 'invalid-arguments' }
+    if ($Resolution -and $Resolution -notmatch '^\d{1,5}x\d{1,5}$') { Stop-GodotCi "-Resolution is WIDTHxHEIGHT, like 1280x720, not $Resolution" 'invalid-arguments' }
     if ($Skip -lt 0 -or $Skip -gt $script:ClipMaxSkip) { Stop-GodotCi "-Skip for clip is 0 to $($script:ClipMaxSkip) seconds, not $Skip" 'invalid-arguments' }
     Assert-Display 'clip'
     Assert-Ffmpeg 'clip encodes video'
@@ -96,37 +130,41 @@ function Invoke-Clip($Info, [string]$Scene, [double]$Seconds, [double]$Skip, [st
     # ffmpeg's messages go to the clip's log too, so "see <log>" finds them.
     $toLog = { param($Line) Write-RunLog "$Line"; Add-Content -LiteralPath $log -Value "ffmpeg: $Line" }
     $source = Get-ClipSize $movie
-    $scale = Get-ClipScale $Resolution $source (Test-PixelArtProject $godotProject)
-    $content = Measure-ClipContent $movie ([double]::Parse($skipAt, [cultureinfo]::InvariantCulture)) $Seconds
+    $scale = Get-ClipScale $Resolution $source ($godotProject -match '(?m)^textures/canvas_textures/default_texture_filter=[03]\s*$')
+    $content = Measure-ClipContent $movie $skipAt
+    if ($content -and $content.seconds -eq 0) {
+        Remove-Item -LiteralPath $movie
+        Stop-GodotCi "The clip has no frames: the game ended within the $Skip s that -Skip leaves out; see $log" 'clip-failed'
+    }
     & ffmpeg -hide_banner -loglevel error -y -ss $skipAt -i $movie -vf $($scale.filter) -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -movflags +faststart -c:a aac -b:a 128k $mp4 2>&1 |
         ForEach-Object { & $toLog $_ }
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $mp4)) { Stop-GodotCi "ffmpeg could not encode $movie as MP4; see $log" 'clip-failed' }
     $size = Get-ClipSize $mp4
-    if (-not $size -and $source) { Stop-GodotCi "The clip has no frames: the game ended within the $Skip s that -Skip leaves out; see $log" 'clip-failed' }
     $palette = "fps=$($script:ClipGifFps),scale=$($script:ClipGifWidth):-2:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse"
     & ffmpeg -hide_banner -loglevel error -y -ss $skipAt -i $movie -vf $palette -loop 0 $gif 2>&1 | ForEach-Object { & $toLog $_ }
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $gif)) { Stop-GodotCi "ffmpeg could not make a GIF of $movie; see $log" 'clip-failed' }
     Remove-Item -LiteralPath $movie
 
-    $drawn = @(Get-Content -LiteralPath $log | Where-Object { $_ -match '^@@run renderer (\w+)$' } | ForEach-Object { $_ -replace '^@@run renderer ', '' } | Select-Object -First 1)
-    $drawn = if ($drawn.Count) { $drawn[0] } else { $null }
-    $wanted = if ($godotProject -match '(?m)^renderer/rendering_method="(?<r>[^"]+)"') { $Matches.r } else { 'forward_plus' }
+    $drawn = $null
+    $wanted = if ($godotProject -match '(?m)^renderer/rendering_method="(?<r>\w+)"' -and $script:ClipRendererNames.ContainsKey($Matches.r)) { $Matches.r } else { 'forward_plus' }
+    $said = @(Get-Content -LiteralPath $log | Where-Object { $_ -match '^@@run renderer \w+ \w+$' } | Select-Object -First 1)
+    if ($said.Count) { $null, $null, $drawn, $wanted = $said[0] -split ' ' }
+    elseif ($driver.Count) { $drawn = 'gl_compatibility' }  # a game with its own main loop runs without tools/run.gd
     $warnings = [System.Collections.Generic.List[string]]::new()
     if ($drawn -and $drawn -ne $wanted) {
-        $name1, $name2 = @($drawn, $wanted | ForEach-Object { if ($script:ClipRendererNames.ContainsKey($_)) { $script:ClipRendererNames[$_] } else { $_ } })
-        $warnings.Add("Recorded with the $name1 renderer, not the project's $name2`: effects only $name2 draws are missing. Record store footage on a computer with a GPU, or with -Renderer project (needs Vulkan)")
+        $drawnName, $wantedName = @($drawn, $wanted | ForEach-Object { $script:ClipRendererNames.ContainsKey($_) ? $script:ClipRendererNames[$_] : $_ })
+        $advice = if ($driver.Count) { 'Record store footage on a computer with a GPU, or with -Renderer project (on Linux it needs Vulkan)' }
+            else { "Godot could not use $wantedName here (it needs Vulkan, Direct3D 12 or Metal): record store footage on a computer with a GPU" }
+        $warnings.Add("Recorded with the $drawnName renderer, not the project's $wantedName`: effects only $wantedName draws are missing. $advice")
     }
-    if ($content) {
-        if ($content.black -ge $Seconds / 2) { $warnings.Add("The clip is black for $($content.black) of its $Seconds s: is it the right scene, and does it need -Skip?") }
-        elseif ($content.blackStart -ge 0.25) { $warnings.Add("The clip starts with $($content.blackStart) s of black: -Skip $([math]::Ceiling($Skip + $content.blackStart)) starts past it") }
-        if ($content.black -lt $Seconds / 2 -and $content.frozen -ge $Seconds / 2) { $warnings.Add("Nothing moves for $($content.frozen) of the clip's $Seconds s (a loading screen or a title card?): -Skip starts later, -GameArgs can start the action") }
-    }
+    foreach ($warning in @(Get-ClipWarnings $content $Seconds $Skip)) { $warnings.Add($warning) }
     $result = [ordered]@{
         name = $name; scene = $(if ($Scene) { $Scene } else { 'main scene' }); seconds = $Seconds; skip = $Skip; fps = $script:ClipFps; gameArgs = @($GameArgs)
         mp4 = $mp4; gif = $gif; log = $log; width = $(if ($size) { $size.width } else { $null }); height = $(if ($size) { $size.height } else { $null })
         sourceWidth = $(if ($source) { $source.width } else { $null }); sourceHeight = $(if ($source) { $source.height } else { $null })
         scaled = $(if ($size -and $source) { $size.width -ne $source.width -or $size.height -ne $source.height } else { $null }); padded = $scale.padded
-        renderer = $drawn; projectRenderer = $wanted; content = $content
+        renderer = $drawn; projectRenderer = $wanted
+        content = $content
         mp4Bytes = (Get-Item -LiteralPath $mp4).Length; gifBytes = (Get-Item -LiteralPath $gif).Length
     }
     # A clip is footage, not a test: errors the game printed are reported, and the clip is kept.

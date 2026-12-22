@@ -686,7 +686,11 @@ function Invoke-PromoClips($Info, [string]$Issue, [string]$Dir, [bool]$DryRun) {
             $size = if ($data.width) { ", $($data.width)x$($data.height)" } else { '' }
             $lines.Add("- $text`: ``$($clip.name)/$(Split-Path $data.mp4 -Leaf)`` ($($data.seconds) s$size, $([math]::Round($data.mp4Bytes / 1MB, 1)) MB) and a GIF")
             # What is wrong with the footage (another renderer, a black start), so nobody posts it unseen.
-            foreach ($warning in $notes) { $lines.Add("  - Check it: $(Protect-PromoMentions "$warning")") }
+            foreach ($warning in $notes) {
+                # In the brief's terms (the trailer, not the flag), as plain text on one line.
+                $plain = (("$warning" -replace '\s+', ' ') -replace '-Skip (\d+)', 'Marketing-Skip: $1') -replace '([\[\]<>`*_#|])', '\$1'
+                $lines.Add("  - Check it: $(Protect-PromoMentions $plain)")
+            }
         } else {
             $failed.Add([ordered]@{ name = $clip.name; text = $clip.text; scene = $clip.scene })
             $lines.Add("- $text`: not recorded$(if ($clip.scene) { " (``$($clip.scene)``)" }); the clip job's log says why")
