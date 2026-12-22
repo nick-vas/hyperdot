@@ -200,7 +200,8 @@ even with no flow at all. Simulating the balance over 10, 100 and 1,000 hours st
 `interactable`, `zipline`, `landmark` and `route` in each level against limits read from gameplay code (`game-data` section 6).
 `tests/Test-Placement.ps1` proves each rule on `tests/placement-fixture`. Navigation answered under `--headless` after 9
 to 11 physics frames for the first level of a GUT run; the checks took about 10 ms per 1,000 nodes. Source and the
-talk's numbers: [Assassin's Creed Origins: world design data](gdc/assassins-creed-origins-world-data.md). The
+talk's numbers: [Assassin's Creed Origins: world design data](gdc/assassins-creed-origins-world-data.md). A run that
+found nothing to check fails, and content that arrives late is waited for (`setup_done`, a runtime navmesh bake). The
 `landmark` and `route` groups check wayfinding (a landmark that moves or is seen from one stretch only, a route with no
 landmark ahead on the way back): [Stop Getting Lost: Make Cognitive Maps](gdc/cognitive-maps.md).
 
