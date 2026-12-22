@@ -186,7 +186,11 @@ criteria read but no rule remembers and its `facts` do not list is a warning (`f
 file, `line` null) in `runnerResults[].warnings`; it does not fail the run.
 The `textsize` runner has one case per resolution (`1280x800`), listing text whose font size is under the minimum,
 subtitles under the subtitle minimum and, when integer scaling cuts the game off, that; a case `run` when Godot fails or
-finds no visible text. Text under the recommended size is a warning (`text-below-recommended`), subtitles under theirs
+finds no visible text. Both `textsize` and `layout` also have a failing case named after a listed scene that is UI from its root (a
+`Control` or `CanvasLayer`) and showed nothing while it had something hidden, so nothing of it was checked (#477). What else they could not see is a warning:
+`screen-hidden` (a level, or a HUD that shows other things, whose text is hidden; a hidden autoload) and `screen-empty` (a listed scene with nothing to check). Findings in
+the game's autoloads have `autoload <name>` for the scene. `ui-scale-runtime` says that the `autoloads`, or the scene in `file`,
+changed the window's scale settings, with which `textsize` then measures (a scene's only for that scene). Text under the recommended size is a warning (`text-below-recommended`), subtitles under theirs
 another (`subtitle-below-recommended`), in `runnerResults[].warnings`; its log is `textsize.log`.
 The `placement` runner has one case per level scene that `placement.json` names, failed with its findings, one per line
 (`<scene> <node path> (<x>, <y>, <z>) <rule>: <measured> (limit <limit>)`), and a case `run` when Godot fails, a
@@ -213,7 +217,8 @@ The `layout` runner has a passing case per profile that is clean, and one failin
 `unsafe-area`, `small-target`, and `small-control` when `layout.json` sets `minControlDp`: a TouchScreenButton or a Control
 in the group `touch_control` under that size on a touch profile, `60 dp (9.5 mm, 158 px), under 75 dp`), separated by `; `;
 a case `run` when Godot fails, a scene cannot be loaded, a profile is not understood, or nothing was found to check. Its
-log is `layout.log`.
+log is `layout.log`. A hidden screen fails, and warnings are given, as for `textsize`; `autoload-off-screen` is
+something of an autoload that is entirely off screen, such as a toast waiting to slide in (one partly off screen fails).
 The `l10n` runner has seven cases, `duplicate keys`, `untranslated`, `missing keys`, `too long`, `translation remaps`,
 `localized audio` and `missing glyphs`; a failure's message lists up to 50 entries, one per line: `res://file: 'KEY' reason` for the first four
 (`too long`: `'KEY' de is 14 characters, limit 10 (_max)` or `has 3 lines, limit 2 (_lines)`), `res://target (locale) does

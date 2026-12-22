@@ -18,13 +18,15 @@ measurements: `${CLAUDE_PLUGIN_ROOT}/docs/mobile-web.md`.
 
 ## 2. Every screen: `layout`
 
-`layout.json` in the project turns on the `layout` runner. It lays out each scene, headless, on a portrait phone
+`layout.json` in the project turns on the `layout` runner. It lays out each scene as it loads, and the autoloads, headless, on a portrait phone
 (1080x2400), a landscape phone, a tablet and a 3440x1440 ultrawide, and fails on controls that are:
 - **off-screen**;
 - **unsafe-area**: under the notch, the status bar or the home indicator;
 - **small-target**: under 48 dp on touch (Android 48 dp, Apple 44 pt), under 24 CSS px with a mouse (WCAG 2.2);
 - **small-control**, with `"minControlDp": 75`: on touch profiles, a game control under 75 dp. Game controls are every
   `TouchScreenButton` (measured from its shape, or its texture) and every Control in the group `touch_control`.
+
+A screen that starts hidden fails (nothing was checked): list a scene that shows it.
 
 ```json
 { "scenes": ["res://ui/menu.tscn", "res://ui/hud.tscn"], "minControlDp": 75,

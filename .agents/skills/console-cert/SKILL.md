@@ -104,10 +104,10 @@ letters' height, so aim for 18 or more at a 1080p base (capitals about 9 px) and
 pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 test -Json -Quiet -Runners textsize   # main scene at 1280x800
 ```
 
-- The `textsize` runner measures every visible text on each scene, headless: a font size under 9 px fails; capitals
+- The `textsize` runner measures every visible text on each scene as it loads, and in autoloads, headless: a font size under 9 px fails; capitals
   under 9 px or a size under 12 px warn. `textsize.json` in the project picks scenes and sizes:
   `{ "scenes": ["res://ui/menu.tscn", "res://ui/hud.tscn"], "resolutions": ["1280x800", "1280x720"] }`; with the file
-  present it runs on every `test`.
+  present it runs on every `test`. A screen that starts hidden fails: list a scene that shows it.
 - Stretch mode `canvas_items` with `scale_mode = "integer"` and a 1920x1080 base draws the game 1:1 at 1280x800 and
   cuts it off; the runner fails on it. Use fractional scaling, or a base no bigger than the screen.
 - Check the result on screenshots too: `shot -Resolution 1280x800` (and `-Pseudo` for longer languages).
