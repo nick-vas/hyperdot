@@ -304,17 +304,18 @@ function Get-FullTestEvidence($Run, $Info) {
     }
 }
 
-# Whether everything that changed since the last passing full test run is content, as the Stop hook decides it: then
-# `test -Runners content` is enough. Without such a run, or when the time runs out, it is not known, so the answer is no.
+# Whether everything that changed since the last full test run is content, by the Stop hook's rule: then
+# `test -Runners content` is enough. The answer is no when it is not known: the last full run failed or there is none, git cannot
+# compare with the tree it tested (file times do not show a deleted script or a removed connection), or the time ran out.
 function Test-ContentChange([object[]]$History, $Info) {
-    $full = @($History | Where-Object { (Test-RunLine $_) -and $_.ok -and (Test-FullRun $_) } | Select-Object -Last 1)
-    if ($full.Count -eq 0) { return $false }
+    $full = @($History | Where-Object { (Test-RunLine $_) -and (Test-FullRun $_) } | Select-Object -Last 1)
+    if ($full.Count -eq 0 -or -not $full[0].ok) { return $false }
     $script:TreeTimeLeft = { $left = Get-DeadlineLeftMs; $null -eq $left ? [long]::MaxValue : $left }
     try {
         $current = Get-WorkingTreeId $Info.ProjectDir
         $base = "$(Get-RunField $full[0] 'tree')"
         $changes = Get-GameChanges $Info.ProjectDir $base $current
-        if ($null -eq $changes) { $base = ''; $changes = Get-ChangesSinceRun $full[0] $Info.ProjectDir $current }
+        if ($null -eq $changes) { return $false }
         return Test-ContentOnly $changes $Info.ProjectDir $base $current
     } catch [System.TimeoutException] {
         Add-PartialStep 'whether only content changed since the last full test run' 'the working tree'

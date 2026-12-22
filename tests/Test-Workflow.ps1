@@ -175,7 +175,7 @@ try {
         $saved = $env:HYPERDOT_STOP_GATE
         try {
             $env:HYPERDOT_STOP_GATE = $null
-            $said = [ordered]@{ cwd = $dir -replace '\\', '/'; stop_hook_active = $false } | ConvertTo-Json -Compress | & pwsh -NoProfile -NonInteractive -File $hook | Out-String
+            $said = [ordered]@{ cwd = $dir -replace '\\', '/'; stop_hook_active = $false } | ConvertTo-Json -Compress -Depth 4 | & pwsh -NoProfile -NonInteractive -File $hook | Out-String
         } finally { $env:HYPERDOT_STOP_GATE = $saved }
         $asks = if (-not $said.Trim()) { 'nothing' } elseif ($said -match '-Runners content') { 'content' } elseif ($said -match '"decision":"block"') { 'full' } else { $said }
         return "$rule; hook: $asks"
@@ -193,6 +193,26 @@ try {
     Set-Content -LiteralPath (Join-Path $dir 'level.tscn') ($level + $door)
     $got = Get-TestAdvice $fullRun
     Assert-True ($got -eq $full) "a new signal connection: the full run ($got)"
+    # A connection the full run tested: moving a node beside it is content, removing it is not.
+    $testedDoor = Get-WorkingTreeId $dir
+    $doorRun = New-TestLine @{ runners = @('gut', 'validate'); filter = ''; full = $true } $testedDoor
+    Set-Content -LiteralPath (Join-Path $dir 'level.tscn') ($level + "position = Vector2(4, 0)`n" + $door)
+    $got = Get-TestAdvice $doorRun
+    Assert-True ($got -eq $content) "a moved node beside an unchanged connection: the content run ($got)"
+    $red = (New-TestLine @{ runners = @('gut', 'validate'); filter = ''; full = $true } $testedDoor 40) -replace '"ok":true', '"ok":false'
+    $green = New-TestLine @{ runners = @('validate'); filter = ''; content = $true } $testedDoor 30
+    $got = Get-TestAdvice $doorRun, $red, $green
+    Assert-True ($got -like 'test.changed;*') "the last full run failed, whatever passed since: the full run ($got)"
+    Set-Content -LiteralPath (Join-Path $dir 'level.tscn') $level
+    $got = Get-TestAdvice $doorRun
+    Assert-True ($got -eq $full) "a removed connection: the full run ($got)"
+    # A tree git no longer has (pruned), or none: a deleted script shows in no file time.
+    Set-Content -LiteralPath (Join-Path $dir 'level.tscn') ($level + "position = Vector2(4, 0)`n")
+    Remove-Item -LiteralPath (Join-Path $dir 'player.gd')
+    foreach ($tree in ('1' * 40), '') {
+        $got = Get-TestAdvice (New-TestLine @{ runners = @('gut', 'validate'); filter = ''; full = $true } $tree)
+        Assert-True ($got -like 'test.changed;*') "a deleted script and the tested tree '$tree' unknown to git: the full run ($got)"
+    }
     # A script edited before a content run is still untested by the game's own tests when only a scene changes after it.
     Set-Content -LiteralPath (Join-Path $dir 'level.tscn') $level
     Set-Content -LiteralPath (Join-Path $dir 'player.gd') "extends Node2D`n"
