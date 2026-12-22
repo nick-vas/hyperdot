@@ -64,8 +64,6 @@ function Save-Plan($Plan, [string]$Path) {
 $script:TestFrameworkRunners = 'dotnet', 'gdunit4', 'godottest', 'gut'
 # Those that measure line coverage (Invoke-Tests in hyperdot.ps1).
 $script:CoverageRunners = 'dotnet', 'gdunit4', 'godottest'
-# The checks answered from this machine's run history.
-$script:RunGatePattern = '^(tests|export-run|runner:.+)$'
 
 # The export-run gate, from this machine's run history (.godot/hyperdot-history.jsonl): for every preset this machine
 # can launch (its own desktop platform, and Web in a browser), the newest export -Run that included it passed and
@@ -564,27 +562,40 @@ function Get-PlanVerifyLimit($Plan) {
     return 3 * [int]$Plan.wipLimit
 }
 
-# Starts the current phase's clock when it has none: the last gate of the phase before it just closed (plan -Do done, or a
-# task moved to done that its gate waited for). $Before is the phase that was current before the command: when the command moved
-# on from it, the next one starts. Otherwise a phase that waits only for a run on this machine gets no clock: an edit or a fresh
-# clone opens those gates again, so in a plan without its later clocks (made before #483) it may have been finished long ago.
-# Whether it started one.
-function Start-PlanPhaseClock($Plan, $Info, [string]$Before = '') {
+# Starts the current phase's clock when it has none: the last gate of the phase before it just closed (plan -Do done, a task
+# moved to done that its gate waited for, or a run). $Before is the phase that was current before the command. No clock when the
+# command went back to an earlier phase, which began long ago. Nor when all that a phase waits for is a run on this machine: an
+# edit or a fresh clone opens those gates again, so in a plan without its later clocks (made before #483) it may have been
+# finished long ago; only a command that moved on to a phase with nothing else to do starts that one. $AfterRun: a run on this
+# machine closed the phase before, so this one begins whatever it waits for. Whether it started one.
+function Start-PlanPhaseClock($Plan, $Info, [string]$Before = '', [switch]$AfterRun) {
     $state = Get-PlanState $Plan $Info
     if (-not $state.current -or $state.current.startedAt) { return $false }
-    $moved = $Before -and $Before -ne $state.current.id
-    if (-not $moved -and @($state.current.gates | Where-Object { -not $_.done -and -not $_.optional -and $_.check -notmatch $script:RunGatePattern }).Count -eq 0) { return $false }
+    $ids = @($state.phases | ForEach-Object { "$($_.id)" })
+    $index = [array]::IndexOf($ids, "$($state.current.id)")
+    $from = $Before ? [array]::IndexOf($ids, $Before) : $index
+    if ($index -lt $from) { return $false }
+    if (-not $AfterRun) {
+        $required = @($state.current.gates | Where-Object { -not $_.optional })
+        $waitsForRuns = @($required | Where-Object { -not $_.done -and -not $_.fromRun }).Count -eq 0
+        $onlyRuns = @($required | Where-Object { -not $_.fromRun }).Count -eq 0
+        if ($waitsForRuns -and -not ($index -gt $from -and $onlyRuns)) { return $false }
+    }
     $phase = $Plan.phases | Where-Object { $_.id -eq $state.current.id }
     $phase | Add-Member -NotePropertyName startedAt -NotePropertyValue ([datetime]::UtcNow.ToString('o')) -Force
     return $true
 }
-function Get-CurrentPhaseId($Plan, $Info) { $current = (Get-PlanState $Plan $Info).current; return $(if ($current) { "$($current.id)" } else { '' }) }
+# The id of the phase the plan is in, or '' when every phase is complete.
+function Get-CurrentPhaseId($Plan, $Info) {
+    $current = (Get-PlanState $Plan $Info).current
+    return $(if ($current) { "$($current.id)" } else { '' })
+}
 
 # After a passing test or export -Run, and in `plan` when it finds a phase without its clock after one that such a run closed
 # (a plan made before #483, or a run from before): the phase begins now. Its startedAt in
 # plan.json keeps the finished phase's gates met, so that the next edit is not a way back (#483). Whether it wrote it. A plan
-# that cannot be read is plan's to report, not the run's.
-function Start-PlanPhaseAfterRun($Info) {
+# that cannot be read is plan's to report, not the run's. $Recorded: called by plan, for a run from before.
+function Start-PlanPhaseAfterRun($Info, [switch]$Recorded) {
     try {
         $path = Get-PlanPath $Info
         if (-not (Test-Path -LiteralPath $path)) { return $false }
@@ -598,12 +609,17 @@ function Start-PlanPhaseAfterRun($Info) {
         if (-not $state.current -or $state.current.startedAt) { return $false }
         $index = [array]::IndexOf(@($state.phases | ForEach-Object { $_.id }), $state.current.id)
         if ($index -lt 1) { return $false }
-        $before = $state.phases[$index - 1]
-        if (@($before.gates | Where-Object { $_.done -and $_.check -match $script:RunGatePattern }).Count -eq 0) { return $false }
-        if (-not (Start-PlanPhaseClock $plan $Info)) { return $false }
+        # The finished phases that no later clock keeps finished: the newest one with a clock, and those after it.
+        $open = [System.Collections.Generic.List[object]]::new()
+        for ($i = $index - 1; $i -ge 0; $i--) {
+            $open.Add($state.phases[$i])
+            if ($state.phases[$i].startedAt) { break }
+        }
+        if (@($open | ForEach-Object { $_.gates } | Where-Object { $_.done -and $_.fromRun }).Count -eq 0) { return $false }
+        if (-not (Start-PlanPhaseClock $plan $Info -AfterRun:(-not $Recorded))) { return $false }
         Save-Plan $plan $path
         Write-PlanMarkdown $plan (Get-PlanState $plan $Info) (Join-Path (Split-Path $path) 'PLAN.md')
-        Write-CiLog "Plan: every gate of '$($before.name)' is met, so '$($state.current.name)' begins (startedAt in $path)"
+        Write-CiLog "Plan: every gate of '$($state.phases[$index - 1].name)' is met, so '$($state.current.name)' begins (startedAt in $path)"
         return $true
     } catch {
         Write-RunLog "[hyperdot] Could not update the plan after the run: $_"
@@ -640,6 +656,8 @@ function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date)
         $gates = @(foreach ($gate in $phase.gates) {
             $check = $gate.PSObject.Properties['check'] ? "$($gate.check)" : 'manual'
             $detail = $null
+            # Answered from this machine's run history, so an edit or a fresh clone can open it again.
+            $fromRun = $check -match '^(tests|export-run|runner:.+)$'
             if ($check -eq 'export-run') {
                 if (-not $exportRun) { $exportRun = Get-ExportRunGate $Info }
                 $auto = $exportRun.met
@@ -653,6 +671,7 @@ function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date)
                 # Kit templates before test-framework: these two ask for a framework, not for a green suite, which is what tests
                 # means since #483. Read as what their text says, so that an older plan keeps its place.
                 $auto = Test-PlanGate ([pscustomobject]@{ id = $gate.id; check = 'test-framework' }) $Info
+                $fromRun = $false
                 $warnings.Add("Gate '$($gate.id)' asks for a test framework that is set up, but its check, tests, now asks for a passing full test run: set its ""check"" to ""test-framework"" in plan.json (until then it is read as that)")
             } elseif ($check -eq 'tests' -or $check -match '^runner:(?<runner>.+)$') {
                 $result = if ($check -eq 'tests') { Get-TestsGate $Info (Get-GateMinCoverage $gate) } else { Get-RunnerGate $Info $Matches.runner }
@@ -712,7 +731,7 @@ function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date)
             [ordered]@{ id = $gate.id; text = $gate.text; check = $check
                 done = $met; auto = ($null -ne $auto); detail = $detail
                 optional = [bool]($gate.PSObject.Properties['optional'] -and $gate.optional -eq $true)
-                tasks = @($own | ForEach-Object { "$($_.id)" }); openTasks = $open; overridden = $overridden }
+                tasks = @($own | ForEach-Object { "$($_.id)" }); openTasks = $open; overridden = $overridden; fromRun = $fromRun }
         })
         # A phase is sized in weeks (timeboxWeeks) or, in a jam plan, in days (timeboxDays); both are reported.
         $byDays = [bool]$phase.PSObject.Properties['timeboxDays']
@@ -838,9 +857,12 @@ function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date)
 # plan/PLAN.md: the human-readable view, regenerated from plan.json (never edit it by hand).
 function Write-PlanMarkdown($Plan, $State, [string]$Path) {
     $md = [System.Collections.Generic.List[string]]::new()
-    $md.Add("# $($Plan.game ? $Plan.game : 'Game') plan"); $md.Add('')
+    # A hand-written plan may leave these two out.
+    $game = $Plan.PSObject.Properties['game'] ? $Plan.game : $null
+    $pitch = $Plan.PSObject.Properties['pitch'] ? $Plan.pitch : $null
+    $md.Add("# $($game ? $game : 'Game') plan"); $md.Add('')
     $md.Add('<!-- Generated from plan.json by `hyperdot.ps1 plan`. Edit plan.json, not this file. -->')
-    if ($Plan.pitch) { $md.Add(''); $md.Add("> $($Plan.pitch)") }
+    if ($pitch) { $md.Add(''); $md.Add("> $pitch") }
     foreach ($phase in $State.phases) {
         $mark = $phase.complete ? 'done' : ($phase.id -eq $State.current.id ? 'current' : 'later')
         $size = $phase.byDays ? "$($phase.timeboxDays) day$(if ($phase.timeboxDays -ne 1) { 's' })" : "$($phase.timeboxWeeks) weeks"
@@ -1447,7 +1469,7 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
     $plan = Read-Plan $path
     $state = Get-PlanState $plan $Info
     # Now, while the run still covers the game: the next edit would send the plan back. Not on a partial reading.
-    if ($state.current -and -not $state.current.startedAt -and -not (Get-PartialResult) -and (Start-PlanPhaseAfterRun $Info)) {
+    if ($Action -eq 'status' -and $state.current -and -not $state.current.startedAt -and -not (Get-PartialResult) -and (Start-PlanPhaseAfterRun $Info -Recorded)) {
         $plan = Read-Plan $path
         $state = Get-PlanState $plan $Info
     }
