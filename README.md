@@ -358,7 +358,7 @@ It never changes your scripts or scenes. These commands write into the project:
 - `plan`: `plan/plan.json` and `plan/PLAN.md`;
 - `test`, `build` and the other commands that build: GUT into `addons/gut` when the project has GUT tests and no GUT of its own;
 - `sfx`: WAV and `.bfxr` files in `sounds/sfx` and, when the project has an `assets.json`, an entry in it;
-- `credits`: `CREDITS.md`, `credits.json` and `THIRD-PARTY-NOTICES.txt`.
+- `credits`: `CREDITS.md`, `credits.json` and `THIRD-PARTY-NOTICES.txt` (it stops rather than replace one you wrote yourself).
 
 Results, logs and exports go to folders in the current directory (`test-results`, `build`, `screenshots`...), and the run
 history to the project's `.godot/` folder. Run `detect` or

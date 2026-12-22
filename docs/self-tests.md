@@ -78,7 +78,7 @@ Each runs as `pwsh tests/<script>`. "Godot" means the kit downloads or finds God
 | `Test-Deck.ps1` | `deck`, the Steam Deck check: every part runs, one verdict; `bench` on every scene, and a window of another size fails (`deck-fixture`, a 1080p UI at 1280x800) | Godot, display |
 | `Test-MonoAudio.ps1` | the mono option measured in the engine (`mono-fixture`) | Godot |
 | `Test-Capture.ps1` | the skill's capture mode (`capture-fixture`, C#) | Godot, display |
-| `Test-Credits.ps1` | `credits` (`credits-fixture`) | Godot |
+| `Test-Credits.ps1` | `credits` (`credits-fixture`); a hand-written file of the same name is kept (`credits-not-generated`), a generated one updated | Godot |
 | `Test-Sfx.ps1` | `sfx`'s sounds against values recorded from bfxr2, and its `assets.json` entry marked as a placeholder that `plan` reads | - |
 | `Test-Steam.ps1` | the Steam checks (`steam-fixture`, Steamworks files and calls that misname them) | - |
 | `Test-Store.ps1` | `doctor`'s store art, trailer, tag and privacy checks (generated images, ffmpeg videos) | ffmpeg |

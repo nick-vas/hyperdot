@@ -98,6 +98,7 @@ Branch on `error.code`; `message` can change.
 | `audio-style` | `audio`: warnings left after the audio lock (plan.json's `beta.audiolock` done, or sound.json `"strict": true` without a plan) | `audio.warnings`, `audio.style` |
 | `no-asset-manifest` | `credits`: the project has no `assets.json` | - |
 | `credits-invalid` | `credits`: an entry lacks what its licence needs, or its licence cannot ship in a sold game (the files are still written) | `credits.errors[]` |
+| `credits-not-generated` | `credits`: a `CREDITS.md`, `credits.json` or `THIRD-PARTY-NOTICES.txt` in the output folder was not written by the kit (or is one from before 0.8 that was edited since), so none of the three is written; put its credits into `assets.json` and rename or remove it, or pass `-Output` | `error.message` |
 | `engine-notices-failed` | `credits`: Godot exited with an error, or wrote no notices, when asked for the engine's notices; nothing is written, so an earlier `THIRD-PARTY-NOTICES.txt` is kept (Godot's MIT text must ship with the game) | `error.message` |
 | `no-playtest-sessions` | `playtest`: the sessions folder (`-Sessions`, default `<project>/playtests/sessions`) does not exist or holds no telemetry batch | `error.message` |
 | `no-playtest-events` | `playtest`: batches were read, but none of their events could be counted: another `v` or fields than the schema's, names that are not in it, or no events at all. No report is written; the message has the most common reason | `playtest` (`invalid[]`, `invalidEvents`, `otherEvents`) |

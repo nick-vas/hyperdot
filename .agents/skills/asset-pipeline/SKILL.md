@@ -194,6 +194,8 @@ pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 credits -Json -Quiet   # CREDIT
   MIT/BSD/ISC/OFL/Apache entry without its `copyright` line or `licenceFile`, an MPL-2.0 entry whose `source` is not the
   URL of its source code, and non-commercial or copyleft licences; it warns for a CC BY 3.0 credit without a title, an
   Apache entry without its `noticeFile` and a modified MPL-2.0 entry.
+- A hand-written file of one of the three names stops it (`credits-not-generated`): move its credits into `assets.json`,
+  then rename it.
 - It writes `CREDITS.md` (required credits, then thanks, then the engine); `credits.json`, sections with translation-key
   headings (`CREDITS_THIRD_PARTY`, `CREDITS_THANKS`, `CREDITS_ENGINE`) and one line per work, for the credits screen; and
   `THIRD-PARTY-NOTICES.txt`: every notice, plus **Godot's** MIT text and its third-party components with their licence
