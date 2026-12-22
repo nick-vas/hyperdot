@@ -248,10 +248,12 @@ function ConvertFrom-BenchSweep([string[]]$Sweep, [string]$Flag = 'Sweep', [stri
 
 # bench -Expect <subject>=<n>[@<percent>]: what the run must have measured, or a stop (invalid-arguments). The subject is a
 # node group, counted as the members drawn, or monitor:<name>, a Performance monitor the game registers; n is the count a
-# sample must reach, or "sweep" for exactly the -Sweep value of each run; percent is the share of samples that must reach it
+# sample must reach, or "sweep" for exactly the -Sweep value of each run (Get-FlagNumbers: a monitor also takes values that
+# are not counts); percent is the share of samples that must reach it
 # (95 when left out). -Expect wig=16,crowd=8 arrives as one 'wig=16,crowd=8' through pwsh -File: split on commas.
 function ConvertFrom-BenchExpect([string[]]$Expect, $Sweep) {
     $entries = @($Expect | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if (-not $entries.Count) { Stop-GodotCi '-Expect is empty (a variable that was not set?), so it would check nothing' 'invalid-arguments' }
     $parsed = foreach ($entry in $entries) {
         if ($entry -notmatch '^(?<subject>[^=@]+?)=(?<count>\d{1,9}|sweep)(?:@(?<percent>\d{1,3}(?:\.\d+)?))?$') {
             Stop-GodotCi ("-Expect takes <subject>=<count>[@<percent>], e.g. -Expect hair=16 (16 nodes of group hair drawn in 95% of " +
@@ -263,8 +265,13 @@ function ConvertFrom-BenchExpect([string[]]$Expect, $Sweep) {
         if ($percent -le 0 -or $percent -gt 100) { Stop-GodotCi "-Expect '$entry': the share of samples must be above 0 and at most 100, not $percent" 'invalid-arguments' }
         if ($countText -eq 'sweep') {
             if (-not $Sweep) { Stop-GodotCi "-Expect '$entry' takes its count from -Sweep, and there is no -Sweep" 'invalid-arguments' }
+            # A group's count is a whole number of nodes; a monitor can read any number, or a value's place in the list.
             $bad = @($Sweep.Values | Where-Object { $_ -notmatch '^\d{1,9}$' })
-            if ($bad.Count -gt 0) { Stop-GodotCi "-Expect '$entry' takes its count from -Sweep $($Sweep.Name), whose values must be whole numbers, not $($bad -join ', ')" 'invalid-arguments' }
+            if ($bad.Count -gt 0 -and $subject -notlike 'monitor:*') {
+                Stop-GodotCi ("-Expect '$entry' counts nodes by the values of -Sweep $($Sweep.Name), which must then be whole numbers, not $($bad -join ', '); " +
+                    "expect a monitor the game registers instead (monitor:<name>=sweep), which reads $(Format-FlagNumbers $Sweep.Values)") 'invalid-arguments'
+            }
+            Assert-FlagNumbersDiffer $Sweep.Values "-Expect '$entry'"
             $count = 'sweep'
         } else {
             $count = [int]::Parse($countText, [cultureinfo]::InvariantCulture)
@@ -277,12 +284,68 @@ function ConvertFrom-BenchExpect([string[]]$Expect, $Sweep) {
     return @($parsed)
 }
 
+# The number a game's monitor must read for each value of a swept flag or option (bench -Expect monitor:<name>=sweep, shot
+# -Expect monitor:<name>=option): the value itself when every one is a number, else each value's place in the list, from 0
+# (quality=low,medium,high reads 0, 1, 2). One value that is no number makes it places for all, so no two share a number by
+# mixing the two. A monitor with an order of its own (low 0, medium 1, high 2) therefore needs the list in that order, none
+# left out. Mapping is 'value' or 'index'; Numbers is value -> number.
+function Get-FlagNumbers([string[]]$Values) {
+    $numeric = @($Values | Where-Object { $_ -notmatch '^-?\d{1,15}(\.\d{1,9})?$' }).Count -eq 0
+    $numbers = [System.Collections.Generic.Dictionary[string, double]]::new([StringComparer]::Ordinal)
+    for ($i = 0; $i -lt $Values.Count; $i++) {
+        $numbers[$Values[$i]] = if ($numeric) { [double]::Parse($Values[$i], [cultureinfo]::InvariantCulture) } else { $i }
+    }
+    return [pscustomobject]@{ Mapping = $(if ($numeric) { 'value' } else { 'index' }); Numbers = $numbers }
+}
+
+# Values written differently that are one number (1 and 1.0) would both be met by a game that never read the flag.
+function Assert-FlagNumbersDiffer([string[]]$Values, [string]$What) {
+    $same = @((Get-FlagNumbers $Values).Numbers.GetEnumerator() | Group-Object Value | Where-Object Count -gt 1)
+    if ($same.Count) { Stop-GodotCi "$What cannot tell $(@($same[0].Group | ForEach-Object Key) -join ' and ') apart: they are the same number" 'invalid-arguments' }
+}
+
+# Those numbers in words: "0 for low, 1 for medium, 2 for high", or "the value itself".
+function Format-FlagNumbers([string[]]$Values) {
+    $flag = Get-FlagNumbers $Values
+    if ($flag.Mapping -eq 'value') { return 'the value itself' }
+    return (@($Values | ForEach-Object { "$($flag.Numbers[$_]) for $_" }) -join ', ')
+}
+
+# shot -Expect monitor:<name>=<number>, or =option with -Options <name>=...: what a Performance monitor of the game must read
+# as each picture is taken, or a stop (invalid-arguments). $OptionName is $null without -Options and for -Options scenes.
+function ConvertFrom-ShotExpect([string[]]$Expect, [string]$OptionName, [string[]]$OptionValues) {
+    $entries = @($Expect | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if (-not $entries.Count) { Stop-GodotCi '-Expect is empty (a variable that was not set?), so it would check nothing' 'invalid-arguments' }
+    $parsed = foreach ($entry in $entries) {
+        if ($entry -notmatch '^monitor:(?<monitor>[^=@]*[^=@\s])=(?<value>-?\d{1,15}(?:\.\d{1,9})?|option)$') {
+            Stop-GodotCi ("shot -Expect takes monitor:<name>=<number>, e.g. -Expect monitor:procgen/seed=7 with -GameArgs '--seed=7', or " +
+                "monitor:<name>=option with -Options, not '$entry' (counting a node group is for bench)") 'invalid-arguments'
+        }
+        $monitor = $Matches['monitor'].Trim(); $value = $Matches['value']
+        if ($value -eq 'option' -and -not $OptionName) {
+            Stop-GodotCi "-Expect '$entry' takes its number from -Options <name>=<v1>,<v2>,..., and this run has none" 'invalid-arguments'
+        }
+        if ($value -eq 'option') { Assert-FlagNumbersDiffer $OptionValues "-Expect '$entry'" }
+        [pscustomobject]@{ Monitor = $monitor; Value = $(if ($value -eq 'option') { 'option' } else { [double]::Parse($value, [cultureinfo]::InvariantCulture) }) }
+    }
+    $twice = @($parsed | Group-Object Monitor -CaseSensitive | Where-Object Count -gt 1 | ForEach-Object Name)
+    if ($twice) { Stop-GodotCi "-Expect names monitor:$($twice -join ', monitor:') more than once" 'invalid-arguments' }
+    return @($parsed)
+}
+
+# One unmet shot -Expect in words, for the log and for shot-expect-unmet.
+function Format-ShotExpect($Expectation) {
+    if (-not $Expectation.registered) { return "monitor:$($Expectation.monitor) is not registered: the game never called Performance.add_custom_monitor(`"$($Expectation.monitor)`", ...)" }
+    return "monitor:$($Expectation.monitor) read $(if ($null -eq $Expectation.read) { 'no number' } else { $Expectation.read }), not $($Expectation.expected)"
+}
+
 # -Expect for one run, its "sweep" counts replaced by that run's -Sweep value, which must then be met exactly: the run
 # with hair=0 must draw none, and a game that ignores --hair and always draws 16 fails the runs that ask for fewer.
-function Resolve-BenchExpect([object[]]$Expect, [string]$Value) {
+function Resolve-BenchExpect([object[]]$Expect, [string]$Value, [string[]]$Values) {
+    $number = (Get-FlagNumbers $Values).Numbers[$Value]
     @(foreach ($e in $Expect) {
             $sweep = $e.Count -eq 'sweep'
-            [pscustomobject]@{ Subject = $e.Subject; Count = $(if ($sweep) { [int]::Parse($Value, [cultureinfo]::InvariantCulture) } else { $e.Count }); Percent = $e.Percent; Exact = $sweep }
+            [pscustomobject]@{ Subject = $e.Subject; Count = $(if ($sweep) { $number } else { $e.Count }); Percent = $e.Percent; Exact = $sweep }
         })
 }
 
@@ -330,6 +393,15 @@ function Invoke-BenchSweep {
         [switch]$Headless, [double]$BudgetMs, [string]$Label, [string]$ResultsDir, [string[]]$GameArgs, [double]$HotspotCell,
         [double]$MaxDrawCalls, [double]$MaxLoadMs, [switch]$GpuValidation, [object[]]$Expect = @(), [int]$Rounds = 1,
         [double]$MaxAllocBytesPerFrame = -1, [switch]$GpuProfile)
+    # A flag the game does not read gives identical runs that look like a result (#482): only a =sweep expectation tells.
+    $checkedBy = @($Expect | Where-Object { $_.Count -eq 'sweep' } | ForEach-Object { $_.Subject })
+    $flagCheck = [ordered]@{ checkedBy = $checkedBy; mapping = $(if ($checkedBy.Count) { (Get-FlagNumbers $Sweep.Values).Mapping } else { $null }); warning = $null }
+    if ($checkedBy.Count -eq 0) {
+        $group = if (@($Sweep.Values | Where-Object { $_ -notmatch '^\d{1,9}$' }).Count -eq 0) { '-Expect <group>=sweep (the nodes drawn) or ' } else { '-Expect ' }
+        $flagCheck.warning = "nothing shows that the game read --$($Sweep.Name): if it did not, every run was the same and the table compares nothing. " +
+            "Add ${group}monitor:<name>=sweep (a Performance monitor the game registers, reading $(Format-FlagNumbers $Sweep.Values))"
+        Write-CiLog "WARNING: $($flagCheck.warning)"
+    }
     $limitCodes = 'bench-over-budget', 'bench-over-draw-calls', 'bench-over-load-time', 'bench-over-allocations'
     $values = @($Sweep.Values)
     $runs = @{}
@@ -350,7 +422,7 @@ function Invoke-BenchSweep {
                 Invoke-Bench -Info $Info -Scene $Scene -Seconds $Seconds -Warmup $Warmup -Resolution $Resolution -Uncapped:$Uncapped -MaxFps $MaxFps `
                     -Headless:$Headless -BudgetMs $BudgetMs -Label $runLabel -GameArgs (@($GameArgs) + @("--$($Sweep.Name)=$value")) -HotspotCell $HotspotCell `
                     -ResultsDir $ResultsDir -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -GpuValidation:$GpuValidation -GpuProfile:$GpuProfile -RunName $runName `
-                    -Expect @(Resolve-BenchExpect $Expect $value) -MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
+                    -Expect @(Resolve-BenchExpect $Expect $value $values) -MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
             } catch {
                 $run.code = if ($_.Exception.Data.Contains('HyperdotCode')) { $_.Exception.Data['HyperdotCode'] } else { 'unexpected-error' }
                 $run.message = $_.Exception.Message
@@ -417,7 +489,7 @@ function Invoke-BenchSweep {
     $lastWithin = $null
     foreach ($row in $rows) { if ($row.ok -and $row.withinLimits) { $lastWithin = $row.value } else { break } }
     Set-JsonField sweep ([ordered]@{ name = $Sweep.Name; values = $values; rounds = $Rounds; budgetMs = $BudgetMs; maxDrawCalls = $MaxDrawCalls; maxLoadMs = $MaxLoadMs
-        maxAllocBytesPerFrame = $MaxAllocBytesPerFrame; rows = $rows.ToArray(); withinLimits = $within; lastWithinLimits = $lastWithin })
+        maxAllocBytesPerFrame = $MaxAllocBytesPerFrame; flagCheck = $flagCheck; rows = $rows.ToArray(); withinLimits = $within; lastWithinLimits = $lastWithin })
     $width = [math]::Max(5, (@($values | ForEach-Object Length) | Measure-Object -Maximum).Maximum)
     $noiseHeader = if ($Rounds -gt 1) { '  {0,-13}  {1}' -f 'p99 range', 'vs first' } else { '' }
     Write-CiLog ("{0}  {1,8}  {2,8}  {3,8}  {4,10}  {5}{6}" -f $Sweep.Name.PadRight($width), 'p99 ms', 'p50 ms', 'avg fps', 'draw calls', 'result', $noiseHeader)
@@ -436,10 +508,14 @@ function Invoke-BenchSweep {
     }
     $failed = @(foreach ($row in $rows) { foreach ($run in $row.rounds) { if (-not $run.ok) {
                     "$($Sweep.Name)=$($row.value)$(if ($Rounds -gt 1) { " round $($run.round)" }) failed ($($run.code)): $($run.message)" } } })
-    if ($failed.Count -gt 0) { Stop-GodotCi "bench -Sweep: $($failed -join '; ') (see sweep.rows)" 'bench-sweep-failed' }
+    # What =sweep asked of a monitor for words is not in the values themselves: say it.
+    $asked = if ($flagCheck.mapping -eq 'index' -and @($rows | Where-Object { $_.code -eq 'bench-subject-missing' }).Count) { "; =sweep expects $(Format-FlagNumbers $values)" } else { '' }
+    if ($failed.Count -gt 0) { Stop-GodotCi "bench -Sweep: $($failed -join '; ')$asked (see sweep.rows)" 'bench-sweep-failed' }
     $limits = if ($BudgetMs -gt 0 -or $MaxDrawCalls -gt 0 -or $MaxLoadMs -gt 0 -or $MaxAllocBytesPerFrame -ge 0) { "; within the limits up to $($Sweep.Name)=$(if ($null -ne $lastWithin) { $lastWithin } else { 'none' })" } else { '' }
     $roundsText = if ($Rounds -gt 1) { " in $Rounds rounds, every other one in reverse order" } else { '' }
     Write-CiLog "Swept $($Sweep.Name) over $($rows.Count) value(s)$roundsText$limits"
+    # Again under the table, where it is read.
+    if ($flagCheck.warning) { Write-CiLog "WARNING: $($flagCheck.warning)" }
 }
 
 # --gpu-validation turns on the graphics API's validation layers (Vulkan's Khronos layer, D3D12's debug layer), which check
@@ -683,7 +759,7 @@ function Resolve-ShotFlows($Info, [string[]]$Flow, [switch]$ForceResolution, [sw
 function Invoke-Shot {
     param($Info, [string[]]$Scene, [int]$Frames, [string]$Resolution, [string]$OutputDir, [string[]]$GameArgs, [string]$Baseline, [string[]]$Locale, [switch]$Pseudo,
         [string[]]$ColorVision, [double]$MaxChangedPercent = -1, [double]$MaxOffPalettePercent = -1, [double]$PaletteTolerance = -1, [switch]$GpuValidation, [switch]$RequireResolution, [switch]$NameBySize, [string]$Palette,
-        [string]$Subject, [string[]]$HideGroup = @(), [double]$Wait = 0, [switch]$ForceResolution, [switch]$RequireWindow, [object[]]$Flow = @())
+        [string]$Subject, [string[]]$HideGroup = @(), [double]$Wait = 0, [switch]$ForceResolution, [switch]$RequireWindow, [object[]]$Flow = @(), [object[]]$Expect = @())
     # What this run saw, for shot -Options (Invoke-ShotOptions): its shots, also when a check below stops it.
     $script:ShotRunShots = @()
     if ($RequireResolution -and -not $Resolution) { Stop-GodotCi '-RequireResolution checks the pictures against -Resolution: give the size, e.g. -Resolution 2560x1080' 'invalid-arguments' }
@@ -756,6 +832,8 @@ function Invoke-Shot {
     if ($hide) { $user = @("--shot-hide=$($hide -join ',')") + @($user) }
     # -ForceResolution (#463): a window size or content scale a scene or autoload sets is put back before each picture.
     if ($ForceResolution) { $user = @("--shot-force-size=$Resolution") + @($user) }
+    # -Expect (#482): what the game's monitors must read at each picture.
+    $user = @(foreach ($e in $Expect) { "--shot-expect=$($e.Value.ToString([cultureinfo]::InvariantCulture)):$($e.Monitor)" }) + @($user)
     if ($RequireWindow) { $user = @("--shot-window=$Resolution") + @($user) }
     # -Flow (#464): the flows are played instead of scenes loaded, with a picture at each of their shot steps.
     if ($Flow) { $user = @("--shot-flow=$(@($Flow.Path) -join ',')") + @($user) }
@@ -794,6 +872,12 @@ function Invoke-Shot {
         } elseif ($line -match '^@@shot window (?<wb>\d+x\d+)\|(?<wa>\d+x\d+)\|(?<sb>\d+x\d+)\|(?<sa>\d+x\d+)$' -and $shots) {
             # Printed right after its picture: the window and content scale sizes before the scene and at the picture (#463).
             $shots[-1]['window'] = [ordered]@{ before = $Matches.wb; atPicture = $Matches.wa; contentScaleBefore = $Matches.sb; contentScaleAtPicture = $Matches.sa }
+        } elseif ($line -match '^@@shot expect (?<expected>[^|]+)\|(?<read>[^|]+)\|(?<registered>[01])\|(?<met>[01])\|(?<monitor>.+)$' -and $shots) {
+            # Printed right after its picture: what each -Expect monitor read as it was taken (#482).
+            if (-not $shots[-1].Contains('expect')) { $shots[-1]['expect'] = @() }
+            $shots[-1].expect += [ordered]@{ monitor = $Matches.monitor; expected = [double]::Parse($Matches.expected, [cultureinfo]::InvariantCulture)
+                read = $(if ($Matches.read -ne '-') { [double]::Parse($Matches.read, [cultureinfo]::InvariantCulture) } else { $null })
+                registered = $Matches.registered -eq '1'; ok = $Matches.met -eq '1' }
         } elseif ($line -match '^@@shot hidden (?<group>[^|]+)\|(?<n>\d+)\|(?<again>\d+)$' -and $shots -and $shots[-1].Contains('hidden')) {
             # Printed right after its picture: how many nodes of each -HideGroup group were still hidden when it was drawn, and
             # how many the game showed again first (it sets visible every frame: those are in the picture).
@@ -1066,6 +1150,14 @@ function Invoke-Shot {
     if ($problems.Count -gt 0 -or $shots.Count -eq 0) {
         Stop-GodotCi "Screenshots failed: $(if ($problems) { $problems -join '; ' } else { 'no scene produced an image' })" 'shot-failed'
     }
+    # A picture of a game that did not act on its flag is of something else (#482): that comes before what the pictures show.
+    if ($Expect.Count) {
+        $unmet = @(foreach ($shot in $shots) {
+            if (-not $shot.Contains('expect')) { "$(Split-Path $shot.file -Leaf): no monitor was read"; continue }
+            foreach ($e in $shot.expect) { if (-not $e.ok) { "$(Split-Path $shot.file -Leaf): $(Format-ShotExpect $e)" } }
+        })
+        if ($unmet) { Stop-GodotCi "The game was not in the state -Expect names: $($unmet -join '; '). Check that it reads the flag, and that the monitor reports what the scene applied" 'shot-expect-unmet' }
+    }
     $textProblems = @(foreach ($shot in $shots) { foreach ($problem in $shot.text) { $problem } })
     if ($locales -and $textProblems) {
         Stop-GodotCi "$($textProblems.Count) text problem(s) in the screenshots: cut off, off screen or missing glyphs (see shots[].text)" 'shot-text'
@@ -1158,7 +1250,7 @@ function Invoke-ShotOptions {
     param($Info, [string[]]$Options, [string[]]$Scene, [int]$Frames, [string]$Resolution, [string]$OutputDir, [string[]]$GameArgs,
         [string[]]$ColorVision, [double]$MaxOffPalettePercent = -1, [double]$PaletteTolerance = -1, [string]$Palette, [switch]$GpuValidation,
         [switch]$RequireResolution, [switch]$NameBySize, [double]$MinOptionDifference = 3, [double]$RampTolerance = 10, [double]$MinSubjectPercent = 5,
-        [string[]]$HideGroup = @(), [double]$Wait = 0, [switch]$ForceResolution)
+        [string[]]$HideGroup = @(), [double]$Wait = 0, [switch]$ForceResolution, [object[]]$Expect = @())
     $plan = Resolve-ShotOptions -Options $Options -Scene $Scene -GameArgs $GameArgs -MinOptionDifference $MinOptionDifference -RampTolerance $RampTolerance -MinSubjectPercent $MinSubjectPercent
     $name = $plan.Name; $scenes = @($plan.Scenes); $values = @($plan.Options | ForEach-Object { $_.Value })
     # A sheet left by an earlier run must not stand for this one.
@@ -1170,6 +1262,10 @@ function Invoke-ShotOptions {
     if ($style.problem) { Write-CiLog "WARN: no palette or ramp to check the options against: $($style.problem)" }
     $styleRows = Read-StylePaletteRows (Get-StyleGuidePath $Info)
     $script:ShotSubjectMasks = @{}
+    # -Expect monitor:<name>=option (#482): the number each option's run must read.
+    $optionNumbers = if ($name) { (Get-FlagNumbers $values).Numbers } else { $null }
+    $optionMonitors = @($Expect | Where-Object { $_.Value -eq 'option' } | ForEach-Object { $_.Monitor })
+    $unreadOptions = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 
     $rows = [System.Collections.Generic.List[object]]::new()
     $allShots = [System.Collections.Generic.List[object]]::new()
@@ -1185,7 +1281,8 @@ function Invoke-ShotOptions {
             Invoke-Shot -Info $Info -Scene $(if ($name) { $scenes } else { @($value) }) -Frames $Frames -Resolution $Resolution -OutputDir $out `
                 -GameArgs $(if ($name) { @($GameArgs) + @("--$name=$value") } else { $GameArgs }) -ColorVision $ColorVision -MaxOffPalettePercent $MaxOffPalettePercent `
                 -PaletteTolerance $PaletteTolerance -Palette $Palette -GpuValidation:$GpuValidation -RequireResolution:$RequireResolution -NameBySize:$NameBySize `
-                -Subject $script:OptionsSubjectGroup -HideGroup $HideGroup -Wait $Wait -ForceResolution:$ForceResolution
+                -Subject $script:OptionsSubjectGroup -HideGroup $HideGroup -Wait $Wait -ForceResolution:$ForceResolution `
+                -Expect @(foreach ($e in $Expect) { [pscustomobject]@{ Monitor = $e.Monitor; Value = $(if ($e.Value -eq 'option') { $optionNumbers[$value] } else { $e.Value }) } })
         } catch {
             $row.ok = $false
             $row.code = if ($_.Exception.Data.Contains('HyperdotCode')) { $_.Exception.Data['HyperdotCode'] } else { 'unexpected-error' }
@@ -1198,6 +1295,7 @@ function Invoke-ShotOptions {
             $row.file = $shot.file
             $row.group = if ($Palette) { $Palette } else { Get-ArtSceneGroup $Info.ProjectDir $shot.scene }
             if ($shot.Contains('subject')) { $row.subject = $shot.subject }
+            if ($shot.Contains('expect') -and @($shot.expect | Where-Object { -not $_.ok -and $_.monitor -cin $optionMonitors }).Count) { [void]$unreadOptions.Add($value) }
         }
         foreach ($s in @($script:ShotRunShots)) { $allShots.Add($s) }
         $rows.Add($row)
@@ -1252,8 +1350,13 @@ function Invoke-ShotOptions {
                 if ($null -eq $pair[0].changedPercent -or $changed -lt $pair[0].changedPercent) { $pair[0].closest = $pair[1].label; $pair[0].changedPercent = $changed }
             }
             if ($changed -lt $MinOptionDifference) {
+                # Alike because the game never read the flag, or alike as drawn: only -Expect ...=option tells (#482).
+                $unread = if (-not $name) { '' }
+                    elseif ($unreadOptions.Contains($a.value) -or $unreadOptions.Contains($b.value)) { ": likely because the game did not act on --$name (shot-expect-unmet)" }
+                    elseif (-not $optionMonitors.Count) { "; -Expect monitor:<name>=option would tell whether the game read --$name at all" }
+                    else { '' }
                 foreach ($pair in @(@($a, $b), @($b, $a))) {
-                    $pair[0].problems += [ordered]@{ code = 'shot-options-alike'; message = "only $changed% of the subject differs from $($pair[1].label), under $MinOptionDifference%" }
+                    $pair[0].problems += [ordered]@{ code = 'shot-options-alike'; message = "only $changed% of the subject differs from $($pair[1].label), under $MinOptionDifference%$unread" }
                 }
             }
         }
@@ -1289,7 +1392,8 @@ function Invoke-ShotOptions {
         $order = @(@($rows | Where-Object { $_.code } | ForEach-Object { $_.code }) + @('shot-subject-missing', 'shot-subject-small', 'shot-options-out-of-range', 'shot-options-alike'))
         $code = $order | Where-Object { $c = $_; @($failed | Where-Object { @($_.problems | Where-Object { $_.code -eq $c }).Count }).Count } | Select-Object -First 1
         $list = @(foreach ($row in $failed) { foreach ($p in $row.problems) { "$($row.label): $($p.message)" } })
-        Stop-GodotCi "$($failed.Count) of $($rows.Count) options failed, so no sheet was written: $($list -join '; ')" $code
+        $order = if ($unreadOptions.Count) { "; =option expects $(Format-FlagNumbers $values)" } else { '' }
+        Stop-GodotCi "$($failed.Count) of $($rows.Count) options failed, so no sheet was written: $($list -join '; ')$order" $code
     }
     Write-CiLog "Every option passes: $sheet"
 }

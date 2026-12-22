@@ -48,9 +48,9 @@ naming the commands that take it (`soak -BudgetMs`: "-BudgetMs is for bench, dec
 | `-Skip` | `0` | `clip`: leave out the scene's first seconds, 0 to 30: a fade-in, a loading screen, a title card |
 | `-Renderer` | | `clip`: `compatibility` (the default on Linux, what a virtual display draws) or `project` (the default elsewhere; on Linux it needs Vulkan) |
 | `-Label` | | `bench`: the run's name in `bench.csv`; `clip`: the clip's file name |
-| `-Sweep` | | `bench`: `<name>=<v1,v2,...>`, one run per value with `--<name>=<value>` after `-GameArgs` (the game reads it like any of its flags), each a `bench.csv` row labelled `<-Label> <name>=<value>` and its own `bench.<name>-<value>.json` and `.log`; `sweep` in `-Json` holds p99 and the rest against the value. A value over `-BudgetMs`, `-MaxDrawCalls`, `-MaxLoadMs` or `-MaxAllocBytesPerFrame` is marked, not a failure; a run that cannot be measured fails the sweep (`bench-sweep-failed`) after every value ran |
+| `-Sweep` | | `bench`: `<name>=<v1,v2,...>`, one run per value with `--<name>=<value>` after `-GameArgs` (the game reads it like any of its flags), each a `bench.csv` row labelled `<-Label> <name>=<value>` and its own `bench.<name>-<value>.json` and `.log`; `sweep` in `-Json` holds p99 and the rest against the value. A value over `-BudgetMs`, `-MaxDrawCalls`, `-MaxLoadMs` or `-MaxAllocBytesPerFrame` is marked, not a failure; a run that cannot be measured fails the sweep (`bench-sweep-failed`) after every value ran. Without an `-Expect <subject>=sweep`, a warning (`sweep.flagCheck`): nothing shows the game read the flag |
 | `-Rounds` | `1` | `bench -Sweep`: run the whole sweep this many times (1 to 20), every other round in reverse order (A B, then B A), each round its own run (`bench.<name>-<value>-r<round>.json`, labelled `... round <n>`); each value's numbers are the medians of its rounds, and `sweep.rows[].vsFirst.withinNoise` says whether it differs from the first value by more than the rounds vary: the p99 ranges do not overlap, which happens by chance in `chancePercent`% of cases, so a verdict needs 4 rounds or more (5 for under 1%) |
-| `-Expect` | | `bench`: what the run must have measured, `<subject>=<count>[@<percent>]`, comma-separated: a node group, whose members drawn are counted (a member or a node under it that draws something: a mesh, sprite, polygon, label, particles, a Control that paints; in view, visible, not see-through or shadow-only, within their visibility range; not lights, notifiers, bodies or shapes), or `monitor:<name>`, a Performance monitor the game registers; `count` may be `sweep`, each `-Sweep` run's value, which must then be met exactly (a run with 0 must draw none, so a game that ignores the swept flag fails). Reaching `count` in fewer than `percent`% of samples (95 when left out), an empty group or a monitor never registered fails with `bench-subject-missing` (`bench.subjects[]`). A title card or countdown longer than `-Warmup` is measured with the rest: register a monitor that reads 1 once play has started and expect `monitor:game/playing=1` |
+| `-Expect` | | `bench`: what the run must have measured, `<subject>=<count>[@<percent>]`, comma-separated: a node group, whose members drawn are counted (a member or a node under it that draws something: a mesh, sprite, polygon, label, particles, a Control that paints; in view, visible, not see-through or shadow-only, within their visibility range; not lights, notifiers, bodies or shapes), or `monitor:<name>`, a Performance monitor the game registers; `count` may be `sweep`, each `-Sweep` run's value, which must then be met exactly (a run with 0 must draw none, so a game that ignores the swept flag fails); a monitor takes any `-Sweep`: it must read the value when all are numbers (`-1.5,0.1,2`), else its place in the list from 0 (`quality=low,medium,high` reads 0, 1, 2: list the values in the monitor's own order, none left out). Reaching `count` in fewer than `percent`% of samples (95 when left out), an empty group or a monitor never registered fails with `bench-subject-missing` (`bench.subjects[]`). A title card or countdown longer than `-Warmup` is measured with the rest: register a monitor that reads 1 once play has started and expect `monitor:game/playing=1`. `shot`: `monitor:<name>=<number>`, comma-separated, what a monitor must read as each picture is taken (exactly; no groups, no `@`), or `=option` with `-Options <name>=...`: each option's value or place in the list, as for `sweep`; not met, or never registered, is `shot-expect-unmet` (`shots[].expect[]`) |
 | `-HotspotCell` | `0` (10 m in 3D, 512 px in 2D) | `bench`: the grid cell that frame times are grouped into by camera position, for `hotspots` (where it is slow). `playtest`: the heat maps' cell, over `playtest.json`'s (default 2 m on the `xz` plane, 64 px on `xy`); given to `playtest`, it must be above 0 (`invalid-arguments`) |
 | `-Source` | all four | `calendar`: the sources to read, `steam`, `itch`, `epic` and `lootradar` (comma-separated or a list) |
 | `-Days` | `365` | `calendar`: how many days ahead to list events, 1 to 1095 |
@@ -375,17 +375,19 @@ leaves fonts out). `tests/l10n-fixture` has one of each; see [localization.md](l
 
 **`textsize.json`** (optional, in the Godot project folder) turns on the `textsize` runner, which measures every visible text
 on the listed scenes (the main scene by default) at each resolution (1280x800 by default, the Steam Deck), headless: the stretch
-scale comes from the project settings and the letters' height from the font each control draws with: `LabelSettings` before the
+scale comes from the window's scale settings, a UI scale the game applies at start included, and the letters' height from the font each control draws with: `LabelSettings` before the
 theme, and the smallest size where BBCode sets several. A font size under `minPx` (9) fails; capitals under
 `minPx` or a size under `wantPx` (12) are warnings. Integer scaling with a base bigger than the window fails (drawn 1:1, cut off).
 Subtitles are text in the `subtitleGroup` node group (`subtitles`), or inside a node in it, hidden or not; their sizes are
 given at 1080p and scaled with each window's height: a font size under `subtitleMinPx` (28) fails, under `subtitleWantPx` (46)
 warns (`subtitle-below-recommended`). The numbers come from two GDC talks ([docs/gdc/subtitles-are-changing.md](gdc/subtitles-are-changing.md)).
+The game's autoloads (a HUD, a pause menu, a subtitle box) are checked with
+the scenes, unless `autoloads` is `false` or lists the names to check. A listed screen that starts hidden fails, since nothing of it was checked: list a scene that shows it, also when it shows itself after a timer.
 `-Runners textsize` runs it without the file, with the defaults.
 
 ```json
 { "scenes": ["res://ui/menu.tscn", "res://ui/hud.tscn"], "resolutions": ["1280x800", "1280x720"], "minPx": 9, "wantPx": 12,
-  "subtitleGroup": "subtitles", "subtitleMinPx": 28, "subtitleWantPx": 46 }
+  "subtitleGroup": "subtitles", "subtitleMinPx": 28, "subtitleWantPx": 46, "autoloads": true }
 ```
 
 **`layout.json`** (optional, in the Godot project folder) turns on the `layout` runner, which lays out the listed scenes (the main
@@ -395,11 +397,13 @@ and 66 px bottom), `phone_landscape`, `tablet` (2048x1536 at 264 dpi), `ultrawid
 pointer targets, since the Deck is played with its controls and trackpads), or
 `name:WIDTHxHEIGHT@DPI[:touch][:insets=L,T,R,B]`. If the game has a `SafeArea` autoload with `set_insets`/`SetInsets(left, top, right,
 bottom)`, each profile's insets are passed to it first, so the game's own safe-area handling is measured. `checks` limits what is
-reported. `-Runners layout` runs it without the file, with the defaults.
+reported. The game's autoloads (a HUD, a pause menu, a subtitle box) are checked with
+the scenes, unless `autoloads` is `false` or lists the names to check. A listed screen that starts hidden fails, since nothing of it was checked: list a scene that shows it, also when it shows itself after a timer.
+`-Runners layout` runs it without the file, with the defaults.
 
 ```json
 { "scenes": ["res://ui/menu.tscn"], "profiles": ["phone_portrait", "tablet", "foldable:1812x2176@374:touch:insets=0,96,0,48"],
-  "minTouchDp": 48, "minPointerPx": 24, "checks": ["off-screen", "unsafe-area", "small-target"] }
+  "minTouchDp": 48, "minPointerPx": 24, "checks": ["off-screen", "unsafe-area", "small-target"], "autoloads": true }
 ```
 
 **`data.json`** (optional, in the Godot project folder) turns on the `data` runner, which checks the game's data tables without

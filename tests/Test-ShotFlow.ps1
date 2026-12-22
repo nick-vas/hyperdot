@@ -67,6 +67,10 @@ try {
     & $odd 'later' '{ "call": ".", "method": "later" }, { "shot": "later" }, { "assert": { "node": "Floor", "exists": true } }'
     $r = Invoke-Kit shot @('-Flow', 'res://countdown.flow.json,res://swapped.flow.json,res://later.flow.json', '-Output', (Join-Path $temp 'odd'), '-Resolution', '640x360', '-Wait', '0.3')
     Assert-True ($r.ok -and @($r.shots).Count -eq 3 -and (Get-Centre (Get-Shot $r 'swapped')) -eq '00ff00' -and (Get-Shot $r 'swapped').scene -eq 'Swapped_In' -and (Get-Shot $r 'later').scene -eq 'res://level.tscn') "a countdown goes on after its picture, a scene swapped by hand or while -Wait runs is the one pictured: $($r.error.message)"
+    & $odd 'seeded' '{ "shot": "seeded" }'
+    & $odd 'again' '{ "shot": "again" }'
+    $r = Invoke-Kit shot @('-Flow', 'res://seeded.flow.json,res://again.flow.json', '-Output', (Join-Path $temp 'seeded'), '-GameArgs', '--seed=7', '-Expect', 'monitor:fixture/seed=7')
+    Assert-True ($r.ok -and @($r.shots | Where-Object { @($_.expect).Count -eq 1 -and $_.expect[0].read -eq 7 }).Count -eq 2) "-Expect reads the game's monitor at each picture of each flow: $($r.error.message)"
     & $odd 'quits' '{ "shot": "first" }, { "call": ".", "method": "leave" }, { "wait": 5 }, { "shot": "second" }'
     $r = Invoke-Kit shot @('-Flow', 'res://quits.flow.json,res://flows/gym.flow.json', '-Output', (Join-Path $temp 'quits'))
     Assert-True ($r.error.code -eq 'shot-flow-failed' -and $r.error.message -match 'quits\.flow\.json: the game quit before the end' -and $r.error.message -match 'no picture level' -and @($r.shots).Count -eq 1) "a game that quits in a flow fails, with the pictures it cost: $($r.error.message)"

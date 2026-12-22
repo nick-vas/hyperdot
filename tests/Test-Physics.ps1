@@ -142,7 +142,7 @@ try {
     foreach ($engine in 'GodotPhysics3D', 'Jolt Physics') {
         Set-Engine $engine
         $results = Join-Path $game "bench-$($engine -replace '\W', '')"
-        $bench = pwsh -NoProfile -NonInteractive -File $kit bench -Json -Quiet -Project $game -Results $results -Scene res://debris_field.tscn -Warmup 2 -Seconds 3 -Sweep debris=100,400,1600 2>$null
+        $bench = pwsh -NoProfile -NonInteractive -File $kit bench -Json -Quiet -Project $game -Results $results -Scene res://debris_field.tscn -Warmup 2 -Seconds 3 -Sweep debris=100,400,1600 -Expect monitor:debris/capacity=sweep 2>$null
         $bj = if ($bench) { $bench | ConvertFrom-Json } else { $null }
         Assert-True ($bj -and $bj.ok -and @($bj.sweep.rows).Count -eq 3) "bench -Sweep debris=100,400,1600 ran under $engine$(if ($bj -and -not $bj.ok) { ': ' + $bj.error.message })"
         if (-not ($bj -and $bj.ok)) { continue }

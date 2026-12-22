@@ -5,6 +5,14 @@ var ticks := 0
 var done := false
 
 
+# Under a flag only: a monitor must not be registered twice.
+func _ready() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--seed="):
+			var number := int(arg.get_slice("=", 1))
+			Performance.add_custom_monitor("fixture/seed", func() -> int: return number)
+
+
 func _physics_process(_delta: float) -> void:
 	ticks += 1
 

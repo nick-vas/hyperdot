@@ -80,6 +80,7 @@ Branch on `error.code`; `message` can change.
 | `no-browser` | `export -Run` of a Web preset: Node.js, the playwright package or the browser is missing | `webRuns[].errors` |
 | `shot-changed` | `shot -Baseline -MaxChangedPercent <n>`: a picture differs from its baseline by more than n% of pixels, or changed size. With `shot-tolerances.json` in the `-Baseline` folder, a picture has more pixels in a band than its rule allows (or, with no rule, any pixel 3 or more off, or `-MaxChangedPercent` when given); the message names the picture, the band and the rule's `reason` ([shot-tolerances.md](shot-tolerances.md)) | `shots[].compare.tolerance` |
 | `shot-size` | `shot -Resolution <WxH> -RequireResolution`: a picture is not that size; the message names the cause of each (a scene that set the window or content scale, the size carried over from it, the window at startup, or the stretch aspect keep rendering at the base size) | `shots[].requested`, `shots[].sizeMatches`, `shots[].sizeCause`, `shots[].window` |
+| `shot-expect-unmet` | `shot -Expect monitor:<name>=<number>` (or `=option` with `-Options`): as a picture was taken, the game's Performance monitor read another number, or was never registered: the game did not act on its flag, and the picture is of something else. Checked after the pictures' size and before what they show | `shots[].expect[]` |
 | `shot-text` | `shot -Locale`/`-Pseudo` found text that is cut off, off screen or missing glyphs | `shots[].text` |
 | `shot-off-palette` | `shot -MaxOffPalettePercent <n>`: more than n% of a picture is in colours off the palette in `docs/STYLE.md` (with `-Options`, 5% by default when the guide has a palette) | `shots[].palette` |
 | `shot-subject-missing` | `shot -Options`: an option's picture has nothing drawn by the `hyperdot_subject` group | `options.rows[].subject` |
@@ -186,7 +187,11 @@ criteria read but no rule remembers and its `facts` do not list is a warning (`f
 file, `line` null) in `runnerResults[].warnings`; it does not fail the run.
 The `textsize` runner has one case per resolution (`1280x800`), listing text whose font size is under the minimum,
 subtitles under the subtitle minimum and, when integer scaling cuts the game off, that; a case `run` when Godot fails or
-finds no visible text. Text under the recommended size is a warning (`text-below-recommended`), subtitles under theirs
+finds no visible text. Both `textsize` and `layout` also have a failing case named after a listed scene that is UI from its root (a
+`Control` or `CanvasLayer`) and showed nothing while it had something hidden, so nothing of it was checked (#477). What else they could not see is a warning:
+`screen-hidden` (a level, or a HUD that shows other things, whose text is hidden; a hidden autoload) and `screen-empty` (a listed scene with nothing to check). Findings in
+the game's autoloads have `autoload <name>` for the scene. `ui-scale-runtime` says that the `autoloads`, or the scene in `file`,
+changed the window's scale settings, with which `textsize` then measures (a scene's only for that scene). Text under the recommended size is a warning (`text-below-recommended`), subtitles under theirs
 another (`subtitle-below-recommended`), in `runnerResults[].warnings`; its log is `textsize.log`.
 The `placement` runner has one case per level scene that `placement.json` names, failed with its findings, one per line
 (`<scene> <node path> (<x>, <y>, <z>) <rule>: <measured> (limit <limit>)`), and a case `run` when Godot fails, a
@@ -213,7 +218,8 @@ The `layout` runner has a passing case per profile that is clean, and one failin
 `unsafe-area`, `small-target`, and `small-control` when `layout.json` sets `minControlDp`: a TouchScreenButton or a Control
 in the group `touch_control` under that size on a touch profile, `60 dp (9.5 mm, 158 px), under 75 dp`), separated by `; `;
 a case `run` when Godot fails, a scene cannot be loaded, a profile is not understood, or nothing was found to check. Its
-log is `layout.log`.
+log is `layout.log`. A hidden screen fails, and warnings are given, as for `textsize`; `autoload-off-screen` is
+something of an autoload that is entirely off screen, such as a toast waiting to slide in (one partly off screen fails).
 The `l10n` runner has seven cases, `duplicate keys`, `untranslated`, `missing keys`, `too long`, `translation remaps`,
 `localized audio` and `missing glyphs`; a failure's message lists up to 50 entries, one per line: `res://file: 'KEY' reason` for the first four
 (`too long`: `'KEY' de is 14 characters, limit 10 (_max)` or `has 3 lines, limit 2 (_lines)`), `res://target (locale) does
@@ -430,7 +436,8 @@ it, unless a count pushes a frame past it, which `costMs` shows). The same objec
 rewritten once with them added.
 
 **sweep** (`bench -Sweep <name>=<v1,v2,...>`, in place of `bench`): `name`, `values[]`, `rounds` (`-Rounds`, 1 by default), `budgetMs`, `maxDrawCalls`,
-`maxLoadMs`, `maxAllocBytesPerFrame`, and `rows[]`, one per value in the order given, each run with `--<name>=<value>` after `-GameArgs`: `value`,
+`maxLoadMs`, `maxAllocBytesPerFrame`, `flagCheck` (whether the runs prove the game read the flag: `checkedBy[]`, the `-Expect` subjects given `=sweep`; `mapping`,
+`value` when they must read the value itself, `index` when a value is no number and they must read its place in the list from 0, `null` with none; `warning`, `null` when there is one), and `rows[]`, one per value in the order given, each run with `--<name>=<value>` after `-GameArgs`: `value`,
 `label` (`-Label` and `<name>=<value>`, as in `bench.csv`), `ok` (the run was measured), `withinLimits` (and under
 `-BudgetMs`, `-MaxDrawCalls`, `-MaxLoadMs` and `-MaxAllocBytesPerFrame`), `code` and `message` (the run's own stop, e.g. `bench-over-budget`; `null`
 when it passed), `p50Ms`, `p99Ms`, `maxMs`, `fpsAvg`, `low1`, `drawCallsAvg`, `loadMs`, `allocMaxBytes` (`allocations.bytesPerFrame.max`; `null` for a run with no result or no
@@ -581,7 +588,8 @@ path), `ok` (`false` when `problems[]` has any), `code` and `message` (its run's
 (`<name>.options.png` under `-Output`, every option side by side and labelled; `null` unless every option passes, and a
 sheet from an earlier run is deleted first). A group without a ramp, and two options whose pictures differ in size (not
 compared), are warnings in the log, not failures. With several failures, the error is the first option run's
-own code, then `shot-subject-missing`, `shot-subject-small`, `shot-options-out-of-range` and `shot-options-alike`.
+own code (`shot-expect-unmet` among them), then `shot-subject-missing`, `shot-subject-small`, `shot-options-out-of-range` and `shot-options-alike`.
+With `-Expect`, every shot has `expect[]`: `monitor`, `expected`, `read` (`null` when it gave no number), `registered` and `ok`.
 Every shot also has `look` ([art-checks.md](art-checks.md) section 7): `file` (`<name>.look.json`, the values in effect
 when the picture was taken: the Environment that won, from the camera, a WorldEnvironment or, for a 3D view, the project
 default; the camera attributes; the visible lights, a DirectionalLight3D also with `elevation` and `azimuth` in degrees

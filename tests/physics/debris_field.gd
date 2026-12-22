@@ -3,6 +3,7 @@ extends Node3D
 # fast as they expire, so about N half-metre boxes are falling or lying in a heap at any time. Run by
 # tests/Test-Physics.ps1 as
 #   hyperdot.ps1 bench -Scene res://debris_field.tscn -Sweep debris=100,400,1600
+# with -Expect monitor:debris/capacity=sweep: that monitor is the pool's size, so a run that ignored --debris fails.
 # bench's systemsMs.physics says what each count costs; the monitor debris/active counts the pieces in use.
 
 var _pool: Node3D
@@ -26,6 +27,7 @@ func _ready() -> void:
 	_pool.set(&"collision_mask", 1 | 4)
 	add_child(_pool)
 	Performance.add_custom_monitor(&"debris/active", func() -> int: return _pool.call(&"active_count"))
+	Performance.add_custom_monitor(&"debris/capacity", func() -> int: return _pool.get(&"capacity"))
 	var floor := StaticBody3D.new()
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()

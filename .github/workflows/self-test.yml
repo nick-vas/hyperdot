@@ -805,6 +805,10 @@ jobs:
         if: matrix.part == 'soak'
         shell: pwsh
         run: ./tests/Test-TextFonts.ps1
+      - name: textsize and layout fail a hidden screen, and check autoloads at the game's own UI scale
+        if: matrix.part == 'soak'
+        shell: pwsh
+        run: ./tests/Test-UnseenScreens.ps1
       - name: The kit runs from a folder with [ ] in its name
         if: matrix.part == 'screens'
         shell: pwsh

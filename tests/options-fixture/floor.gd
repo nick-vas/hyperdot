@@ -1,5 +1,6 @@
 extends Control
 # The floor of the shot -Options self-test (tests/Test-ShotOptions.ps1): --floor=<option> picks its colour, size or group.
+# The monitor floor/option reads the option's place in COLOURS (dark 0, mid 1, light 2), for -Expect (#482).
 
 const COLOURS := {
 	"dark": Color("#3A3633"), "mid": Color("#6B6661"), "light": Color("#9C958E"),
@@ -20,3 +21,4 @@ func _ready() -> void:
 		floor_rect.size = Vector2(16, 12)
 	elif option == "none":
 		floor_rect.remove_from_group("hyperdot_subject")
+	Performance.add_custom_monitor("floor/option", func() -> int: return COLOURS.keys().find(option))

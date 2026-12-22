@@ -45,7 +45,8 @@ this until a screenshot at 1920x1080 showed it.
 - What matters most is drawn biggest, not equal to everything else (Zach Gage's three reads, GDC; `/look` names them).
   Menus not needed during play slide away and come back on a tap (Really Bad Chess). A colour change that teaches a rule
   animates across the pieces rather than popping in, or players take it for decoration (TypeShift).
-- Phones, tablets and ultrawides, notches and safe areas: the `layout` runner checks every screen (`mobile-web`).
+- Phones, tablets and ultrawides, notches and safe areas: the `layout` runner checks the scenes in `layout.json` as they
+  load, and the autoloads (`mobile-web`). A pause menu that starts hidden fails there: list a scene that shows it.
 
 ## Test what you can
 

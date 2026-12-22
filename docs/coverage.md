@@ -10,7 +10,7 @@ gives the percentages and the floors CI holds them to.
 | Part | Items | Covered |
 |---|---|---|
 | [Commands](#commands) | 24 | 24 |
-| [Error codes](#error-codes) | 93 | 90 |
+| [Error codes](#error-codes) | 94 | 91 |
 | [Library files](#library-files) | 47 | 45 |
 | [Tools](#tools) | 34 | 33 |
 | [Skills](#skills) | 61 | 61 |
@@ -23,7 +23,7 @@ The values of `hyperdot.ps1`'s `-Command`, and the self-tests and workflow steps
 
 | Command | Covered by |
 |---|---|
-| `test` | `Test-Art.ps1`, `Test-AtmosphereCs.ps1`, `Test-AudioSpaceCs.ps1`, `Test-CommandFlags.ps1`, `Test-DotnetTempDir.ps1`, `Test-EditCheck.ps1`, `Test-ErrorCodes.ps1`, `Test-ErrorKeys.ps1` and 42 more |
+| `test` | `Test-Art.ps1`, `Test-AtmosphereCs.ps1`, `Test-AudioSpaceCs.ps1`, `Test-CommandFlags.ps1`, `Test-DotnetTempDir.ps1`, `Test-EditCheck.ps1`, `Test-ErrorCodes.ps1`, `Test-ErrorKeys.ps1` and 43 more |
 | `build` | `Test-BuildSize.ps1`, `Test-CrashRetry.ps1`, `Test-ErrorCodes.ps1` |
 | `export` | `Test-BuildSize.ps1`, `Test-CrashRetry.ps1`, `Test-ErrorCodes.ps1`, `Test-ExportRun.ps1`, `Test-GameVersion.ps1`, `Test-GpuValidation.ps1`, `Test-ShaderBaker.ps1`, `Test-Web.ps1` and 1 more |
 | `setup` | `Test-Atmosphere.ps1`, `Test-AudioSpace.ps1`, `Test-BenchmarkIsolation.ps1`, `Test-DownloadFailed.ps1`, `Test-EngineClaims.ps1`, `Test-FieldTest.ps1`, `Test-Foliage.ps1`, `Test-GameBenchmark.ps1` and 17 more |
@@ -70,7 +70,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `export-template-missing` | **none** |
 | `unsafe-results-dir` | `Test-ResultsDir.ps1` |
 | `doctor-problems` | `Test-ErrorCodes.ps1`, `Test-Gdd.ps1`, `Test-Steam.ps1`, `Test-Workflow.ps1` |
-| `invalid-arguments` | `Test-Audio.ps1`, `Test-BenchAllocations.ps1`, `Test-BenchHotspots.ps1`, `Test-BenchRendering.ps1`, `Test-BenchSubjects.ps1`, `Test-BenchSweep.ps1`, `Test-Brief.ps1`, `Test-BuildSize.ps1` and 29 more |
+| `invalid-arguments` | `Test-Audio.ps1`, `Test-BenchAllocations.ps1`, `Test-BenchHotspots.ps1`, `Test-BenchRendering.ps1`, `Test-BenchSubjects.ps1`, `Test-BenchSweep.ps1`, `Test-Brief.ps1`, `Test-BuildSize.ps1` and 30 more |
 | `no-plan` | `Test-ErrorCodes.ps1` |
 | `invalid-plan` | `Test-ErrorCodes.ps1`, `Test-Plan.ps1`, `Test-ProjectSync.ps1` |
 | `unknown-gate` | `Test-ErrorCodes.ps1`, `Test-Plan.ps1` |
@@ -92,7 +92,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `bench-size` | `Test-BenchScene.ps1`, `Test-Deck.ps1` |
 | `bench-failed` | `Test-ErrorCodes.ps1` |
 | `bench-sweep-failed` | `Test-BenchSubjects.ps1`, `Test-BenchSweep.ps1` |
-| `bench-subject-missing` | `Test-BenchAllocations.ps1`, `Test-BenchSubjects.ps1` |
+| `bench-subject-missing` | `Test-BenchAllocations.ps1`, `Test-BenchSubjects.ps1`, `Test-BenchSweep.ps1` |
 | `shot-failed` | `Test-ErrorCodes.ps1` |
 | `shot-flow-failed` | `Test-ShotFlow.ps1` |
 | `deck-failed` | `Test-Deck.ps1` |
@@ -106,6 +106,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `no-browser` | `Test-ErrorCodes.ps1` |
 | `shot-changed` | `Test-ShotChanged.ps1`, `Test-ShotFlow.ps1` |
 | `shot-size` | `Test-Deck.ps1`, `Test-ShotChanged.ps1`, `Test-ShotSize.ps1` |
+| `shot-expect-unmet` | `Test-ShotOptions.ps1` |
 | `shot-text` | `Test-TextFonts.ps1`, self-test.yml measure: shot -Locale -Pseudo finds cut-off |
 | `shot-off-palette` | `Test-Palette.ps1`, `Test-ShotOptions.ps1` |
 | `shot-subject-missing` | `Test-ShotOptions.ps1` |
@@ -176,7 +177,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Juice.ps1` | 2/7 | `Test-JuiceLog.ps1`, `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-AssetManifest.ps1`, `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Handoffs.ps1`, `Test-Workflow.ps1` |
 | `Layout.ps1` | 3/3 | `Test-Deck.ps1`, `Test-Layout.ps1` |
 | `Localization.ps1` | 19/22 | `Test-Localization.ps1`, `Test-Data.ps1`, `Test-Detect.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-BenchHotspots.ps1`, `Test-BenchSweep.ps1` and 34 more |
-| `Measure.ps1` | 12/30 | `Test-GpuValidation.ps1`, `Test-PerformanceSkill.ps1`, `Test-SelectJobs.ps1`, `Test-ShotFlow.ps1`, `Test-ShotSize.ps1`, `Test-BenchSweep.ps1`, `Test-Deck.ps1`, `Test-ErrorCodes.ps1` and 45 more |
+| `Measure.ps1` | 12/35 | `Test-GpuValidation.ps1`, `Test-PerformanceSkill.ps1`, `Test-SelectJobs.ps1`, `Test-ShotFlow.ps1`, `Test-ShotSize.ps1`, `Test-BenchSweep.ps1`, `Test-Deck.ps1`, `Test-ErrorCodes.ps1` and 45 more |
 | `Palette.ps1` | 3/19 | `Test-Palette.ps1`, `Test-Art.ps1`, `Test-Atmosphere.ps1`, `Test-Look.ps1`, `Test-Plan.ps1`, `Test-PlanGates.ps1`, `Test-ShotFlow.ps1`, `Test-ShotOverlays.ps1` and 6 more |
 | `Placement.ps1` | 2/2 | `Test-Placement.ps1` |
 | `Plan.ps1` | 37/53 | `Test-Plan.ps1`, `Test-Calendar.ps1`, `Test-Promo.ps1`, `Test-Art.ps1`, `Test-PlanGates.ps1`, `Test-Sfx.ps1`, `Test-ProjectSync.ps1`, `Test-ErrorCodes.ps1` and 6 more |
@@ -196,7 +197,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Steam.ps1` | 9/10 | `Test-Steam.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-ErrorCodes.ps1`, `Test-Flaky.ps1` and 6 more |
 | `Store.ps1` | 8/12 | `Test-Store.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-ErrorCodes.ps1`, `Test-Flaky.ps1` and 6 more |
 | `Telemetry.ps1` | 11/11 | `Test-Telemetry.ps1` |
-| `TextSize.ps1` | 3/3 | `Test-Deck.ps1`, `Test-TextSize.ps1` |
+| `TextSize.ps1` | 3/5 | `Test-Deck.ps1`, `Test-TextSize.ps1` |
 | `Version.ps1` | 3/6 | `Test-GameVersion.ps1`, `Test-KitPaths.ps1` |
 | `Web.ps1` | 3/3 | `Test-InputHash.ps1`, `Test-SelectJobs.ps1`, `Test-ErrorCodes.ps1` |
 | `Workflow.ps1` | 3/3 | `Test-Workflow.ps1`, `Test-Art.ps1`, `Test-Plan.ps1`, `Test-Gdd.ps1` |
@@ -345,7 +346,7 @@ A job of `self-test.yml` is a test itself (it lists what it runs); another workf
 | self-test.yml/csharp | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run) |
 | self-test.yml/explicit-runners | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run) |
 | self-test.yml/init | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-AtmosphereCs.ps1`, `Test-AudioSpaceCs.ps1`, `Test-EngineClaims.ps1`, `Test-ErrorKeys.ps1`, `Test-Evidence.ps1`, `Test-Flaky.ps1`, `Test-FoliageCs.ps1`, `Test-FootIKCs.ps1`, `Test-GeometryCs.ps1`, `Test-GodotNames.ps1`, `Test-KitInCSharpGame.ps1`, `Test-Localization.ps1`, `Test-NetSim.ps1`, `Test-PhysicsCs.ps1`, `Test-Placement.ps1`, `Test-PlanarReflectionCs.ps1`, `Test-PlanGates.ps1`, `Test-PostProcessingCs.ps1`, `Test-ReportPins.ps1`, `Test-ResultsDir.ps1`, `Test-Rigging.ps1`, `Test-SkillShaders.ps1`, `Test-Typography.ps1`, `Test-WaterCs.ps1`, `Test-WorldCs.ps1`, `Test-Xr.ps1`, 5 step(s) of its own |
-| self-test.yml/measure | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-Art.ps1`, `Test-Atmosphere.ps1`, `Test-Audio.ps1`, `Test-AudioSpace.ps1`, `Test-BenchAllocations.ps1`, `Test-BenchHotspots.ps1`, `Test-BenchRendering.ps1`, `Test-BenchScene.ps1`, `Test-BenchSubjects.ps1`, `Test-BenchSweep.ps1`, `Test-Capture.ps1`, `Test-Clip.ps1`, `Test-ColorVision.ps1`, `Test-Credits.ps1`, `Test-Deck.ps1`, `Test-EditCheck.ps1`, `Test-ErrorCodes.ps1`, `Test-Flows.ps1`, `Test-Foliage.ps1`, `Test-Geometry.ps1`, `Test-KitPaths.ps1`, `Test-LateExit.ps1`, `Test-Layout.ps1`, `Test-LightingGI.ps1`, `Test-Look.ps1`, `Test-MaterialRecipes.ps1`, `Test-MonoAudio.ps1`, `Test-Palette.ps1`, `Test-PaletteFiles.ps1`, `Test-PerformanceSkill.ps1`, `Test-Physics.ps1`, `Test-Playthrough.ps1`, `Test-PostProcessing.ps1`, `Test-Shadows.ps1`, `Test-ShotChanged.ps1`, `Test-ShotFlow.ps1`, `Test-ShotLateExit.ps1`, `Test-ShotOptions.ps1`, `Test-ShotOverlays.ps1`, `Test-ShotSize.ps1`, `Test-Soak.ps1`, `Test-StaleTres.ps1`, `Test-TextFonts.ps1`, `Test-TextSize.ps1`, `Test-Water.ps1`, `Test-World.ps1`, 4 step(s) of its own |
+| self-test.yml/measure | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-Art.ps1`, `Test-Atmosphere.ps1`, `Test-Audio.ps1`, `Test-AudioSpace.ps1`, `Test-BenchAllocations.ps1`, `Test-BenchHotspots.ps1`, `Test-BenchRendering.ps1`, `Test-BenchScene.ps1`, `Test-BenchSubjects.ps1`, `Test-BenchSweep.ps1`, `Test-Capture.ps1`, `Test-Clip.ps1`, `Test-ColorVision.ps1`, `Test-Credits.ps1`, `Test-Deck.ps1`, `Test-EditCheck.ps1`, `Test-ErrorCodes.ps1`, `Test-Flows.ps1`, `Test-Foliage.ps1`, `Test-Geometry.ps1`, `Test-KitPaths.ps1`, `Test-LateExit.ps1`, `Test-Layout.ps1`, `Test-LightingGI.ps1`, `Test-Look.ps1`, `Test-MaterialRecipes.ps1`, `Test-MonoAudio.ps1`, `Test-Palette.ps1`, `Test-PaletteFiles.ps1`, `Test-PerformanceSkill.ps1`, `Test-Physics.ps1`, `Test-Playthrough.ps1`, `Test-PostProcessing.ps1`, `Test-Shadows.ps1`, `Test-ShotChanged.ps1`, `Test-ShotFlow.ps1`, `Test-ShotLateExit.ps1`, `Test-ShotOptions.ps1`, `Test-ShotOverlays.ps1`, `Test-ShotSize.ps1`, `Test-Soak.ps1`, `Test-StaleTres.ps1`, `Test-TextFonts.ps1`, `Test-TextSize.ps1`, `Test-UnseenScreens.ps1`, `Test-Water.ps1`, `Test-World.ps1`, 4 step(s) of its own |
 | self-test.yml/game-benchmark | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-BenchmarkIsolation.ps1`, `Test-GameBenchmark.ps1`, `Test-GameProgramme.ps1`, 1 step(s) of its own |
 | self-test.yml/changes | itself (on every pull request, push to main and nightly run) |
 | self-test.yml/game-programme | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-GameProgramme.ps1`, 1 step(s) of its own |

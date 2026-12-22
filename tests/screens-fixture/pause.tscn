@@ -1,0 +1,9 @@
+[gd_scene format=3]
+
+[node name="Pause" type="Control"]
+visible = false
+
+[node name="Resume" type="Button" parent="."]
+offset_right = 700.0
+offset_bottom = 300.0
+text = "Resume"

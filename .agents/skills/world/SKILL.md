@@ -47,10 +47,11 @@ Godot 4.8 has no World Partition and no data layers. The patterns here stand in 
 
 Measure the streaming before the art budget grows. A scene that flies a camera across chunk borders at the game's top
 speed (`tests/world/flight.gd` is one: a camera and a streamer, reading `--streaming=sync` from
-`OS.get_cmdline_user_args()`), run as
+`OS.get_cmdline_user_args()`, whose monitor `world/streaming` reads 0 while the streamer is threaded and 1 while it is
+not, so a run that ignored the flag fails), run as
 
 ```powershell
-pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 bench -Json -Quiet -Scene res://bench/flight.tscn -Warmup 1 -Seconds 20 -Sweep streaming=threaded,sync
+pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 bench -Json -Quiet -Scene res://bench/flight.tscn -Warmup 1 -Seconds 20 -Sweep streaming=threaded,sync -Expect monitor:world/streaming=sweep
 ```
 
 gives each mode's `maxMs` in `sweep.rows[]`, and in each run's `bench.<name>-<value>.json` the `hitches[]` with the

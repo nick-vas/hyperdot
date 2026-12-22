@@ -85,8 +85,9 @@ counts meshes only: a lamp's 10 m range does not make the quad 20 m wide.
 
 ## 5. LODs: what the threshold buys
 
-`bench -Sweep lod=0,1,8` on `tests/geometry/lod_field.tscn` (64 spheres of 16,640 triangles, 6 to 160 m away, the
-viewport's `mesh_lod_threshold` set from `--lod=`):
+`bench -Sweep lod=0,1,8 -Expect monitor:view/lod_threshold=sweep` on `tests/geometry/lod_field.tscn` (64 spheres of
+16,640 triangles, 6 to 160 m away, the viewport's `mesh_lod_threshold` set from `--lod=` and read back by the monitor, so
+a run that ignored the flag fails):
 
 | `mesh_lod_threshold` | Triangles a frame |
 |---|---|
