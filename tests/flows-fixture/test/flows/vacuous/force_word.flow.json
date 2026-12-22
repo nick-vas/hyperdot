@@ -1,0 +1,17 @@
+{
+  "name": "force is not a word",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    {
+      "press": "Play",
+      "force": "yes"
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "presses",
+        "equals": 1
+      }
+    }
+  ]
+}

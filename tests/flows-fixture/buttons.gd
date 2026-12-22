@@ -10,10 +10,24 @@ var last := ""
 var bag := { "coins": 1 }
 ## True: a node that handles every mouse click in _input, before the interface sees it (a tutorial overlay, a drag camera).
 var eat_clicks := false
+## Where the mouse is when the scene starts: (0, 0), whatever the flow before it clicked.
+var mouse_at_start := Vector2.INF
 
 
 func _ready() -> void:
 	set_anchors_preset(PRESET_FULL_RECT)
+	mouse_at_start = get_global_mouse_position()
+	# Round art in a corner of its picture: only the left third takes a click, so its centre does not.
+	var mask := BitMap.new()
+	mask.create(Vector2i(60, 60))
+	mask.set_bit_rect(Rect2i(0, 0, 20, 60), true)
+	var masked := TextureButton.new()
+	masked.name = "Masked"
+	masked.texture_normal = ImageTexture.create_from_image(Image.create(60, 60, false, Image.FORMAT_RGBA8))
+	masked.texture_click_mask = mask
+	masked.position = Vector2(300, 100)
+	masked.pressed.connect(func() -> void: presses += 1)
+	add_child(masked)
 	_button("Play", self, Vector2(40, 40))
 	var mute := _button("Mute", self, Vector2(40, 100))
 	mute.toggle_mode = true

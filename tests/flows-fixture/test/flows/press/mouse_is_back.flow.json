@@ -1,0 +1,20 @@
+{
+  "name": "the mouse is back after the flows before this one clicked",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    {
+      "assert": {
+        "node": ".",
+        "prop": "mouse_at_start:x",
+        "equals": 0
+      }
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "mouse_at_start:y",
+        "equals": 0
+      }
+    }
+  ]
+}
