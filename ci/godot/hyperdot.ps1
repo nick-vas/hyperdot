@@ -545,7 +545,7 @@ function Assert-SafeToClear([string]$Dir) {
     }
     $full = [System.IO.Path]::GetFullPath($Dir)
     if (Test-ForeignFolder $full) {
-        $items = @(Get-ChildItem -LiteralPath $full -Force | Where-Object Name -ne 'hyperdot.log')
+        $items = @(Get-ClearableItems $full)
         Stop-GodotCi ("-Results $Dir would delete $($items.Count) item(s) in a folder that is not known as a test run's results ($(@($items | Select-Object -First 3 | ForEach-Object Name) -join ', '));" +
             " point it at a dedicated folder such as test-results") 'unsafe-results-dir'
     }

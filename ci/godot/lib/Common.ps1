@@ -81,11 +81,17 @@ $script:RunLogPath = $null
 # log alone would make the folder look like the kit's, and the next test -Results there would wipe it (#525).
 $script:RunLogForeignNote = '[hyperdot] This folder held files the kit did not make before this log: test -Results does not clear it'
 
-# Whether a folder holds files that are not a run's results: anything beside the run log, with neither a run log free of the
+# What test -Results would delete that somebody may miss: not the run log, a .gdignore (Add-OutputGdignore writes one) or the
+# files Windows and macOS leave in a folder by themselves.
+function Get-ClearableItems([string]$Dir) {
+    if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return @() }
+    return @(Get-ChildItem -LiteralPath $Dir -Force | Where-Object Name -notin 'hyperdot.log', '.gdignore', '.DS_Store', 'Thumbs.db', 'desktop.ini')
+}
+
+# Whether a folder holds files that are not a run's results: any such item, with neither a run log free of the
 # note above nor a summary.json of the kit's.
 function Test-ForeignFolder([string]$Dir) {
-    if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return $false }
-    if (@(Get-ChildItem -LiteralPath $Dir -Force | Where-Object Name -ne 'hyperdot.log').Count -eq 0) { return $false }
+    if (@(Get-ClearableItems $Dir).Count -eq 0) { return $false }
     $log = Join-Path $Dir 'hyperdot.log'
     if (Test-Path -LiteralPath $log) { return (@(Get-Content -LiteralPath $log -TotalCount 1) -join '') -eq $script:RunLogForeignNote }
     return -not (Test-KitSummary (Join-Path $Dir 'summary.json'))

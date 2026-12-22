@@ -86,8 +86,9 @@ try {
             }
             $empty = Join-Path $place.Dir 'empty'
             New-Item -ItemType Directory -Force $empty | Out-Null
+            foreach ($clutter in '.gdignore', '.DS_Store') { [System.IO.File]::WriteAllText((Join-Path $empty $clutter), '') }
             $d = Invoke-KitTest $empty
-            if (-not $d.ok) { $failures += "an empty folder $($place.Name) the project should be accepted: $($d.error | ConvertTo-Json -Depth 10 -Compress)" }
+            if (-not $d.ok) { $failures += "a folder with nothing but .gdignore and .DS_Store $($place.Name) the project should be accepted: $($d.error | ConvertTo-Json -Depth 10 -Compress)" }
         }
     }
 } finally {
