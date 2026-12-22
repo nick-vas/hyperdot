@@ -21,44 +21,6 @@ function Test-ContentRun($Run) {
     return [bool]($Run.scope.PSObject.Properties['content'] -and $Run.scope.content)
 }
 
-# What project.godot loads as autoloads: res:// paths relative to the project, and uid:// ids as written (a scene's header
-# carries its uid). Such a scene is code, whatever it holds.
-function Get-AutoloadPaths([string]$ProjectDir) {
-    $file = Join-Path $ProjectDir 'project.godot'
-    if (-not (Test-Path -LiteralPath $file)) { return @() }
-    $inAutoload = $false
-    return @(foreach ($line in [System.IO.File]::ReadAllLines($file)) {
-        if ($line -match '^\s*\[(?<s>[^\]]+)\]') { $inAutoload = $Matches.s -eq 'autoload' }
-        elseif ($inAutoload -and $line -match '="\*?res://(?<p>[^"]+)"') { $Matches.p }
-        elseif ($inAutoload -and $line -match '="\*?(?<u>uid://[^"]+)"') { $Matches.u }
-    })
-}
-
-# Whether a changed file is content: a text scene or resource (.tscn, .tres) that adds no behaviour. It is code when it
-# embeds a script, when a resource in it has a script of its own (a weapon's stats: data the logic reads), when it is an
-# autoload, or when its wiring changed ($WiringChanged: a signal connection, or which script a node uses). A deleted file
-# and a binary .scn or .res are code: nothing can be read from them.
-function Test-ContentFile([string]$Full, [string]$ProjectDir, [string[]]$Autoloads, [bool]$WiringChanged) {
-    if ($Full -notmatch '\.(tscn|tres)$' -or -not (Test-Path -LiteralPath $Full -PathType Leaf)) { return $false }
-    if ($WiringChanged) { return $false }
-    $rel = [System.IO.Path]::GetRelativePath($ProjectDir, $Full) -replace '\\', '/'
-    if ($rel -in $Autoloads) { return $false }
-    $section = ''
-    foreach ($line in [System.IO.File]::ReadAllLines($Full)) {
-        if ($line -match '^\[(?<s>\w+)') {
-            $section = $Matches.s
-            if ($section -in 'gd_scene', 'gd_resource' -and $line -match 'uid="(?<u>uid://[^"]+)"' -and $Matches.u -in $Autoloads) { return $false }
-            if ($section -eq 'sub_resource' -and $line -match 'type="(GDScript|CSharpScript)"') { return $false }
-        } elseif ($section -in 'resource', 'sub_resource' -and $line -match '^(script\s*=|script/source\s*=)') { return $false }
-    }
-    return $true
-}
-
-# Wiring lines in a scene: a signal connection, a script resource, a node's script, or an animation track that calls a
-# method. A change to one is behaviour. (Groups, unique names and exported values are not read: the content runners and
-# the next full run cover them; docs/workflow.md says so.)
-$script:WiringPattern = '^(\[connection |\[ext_resource[^]]*type="Script"|script = |tracks/[0-9]+/type = "method"|tracks/[0-9]+/keys = .*"method": )'
-
 # The picture gate: pictures the godot-verifier subagent did not pass must not be shown as a result. The verifier records
 # each verdict in .godot/hyperdot-handoffs.jsonl (`status -Handoff`). When its newest verdict on a `shot` run is anything but
 # PASS or SHOW (FAIL, DO NOT SHOW, or NOT RUN: nobody looked), a reply after it that names a .png made since its last passing
@@ -319,17 +281,7 @@ function Get-TestBlock([string]$ProjectDir, [string]$Cwd, [bool]$StopAgain, [boo
 
     # When each change is content (levels, props, looks), a passing content run on it is enough: the game's own tests check
     # behaviour, and these files add none. With no full run to compare with, any wiring in a scene counts as changed.
-    $contentOnly = $false
-    if (@($files | Where-Object { $_ -notmatch '\.(tscn|tres)$' }).Count -eq 0) {
-        $autoloads = Get-AutoloadPaths $ProjectDir
-        $wiring = if ($base) { Get-GameChanges $ProjectDir $base $current $script:WiringPattern } else { $null }
-        $contentOnly = $true
-        foreach ($file in $files) {
-            $changedWiring = if ($null -ne $wiring) { $file -in $wiring }
-                else { (Test-Path -LiteralPath $file -PathType Leaf) -and [bool](Select-String -LiteralPath $file -Pattern $script:WiringPattern -Quiet) }
-            if (-not (Test-ContentFile $file $ProjectDir $autoloads $changedWiring)) { $contentOnly = $false; break }
-        }
-    }
+    $contentOnly = Test-ContentOnly $files $ProjectDir $base $current
     if ($contentOnly) {
         $lastContent = @($tests | Where-Object { Test-ContentRun $_ } | Select-Object -Last 1)
         if ($lastContent.Count -gt 0 -and (& $covers $lastContent[0])) { return $null }

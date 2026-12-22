@@ -24,6 +24,8 @@
   "rules": [
     { "id": "test.failed", "command": "test", "trigger": "failed-last", "reason": "The latest test run failed" },
     { "id": "test.never", "command": "test", "trigger": "never-run", "reason": "No test run is recorded yet" },
+    { "id": "test.content", "command": "test", "args": "-Runners content", "trigger": "only-content-newer", "files": ["*.gd", "*.cs", "*.tscn", "*.tres", "project.godot"],
+      "reason": "Only levels, props or looks changed since the last passing full test run" },
     { "id": "test.changed", "command": "test", "trigger": "files-newer", "files": ["*.gd", "*.cs", "*.tscn", "*.tres", "project.godot"],
       "reason": "Code or scenes changed since the last test run" },
     { "id": "doctor.never", "command": "doctor", "trigger": "never-run", "reason": "doctor has not run on this project" },

@@ -15,7 +15,9 @@ function Get-WorkflowStage($Table, [string]$PhaseId) {
 # $PhaseId is the plan's current phase: a rule's optional exceptPhases (wildcards, e.g. "jam-*") skips it in those phases,
 # where the stage alone cannot tell a jam plan from a full one. A rule names a kit command ("command") or a skill ("skill",
 # printed as /<skill>); runner-warnings fires when the latest test run's "runner" reported warnings (its runnerWarnings).
-function Get-SuggestedCommands($Table, $Runs, [object[]]$Files, $Stage, [datetime]$Now = (Get-Date), [string]$PhaseId = '') {
+# only-content-newer is files-newer when, besides, $ContentOnly returns true: every change since the last passing full test
+# run is content (Test-ContentOnly). It is a script block because the answer costs a few git calls, and most runs need none.
+function Get-SuggestedCommands($Table, $Runs, [object[]]$Files, $Stage, [datetime]$Now = (Get-Date), [string]$PhaseId = '', [scriptblock]$ContentOnly = $null) {
     $found = [ordered]@{}
     foreach ($rule in $Table.rules) {
         $skill = $rule.PSObject.Properties['skill'] ? [string]$rule.skill : ''
@@ -38,9 +40,10 @@ function Get-SuggestedCommands($Table, $Runs, [object[]]$Files, $Stage, [datetim
         $fire = switch ($rule.trigger) {
             'never-run' { -not $last -and ($patterns.Count -eq 0 -or $matching.Count -gt 0) }
             'failed-last' { $last -and -not $last.ok }
-            'files-newer' {
+            { $_ -in 'files-newer', 'only-content-newer' } {
                 $newest = $matching | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
-                $last -and $newest -and $newest.LastWriteTimeUtc -gt (ConvertTo-UtcTime $last.time)
+                $last -and $newest -and $newest.LastWriteTimeUtc -gt (ConvertTo-UtcTime $last.time) -and
+                    ($rule.trigger -eq 'files-newer' -or ($ContentOnly -and (& $ContentOnly)))
             }
             'older-than' { $last -and ($Now.ToUniversalTime() - (ConvertTo-UtcTime $last.time)).TotalDays -gt [double]$rule.days }
             'runner-warnings' {

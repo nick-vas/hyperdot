@@ -304,6 +304,25 @@ function Get-FullTestEvidence($Run, $Info) {
     }
 }
 
+# Whether everything that changed since the last full test run is content, by the Stop hook's rule: then
+# `test -Runners content` is enough. The answer is no when it is not known: the last full run failed or there is none, git cannot
+# compare with the tree it tested (file times do not show a deleted script or a removed connection), or the time ran out.
+function Test-ContentChange([object[]]$History, $Info) {
+    $full = @($History | Where-Object { (Test-RunLine $_) -and (Test-FullRun $_) } | Select-Object -Last 1)
+    if ($full.Count -eq 0 -or -not $full[0].ok) { return $false }
+    $script:TreeTimeLeft = { $left = Get-DeadlineLeftMs; $null -eq $left ? [long]::MaxValue : $left }
+    try {
+        $current = Get-WorkingTreeId $Info.ProjectDir
+        $base = "$(Get-RunField $full[0] 'tree')"
+        $changes = Get-GameChanges $Info.ProjectDir $base $current
+        if ($null -eq $changes) { return $false }
+        return Test-ContentOnly $changes $Info.ProjectDir $base $current
+    } catch [System.TimeoutException] {
+        Add-PartialStep 'whether only content changed since the last full test run' 'the working tree'
+        return $false
+    } finally { $script:TreeTimeLeft = $null }
+}
+
 # Whether a test id of the history ("<runner>|<name>") is of the test file $File, a path below $Root. GUT and the flows name
 # the file by its path in the project, C# runners the class, which may be called otherwise than its file; a runner that gives a
 # script's bare name (gdUnit4) is matched by that.
@@ -579,7 +598,7 @@ function Invoke-Status($Info) {
     foreach ($key in $runs.Keys) { $ruleRuns[$key] = $runs[$key] }
     $runnerRuns = Get-LastRunnerRuns $history
     foreach ($key in $runnerRuns.Keys) { $ruleRuns[$key] = $runnerRuns[$key] }
-    $suggested = @(Get-SuggestedCommands $table $ruleRuns $projectFiles $stage -PhaseId $(if ($plan -and $plan.currentPhase) { $plan.currentPhase.id } else { '' }))
+    $suggested = @(Get-SuggestedCommands $table $ruleRuns $projectFiles $stage -PhaseId $(if ($plan -and $plan.currentPhase) { $plan.currentPhase.id } else { '' }) -ContentOnly { Test-ContentChange $history $Info })
     $allHandoffs = @(Read-Handoffs $Info.ProjectDir)
     [array]::Reverse($allHandoffs)
     $handoffs = @($allHandoffs | Select-Object -First 20)
