@@ -260,7 +260,7 @@ a temporary file deleted in an `always()` step, and passes no secret as a logged
 - `doctor` notes (INFO) a scene file with 100 or more `MeshInstance3D` nodes of one mesh and materials, or instances of one
   model file (`.glb`, `.gltf`, `.fbx`, `.obj`, `.blend`), with no script of their own and nothing above them that moves them (a
   physics body, a `PathFollow3D`, a node with a script other than the scene's root): each is culled on its own (and drawn on
-  its own under Compatibility), where one `MultiMeshInstance3D` is one object; 10,000 such nodes cost over five times its
+  its own under Compatibility), where one `MultiMeshInstance3D` is one object; 10,000 such nodes cost over three times its
   render CPU (Godot 4.8, `tests/Test-Geometry.ps1`). Add-ons and tests are skipped.
 - `doctor` notes (INFO) a `StandardMaterial3D` or `ORMMaterial3D` cut by alpha scissor or alpha hash without
   `alpha_antialiasing_mode`, or a spatial shader that sets `ALPHA_SCISSOR_THRESHOLD` or `ALPHA_HASH_SCALE` without

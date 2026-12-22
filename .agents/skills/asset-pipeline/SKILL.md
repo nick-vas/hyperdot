@@ -106,7 +106,7 @@ Measured in Godot 4.8, with the templates in `${CLAUDE_PLUGIN_ROOT}/ci/godot/tem
   switch one by one and overlap the proxy. Point the parts' `visibility_parent` at the proxy: the group swaps at once.
 - An impostor (`impostor.gd`, `Impostor.cs`) draws a far tree as one quad within 1% of the model's pixels, but shows
   one view from every side: round things only.
-- Forward+ merges the draws of copies of one mesh and material but culls each node: 10,000 nodes cost over five times
+- Forward+ merges the draws of copies of one mesh and material but culls each node: 10,000 nodes cost over three times
   the render CPU of one `MultiMeshInstance3D`, and Compatibility draws each. `doctor` notes 100 or more.
 - Nanite, GPU-driven rendering, Hi-Z occlusion and virtual texturing are not in Godot; geometry.md says what to use.
 

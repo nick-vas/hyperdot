@@ -563,7 +563,7 @@ function Get-DeprecatedAnimationProblems([string]$ProjectDir) {
 # mesh and materials, or instances of the same model file (.glb, .gltf, .fbx, .obj, .blend), with no script of their own
 # and nothing that moves them above them in the file (a physics body, a PathFollow3D, or a node with a script other than
 # the scene's root). Each is culled on its own, and under Compatibility drawn on its own (Forward+ merges the draws):
-# measured in Godot 4.8 (tests/Test-Geometry.ps1), 10,000 such nodes cost over five times the render CPU of one
+# measured in Godot 4.8 (tests/Test-Geometry.ps1), 10,000 such nodes cost over three times the render CPU of one
 # MultiMeshInstance3D of 10,000. INFO: copies that collide one by one or break are better as nodes. Copies a scene gets
 # by instancing other scenes are not added up; add-ons and tests are skipped.
 $script:MultiMeshCandidateMin = 100
