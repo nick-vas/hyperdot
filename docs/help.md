@@ -54,13 +54,15 @@ Print what the kit found: project, Godot version, solution, test runners, export
 ### doctor
 Check the machine and the project; each problem comes with a fix.
 
-    hyperdot.ps1 doctor -Json [-ReportIssue]
+    hyperdot.ps1 doctor -Json [-ReportIssue] [-TimeoutSec 120]
 
 Covers tools, solution_directory, tests in release builds, GUT files, add-ons and GDExtensions, store art, Steam,
 Web and Android presets, the repository, and agent instructions that name flags or files that do not exist, and kit skills copied into the game that the enabled plugin also lists. Run it
 after changing a csproj, project.godot or export presets. It also warns about files the kit wrote that are not
 committed (`AGENTS.md`, `.claude/settings.json` and the like); -ReportIssue shows the issue it would file in the kit's
 repository about them and creates it with gh only after a yes.
+-TimeoutSec (default 120; 0 turns it off) bounds what can wait on something else: git, GODOT_BIN --version, dotnet, the scans of a large project. One such
+call may take a quarter of it, so a hung git or Godot leaves time for the other checks. `partial` and a WARN list what was not checked and why.
 
 ### init
 Wire the kit into a game: a starter test, a CI workflow pinned at @v1, .gitignore lines and export exclusions.
@@ -109,7 +111,7 @@ Needs a display. The `hud` group is hidden before each picture (`-HideGroup <gro
 
 A project whose stretch aspect is `keep` (the default) renders at its base size with bars, whatever the window: `-Resolution 2560x1080` then returns a 1920x1080 picture and `shot` says so (a warning, naming the stretch setting); set the aspect to `expand` to judge a wide or 4:3 layout, and add `-RequireResolution` to fail with `shot-size` when a picture is not the size asked for (`/look` does); a game that sets its own window size (a settings autoload restoring a saved resolution) is named as the cause instead, with the scenes the size carried into, and `-ForceResolution` puts the size back before each picture; `doctor` warns when docs/STYLE.md lists resolutions of another shape than the base size under aspect `keep`. `-NameBySize` puts each picture's own size in its name (`main.1920x1080.png`), so the pictures of one scene at several sizes sit side by side; a `-Baseline` without the size in its names is still found. Several game flags go in one comma-joined argument: `-GameArgs "--stage=x,--seed=1"`; separate tokens give `invalid-arguments`.
 
-`-Flow res://test/flows/options.flow.json` plays a flow (`ui-flows`) and saves a picture at each of its `{ "shot": "<name>" }` steps as `<name>.png`: an open panel, a moment, a level launched from a gym. When a step fails there is no picture after it, and the run fails with `shot-flow-failed`. Everything stays visible unless `-HideGroup` is given, and settings saved in the real `user://` folder do not reach the flow (Linux, Windows).
+`-Flow res://test/flows/options.flow.json` plays a flow (`ui-flows`) and saves a picture at each of its `{ "shot": "<name>" }` steps as `<name>.png`: an open panel, a moment, a level launched from a gym. When a step fails there is no picture after it, and the run fails with `shot-flow-failed`. Everything stays visible unless `-HideGroup` is given, and settings saved in the real `user://` folder do not reach the flow.
 
 `-Options floor=current,a,b` shoots the scene once per value with `--floor=<value>` added to its game flags (`-Options scenes` takes each `-Scene` as one option) and checks the versions of the asset in the `hyperdot_subject` group against each other: on the palette, inside its group's ramp in docs/STYLE.md, big enough to judge, and not alike (`-MinOptionDifference`, `-RampTolerance`, `-MinSubjectPercent`). Only when every option passes does it write one labelled sheet of them side by side (`options.sheet`); `/look` uses it for options.
 
@@ -125,7 +127,7 @@ Everything computable about where the game is, in one read-only pass: GDD featur
 
 suggestedCommands[] says which commands are due and why (when to run what: docs/workflow.md). /game judges what it returns. -Handoff records one subagent handoff in .godot/hyperdot-handoffs.jsonl (the newest 200
 are kept); status returns the newest as handoffs[].
--TimeoutSec (status and plan; default 120 for status and a plain plan, none for plan -Do sync|move|...; 0 turns it off) bounds what can wait on
+-TimeoutSec (status, plan and doctor; default 120 for status, doctor and a plain plan, none for plan -Do sync|move|...; 0 turns it off) bounds what can wait on
 something outside the script: git, a GitHub call, a long folder walk. When it runs out status and plan still return what they gathered, `partial` lists
 the steps skipped and what each waited for (an editor holding git, a slow folder), and the text output starts with PARTIAL. A GitHub call of
 plan -Do sync that outlives it stops the command with `command-timeout`, naming the call.

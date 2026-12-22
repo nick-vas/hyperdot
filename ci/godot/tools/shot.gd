@@ -295,7 +295,7 @@ func _take_flows(flows: PackedStringArray, passes: PackedStringArray, own_locale
 	player.shoot = Callable()
 
 
-# Empties user://, only when it is the throwaway folder the kit made for this run (never on macOS, which has none): not Godot's own
+# Empties user://, only when it is the throwaway folder the kit made for this run: not Godot's own
 # logs and shader caches, which it holds open.
 func _empty_user_folder(dir: String, top := true) -> void:
 	if not dir.contains("hyperdot-user-"):

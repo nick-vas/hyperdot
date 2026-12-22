@@ -205,18 +205,18 @@ function Get-RunnerExitVerdict([int]$Code, [string]$LogFile, [string]$Marker, [o
     return $verdict
 }
 
-# Runs a script block with a throwaway user:// folder (Linux: XDG_DATA_HOME, Windows: APPDATA; macOS keeps its own) and returns what it
-# returns: a setting saved by whoever played last (a camera-sway toggle once turned a menu flow red on one machine) must not reach a
+# Runs a script block with a throwaway user:// folder (Linux: XDG_DATA_HOME, Windows: APPDATA, macOS: HOME, the only one Godot reads
+# there) and returns what it returns: a setting saved by whoever played last (a camera-sway toggle once turned a menu flow red on one machine) must not reach a
 # flow, and what a flow saves is not left behind.
 function Invoke-WithFreshUserFolder([scriptblock]$Do) {
     $userHome = Join-Path ([System.IO.Path]::GetTempPath()) "hyperdot-user-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
-    $savedData = $env:XDG_DATA_HOME; $savedAppData = $env:APPDATA
+    $savedData = $env:XDG_DATA_HOME; $savedAppData = $env:APPDATA; $savedHome = $env:HOME
     try {
         New-Item -ItemType Directory -Force $userHome | Out-Null
-        if ($IsWindows) { $env:APPDATA = $userHome } elseif (-not $IsMacOS) { $env:XDG_DATA_HOME = $userHome }
+        if ($IsWindows) { $env:APPDATA = $userHome } elseif ($IsMacOS) { $env:HOME = $userHome } else { $env:XDG_DATA_HOME = $userHome }
         & $Do
     } finally {
-        $env:XDG_DATA_HOME = $savedData; $env:APPDATA = $savedAppData
+        $env:XDG_DATA_HOME = $savedData; $env:APPDATA = $savedAppData; $env:HOME = $savedHome
         Remove-Item -LiteralPath $userHome -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
