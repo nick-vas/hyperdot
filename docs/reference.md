@@ -137,7 +137,7 @@ naming the commands that take it (`soak -BudgetMs`: "-BudgetMs is for bench, dec
 | `coverage`, `min-coverage` | off | Coverage report; fail below a percentage |
 | `pr-comment` | `true` | Results comment on pull requests (needs `pull-requests: write`) |
 | `exports` | none | `all`, or a comma list of preset names |
-| `run-exports` | `false` | Launch each export on a runner of its own OS |
+| `run-exports` | `false` | Launch each export on a runner of its own OS; macOS, Android and iOS builds are only exported, with a warning |
 | `release` | `false` | Publish exports as a GitHub Release on tags (needs `contents: write`; with no `exports` the run fails rather than ending green without a release); exports of a tag carry its version (`-GameVersion`) |
 | `runs-on` | `ubuntu-latest` | `windows-latest` also works. iOS presets always export on `macos-latest` |
 | `lfs` | `false` | Pull Git LFS files; the action keeps `.git/lfs` in the Actions cache (keyed on `git lfs ls-files -l`), so only new objects are downloaded |
@@ -185,7 +185,7 @@ results or the build.
       - run: echo "upload the Windows build to itch.io, Steam, ..."
 ```
 Its inputs are the workflow's (`command`, `preset`, `run-exports`, `game-version`, `lfs`, ...). Besides `presets`,
-`preset-platforms`, `name`, `results` and `results-artifact`, an `export` sets the outputs `build-path` (the folder with
+`preset-platforms`, `launchable-presets` (those `export -Run` can launch on this runner), `name`, `results` and `results-artifact`, an `export` sets the outputs `build-path` (the folder with
 one subfolder per preset) and, with `game-version`, `version` (`1.2.3-rc.1`, `1.2.3+4.gabc1234`) and
 `android-version-code`. For `game-version: auto`, check out with `fetch-depth: 0`; for `lfs: true`, with `lfs: false`
 (the action pulls, from its cache first). Android exports keep `~/.gradle/caches` and `~/.gradle/wrapper` in the cache
@@ -351,8 +351,8 @@ every text in `expect` must appear in a log line, in that order, the ending last
 ```
 
 `smoke` passes a bot that is stuck in the first room; this fails it and names the last milestone it reached. The game may
-quit by itself after the ending. The plan gate `production.playthrough` is checked as `runner:playthrough`: met when
-the runner passed on the game as it is now ([plan.md](plan.md#the-phases)). `tests/playthrough-fixture` is a minimal example (`-GameArgs --stuck` fails).
+quit by itself after the ending. The plan gate `production.playthrough` is checked as `runner:playthrough`: met when the
+runner passed in its last run on this machine. `tests/playthrough-fixture` is a minimal example (`-GameArgs --stuck` fails).
 Other keys are ignored by the runner; `"covers": ["GDD:S1", "GDD:S2"]` names the GDD's first-session steps it plays, which
 `status` reads (`gdd.firstSession`). `/game` writes a `playthrough.stub.json` with the steps before the game has a bot;
 no runner reads a `.stub.json`, and it becomes `playthrough.json` once `--autoplay` exists.

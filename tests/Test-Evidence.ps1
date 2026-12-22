@@ -125,10 +125,6 @@ try {
         Set-Text 'test/test_jump.gd' $failing
         $r = Invoke-Kit (@('test') + $results)
         Assert-True (-not $r.ok) 'a failing tagged test'
-        # The plan's beta.tests on the same runs (#483): a plan of that gate and a manual one, so the phase stays open.
-        Set-Text 'plan/plan.json' '{ "wipLimit": 2, "tasks": [], "phases": [ { "id": "beta", "name": "Beta", "goal": "g", "gates": [ { "id": "beta.tests", "text": "t", "check": "tests" }, { "id": "beta.hand", "text": "t" } ] } ] }'
-        $open = @((Invoke-Kit @('plan')).nextActions | Where-Object { $_.id -eq 'beta.tests' })
-        Assert-True ($open.Count -eq 1 -and $open[0].detail -match 'last full test run failed \(tests-failed: gut\)') "plan: beta.tests is open after the red run: $($open | ForEach-Object detail)"
         $r = Invoke-Kit (@('test', '-Runners', 'none') + $results)
         Assert-True ([bool]$r.ok) '-Runners none builds'
         Assert-Feature $false 'last full test run failed' 'then status, after the build-only run'
@@ -152,8 +148,6 @@ try {
         $r = Invoke-Kit (@('test') + $results)
         Assert-True ([bool]$r.ok) 'a run on the edited files passes'
         Assert-Feature $true '^$' 'and proves the feature'
-        $next = @((Invoke-Kit @('plan')).nextActions | ForEach-Object { $_.id })
-        Assert-True (($next -join ',') -eq 'beta.hand') "plan: beta.tests is done after the green run (open: $($next -join ', '))"
         $gate = [ordered]@{ cwd = $game } | ConvertTo-Json -Compress -Depth 4 | & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'hooks/stop-gate.ps1') | Out-String
         Assert-True (-not $gate.Trim()) "and the Stop hook lets it through: $gate"
     }

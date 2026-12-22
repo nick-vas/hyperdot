@@ -615,6 +615,9 @@ jobs:
       - name: A suite of skipped tests fails, and status and the Stop hook take a run only for the files it started on
         shell: pwsh
         run: ./tests/Test-Evidence.ps1
+      - name: The plan's result gates are done only after a passing run, and say why they are open
+        shell: pwsh
+        run: ./tests/Test-PlanGates.ps1
       # The l10n test makes its localized voice files with ffmpeg; without it the remap checks have nothing to find.
       - uses: ./.github/actions/apt
         with:
@@ -855,7 +858,7 @@ jobs:
         if: matrix.part == 'rendering'
         shell: pwsh
         run: ./tests/Test-PerformanceSkill.ps1
-      - name: UI flows rotate the window with an action held, and name every bad resize, hold and release
+      - name: UI flows click buttons as a player would, rotate the window with an action held, and name every step that cannot do what it says
         if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-Flows.ps1
@@ -1284,6 +1287,9 @@ jobs:
       - name: export -Json breaks the build size down by folder and kind of file, from the pack in or next to the executable
         shell: pwsh
         run: ./tests/Test-BuildSize.ps1
+      - name: export -Run fails when it launched nothing, and names what it did not launch
+        shell: pwsh
+        run: ./tests/Test-ExportRun.ps1
       # Here because the export templates are already installed; Vulkan is Mesa's lavapipe under Xvfb.
       - name: -GpuValidation catches a Vulkan misuse in bench, shot and export -Run, and refuses runs it cannot validate
         shell: pwsh

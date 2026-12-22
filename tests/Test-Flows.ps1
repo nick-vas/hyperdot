@@ -2,7 +2,8 @@
 # Self-test of the flows runner's rotation steps on tests/flows-fixture. The good flows hold "jump", resize the window to
 # portrait and back (the scene sees one size_changed per resize, the action still held, its layout in the new shape, and
 # the release afterwards), rotate during a loading screen, and check that the next flow starts at the project's window
-# size with nothing held. The broken flows fail with the reason each one gives: a bad size, an unknown or numeric hold,
+# size with nothing held. The press flows click buttons as a player would, and the vacuous ones fail where they once passed without doing
+# what they say. The broken flows fail with the reason each one gives: a bad size, an unknown or numeric hold,
 # a release of an action not held, an action step on a held action, a flow that ends with an action held, and a loading
 # screen that picks its layout before the rotation. A flow fails on its own end line or on an error of its own between its markers; the errors
 # Godot's C# bindings log ("Handle is not initialized.") are warnings that name the flow that was running (fake logs, no Godot), and the flows
@@ -188,6 +189,47 @@ foreach ($file in $want.Keys) {
 }
 Assert-True ($broken.Cases.Count -eq $want.Count) "every broken flow ran: $($broken.Cases.Count) of $($want.Count)"
 
+# A press is the click a player makes (#478): it runs button_down, button_up and the toggle, and finds the button under an icon, turned, in a
+# list, a SubViewport, a layer and a dialog, also after the window changed shape. "force" only emits pressed.
+$press = Invoke-Flows 'flows/press/'
+Assert-True ($press.Ok -and $press.Cases.Count -eq 6) "a press clicks the button as a player would: $(@($press.Cases | Where-Object Message | ForEach-Object { "$($_.Name): $($_.Message)" }) -join ' | ')"
+Assert-True (@($press.Warnings | Where-Object { $_.rule -eq 'flow-without-check' }).Count -eq 0) 'a flow that asserts has no flow-without-check warning'
+
+# Flows that passed without doing what they say until #478: each fails at the step, with why.
+$vacuous = Invoke-Flows 'flows/vacuous/'
+Assert-True (-not $vacuous.Ok) 'the vacuous flows fail the run'
+$force = ' \("force": true emits pressed anyway\)'
+$want = [ordered]@{
+    'hidden.flow.json'          = "step 1 .*: Pause/Resume is hidden \(Pause is not visible\), so a player cannot press it$force"
+    'hidden_layer.flow.json'    = "step 1 .*: Layer/OnLayer is hidden \(Layer is not visible\)"
+    'disabled.flow.json'        = "step 1 .*: Buy is disabled, so a player cannot press it$force"
+    'covered.flow.json'         = "step 1 .*: the click at \(120, 420\) did not press Covered: Fade is in front of it and takes the click"
+    'under_dialog.flow.json'    = 'step 2 .*: the click at .* did not press Play: no control is under the mouse there \(a dialog window in front'
+    'scrolled.flow.json'        = 'step 1 .*: List/Rows/Row9 is scrolled or clipped out of List, so a player cannot press it: scroll there first'
+    'outside.flow.json'         = 'step 1 .*: Outside is outside the window \(its centre is at \(4080, 60\), the window is \(1280, 720\)\)'
+    'no_mouse.flow.json'        = 'step 1 .*: Nothing takes no mouse button \(its button_mask is 0\)'
+    'paused.flow.json'          = 'step 2 .*: Play does not process while the tree is paused'
+    'eaten.flow.json'           = 'step 2 .*: the click at .* did not press Play: a node handled the click before the button'
+    'in_world.flow.json'        = 'step 1 .*: Screen/InWorld is in Screen, which no SubViewportContainer shows'
+    'ignores_mouse.flow.json'   = 'step 1 .*: the click at .* did not press Ghost: its mouse_filter is Ignore'
+    'set_without_prop.flow.json' = 'step 1 .*: set needs a prop'
+    'set_without_value.flow.json' = 'step 1 .*: set needs a value'
+    'misspelled_uniform.flow.json' = 'step 1 .*: \. has no property material:shader_parameter/glowe'
+    'misspelled.flow.json'      = 'step 1 .*: \. has no property pressses'
+    'misspelled_sub.flow.json'  = 'step 1 .*: \. has no property size:w \(size is \(1280\.0, 720\.0\)\)'
+    'misspelled_set.flow.json'  = 'step 1 .*: \. has no property eat_click'
+    'missing_parent.flow.json'  = 'step 1 .*: node Pausee/Resume is missing, and so is its parent Pausee'
+}
+foreach ($file in $want.Keys) {
+    $message = Get-Message $vacuous $file
+    Assert-True ($message -match $want[$file]) "$file fails with its reason: $message"
+}
+Assert-True ($vacuous.Cases.Count -eq $want.Count) "every vacuous flow ran: $($vacuous.Cases.Count) of $($want.Count)"
+
+$nocheck = Invoke-Flows 'flows/nocheck/'
+$unchecked = @($nocheck.Warnings | Where-Object { $_.rule -eq 'flow-without-check' })
+Assert-True ($nocheck.Ok -and $unchecked.Count -eq 1 -and $unchecked[0].file -eq 'res://test/flows/nocheck/only_waits.flow.json') "a flow with no assert or wait_until is a warning naming it: $(@($nocheck.Warnings | ForEach-Object { "$($_.rule) $($_.file)" }) -join ' | ')"
+
 if ($failures.Count) { Write-Host "$($failures.Count) check(s) failed" -ForegroundColor Red; exit 1 }
-Write-Host 'flows rotate the window with an action held, start each flow at the project size, and name every bad step'
+Write-Host 'flows click as a player, rotate the window with an action held, start each flow at the project size, and name every bad step'
 exit 0

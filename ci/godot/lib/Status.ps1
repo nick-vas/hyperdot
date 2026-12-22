@@ -447,6 +447,9 @@ function Add-Handoff([string]$ProjectDir, [string]$Subagent, [string]$Checked, [
 }
 
 function Invoke-Status($Info) {
+    # Its own evidence and the plan's tests gate ask about the same moment: the working tree is read once.
+    $script:TreeCache = @{}
+    $script:GateCache = @{}
     $warnings = [System.Collections.Generic.List[string]]::new()
 
     $gddPath = Get-GddPath $Info
@@ -456,8 +459,6 @@ function Invoke-Status($Info) {
     $runs = Get-LastRuns $history
     $lastTest = $runs.Contains('test') ? $runs['test'] : $null
     $lastFullTest = Get-LastFullTestRun $history @($Info.Runners)
-    $script:TreeCache = @{}   # the plan's gates ask about the same tree and history again
-    $script:PlanRunCache = @{ history = @($history) }
     $evidence = Get-FullTestEvidence $lastFullTest $Info
 
     $plan = $null; $tasks = @(); $planDoc = $null
@@ -476,7 +477,7 @@ function Invoke-Status($Info) {
                     path = $planPath
                     board = (Get-PlanProjectBoard $planDoc)
                     currentPhase = ($state.current ? [ordered]@{ id = $state.current.id; name = $state.current.name; goal = $state.current.goal } : $null)
-                    openGates = @($state.current ? @($state.current.gates | Where-Object { -not $_.done } | ForEach-Object { [ordered]@{ id = $_.id; text = $_.text; auto = $_.auto; openTasks = @($_.openTasks) } }) : @())
+                    openGates = @($state.current ? @($state.current.gates | Where-Object { -not $_.done } | ForEach-Object { [ordered]@{ id = $_.id; text = $_.text; auto = $_.auto; detail = $_.detail; openTasks = @($_.openTasks) } }) : @())
                     wipLimit = $state.wipLimit; columns = $state.board; tasks = $tasks
                     currentMilestone = $state.currentMilestone; unplanned = @($state.unplanned)
                 }

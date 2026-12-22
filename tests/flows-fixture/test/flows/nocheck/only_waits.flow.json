@@ -1,0 +1,8 @@
+{
+  "name": "a flow that checks nothing",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "wait": 1 },
+    { "press": "Play" }
+  ]
+}

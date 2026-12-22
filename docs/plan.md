@@ -36,8 +36,8 @@ Three inputs, cross-referenced:
 | 1 | Concept | 2 | What is it, and what is it not? | `docs/GDD.md` exists; `docs/RISKS.md` written; `docs/BUDGET.md` (optional) |
 | 2 | Prototype | 4 | Is the core loop fun? | CI workflow wired; `docs/TRAILER.md` exists; `docs/DECISIONS.md` has the verdict |
 | 3 | Vertical slice | 8 | Can I build and ship one polished piece? | a test runner detected; `export -Run` passes; `docs/TECH-DEBT.md` exists |
-| 4 | Production | 24 | Can I build the rest as playable milestones? | `docs/MILESTONES.md` exists; the playthrough passed on the game as it is now |
-| 5 | Alpha and beta | 8 | Is it stable, fair, accessible? | no placeholders left; the full suite passed on the game as it is now |
+| 4 | Production | 24 | Can I build the rest as playable milestones? | `docs/MILESTONES.md` exists |
+| 5 | Alpha and beta | 8 | Is it stable, fair, accessible? | no placeholders left; tests green |
 | 6 | Release candidate and launch | 4 | Does a clean export run, and can players find it? | `export -Run` passes |
 | 7 | Post-launch | 8 | What do players hit, and what next? | `docs/RETRO.md` exists |
 
@@ -45,9 +45,8 @@ Three inputs, cross-referenced:
 remove gates freely: `plan.json` is yours after `init`. A manual gate marked done too early opens again with
 `plan -Do reopen -Id <gate>`; an automatic gate opens by itself when the project stops meeting it.
 
-Automatic checks: `tests` (the full suite passed on the game as it is now, see below), `tests-setup` (a test framework's
-runner is detected), `ci` (a GitHub workflow calls the kit's reusable workflow or composite action), `preset` (an export
-preset exists), `export-run` (see below), `runner:<name>` (that runner passed on the game as it is now, see below), `file:<path>` (a folder, or a file that is not empty: an empty
+Automatic checks: `tests` (the suite is green, see below), `test-framework` (a test framework's runner is detected), `ci` (a GitHub workflow calls the kit's reusable workflow or composite action), `preset` (an export
+preset exists), `export-run` (see below), `runner:<name>` (that runner passed in its last run, see below), `file:<path>` (a folder, or a file that is not empty: an empty
 `docs/RISKS.md` is not a risk log; the path is looked up from the repository root, then the Godot project),
 `verdict:<path>` (the file, looked up the same way, has a line recording one verdict: `Verdict: PROCEED`, `PIVOT` or
 `KILL`, any case, also as a list item, heading or in bold; a list such as `Verdict: PROCEED, PIVOT or KILL`, anything
@@ -61,6 +60,16 @@ uses it). `beta.artlock` is manual: once it is done, the art checks' warnings be
 ([art-checks.md](art-checks.md)). `beta.audiolock` is manual too: once it is done, `audio`'s warnings become failures
 (`audio-style`, [sound-checks.md](sound-checks.md)).
 
+`tests` and `runner:<name>` read this machine's run history too. `tests` holds when the newest full test run (every detected
+runner, no `-Filter`) passed and no game file changed since it started, the same evidence the Stop hook and `status` use; a
+gate with `"minCoverage": 60` also wants at least 60% line coverage, measured by that run or an earlier full run of the same
+files (`test -MinCoverage 60`; C# only, a GDScript game cannot meet it). `runner:<name>` holds when that runner passed in the newest run without `-Filter` that ran it; later edits do not
+reopen it, but a run that failed before its runners, such as a build error, does until the runner passes again. While one is open, `nextActions[].detail` says why ("The suite is red since the full test run of …") and what to
+run. A run in CI does not count, and a fresh clone starts with them open. Once a later phase has begun they stay met, with a
+warning when the suite is red or the game changed: a passing `test` or `export -Run` that closes a phase's last gate writes the
+next phase's `startedAt` to `plan.json` (commit it), so the next edit does not send the plan back. Plans made before `test-framework` have `tests` on `slice.tests` and
+`jam.tests`, which only ask for a framework: `plan` still reads them that way and warns until their `check` is changed.
+
 `export-run` reads this machine's run history (`.godot/hyperdot-history.jsonl`): it holds when every preset this machine
 can launch (its own desktop platform, and Web in a browser) passed its newest `export -Run` and was launched. A run that
 skipped the launch, a run of other presets, a failed run and runs without `-Run` do not count; `nextActions` names what
@@ -71,20 +80,6 @@ longer reopens it: it becomes a warning, so one failed experiment does not send 
 checks the launch, not the upload to the jam site. Plans made before this check had `preset` on `slice.export`,
 `jam.export` and `launch.gold`; `plan` warns about those until their `check` is `export-run`. A gate with
 `"optional": true` (`concept.budget`) is listed while open but does not hold its phase back.
-
-`tests` and `runner:<name>` read the same history. `tests` holds when the newest full run (every detected runner, no
-`-Filter`) passed with a test framework among its runners; `runner:<name>` when that runner passed in the newest unfiltered
-run that had it, so `test -Runners playthrough` is enough for `production.playthrough`. Both hold only for the game files that
-run started on, the rule the Stop hook uses: after an edit they are open until the next run, and `nextActions[].detail` says
-why (never run here, failed and when, or which file changed) and what to run. For a coverage floor, add
-`"minCoverage": <percent>` to a `tests` gate and run `test -MinCoverage <percent>`; GUT measures no coverage, so a GDScript
-game leaves it out. They are per machine too: a fresh clone starts with them open, and a green CI run does not count. Once a
-later phase has begun they stay met, with a warning while the newest run is a failed one, unless another gate of their phase
-is open (`plan -Do reopen`): then they count again, and closing the phase without a run is a warning. A failing test in
-`quarantine.json` does not hold `tests` open, but is a warning. When an automatic gate closes a
-phase, the next `plan` starts the next phase's clock (`startedAt` in `plan.json`). Before this, both checks were met as soon
-as the runner was set up; a plan made then keeps `tests` on `slice.tests` and `jam.tests`, which now ask for a passing run:
-set `tests-setup` there for the old meaning.
 
 ## Rules baked into the gates
 

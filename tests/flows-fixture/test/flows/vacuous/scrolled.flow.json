@@ -1,0 +1,8 @@
+{
+  "name": "a row below the fold",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "press": "List/Rows/Row9" },
+    { "assert": { "node": ".", "prop": "visible", "equals": true } }
+  ]
+}

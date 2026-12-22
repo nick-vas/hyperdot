@@ -1,0 +1,8 @@
+{
+  "name": "a pause menu that never opened",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "press": "Pause/Resume" },
+    { "assert": { "node": "Pause", "prop": "visible", "equals": false } }
+  ]
+}

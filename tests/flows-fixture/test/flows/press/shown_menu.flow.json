@@ -1,0 +1,11 @@
+{
+  "name": "a press waits for the container to place a menu the step before showed, and a node freed with its menu does not exist",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "set": "Menu", "prop": "visible", "value": true },
+    { "press": "Menu/Column/First" },
+    { "assert": { "node": ".", "prop": "last", "equals": "First" } },
+    { "press": "Menu/Column/Close" },
+    { "assert": { "node": "Menu/Column/Close", "exists": false } }
+  ]
+}

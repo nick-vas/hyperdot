@@ -1,0 +1,8 @@
+{
+  "name": "a button under a fade that takes the clicks",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "press": "Covered" },
+    { "assert": { "node": "Covered", "prop": "visible", "equals": true } }
+  ]
+}

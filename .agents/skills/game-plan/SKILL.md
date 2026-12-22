@@ -31,9 +31,9 @@ Timeboxes are defaults for ~10 hours a week; set `weeklyHours` and resize at the
 
 1. Start every session with `plan -Json`. Work only on `nextActions` of `currentPhase`; in production, on the open
    tasks of `currentMilestone` first (step 7).
-2. `check` is `manual` or automatic (`tests`: the full suite passed on the game as it is now, `tests-setup`: a test framework is set up, `ci`, `preset`, `export-run`: every preset this
+2. `check` is `manual` or automatic (`tests`: the newest full test run passed on the current files, `test-framework`: one is set up, `ci`, `preset`, `export-run`: every preset this
    machine can launch passed its newest `export -Run`, `file:<path>`: a file that is not empty, `runner:<name>`: that
-   runner passed on the game as it is now, `placeholders`: none left, `verdict:<path>`: a line `Verdict: PROCEED`, `PIVOT` or `KILL`).
+   runner passed in its last run, `placeholders`: none left, `verdict:<path>`: a line `Verdict: PROCEED`, `PIVOT` or `KILL`).
    Automatic gates turn true when the project makes them true; do the work, not the checkbox; an open gate's `detail` says what to run. `plan -Do done` refuses automatic gates (`export-run`
    only when nothing here can be launched). An `optional` gate does not hold its phase back.
 3. Manual gates (the playtest happened, the verdict) need the user's word. Ask; do not mark them yourself. A
