@@ -188,7 +188,9 @@ or physics change was known safe within the hour. Its recordings survived level 
   climb back up, so add the seeded random bot. It proves nothing about pictures: Square Enix's passed on a black
   screen, so save `--shot` pictures at named steps and look at them.
 - A hung run (a deadlock, an `await` that never resumes) is stopped after `HYPERDOT_TIMEOUT` seconds (default 1800) and
-  fails; set it a little above the run's real length so a hang is caught early.
+  fails; set it a little above the run's real length so a hang is caught early. A game that hangs only while quitting
+  (a thread joined in `_exit_tree`) is stopped 10 s after the run's last result instead: the run keeps what it measured
+  and reports `lateExit` (a `late-exit` warning in `test`). Fix the shutdown; a player who quits waits for it too.
 
 ## One log line per meaningful event
 

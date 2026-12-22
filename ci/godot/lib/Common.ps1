@@ -312,10 +312,11 @@ function Unregister-KitChild($Tie) {
 # -DoneLine (a regex) is the line after which the program has nothing left to do: from the first line that matches it,
 # the program gets -DoneGraceSec more to exit, then it is stopped with its children as on a timeout and returns 124 (#461:
 # a scene that blocks Godot's shutdown would otherwise hold the run for the whole time limit). $script:LastLoggedRun says
-# how the last run ended: Pid, DoneSeen, StoppedAfterDone (true when the grace ran out) and GraceSec.
+# how the last run ended: Pid, DoneSeen, StoppedAfterDone (true when the grace ran out) and GraceSec. -Environment adds
+# variables to the program's environment only (the kit's own is left as it is).
 $script:LastLoggedRun = $null
 function Invoke-Logged {
-    param([string]$FilePath, [string[]]$ArgumentList = @(), [string]$LogFile, [string]$DoneLine, [int]$DoneGraceSec = 10)
+    param([string]$FilePath, [string[]]$ArgumentList = @(), [string]$LogFile, [string]$DoneLine, [int]$DoneGraceSec = 10, [hashtable]$Environment = @{})
     $show = if ($script:QuietMode) { { Write-RunLog $_ } } else { { Write-Console $_ } }
     $command = @(Get-Command $FilePath -CommandType Application -ErrorAction SilentlyContinue)
     if ($command.Count -eq 0) { Stop-GodotCi "Program not found: $FilePath" }
@@ -323,6 +324,7 @@ function Invoke-Logged {
     foreach ($argument in $ArgumentList) { $info.ArgumentList.Add($argument) }
     $info.UseShellExecute = $false
     Set-KitRunEnvironment $info
+    foreach ($name in $Environment.Keys) { $info.Environment[$name] = "$($Environment[$name])" }
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
     $info.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -473,6 +475,39 @@ function Set-DotnetRollForward {
     return $env:DOTNET_ROLL_FORWARD
 }
 
+# How the last Invoke-Logged run (one with -DoneLine) ended after its done line: $null when it exited by itself (with 0, or with an
+# exit code of its own such as GUT's 1 for a failed test), or ended before the done line; then the exit code is the caller's to
+# judge. Otherwise everything was printed and the run is judged on that, with a warning (#461, #471): Godot was stopped
+# -DoneGraceSec after its done line (124) because something blocks the game's shutdown (a thread joined in _exit_tree), or, with
+# -CrashToo (shot), it crashed on the way out; without it a crash stays the caller's to judge. $Done says what was done ("its last
+# picture (after res://main.tscn)"), $Kept what the run keeps ("the pictures are kept"). The record is also added to
+# $script:RunLateExits, which a test runner turns into a late-exit warning (runnerResults[].warnings).
+$script:RunLateExits = [System.Collections.Generic.List[object]]::new()
+function Get-LateExit([int]$Code, [string]$Done, [string]$Kept, [switch]$CrashToo) {
+    $run = $script:LastLoggedRun
+    if (-not $run -or -not $run.DoneSeen -or -not ($Code -eq 124 -or ($CrashToo -and (Test-GodotCrashCode $Code)))) { return $null }
+    $stopped = $Code -eq 124
+    $message = if ($stopped) {
+        "Godot did not exit within $($run.GraceSec) s of $Done and was stopped; $Kept. Something blocks the game's shutdown, such as a thread joined in _exit_tree: a player quitting waits for it too"
+    } else { "Godot crashed (exit $Code) after $Done; $Kept. The game fails on the way out: a player quitting hits it too" }
+    $late = [ordered]@{ graceSec = $run.GraceSec; stopped = $stopped; exitCode = $(if ($stopped) { $null } else { $Code }); message = $message }
+    Write-CiLog "WARN: $message"
+    $script:RunLateExits.Add($late)
+    return $late
+}
+
+# Runs of the game itself (smoke, juice, playthrough, clip) go through tools/run.gd, which starts it as Godot does and
+# prints "@@run done" in the last frame of --quit-after, given to it as HYPERDOT_RUN_FRAMES (Invoke-Logged -Environment): the run's
+# done line (#471).
+$script:RunDoneLine = '^@@run done$'
+# A game with a main loop of its own (application/run/main_loop_type) runs without the wrapper, which would replace it: no done
+# line, so a blocked shutdown still holds the run until the time limit.
+function Get-RunWrapperArgs([string]$ProjectDir) {
+    $settings = Join-Path $ProjectDir 'project.godot'
+    if ((Test-Path -LiteralPath $settings) -and (Get-Content -LiteralPath $settings -Raw) -match '(?m)^run/main_loop_type="(?!SceneTree")') { return @() }
+    return @('-s', ((Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/run.gd')).Path -replace '\\', '/'))
+}
+
 # True for an exit code that is a crash: 128 and up is a signal (134 is an abort), a negative one is a Windows NTSTATUS code.
 function Test-GodotCrashCode([int]$Code) { return ($Code -ge 128 -or $Code -lt 0) }
 
@@ -480,8 +515,13 @@ function Test-GodotCrashCode([int]$Code) { return ($Code -ge 128 -or $Code -lt 0
 # ($JudgedAll) is a crash in its shutdown (observed: exit 134, `FATAL: Condition "csharp_lang && !csharp_lang->script_bindings.is_empty()"`
 # in the mono teardown, followed by hundreds of "Leaked unsafe reference" lines), nothing the change under test did: a warning with the FATAL
 # line. A crash with something not judged, or with $ErrorsBefore (errors printed before the crash), still fails, and so does any other nonzero
-# exit. $What names what was judged ('rule', 'flow'), for the message.
+# exit. $What names what was judged ('rule', 'flow'), for the message. A Godot the kit stopped a grace after its done line (Invoke-Logged
+# -DoneLine, #471) had printed everything: it is judged as an exit with 0, and Get-LateExit records the late exit as a warning.
 function Get-ShutdownCrashVerdict([int]$Code, [string[]]$Lines, [bool]$JudgedAll, [string[]]$ErrorsBefore, [string]$What) {
+    if ($Code -eq 124 -and $script:LastLoggedRun -and $script:LastLoggedRun.DoneSeen) {
+        $null = Get-LateExit $Code 'the end of its run' "every $What was judged"
+        $Code = 0
+    }
     if ($Code -eq 0) { return [pscustomobject]@{ Failure = (@($ErrorsBefore) -join "`n"); Warning = '' } }
     if ((Test-GodotCrashCode $Code) -and $JudgedAll -and @($ErrorsBefore).Count -eq 0) {
         $fatal = [array]::FindIndex($Lines, [Predicate[string]]{ param($l) $l -match 'FATAL:' })

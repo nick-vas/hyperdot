@@ -1,15 +1,19 @@
 # Measures each audio bus while the game plays, for `hyperdot.ps1 audio -Mix` (#356, docs/audio.md):
-#   HYPERDOT_MIX_SCENE=<res path> HYPERDOT_MIX_WINDOW_MS=100 \
-#   godot --path <project> --write-movie <file> --fixed-fps 60 --quit-after <frames> -s <this file> -- [game args]
+#   HYPERDOT_MIX_SCENE=<res path> HYPERDOT_MIX_WINDOW_MS=100 HYPERDOT_MIX_FRAMES=<frames> \
+#   godot --path <project> --write-movie <file> --fixed-fps 60 --quit-after <frames + 1> -s <this file> -- [game args]
 # The scene (the project's main scene unless HYPERDOT_MIX_SCENE names one) starts as Godot starts it: change_scene_to_packed,
 # so current_scene is set before its _ready and an early change_scene frees it. The kit's settings come from the
 # environment, so the game's own arguments are untouched. Every frame each bus gets an AudioEffectCapture at the end of its
 # effects if it has none of the wrapper's (buses the game adds, renames or loads with set_bus_layout too), and the captured
 # power is added to the bus's window in the mix: times its fader and every fader on its way to Master at that moment, zero
-# while it or one of them is muted or the chain does not reach Master. At the end it prints, names and paths URI-encoded:
+# while it or one of them is muted or the chain does not reach Master. As the frame after the last measured one starts (every
+# measured frame's sound mixed), it prints, names and paths URI-encoded, then "@@mix done" and quits:
 #   @@mix window <ms>
 #   @@mix bus <name>|<volume dB at the end, or "gone">|<send>|<effects>|<receives sends: 1 or 0>|<dB in the mix per window>|<own fader dB per window>
 #   @@mix player <node path>|<class>|<bus>|<stream class>|<stream path>|<files under it, comma-separated>
+#   @@mix done
+# Not in _finalize: Godot calls it only after every node has left the tree, and a game whose shutdown blocks (a thread joined
+# in _exit_tree) never gets there; the kit stops such a Godot a short grace after "@@mix done" and keeps the mix (#471).
 # Windows follow game time: Movie Maker mixes the sound frame by frame.
 extends SceneTree
 
@@ -21,6 +25,8 @@ var _frames := {}           # bus name -> Array of int (frames per window, for t
 var _window_frames := 6
 var _window_ms := 100
 var _frame := 0
+var _total := -1             # frames to measure (HYPERDOT_MIX_FRAMES); -1: until Godot quits, reported in _finalize
+var _reported := false
 var _players := {}
 
 
@@ -33,14 +39,21 @@ func _initialize() -> void:
 		_window_ms = maxi(17, int(ms))
 	_window_frames = maxi(1, int(round(_window_ms * 60.0 / 1000.0)))
 	_window_ms = int(round(_window_frames * 1000.0 / 60.0))
+	var total := OS.get_environment("HYPERDOT_MIX_FRAMES")
+	if total.is_valid_int() and int(total) > 0:
+		_total = int(total)
 	_attach()
 	if scene_path == "":
 		printerr("@@mix error no scene: the project has no main scene and none was given")
+		_reported = true
+		print("@@mix done")
 		quit(1)
 		return
 	var packed := load(scene_path) as PackedScene
 	if packed == null:
 		printerr("@@mix error cannot load %s as a scene" % scene_path)
+		_reported = true
+		print("@@mix done")
 		quit(1)
 		return
 	change_scene_to_packed(packed)
@@ -116,6 +129,12 @@ func _drain(window: int) -> void:
 
 
 func _process(_delta: float) -> bool:
+	if _reported:
+		return false
+	if _total >= 0 and _frame >= _total:
+		_report()
+		quit(0)
+		return false
 	_attach()
 	_drain(_frame / _window_frames)
 	_frame += 1
@@ -173,6 +192,12 @@ func _files_of(stream: AudioStream, depth: int) -> PackedStringArray:
 
 
 func _finalize() -> void:
+	if not _reported:
+		_report()
+
+
+func _report() -> void:
+	_reported = true
 	# What the last frame mixed.
 	_drain(maxi(0, _frame - 1) / _window_frames)
 	var receivers := {}
@@ -205,3 +230,4 @@ func _finalize() -> void:
 			1 if receivers.has(name) else 0, ",".join(levels), ",".join(faders)])
 	for key in _players:
 		print("@@mix player %s" % _players[key])
+	print("@@mix done")

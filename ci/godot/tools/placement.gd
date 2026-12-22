@@ -26,6 +26,7 @@ func _initialize() -> void:
 
 func _fail(message: String) -> void:
 	print("@@placement-error " + message)
+	print("@@placement done")
 	quit(0)
 
 
@@ -100,6 +101,7 @@ func _run() -> void:
 		print("@@placement " + finding)
 	for line in check.summary().split("\n", false):
 		print("@@placement-summary " + line)
+	print("@@placement done")
 	quit(0)
 
 

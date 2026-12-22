@@ -63,6 +63,7 @@ func _initialize() -> void:
 
 	for n in _fonts.size():
 		_check(n, codes)
+	print("@@glyphs done")
 	quit()
 
 

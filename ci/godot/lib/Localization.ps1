@@ -573,8 +573,10 @@ function Invoke-GlyphCheck([string]$ProjectDir, [string]$ResultsDir) {
     $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/glyphs.gd')).Path -replace '\\', '/'
     $log = Join-Path $ResultsDir 'glyphs.log'
     Start-LogGroup "Glyphs: $($codes.Count) characters in $($characters.Count) locale(s) against the fonts"
-    $exit = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $ProjectDir, '-s', $tool, '--', "--glyph-chars=$charsFile", "--glyph-themes=$($themes -join ',')") $log
+    # After "@@glyphs done" Godot gets a short grace to exit (#471).
+    $exit = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $ProjectDir, '-s', $tool, '--', "--glyph-chars=$charsFile", "--glyph-themes=$($themes -join ',')") $log -DoneLine '^@@glyphs done$'
     Stop-LogGroup
+    if (Get-LateExit $exit 'the last font' 'every font it checked is judged') { $exit = 0 }
     $config = Get-L10nConfig $ProjectDir
     $result = ConvertFrom-GlyphLog @(Get-Content -LiteralPath $log) $characters @($config.glyphIgnoreFonts)
     $problems = @(@($result.Failures) + @($result.Errors))

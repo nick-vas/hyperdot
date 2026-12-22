@@ -955,6 +955,10 @@ jobs:
         if: matrix.part == 'audio'
         shell: pwsh
         run: ./tests/Test-Clip.ps1
+      - name: Every Godot run keeps its result and stops a grace after its done line when the game never finishes quitting (bench, audio -Mix, clip, credits, seven runners)
+        if: matrix.part == 'audio'
+        shell: pwsh
+        run: ./tests/Test-LateExit.ps1
       - name: -GameArgs reach the game
         if: matrix.part == 'audio'
         shell: pwsh

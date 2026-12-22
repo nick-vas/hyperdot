@@ -59,11 +59,16 @@ function Invoke-PlaythroughRunner($Info, [string]$ResultsDir, [string[]]$GameArg
     $log = Join-Path $ResultsDir 'playthrough.log'
     Start-LogGroup "Playthrough (up to $frames frames$(if ($gameArgs) { ', ' + ($gameArgs -join ' ') }))"
     $engine = @('--headless', '--path', $Info.ProjectDir, '--fixed-fps', '60', '--quit-after', "$frames")
-    $code = Invoke-Logged $env:GODOT_BIN ($engine + $(if ($gameArgs) { @('--') + $gameArgs })) $log
+    # Done in the last frame (tools/run.gd): a game whose shutdown blocks is stopped a short grace after it (#471). Not at the
+    # ending: a game may stay on its end screen until the last frame, and its errors there still count. A game that quits by
+    # itself after the ending and then blocks its shutdown still holds the run until the time limit.
+    $code = Invoke-Logged $env:GODOT_BIN ($engine + @(Get-RunWrapperArgs $Info.ProjectDir) + $(if ($gameArgs) { @('--') + $gameArgs })) $log `
+        -DoneLine $script:RunDoneLine -Environment @{ HYPERDOT_RUN_FRAMES = $frames }
     Stop-LogGroup
     $cases = @(Test-PlaythroughLog @(Get-Content -LiteralPath $log) $config $frames)
     $errors = @(Get-GodotLogErrors $log)
-    $runFailure = if ($code -ne 0) { "Godot exited with $code" } elseif ($errors) { $errors -join "`n" } else { '' }
+    $lateExit = Get-LateExit $code 'the run' 'the log is judged'
+    $runFailure = if ($code -ne 0 -and -not $lateExit) { "Godot exited with $code" } elseif ($errors) { $errors -join "`n" } else { '' }
     $cases = @(@{ Name = 'run'; Failure = $runFailure }) + $cases
     Write-JUnitCases (Join-Path $ResultsDir 'playthrough.junit.xml') 'playthrough' $cases
     $failed = @($cases | Where-Object { $_.Failure })

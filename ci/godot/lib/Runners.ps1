@@ -271,6 +271,9 @@ function Get-FixedFpsWarning([string]$ProjectDir, [int]$FixedFps) {
     return "-FixedFps $FixedFps differs from the game's physics tick rate ($ticks per second, project.godot physics/common/physics_ticks_per_second): each frame runs $perFrame physics ticks$capped, so tests that wait for frames and tests that wait for ticks see different times. Use -FixedFps $ticks"
 }
 
+# GoDotTest's last line, once every test has run: Godot gets a short grace to exit after it (#471). Not with -Coverage: coverlet
+# writes its file only after Godot exits, which a stop would lose.
+$script:GoDotTestDoneLine = 'Test results: Passed: \d+ \| Failed: \d+'
 function Invoke-TestRunner {
     param([string]$Runner, $Info, [string]$ResultsDir, [string]$Filter, [bool]$Coverage, [int]$Frames, [string[]]$GameArgs, [int]$FixedFps = 0)
 
@@ -279,6 +282,8 @@ function Invoke-TestRunner {
     $godot = $env:GODOT_BIN
     $project = $Info.ProjectDir
     $code = 0
+    # Late exits of this runner's Godot runs (Get-LateExit), added to its warnings below (#471).
+    $script:RunLateExits.Clear()
 
     switch ($Runner) {
         'dotnet' {
@@ -311,9 +316,10 @@ function Invoke-TestRunner {
                     '--format', 'cobertura', '--output', (Join-Path $ResultsDir 'coverage/godottest.cobertura.xml'),
                     '--exclude-by-file', '**/test/**/*.cs', '--exclude-assemblies-without-sources', 'MissingAll') $log
             } else {
-                $code = Invoke-Logged $godot $testArgs $log
+                $code = Invoke-Logged $godot $testArgs $log -DoneLine $script:GoDotTestDoneLine
             }
             Stop-LogGroup
+            if (Get-LateExit $code 'its results' 'the results are judged') { $code = 0 }
             ConvertFrom-GoDotTestLog $log (Join-Path $ResultsDir 'godottest.junit.xml')
         }
         'gut' {
@@ -329,8 +335,11 @@ function Invoke-TestRunner {
             }
             if ($Filter) { $gutArgs += "-gunit_test_name=$Filter" }
             Start-LogGroup 'GUT'
-            $code = Invoke-Logged $godot $gutArgs (Join-Path $ResultsDir 'gut.log')
+            # GUT prints "Results saved to <file>" once its JUnit file is written: Godot gets a short grace to exit after it, and
+            # one stopped then is judged on that file, with a warning (#471).
+            $code = Invoke-Logged $godot $gutArgs (Join-Path $ResultsDir 'gut.log') -DoneLine '^Results saved to '
             Stop-LogGroup
+            if (Get-LateExit $code 'its results' 'the results are judged') { $code = 0 }
             $unloaded = @(Get-GutLoadFailures (Join-Path $ResultsDir 'gut.log') $project)
             if ($unloaded.Count -gt 0) { Write-JUnitCases (Join-Path $ResultsDir 'gut-load.junit.xml') 'gut' $unloaded }
         }
@@ -338,12 +347,15 @@ function Invoke-TestRunner {
             $log = Join-Path $ResultsDir 'validate.log'
             $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/validate.gd')).Path -replace '\\', '/'
             Start-LogGroup 'Validate scripts, scenes and resources'
-            $code = Invoke-Logged $godot @('--headless', '--path', $project, '-s', $tool) $log
+            # After "@@validate done N" Godot gets a short grace to exit (#471); Get-RunnerExitVerdict judges a late exit.
+            $code = Invoke-Logged $godot @('--headless', '--path', $project, '-s', $tool) $log -DoneLine '^@@validate done\b'
             Stop-LogGroup
             $engineErrors = [System.Collections.Generic.List[object]]::new()
             $cases = @(ConvertFrom-ValidateLog $log 'validate' $engineErrors)
             $verdict = Get-RunnerExitVerdict $code $log 'validate' $cases $engineErrors 'file'
             if ($verdict.Failure) { $cases += @{ Name = 'validate'; Failure = $verdict.Failure } }
+            # A Godot stopped a grace after its done line had judged every file: its 124 is not the run's (#471).
+            if ($code -eq 124 -and $script:LastLoggedRun.DoneSeen) { $code = 0 }
             Write-EngineErrorFindings $engineErrors 'validate' $ResultsDir
             Write-JUnitCases (Join-Path $ResultsDir 'validate.junit.xml') 'validate' $cases
         }
@@ -361,7 +373,7 @@ function Invoke-TestRunner {
                 $attempt = 0
                 do {
                     $attempt++
-                    $code = Invoke-Logged $godot @('--headless', '--path', $project, '-s', $tool, '--', $Filter) $log
+                    $code = Invoke-Logged $godot @('--headless', '--path', $project, '-s', $tool, '--', $Filter) $log -DoneLine '^@@flow done\b'
                     # A crash before the "done" line may be the engine's, not a flow's: the flows are run once more, and a second crash fails.
                     $again = (Test-GodotCrashCode $code) -and -not (Select-String -LiteralPath $log -Pattern '^@@flow done\b' -Quiet) -and $attempt -lt 2
                     if ($again) { Write-CiLog "Godot crashed during the flows (exit $code) before the last one ended; running them once more" }
@@ -376,6 +388,8 @@ function Invoke-TestRunner {
             $cases = @(ConvertFrom-ValidateLog $log 'flow' $engineErrors)
             $verdict = Get-RunnerExitVerdict $code $log 'flow' $cases $engineErrors 'flow'
             if ($verdict.Failure) { $cases += @{ Name = 'flows'; Failure = $verdict.Failure } }
+            # A Godot stopped a grace after its done line had run every flow: its 124 is not the run's (#471).
+            if ($code -eq 124 -and $script:LastLoggedRun.DoneSeen) { $code = 0 }
             Write-EngineErrorFindings $engineErrors 'flows' $ResultsDir
             Write-JUnitCases (Join-Path $ResultsDir 'flows.junit.xml') 'flows' $cases
         }
@@ -409,9 +423,12 @@ function Invoke-TestRunner {
         'smoke' {
             $log = Join-Path $ResultsDir 'smoke.log'
             Start-LogGroup "Smoke run ($Frames frames$(if ($FixedFps -gt 0) { " at a fixed $FixedFps fps" }))"
-            $smokeArgs = @('--headless', '--path', $project, '--quit-after', "$Frames") + $(if ($FixedFps -gt 0) { @('--fixed-fps', "$FixedFps") }) + $(if ($GameArgs) { @('--') + $GameArgs })
-            $code = Invoke-Logged $godot $smokeArgs $log
+            # tools/run.gd marks the last frame: a game whose shutdown blocks is stopped a short grace after it, a warning (#471).
+            $smokeArgs = @('--headless', '--path', $project, '--quit-after', "$Frames") + $(if ($FixedFps -gt 0) { @('--fixed-fps', "$FixedFps") }) +
+                @(Get-RunWrapperArgs $project) + $(if ($GameArgs) { @('--') + $GameArgs })
+            $code = Invoke-Logged $godot $smokeArgs $log -DoneLine $script:RunDoneLine -Environment @{ HYPERDOT_RUN_FRAMES = $Frames }
             Stop-LogGroup
+            if (Get-LateExit $code 'the last frame' 'the run is judged on its log') { $code = 0 }
             $errors = @(Get-GodotLogErrors $log)
             $message = if ($code -ne 0) { "Godot exited with $code" }
                 elseif ($errors.Count -gt 0) { $errors -join "`n" }
@@ -436,6 +453,10 @@ function Invoke-TestRunner {
     $findings = Join-Path $ResultsDir 'findings.json'
     $warnings = @(if (Test-Path -LiteralPath $findings) {
         Get-Content -LiteralPath $findings -Raw | ConvertFrom-Json | Where-Object { $_ -and $_.severity -eq 'warning' }
+    })
+    # A Godot the kit stopped a grace after its done line: judged on what it printed, and a warning (#471).
+    $warnings += @(foreach ($late in $script:RunLateExits) {
+        [pscustomobject]@{ rule = 'late-exit'; severity = 'warning'; file = $null; line = $null; message = $late.message }
     })
     $summary | Add-Member -NotePropertyName Warnings -NotePropertyValue $warnings
     # The l10n runner's glyph check, per locale and font, for -Json (runnerResults[].glyphs).

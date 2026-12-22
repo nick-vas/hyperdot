@@ -20,6 +20,7 @@ func _initialize() -> void:
 	var handle := FileAccess.open(list_file, FileAccess.READ)
 	if handle == null:
 		print("@@mesh error %s|cannot read the list" % list_file)
+		print("@@mesh done")
 		quit(1)
 		return
 	var paths := handle.get_as_text().split("\n", false)
@@ -54,6 +55,7 @@ func _initialize() -> void:
 			continue
 		_report(path, scene)
 		scene.free()
+	print("@@mesh done")
 	quit(0)
 
 

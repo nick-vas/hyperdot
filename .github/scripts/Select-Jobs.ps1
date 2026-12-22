@@ -53,13 +53,13 @@ $core = ('^\.github/(workflows/self-test\.yml|actions/|scripts/(?!' + $ownScript
     '^ci/godot/lib/(Common|Runners|Setup|Detect|Report)\.ps1$', '^ci/godot/tools/(validate|validate_logger|flows)\.gd$',
     '^examples/', '^\.gdignore$', '^ci/godot/\.gdignore$'
 function Get-LibPattern([string[]]$Names) { return '^ci/godot/lib/(' + ($Names -join '|') + ')\.ps1$' }
-$measureLibs = Get-LibPattern 'Measure', 'Audio', 'SoundUsage', 'SoundStyle', 'TextSize', 'Layout', 'Deck', 'Palette', 'ShotCompare', 'Playthrough', 'Soak', 'Credits', 'Localization', 'Clip', 'Art'
+$measureLibs = Get-LibPattern 'Measure', 'Audio', 'SoundUsage', 'SoundStyle', 'TextSize', 'Layout', 'Deck', 'Palette', 'ShotCompare', 'Playthrough', 'Soak', 'Credits', 'Localization', 'Clip', 'Art', 'Juice', 'Placement', 'Runners'
 # What a game's own checks and doctor reach: every lib except the ones for sounds, trailers, plans, the web and help.
 $gameLibs = Get-LibPattern 'Doctor', 'Context', 'Addons', 'Architecture', 'Assets', 'Juice', 'Playthrough', 'Placement', 'Soak', 'Platforms', 'Steam', 'Store', 'Audio', 'SoundUsage', 'SoundStyle', 'Localization', 'Data', 'Measure', 'Version', 'Art'
 $patterns = @{
     'zero-config' = '^ci/godot/', '^\.github/workflows/godot\.yml$'
     'init'        = '^ci/godot/', '^hooks/', '^agents/', '^\.agents/', '^\.claude-plugin/'
-    'measure'     = $measureLibs, '^ci/godot/tools/(bench|shot|textsize|layout|notices|glyphs|Palette|editcheck|meshes|mix)\.(gd|cs)$', '^hooks/edit-check\.ps1$', '^docs/json\.md$', '^\.agents/skills/(materials|lighting|godot-shaders-vfx|performance|game-audio|look|world|asset-pipeline|procgen|physics)/', '^docs/addons\.md$', '^ci/godot/templates/(reflection|post|water|audio|world|geometry|atmosphere|foliage|physics)/'
+    'measure'     = $measureLibs, '^ci/godot/tools/(bench|shot|textsize|layout|notices|glyphs|Palette|editcheck|meshes|mix|run|placement|styles|validate|flows)\.(gd|cs)$', '^hooks/edit-check\.ps1$', '^docs/json\.md$', '^\.agents/skills/(materials|lighting|godot-shaders-vfx|performance|game-audio|look|world|asset-pipeline|procgen|physics)/', '^docs/addons\.md$', '^ci/godot/templates/(reflection|post|water|audio|world|geometry|atmosphere|foliage|physics)/'
     'web'         = (Get-LibPattern 'Web', 'BuildSize', 'Measure', 'Platforms'), '^ci/godot/tools/(web-smoke\.mjs|bench\.gd|shot\.gd)$'
     'field-test'  = '^benchmark/(?!games/)'
     'game-benchmark' = '^benchmark/(?!games/)', $gameLibs
