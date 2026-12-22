@@ -3,10 +3,10 @@
 function New-TestTotals { [pscustomobject]@{ Total = 0; Passed = 0; Failed = 0; Skipped = 0; Failures = [System.Collections.Generic.List[object]]::new(); SkippedNames = [System.Collections.Generic.List[string]]::new(); Names = [System.Collections.Generic.HashSet[string]]::new() } }
 
 # $Problems: how many things are wrong in this one failure (a table's bad rows); $Report: the file that lists them; $Cut: whether
-# that list itself stops short. Log and Failed: a GUT test's part of the log and its "[Failed]" lines (Get-GutTestLogs).
+# that list itself stops short. Log, Failed and Said: a GUT test's part of the log, its "[Failed]" lines and their whole text (Get-GutTestLogs).
 function Add-Failure($Totals, [string]$Name, [string]$Message, [string]$Details, [int]$Problems = 1, [string]$Report = '', [bool]$Cut = $false) {
     $Totals.Failed++
-    $Totals.Failures.Add([pscustomobject]@{ Name = $Name; Message = $Message; Details = $Details; Problems = $Problems; Report = $Report; Cut = $Cut; Log = @(); Failed = @() })
+    $Totals.Failures.Add([pscustomobject]@{ Name = $Name; Message = $Message; Details = $Details; Problems = $Problems; Report = $Report; Cut = $Cut; Log = @(); Failed = @(); Said = @() })
 }
 
 function Read-JUnit([string]$Path, $Totals) {
@@ -135,7 +135,7 @@ function Write-TestSummary([string]$Runner, [string]$ResultsDir, [int]$ExitCode,
         Failures = @(foreach ($failure in @($totals.Failures | Select-Object -First 10)) {
             if ($gutLogs.ContainsKey($failure.Name)) {
                 $test = $gutLogs[$failure.Name]
-                $failure.Log = $test.Lines.ToArray(); $failure.Failed = $test.Failed.ToArray()
+                $failure.Log = $test.Lines.ToArray(); $failure.Failed = $test.Failed.ToArray(); $failure.Said = $test.Said.ToArray()
                 $failure.Problems = [math]::Max(1, $failure.Failed.Count); $failure.Report = Join-Path $ResultsDir 'gut.log'
             }
             Resolve-FailureDetail $failure $logLines
@@ -155,24 +155,30 @@ function Get-MeaningfulLines([string]$Text) {
 }
 
 # GUT's report has only the first failed assertion of a test; its log has a "[Failed]" line for each, below the script's own line
-# (res://test/x.gd, with .Inner for an inner class) and "* <test>". Returns, by the test's name in the report, the lines the log has for it and
-# the failed ones. A game prints into the same log, so only the names the report has ($Names) start a script or a test.
+# (res://test/x.gd, with .Inner for an inner class) and "* <test>". Returns, by the test's name in the report, the lines the log has for it,
+# the "[Failed]" ones, and all that those say (a text of several lines goes on until "at line"). A game prints into the same log, so only
+# the names the report has ($Names) start a script or a test, and a script starts after the last one's "N/M passed." or an empty line.
 function Get-GutTestLogs([System.Collections.Generic.HashSet[string]]$Names, [string[]]$LogLines) {
     $scripts = [System.Collections.Generic.HashSet[string]]::new()
     foreach ($name in $Names) { if ($name.LastIndexOf('.') -gt 0) { [void]$scripts.Add($name.Substring(0, $name.LastIndexOf('.'))) } }
-    $tests = @{}; $in = ''; $test = $null
+    $tests = @{}; $in = ''; $test = $null; $before = ''; $saying = $false
     foreach ($line in $LogLines) {
         $text = ($line -replace "`e\[[0-9;]*m", '').TrimEnd()
-        if ($text.StartsWith('res://') -and $scripts.Contains($text.Substring(6))) { $in = $text.Substring(6); $test = $null; continue }
+        $previous = $before; $before = $text
+        if ($text.StartsWith('res://') -and $scripts.Contains($text.Substring(6)) -and ($null -eq $test -or (-not $previous -and $text.Substring(6) -cne $in))) {
+            $in = $text.Substring(6); $test = $null; $saying = $false; continue
+        }
         if ($text -match '^\* (?<test>\w+)(<parameterized>)?$' -and $Names.Contains("$in.$($Matches.test)")) {
-            $test = "$in.$($Matches.test)"
-            if (-not $tests.ContainsKey($test)) { $tests[$test] = @{ Lines = [System.Collections.Generic.List[string]]::new(); Failed = [System.Collections.Generic.List[string]]::new() } }
+            $test = "$in.$($Matches.test)"; $saying = $false
+            if (-not $tests.ContainsKey($test)) { $tests[$test] = @{ Lines = [System.Collections.Generic.List[string]]::new(); Failed = [System.Collections.Generic.List[string]]::new(); Said = [System.Collections.Generic.List[string]]::new() } }
             continue
         }
         if ($text -match '^\d+/\d+ passed\.$') { $test = $null }
         if ($null -eq $test) { continue }
         $tests[$test].Lines.Add($text)
-        if ($text -match '^\s*\[Failed\]') { $tests[$test].Failed.Add($text) }
+        if ($text -match '^\s*\[Failed\]') { $tests[$test].Failed.Add($text); $saying = $true }
+        elseif ($text -match '^\s+at line -?\d+$') { $saying = $false }
+        if ($saying) { $tests[$test].Said.Add($text) }
     }
     return $tests
 }
@@ -201,7 +207,7 @@ function Resolve-FailureDetail($Failure, [string[]]$LogLines) {
         if (-not $at -and $block) { $at = Get-FailureLocation ($block -join "`n") }
     }
     # What the failure says, which $truncated is about; the log around it is a help on top.
-    $own = @(Get-MeaningfulLines $text) + @(Get-MeaningfulLines ($Failure.Failed -join "`n"))
+    $own = @(Get-MeaningfulLines $text) + @(Get-MeaningfulLines ($Failure.Said -join "`n"))
     $lines = $own + @(Get-MeaningfulLines ($block -join "`n"))
     if ($message -match '^(|fail|failed|error|test failed)$' -or $message -eq $Failure.Name) {
         $specific = @($lines | Select-Object -First 1)
@@ -259,10 +265,11 @@ function Write-JUnitCases([string]$Path, [string]$Suite, [object[]]$Cases) {
     Set-Content -LiteralPath $Path -Value $xml -Encoding utf8
 }
 
-# A case that lists its problems, one per line, the first 50 of them; no items, no failure.
+# A case that lists its problems, one per line, the first 50 of them; no items, no failure. Cut also when two read the same (rows with one
+# id): they count as two, and the details show one line.
 function New-ListCase([string]$Name, [object[]]$Items) {
     $list = @($Items | Where-Object { $_ })
-    return @{ Name = $Name; Failure = @($list | Select-Object -First 50) -join "`n"; Problems = $list.Count; Cut = $list.Count -gt 50 }
+    return @{ Name = $Name; Failure = @($list | Select-Object -First 50) -join "`n"; Problems = $list.Count; Cut = $list.Count -gt 50 -or @($list | Select-Object -Unique).Count -lt $list.Count }
 }
 
 function Write-SingleCaseJUnit([string]$Path, [string]$Name, [bool]$Passed, [string]$Message) {

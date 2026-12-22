@@ -259,7 +259,7 @@ function Get-GutLoadFailures([string]$LogFile, [string]$ProjectDir) {
         $file = Join-Path $ProjectDir $res.Substring(6)
         $isTest = (Test-Path -LiteralPath $file) -and (Get-Content -LiteralPath $file -Raw) -match '(?m)^extends\s+GutTest\b'
         if (-not ($isTest -or $failedToLoad -or $why)) { continue }
-        @{ Name = $res; Failure = (@("$res does not load, so GUT skipped its tests") + $why) -join "`n" }
+        @{ Name = $res; Failure = (@("$res does not load, so GUT skipped its tests") + $why) -join "`n"; Problems = [math]::Max(1, @($why | Select-Object -Unique).Count) }
     }
 }
 

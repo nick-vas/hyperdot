@@ -48,6 +48,7 @@ try {
     # The lists cut at 50, from the runners themselves.
     $list = New-ListCase 'untranslated' @(1..60 | ForEach-Object { "'K$_' has no fr" })
     Assert-Failure @(Get-Failures 'l10n' @($list))[0] 60 $true 'sixty entries count, though the report lists 50'
+    Assert-Failure @(Get-Failures 'data' @(New-ListCase 'table x' @("'a' appears twice", "'a' appears twice", "'a' has no price")))[0] 3 $true 'two rows with one text count as two, and one line of them is shown'
     Assert-True (@((New-ListCase 'x' @()).Failure)[0] -eq '' -and (New-ListCase 'x' $null).Problems -eq 0) 'a list with nothing in it is no failure'
     $game = Join-Path $dir 'game'
     New-Item -ItemType Directory -Force (Join-Path $game 'data') | Out-Null
@@ -68,13 +69,13 @@ try {
     $case = { param($Class, $Name) "<testcase name=`"$Name`" status=`"fail`" classname=`"$Class`"><failure message=`"failed`"><![CDATA[[1] expected to equal [2]:  first`n            at line 3]]></failure></testcase>" }
     Set-Content -LiteralPath (Join-Path $gut 'gut.junit.xml') -Value ('<testsuites>' + (@(
         (& $case 'test/a.gd' 'test_two'), (& $case 'test/a.gd.TestInner' 'test_two'), (& $case 'test/a.gd' 'test_params'), (& $case 'test/b.gd' 'test_two'),
-        (& $case 'test/b.gd' 'test_many'), (& $case 'test/b.gd' 'test_same'), (& $case 'test/gone.gd' 'test_x')) -join '') + '</testsuites>')
+        (& $case 'test/b.gd' 'test_long'), (& $case 'test/b.gd' 'test_many'), (& $case 'test/b.gd' 'test_same'), (& $case 'test/gone.gd' 'test_x')) -join '') + '</testsuites>')
     $assert = { param([string]$Text) "    [Failed]:  [1] expected to equal [2]:  $Text", '      at line 3' }
     Set-Content -LiteralPath (Join-Path $gut 'gut.log') -Value (@(
-        'res://test/a.gd', '* test_two') + (& $assert 'first') + @('res://levels/a.tscn loaded', '* star') + (& $assert 'second') +
+        'res://test/a.gd', '* test_two') + (& $assert 'first') + @('res://levels/a.tscn loaded', 'res://test/a.gd', 'res://test/b.gd', '* star') + (& $assert 'second') +
         @('* test_params<parameterized>') + @(1..3 | ForEach-Object { & $assert "row $_" }) + @('0/2 passed.', '',
         'res://test/a.gd.TestInner', '* test_two') + (& $assert 'first') + (& $assert 'inner') + @('0/1 passed.', '',
-        'res://test/b.gd', '* test_two') + (& $assert 'first') + @('* test_many') + @(1..9 | ForEach-Object { & $assert "many $_" }) +
+        'res://test/b.gd', '* test_two') + (& $assert 'first') + @('* test_long') + (& $assert 'first') + (& $assert ((1..12 | ForEach-Object { "finding $_" }) -join "`n")) + @('* test_many') + @(1..9 | ForEach-Object { & $assert "many $_" }) +
         @('* test_same') + (& $assert 'first') + (& $assert 'first') + @('0/3 passed.', '= Run Summary', 'res://test/a.gd', '- test_two') + (& $assert 'first'))
     # A script that does not load has a report of its own, with its own count.
     Write-JUnitCases (Join-Path $gut 'gut-load.junit.xml') 'gut' @(@{ Name = 'res://test/bad.gd'; Failure = (1..11 | ForEach-Object { "Parse Error: $_" }) -join "`n" })
@@ -85,10 +86,17 @@ try {
     Assert-True ($f['test/a.gd.TestInner.test_two'].Details -match 'inner' -and $f['test/a.gd.TestInner.test_two'].Details -notmatch 'second') "its details are its own: $($f['test/a.gd.TestInner.test_two'].Details -replace "`n", ' | ')"
     Assert-Failure $f['test/a.gd.test_params'] 3 $false 'a test with parameters'
     Assert-Failure $f['test/b.gd.test_two'] 1 $false 'a test of the same name in another script'
+    Assert-Failure $f['test/b.gd.test_long'] 2 $true 'a second assertion whose text has twelve lines'
     Assert-Failure $f['test/b.gd.test_many'] 9 $true 'nine failed assertions'
     Assert-Failure $f['test/b.gd.test_same'] 2 $true 'two assertions that failed with the same text'
     Assert-Failure $f['test/gone.gd.test_x'] 1 $false 'a test the log does not have'
     Assert-Failure $f['gut.res://test/bad.gd'] 11 $true 'a script with eleven parse errors'
+
+    # A GUT script that does not load: the line that says so is not one more problem.
+    $log = Join-Path $dir 'load.log'
+    Set-Content -LiteralPath $log -Value 'SCRIPT ERROR: Parse Error: Function "f()" not found in base self.', '   at: GDScript::reload (res://test/bad.gd:3)', 'Ignoring script res://test/bad.gd because it does not extend GutTest'
+    $unloaded = @(Get-GutLoadFailures $log $dir)
+    Assert-True ($unloaded.Count -eq 1 -and $unloaded[0].Problems -eq 1) 'a GUT script with one parse error has one problem'
 
     # validate: one mistake is three lines of its report.
     $log = Join-Path $dir 'validate.log'
