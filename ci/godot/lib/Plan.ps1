@@ -64,6 +64,8 @@ function Save-Plan($Plan, [string]$Path) {
 $script:TestFrameworkRunners = 'dotnet', 'gdunit4', 'godottest', 'gut'
 # Those that measure line coverage (Invoke-Tests in hyperdot.ps1).
 $script:CoverageRunners = 'dotnet', 'gdunit4', 'godottest'
+# The checks answered from this machine's run history.
+$script:RunGatePattern = '^(tests|export-run|runner:.+)$'
 
 # The export-run gate, from this machine's run history (.godot/hyperdot-history.jsonl): for every preset this machine
 # can launch (its own desktop platform, and Web in a browser), the newest export -Run that included it passed and
@@ -180,7 +182,7 @@ function Read-TestsGate($Info, [double]$MinCoverage) {
     }
     # Passed, but not cleanly: said here, as status holds it against the features those tests are tagged with.
     $excused = @(foreach ($kind in 'flaky', 'quarantined') { $count = @(Get-RunField $run $kind | Where-Object { $_ }).Count; if ($count) { "$count $kind" } })
-    return [ordered]@{ met = $true; recorded = $true; detail = "The full test run of $(Format-PlanRunTime $run) passed$(if ($excused) { " ($($excused -join ', '))" })$(if ($null -ne $coverage) { ", line coverage is $coverage%" }), and the game has not changed since" }
+    return [ordered]@{ met = $true; recorded = $true; quarantined = @(Get-RunField $run 'quarantined' | Where-Object { $_ }); detail = "The full test run of $(Format-PlanRunTime $run) passed$(if ($excused) { " ($($excused -join ', '))" })$(if ($null -ne $coverage) { ", line coverage is $coverage%" }), and the game has not changed since" }
 }
 
 # The runner:<name> gate (#483): that runner is set up and passed in the newest run without -Filter that ran it, on this
@@ -563,15 +565,23 @@ function Get-PlanVerifyLimit($Plan) {
 }
 
 # Starts the current phase's clock when it has none: the last gate of the phase before it just closed (plan -Do done, or a
-# task moved to done that its gate waited for).
-function Start-PlanPhaseClock($Plan, $Info) {
+# task moved to done that its gate waited for). $Before is the phase that was current before the command: when the command moved
+# on from it, the next one starts. Otherwise a phase that waits only for a run on this machine gets no clock: an edit or a fresh
+# clone opens those gates again, so in a plan without its later clocks (made before #483) it may have been finished long ago.
+# Whether it started one.
+function Start-PlanPhaseClock($Plan, $Info, [string]$Before = '') {
     $state = Get-PlanState $Plan $Info
-    if (-not $state.current) { return }
+    if (-not $state.current -or $state.current.startedAt) { return $false }
+    $moved = $Before -and $Before -ne $state.current.id
+    if (-not $moved -and @($state.current.gates | Where-Object { -not $_.done -and -not $_.optional -and $_.check -notmatch $script:RunGatePattern }).Count -eq 0) { return $false }
     $phase = $Plan.phases | Where-Object { $_.id -eq $state.current.id }
-    if (-not $phase.PSObject.Properties['startedAt']) { $phase | Add-Member -NotePropertyName startedAt -NotePropertyValue ([datetime]::UtcNow.ToString('o')) }
+    $phase | Add-Member -NotePropertyName startedAt -NotePropertyValue ([datetime]::UtcNow.ToString('o')) -Force
+    return $true
 }
+function Get-CurrentPhaseId($Plan, $Info) { $current = (Get-PlanState $Plan $Info).current; return $(if ($current) { "$($current.id)" } else { '' }) }
 
-# After a passing test or export -Run: when the run closed the last gate of a phase, the next phase begins now. Its startedAt in
+# After a passing test or export -Run, and in `plan` when it finds a phase without its clock after one that such a run closed
+# (a plan made before #483, or a run from before): the phase begins now. Its startedAt in
 # plan.json keeps the finished phase's gates met, so that the next edit is not a way back (#483). Whether it wrote it. A plan
 # that cannot be read is plan's to report, not the run's.
 function Start-PlanPhaseAfterRun($Info) {
@@ -589,11 +599,11 @@ function Start-PlanPhaseAfterRun($Info) {
         $index = [array]::IndexOf(@($state.phases | ForEach-Object { $_.id }), $state.current.id)
         if ($index -lt 1) { return $false }
         $before = $state.phases[$index - 1]
-        if (@($before.gates | Where-Object { $_.done -and $_.check -match '^(tests|export-run|runner:.+)$' }).Count -eq 0) { return $false }
-        Start-PlanPhaseClock $plan $Info
+        if (@($before.gates | Where-Object { $_.done -and $_.check -match $script:RunGatePattern }).Count -eq 0) { return $false }
+        if (-not (Start-PlanPhaseClock $plan $Info)) { return $false }
         Save-Plan $plan $path
         Write-PlanMarkdown $plan (Get-PlanState $plan $Info) (Join-Path (Split-Path $path) 'PLAN.md')
-        Write-CiLog "Plan: this run closed the last gate of '$($before.name)', so '$($state.current.name)' begins (startedAt in $path)"
+        Write-CiLog "Plan: every gate of '$($before.name)' is met, so '$($state.current.name)' begins (startedAt in $path)"
         return $true
     } catch {
         Write-RunLog "[hyperdot] Could not update the plan after the run: $_"
@@ -648,6 +658,12 @@ function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date)
                 $result = if ($check -eq 'tests') { Get-TestsGate $Info (Get-GateMinCoverage $gate) } else { Get-RunnerGate $Info $Matches.runner }
                 $auto = $result.met
                 $detail = $result.detail
+                # detail is shown for open gates only, so a suite that passed without a failing test has to say so here.
+                $quarantined = @(if ($auto -and $result.Contains('quarantined')) { $result.quarantined })
+                if ($quarantined.Count) {
+                    $names = @($quarantined | Select-Object -First 3 | ForEach-Object { "$_" -replace '^[^|]*\|', '' }) -join ', '
+                    $warnings.Add("Gate '$($gate.id)' ($($phase.name)) is met, but $($quarantined.Count) failing test$(if ($quarantined.Count -gt 1) { 's are' } else { ' is' }) in quarantine.json and did not count: $names$(if ($quarantined.Count -gt 3) { ', ...' })")
+                }
                 # As for export-run: a red or changed suite in a later phase is a warning, not a way back. With nothing to
                 # judge by (a fresh clone, the time limit) there is nothing to warn of.
                 if (-not $auto -and $laterStarted) {
@@ -1214,8 +1230,9 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
                 Stop-GodotCi "Gate '$Id' has $($open.Count) open task(s): $($open -join ', '). Finish them (plan -Do move -Id $($open -join ',') -Column done), unlink them (plan -Do link -Id <task> -Gate none), or add -Override" 'gate-tasks-open'
             }
             if ($open.Count) { $gate | Add-Member -NotePropertyName overriddenTasks -NotePropertyValue $open -Force; Write-CiLog "WARN: $Id marked done with open tasks: $($open -join ', ')" }
+            $before = Get-CurrentPhaseId $plan $Info
             $gate | Add-Member -NotePropertyName done -NotePropertyValue $true -Force
-            Start-PlanPhaseClock $plan $Info
+            $null = Start-PlanPhaseClock $plan $Info $before
             Save-Plan $plan $path
             Write-PlanMarkdown $plan (Get-PlanState $plan $Info) (Join-Path $dir 'PLAN.md')
             Write-CiLog "Marked $Id done"
@@ -1285,6 +1302,7 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
             if ($column -eq 'doing' -and $doing + $moving.Count -gt $plan.wipLimit) {
                 Stop-GodotCi "$doing task(s) already in 'doing' (limit $($plan.wipLimit))$(if ($moving.Count -gt 1) { ", and $($moving.Count) are being moved there" }). Finish or move one first." 'wip-limit'
             }
+            $before = Get-CurrentPhaseId $plan $Info
             foreach ($task in $moving) {
                 # When it was done (#370): set on arriving in done, cleared on leaving it.
                 if ($column -eq 'done' -and $task.column -ne 'done') { $task | Add-Member -NotePropertyName doneAt -NotePropertyValue ([datetime]::UtcNow.ToString('o')) -Force }
@@ -1292,7 +1310,7 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
                 $task.column = $column
             }
             # The last task of a gate moved to done can complete a phase: the next one's clock starts, as with plan -Do done.
-            Start-PlanPhaseClock $plan $Info
+            $null = Start-PlanPhaseClock $plan $Info $before
             Save-Plan $plan $path
             Write-PlanMarkdown $plan (Get-PlanState $plan $Info) (Join-Path $dir 'PLAN.md')
             Write-CiLog "Moved $($ids -join ', ') to $column"
@@ -1428,6 +1446,11 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
     if ($Action -eq 'init') { return }
     $plan = Read-Plan $path
     $state = Get-PlanState $plan $Info
+    # Now, while the run still covers the game: the next edit would send the plan back. Not on a partial reading.
+    if ($state.current -and -not $state.current.startedAt -and -not (Get-PartialResult) -and (Start-PlanPhaseAfterRun $Info)) {
+        $plan = Read-Plan $path
+        $state = Get-PlanState $plan $Info
+    }
     Set-JsonField plan $path
     Set-JsonField currentPhase ($state.current ? [ordered]@{ id = $state.current.id; name = $state.current.name; goal = $state.current.goal
         timeboxWeeks = $state.current.timeboxWeeks; elapsedWeeks = ($state.current.Contains('elapsedWeeks') ? $state.current.elapsedWeeks : $null)

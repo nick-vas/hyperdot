@@ -67,7 +67,9 @@ files (`test -MinCoverage 60`; C# only, a GDScript game cannot meet it). `runner
 reopen it, but a run that failed before its runners, such as a build error, does until the runner passes again. While one is open, `nextActions[].detail` says why ("The suite is red since the full test run of …") and what to
 run. A run in CI does not count, and a fresh clone starts with them open. Once a later phase has begun they stay met, with a
 warning when the suite is red or the game changed: a passing `test` or `export -Run` that closes a phase's last gate writes the
-next phase's `startedAt` to `plan.json` (commit it), so the next edit does not send the plan back. Plans made before `test-framework` have `tests` on `slice.tests` and
+next phase's `startedAt` to `plan.json` (commit it), so the next edit does not send the plan back. In an older plan, whose
+later phases have no `startedAt`, `plan` writes today's date there once a recorded run covers the game; until then it waits in the phase
+with the open gate, and gives that phase no date. A failing test in `quarantine.json` does not hold `tests` open: `plan` and `status` warn of it. Plans made before `test-framework` have `tests` on `slice.tests` and
 `jam.tests`, which only ask for a framework: `plan` still reads them that way and warns until their `check` is changed.
 
 `export-run` reads this machine's run history (`.godot/hyperdot-history.jsonl`): it holds when every preset this machine
