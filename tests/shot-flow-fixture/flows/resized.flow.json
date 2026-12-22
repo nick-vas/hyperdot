@@ -1,0 +1,6 @@
+{ "scene": "res://menu.tscn", "steps": [
+  { "resize": [360, 640] },
+  { "wait": 2 },
+  { "shot": "portrait" },
+  { "assert": { "node": ".", "prop": "size:x", "le": 640 } }
+] }

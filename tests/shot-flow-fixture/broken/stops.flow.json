@@ -1,0 +1,5 @@
+{ "scene": "res://menu.tscn", "steps": [
+  { "shot": "before" },
+  { "press": "Missing" },
+  { "shot": "after" }
+] }

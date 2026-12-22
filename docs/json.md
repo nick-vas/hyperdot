@@ -68,6 +68,7 @@ Branch on `error.code`; `message` can change.
 | `bench-sweep-failed` | `bench -Sweep`: the run for one or more values (or rounds of `-Rounds`) could not be measured or did not meet `-Expect` (its own code: `bench-failed`, `engine-errors`, `gpu-validation-errors`, `bench-scene-replaced`, `bench-size`, `bench-subject-missing`...); every value still ran, and a value over a limit is not a failure | `sweep.rows[]` (`ok`, `code`, `message`, `rounds[]`) |
 | `bench-subject-missing` | `bench -Expect <subject>=<count>[@<percent>]`: the run did not measure its subject: fewer than `count` members of the group were drawn (or the monitor read less; with `=sweep`, other than exactly the value) in more than the allowed share of samples, the group had no member, or the game never registered the monitor. Such a run adds no `bench.csv` row. Checked after the engine error check and before `bench-over-budget`, whose numbers are about a scene without the subject | `bench.subjects[]` |
 | `shot-failed` | `shot` could not load a scene or save an image, or Godot exited with an error or hit `HYPERDOT_TIMEOUT` before its last picture (an exit after it, either way, is `lateExit`, a warning) | `shots[]` (pictures that did work) |
+| `shot-flow-failed` | `shot -Flow`: a step of a flow failed (the message names the flow, the step and why), so the pictures after it do not exist | `shots[]` (the pictures taken before it) |
 | `deck-failed` | `deck`: one or more of its parts (`textsize`, `layout`, `shot`, `bench`) failed; every part still ran | `deck.parts[]` (each part's own `code`) |
 | `gpu-validation-errors` | `bench`, `shot` or `export -Run` with `-GpuValidation`: the graphics API's validation layer reported errors (Vulkan VUIDs such as `VUID-vkCmdDispatch-format-07753`); checked before the engine error check, which then leaves those lines out | `gpuValidation` (`exports[].gpuValidation` for `export`) |
 | `no-gpu-validation` | `-GpuValidation`, but nothing was validated: the project renders with OpenGL (the Compatibility renderer), the run was headless, or Vulkan's validation layer is not installed (Linux: `vulkan-validationlayers`; Windows, macOS: the Vulkan SDK) | `gpuValidation.driver`, `gpuValidation.layerLoaded` |
@@ -595,6 +596,12 @@ its row, and a setting whose set of values differs between scenes of one palette
 class `shot` does not record, or a property the object does not have), `gradingProblems[]` (rows the table could not be
 read from, which are not checked) and `note` (pictures from the OpenGL fallback, when there are Grading rows). The look is
 reported before any other check can fail the run; its findings are warnings in the log and never fail it.
+
+**shot -Flow <file,...>** (#464) plays `*.flow.json` files instead of loading scenes and takes a picture at each `{ "shot": "<name>" }` step:
+`<name>.png` (`<name>.<locale>.png` with `-Locale`, where each flow is played again). Its `shots[]` add `flow` (the flow's file) and `name`; `scene` is
+the scene the game was in, which may be one the flow's own scene changed to. The game is paused while a picture is measured. Nothing is hidden unless
+`-HideGroup` is given. `-Scene`, `-Frames`, `-Options`, a flow without a `shot` step, a picture name used twice, and `-ForceResolution` with a
+`resize` step are `invalid-arguments`. A failed step is `shot-flow-failed`.
 
 **audio**: `audio` with `targetLufs`, `toleranceLu` (2), `truePeakMaxDbtp` (-1), `files[]` (`file`, `category`: music, voice,
 ambience, ui or sfx from the folder or file name; `seconds`, `integratedLufs`, `truePeakDbtp`, `rangeLu`; `integratedLufs` is
