@@ -837,8 +837,12 @@ function Test-ExportedBuild([string]$Name, [string]$Platform, [string]$File, $En
     } else { @('--headless', '--quit-after', "$Frames") }
     Start-LogGroup "Run exported '$Name' ($Frames frames$(if ($GpuValidation) { ', GPU validation' }))"
     $log = [System.IO.Path]::GetTempFileName()
-    $code = Invoke-Logged $File (@($launch) + $(if ($GameArgs) { @('--') + $GameArgs })) $log
+    # A release build ignores -s, so nothing marks its last frame: a build that hangs, in the run or on quitting, is stopped at a
+    # limit of its own (5 minutes to start, then 5 frames a second), not after the 30 minutes any program gets (#495).
+    $limit = 300 + [int][math]::Ceiling($Frames / 5)
+    $code = Invoke-Logged $File (@($launch) + $(if ($GameArgs) { @('--') + $GameArgs })) $log -TimeoutSec $limit
     Stop-LogGroup
+    if ($code -eq 124) { Stop-GodotCi "The exported '$Name' build did not exit after its $Frames frames and was stopped: it hangs, in the run or on quitting (a thread joined in _exit_tree). A slow build needs a higher HYPERDOT_TIMEOUT" 'export-failed' }
     if ($code -ne 0) { Stop-GodotCi "The exported '$Name' build exited with $code" 'export-failed' }
     $validation = if ($GpuValidation) { Get-GpuValidation @(Get-Content -LiteralPath $log) } else { $null }
     if ($validation) { $Entry['gpuValidation'] = $validation.Report; Assert-GpuValidation $validation.Report "The exported '$Name' build" }

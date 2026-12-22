@@ -43,7 +43,7 @@ function Invoke-Clip($Info, [string]$Scene, [double]$Seconds, [string]$Resolutio
     # tools/run.gd starts the game as Godot does and marks its last frame: a game whose shutdown blocks is stopped a short
     # grace after it, and ffmpeg reads the recording Godot never closed (#471).
     $engine = @('--path', $Info.ProjectDir) + $(if ($IsLinux) { @('--rendering-driver', 'opengl3') }) +
-        @('--write-movie', $movie, '--fixed-fps', "$($script:ClipFps)", '--quit-after', "$frames") + @(Get-RunWrapperArgs $Info.ProjectDir) + $(if ($Scene) { $Scene }) + $(if ($GameArgs) { @('--') + $GameArgs })
+        @('--write-movie', $movie, '--fixed-fps', "$($script:ClipFps)", '--quit-after', "$frames") + @(Get-RunWrapperArgs $Info.ProjectDir $Scene) + $(if ($Scene) { $Scene }) + $(if ($GameArgs) { @('--') + $GameArgs })
     Start-LogGroup "Record $(if ($Scene) { $Scene } else { 'the main scene' }) for $Seconds s"
     $code = Invoke-Logged $env:GODOT_BIN $engine $log -DoneLine $script:RunDoneLine -Environment @{ HYPERDOT_RUN_FRAMES = $frames }
     Stop-LogGroup

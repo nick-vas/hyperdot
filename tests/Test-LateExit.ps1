@@ -3,7 +3,7 @@
 # thread that never stops in _exit_tree, #471; Test-ShotLateExit.ps1 covers shot). Each run must return soon after its done line,
 # not at HYPERDOT_TIMEOUT; keep what it measured; and say that the game blocked its shutdown: lateExit for bench, audio -Mix,
 # clip and credits, a late-exit warning for each test runner (validate, flows, smoke, juice, playthrough, textsize, layout). And a
-# game that exits by itself reports none. Needs Godot (GODOT_BIN, or the kit installs it), a display (Xvfb :99, DISPLAY=:99) and
+# game that exits by itself reports none. Also a game that quits before its last frame, and one with a main loop of its own (#495). Needs Godot (GODOT_BIN, or the kit installs it), a display (Xvfb :99, DISPLAY=:99) and
 # ffmpeg.
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
@@ -134,6 +134,39 @@ try {
     }
     # Seven runners, each a Godot start, its work and the grace: about 2 minutes, far from 7 times the time limit.
     if ($test.Seconds -gt 300) { $failures.Add("test returned after $([int]$test.Seconds) s, expected the grace after each runner, not the time limit") }
+
+    # A game that quits by itself before the last frame, and one with a main loop of its own (which must stay the main loop): the
+    # same grace, and the run judged on its log (#495). At once, as each spends most of its time waiting.
+    $odd = @{}
+    foreach ($kind in 'early', 'loop') {
+        $odd[$kind] = Join-Path $temp $kind
+        Copy-Item -LiteralPath $project -Destination $odd[$kind] -Recurse
+    }
+    $early = Join-Path $odd.early 'play.gd'
+    Add-Content -LiteralPath $early -Value "`n`nfunc _process(_delta: float) -> void:`n`tif Engine.get_process_frames() == 30:`n`t`tget_tree().quit()"
+    Set-Content -LiteralPath (Join-Path $odd.loop 'my_loop.gd') -Value "class_name MyLoop`nextends SceneTree`n`n`nfunc _initialize() -> void:`n`tprint(`"[Loop] mine, with `", current_scene.name)"
+    Set-Content -LiteralPath (Join-Path $odd.loop 'playthrough.json') -Value '{ "frames": 120, "expect": ["[Run] ending reached"] }'
+    $settings = Join-Path $odd.loop 'project.godot'
+    (Get-Content -LiteralPath $settings -Raw) -replace '(?m)^\[application\]\s*$', "[application]`n`nrun/main_loop_type=`"MyLoop`"" | Set-Content -LiteralPath $settings -NoNewline
+    $jobs = @(foreach ($kind in 'early', 'loop') {
+            Start-ThreadJob -ArgumentList $kit, $odd[$kind], (Join-Path $temp "$kind-results") -ScriptBlock {
+                param($Kit, $Game, $Results)
+                & pwsh -NoProfile -NonInteractive -File $Kit test -Json -Project $Game -Runners 'smoke,playthrough' -Results $Results 2>$null | Out-String
+            } })
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $outputs = @($jobs | Receive-Job -Wait -AutoRemoveJob)
+    if ($clock.Elapsed.TotalSeconds -gt 200) { $failures.Add("a game that quits early or has its own main loop held its runs for $([int]$clock.Elapsed.TotalSeconds) s") }
+    foreach ($i in 0, 1) {
+        $kind = ('early', 'loop')[$i]
+        $doc = $outputs[$i] | ConvertFrom-Json
+        foreach ($r in @($doc.runnerResults)) {
+            $late = @($r.warnings | Where-Object { $_.rule -eq 'late-exit' })
+            if (-not $r.ok -or $late.Count -ne 1) { $failures.Add("${kind}: $($r.runner) should pass with a late-exit warning: $($r | ConvertTo-Json -Depth 4 -Compress)") }
+        }
+        if (@($doc.runnerResults).Count -ne 2) { $failures.Add("${kind}: smoke and playthrough should both have run: $($outputs[$i])") }
+    }
+    $loopLog = Get-Content -LiteralPath (Join-Path $temp 'loop-results/smoke/smoke.log') -Raw
+    if (@([regex]::Matches($loopLog, '\[Loop\] mine, with Play')).Count -ne 1) { $failures.Add("the game's own main loop should run once, with its main scene: $loopLog") }
 
     # A game that exits by itself reports no late exit.
     $fine = Join-Path $temp 'fine'

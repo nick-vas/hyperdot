@@ -108,7 +108,11 @@ jobs:
           CLIPS: ${{ needs.promo.outputs.clips }}
           PROJECT: ${{ inputs.project }}
         run: |
+          # A clip that hangs is stopped after 8 minutes, and none starts after 15, so the job (30 minutes) keeps the others.
+          if (-not $env:HYPERDOT_TIMEOUT) { $env:HYPERDOT_TIMEOUT = '480' }
+          $clock = [System.Diagnostics.Stopwatch]::StartNew()
           foreach ($clip in @($env:CLIPS | ConvertFrom-Json)) {
+            if ($clock.Elapsed.TotalMinutes -gt 15) { Write-Host "::warning::The clip of $($clip.text) was not recorded: no time left"; continue }
             $arguments = @('clip', '-Scene', $clip.scene, '-Seconds', "$($clip.seconds)", '-Label', $clip.name, '-Output', "clips/$($clip.name)")
             if ($env:PROJECT) { $arguments += @('-Project', $env:PROJECT) }
             if (@($clip.gameArgs).Count) { $arguments += @('-GameArgs', (@($clip.gameArgs) -join ',')) }
