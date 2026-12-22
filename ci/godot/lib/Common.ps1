@@ -444,6 +444,7 @@ function Invoke-Logged {
 # that need neither; once a git call has outlived it, the git calls after it are skipped.
 $script:CommandDeadline = $null
 $script:GitHung = $false
+$script:CutWalks = 0   # folder walks (Find-ProjectFiles) the limit stopped midway
 $script:PartialSteps = [System.Collections.Generic.List[object]]::new()
 function Set-CommandDeadline([int]$Seconds, [double]$CallShare = 1) {
     $script:PartialSteps.Clear()
@@ -473,7 +474,7 @@ function Get-PartialResult {
 
 # Runs a program for its output, bounded by what is left of the command's time limit (none: it waits as long as the program runs). Returns
 # Lines (stdout, with stderr after it when $MergeStderr), the exit code, and TimedOut: a program that outlives the limit is stopped with its
-# children and returns 124; with the limit already passed nothing is started. Never throws for a missing program: Code is 127.
+# children and returns 124, and so does one that exits while a child it left behind keeps its output open; with the limit already passed nothing is started. Never throws for a missing program: Code is 127.
 function Invoke-ExternalBounded([string]$FilePath, [string[]]$ArgumentList = @(), [switch]$MergeStderr) {
     if (Test-DeadlinePassed) { return [pscustomobject]@{ Lines = @(); Code = 124; TimedOut = $true } }
     $command = @(Get-Command $FilePath -CommandType Application -ErrorAction SilentlyContinue)
@@ -489,6 +490,7 @@ function Invoke-ExternalBounded([string]$FilePath, [string[]]$ArgumentList = @()
     $process = [System.Diagnostics.Process]::Start($info)
     $out = $process.StandardOutput.ReadToEndAsync()
     $err = $process.StandardError.ReadToEndAsync()
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $left = Get-DeadlineLeftMs
     if ($null -ne $left) { $left = [Math]::Min($left, [long]($script:CommandDeadline.Seconds * 1000 * $script:CommandDeadline.CallShare)) }
     $exited = if ($null -eq $left) { $process.WaitForExit(); $true } else { $process.WaitForExit([int][Math]::Min([int]::MaxValue, $left)) }
@@ -497,7 +499,12 @@ function Invoke-ExternalBounded([string]$FilePath, [string[]]$ArgumentList = @()
         $process.WaitForExit()
         return [pscustomobject]@{ Lines = @(); Code = 124; TimedOut = $true }
     }
-    $process.WaitForExit()   # the reads finish once the pipes close
+    $process.WaitForExit()
+    # The reads finish once the pipes close, which a child left running in the background can put off for good.
+    if ($null -ne $left) {
+        $rest = [int][Math]::Min([int]::MaxValue, [Math]::Max(100, $left - $clock.ElapsedMilliseconds))
+        if (-not [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($out, $err), $rest)) { return [pscustomobject]@{ Lines = @(); Code = 124; TimedOut = $true } }
+    }
     $text = $out.GetAwaiter().GetResult()
     if ($MergeStderr) { $text += $err.GetAwaiter().GetResult() }
     return [pscustomobject]@{ Lines = @($text -split "`r?`n" | Where-Object { $_ -ne '' }); Code = $process.ExitCode; TimedOut = $false }
@@ -507,6 +514,11 @@ function Invoke-ExternalBounded([string]$FilePath, [string[]]$ArgumentList = @()
 # subcommand is what it waited for). Returns the same object as Invoke-ExternalBounded.
 function Invoke-GitBounded([string]$Dir, [string[]]$GitArgs, [string]$What) {
     if ($script:GitHung) { Add-PartialStep $What "git $($GitArgs[0]) (not run: an earlier git call hung)"; return [pscustomobject]@{ Lines = @(); Code = 124; TimedOut = $true } }
+    # Past the limit nothing is started, so git is not to blame.
+    if ($script:CommandDeadline -and $script:CommandDeadline.CallShare -lt 1 -and (Test-DeadlinePassed)) {
+        Add-PartialStep $What "the time limit, before git $($GitArgs[0]) was run"
+        return [pscustomobject]@{ Lines = @(); Code = 124; TimedOut = $true }
+    }
     $result = Invoke-ExternalBounded 'git' (@('-C', $Dir) + $GitArgs)
     if ($result.TimedOut) {
         Add-PartialStep $What "git $($GitArgs[0])"
@@ -990,7 +1002,7 @@ function Find-ProjectFiles {
     $queue.Enqueue([System.IO.DirectoryInfo]::new((Resolve-Path -LiteralPath $Root).Path))
     while ($queue.Count -gt 0) {
         # Past the command's time limit the walk stops where it is: the files found so far are all there is.
-        if (Test-DeadlinePassed) { Add-PartialStep 'project files' "reading folder $($queue.Peek().FullName)"; break }
+        if (Test-DeadlinePassed) { Add-PartialStep 'project files' "reading folder $($queue.Peek().FullName)"; $script:CutWalks++; break }
         $dir = $queue.Dequeue()
         $files = [System.IO.FileInfo[]]@($dir.EnumerateFiles($Filter, $options))
         if ($files.Count -gt 1) {
@@ -1066,6 +1078,16 @@ function Get-NewProjectChanges($Before, $After) {
 # A repository found stays found for the run (status and plan ask for it a dozen times), as long as its .git is still there; a miss is
 # never remembered, since a command can start a repository.
 $script:GitRootCache = @{}
+# The repository's root without git: the nearest folder at or above $Dir with a .git (a folder, or a file in a worktree), or $null.
+function Find-GitFolderRoot([string]$Dir) {
+    $folder = [System.IO.DirectoryInfo]::new((Resolve-Path -LiteralPath $Dir).Path)
+    while ($folder) {
+        $marker = Join-Path $folder.FullName '.git'
+        if ([System.IO.Directory]::Exists($marker) -or [System.IO.File]::Exists($marker)) { return $folder.FullName -replace '\\', '/' }
+        $folder = $folder.Parent
+    }
+    return $null
+}
 function Get-GitRoot([string]$Dir) {
     if ($script:GitRootCache.ContainsKey($Dir)) {
         $cached = $script:GitRootCache[$Dir]
@@ -1074,7 +1096,16 @@ function Get-GitRoot([string]$Dir) {
         $script:GitRootCache.Remove($Dir)
     }
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return $null }
-    $git = Invoke-GitBounded $Dir @('rev-parse', '--show-toplevel') 'git repository'
+    # doctor: a git that hangs or has no time left must not turn "unknown" into "no repository", which its checks would then report (#513).
+    if ($script:CommandDeadline -and $script:CommandDeadline.CallShare -lt 1) {
+        $git = if ($script:GitHung -or (Test-DeadlinePassed)) { $null } else { Invoke-ExternalBounded 'git' @('-C', $Dir, 'rev-parse', '--show-toplevel') }
+        if (-not $git -or $git.TimedOut) {
+            if ($git) { $script:GitHung = $true }
+            $found = Find-GitFolderRoot $Dir
+            if ($found) { $script:GitRootCache[$Dir] = $found }
+            return $found
+        }
+    } else { $git = Invoke-GitBounded $Dir @('rev-parse', '--show-toplevel') 'git repository' }
     if ($git.Code -ne 0 -or $git.Lines.Count -eq 0) { return $null }
     $script:GitRootCache[$Dir] = $git.Lines[0]
     return $git.Lines[0]

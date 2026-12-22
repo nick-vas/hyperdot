@@ -979,13 +979,19 @@ function Invoke-KitFilesIssueReport($Files) {
     Write-Console $body
     $url = "https://github.com/$repo/issues/new?title=$([uri]::EscapeDataString($title))&body=$([uri]::EscapeDataString($body))"
     $gh = Get-Command gh -ErrorAction SilentlyContinue
-    if ($gh) { & gh auth status *> $null }
-    if (-not $gh -or $LASTEXITCODE -ne 0) {
-        Write-Console "Not created: the GitHub CLI (gh) is missing or not logged in. File it by hand: $url"
+    $auth = if ($gh) { Invoke-ExternalBounded 'gh' @('auth', 'status') }
+    if (-not $auth -or $auth.Code -ne 0) {
+        Write-Console "Not created: the GitHub CLI (gh) $(if ($auth -and $auth.TimedOut) { 'did not answer within the time limit' } else { 'is missing or not logged in' }). File it by hand: $url"
         Set-JsonField issue ([ordered]@{ created = $false; url = $null; open = $url })
         return
     }
-    $existing = @(& gh issue list --repo $repo --state open --search "$title in:title" --json number,url --limit 3 2>$null | ConvertFrom-Json)
+    $list = Invoke-ExternalBounded 'gh' @('issue', 'list', '--repo', $repo, '--state', 'open', '--search', "$title in:title", '--json', 'number,url', '--limit', '3')
+    if ($list.TimedOut) {
+        Write-Console "Not created: gh did not say within the time limit whether an issue with this title exists. File it by hand: $url"
+        Set-JsonField issue ([ordered]@{ created = $false; url = $null; open = $url })
+        return
+    }
+    $existing = @($list.Lines -join "`n" | ConvertFrom-Json)
     if ($existing.Count -gt 0) {
         Write-Console "Not created: an open issue with this title exists, $($existing[0].url). Add your case there if it differs."
         Set-JsonField issue ([ordered]@{ created = $false; url = $existing[0].url; open = $null })
@@ -1012,10 +1018,14 @@ function Invoke-KitFilesIssueReport($Files) {
     }
 }
 
-# A check that reads the project's files, unless the time limit (-TimeoutSec) has passed: then it is listed in "partial" and $Skipped comes back.
+# A check that reads the project's files, unless the time limit (-TimeoutSec) has passed or passes while it looks for them: then it is listed in "partial" and $Skipped comes back.
 function Get-DoctorScan([string]$Step, [scriptblock]$Read, $Skipped = $null) {
     if (Test-DeadlinePassed) { Add-PartialStep $Step 'the time limit, before it was checked'; if ($null -ne $Skipped) { $Skipped }; return }
-    & $Read
+    $cut = $script:CutWalks
+    $result = @(& $Read)   # @(): a scan that returns one pair must not be unrolled a second time below
+    # What a walk that stopped midway did not find may well be there: no result, rather than a false one.
+    if ($script:CutWalks -gt $cut) { Add-PartialStep $Step "the time limit, while the project's files were read"; if ($null -ne $Skipped) { $Skipped }; return }
+    $result
 }
 
 function Invoke-Doctor($Info, [switch]$ReportIssue) {
@@ -1440,7 +1450,7 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     # Work that lives on one disk is lost with it (Eastshade postmortem); keep the game in git with a remote.
     $gitRoot = Get-GitRoot $project
     $remotes = @(if ($gitRoot) { (Invoke-GitBounded $gitRoot @('remote') 'git remote').Lines })
-    if ((Test-PartialStep 'git repository') -or (Test-PartialStep 'git remote')) { Write-Verbose 'Listed in "partial": nothing is known about the repository.' }
+    if (Test-PartialStep 'git remote') { Write-Verbose 'Listed in "partial": nothing is known about the remotes.' }
     elseif (-not $gitRoot) {
         Add-Check WARN 'The project is not in a git repository, so there is no history or backup' 'git init, commit, and push to a private remote'
     } elseif ($remotes.Count -eq 0) {
@@ -1499,7 +1509,8 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
 
     # --- Tests ------------------------------------------------------------------------------------
     $testRunners = @($Info.Runners | Where-Object { $_ -in $script:TestFrameworkRunners })
-    if ($testRunners.Count -eq 0) {
+    if ($testRunners.Count -eq 0 -and (Test-PartialStep 'project files')) { Add-PartialStep 'test runners' "the time limit, while the project's files were read" }
+    elseif ($testRunners.Count -eq 0) {
         Add-Check WARN 'No tests found; only the load check and smoke run will happen' "Run: $(Format-KitCommand 'init') (adds a starter test)"
     } else {
         Add-Check OK "Test runners: $($Info.Runners -join ', ')"
@@ -1592,8 +1603,6 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     $platformProblems = Get-PlatformPresetProblems $project $projectGodot $gameCsproj $details
     foreach ($problem in $platformProblems) { Add-Check $problem[0] $problem[1] $problem[2] }
 
-    # Without the repository's root these found nothing to read, which is not the same as nothing wrong.
-    if (Test-PartialStep 'git repository') { foreach ($step in 'key scan', 'committed key files', 'uncommitted kit files') { Add-PartialStep $step 'git rev-parse' } }
     # A doctor cut short must not read as a healthy project (#513).
     $partial = Get-PartialResult
     if ($partial) {

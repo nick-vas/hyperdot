@@ -1085,8 +1085,35 @@ if (-not $IsWindows) {
             $env:GODOT_BIN = Join-Path $slow 'godot'; $env:HYPERDOT_INSTALLED = $null
             $d = pwsh -NoProfile -NonInteractive -File $ci doctor -Json -TimeoutSec 12 -Project $hang 2>$null | ConvertFrom-Json
             Assert-True ((@($d.partial.skipped | ForEach-Object step) -join ',') -eq 'Godot version' -and (& $isCutShort $d) -and @($d.checks | Where-Object message -like 'GODOT_BIN is Godot*').Count -eq 0) "a GODOT_BIN that never answers is the one thing not checked: $(@($d.partial.skipped | ForEach-Object step) -join ', ')"
+            # A wrapper that answers and exits, but leaves a child holding its output.
+            Set-Content -LiteralPath $env:GODOT_BIN -Value "#!/bin/sh`nsleep 60 &`necho 4.8.stable.official.abc`n"
+            $clock.Restart()
+            $d = pwsh -NoProfile -NonInteractive -File $ci doctor -Json -TimeoutSec 12 -Project $hang 2>$null | ConvertFrom-Json
+            $took = $clock.Elapsed.TotalSeconds
+            Assert-True ($took -lt 40 -and (@($d.partial.skipped | ForEach-Object step) -join ',') -eq 'Godot version') "a GODOT_BIN whose child keeps the output open does not hold doctor either: $([math]::Round($took, 1)) s, $(@($d.partial.skipped | ForEach-Object step) -join ', ')"
+            # A C# game in a folder of its repository, with git and dotnet hung: what the root holds (.gitignore, a file the instructions name) is still seen.
+            $nested = Join-Path $hang 'nested'; $game = Join-Path $nested 'game'
+            New-Item -ItemType Directory -Force $game, (Join-Path $nested 'notes') | Out-Null
+            & git -C $nested init -q
+            Set-Content -LiteralPath (Join-Path $nested '.gitignore') -Value 'gdunit4_testadapter*/'
+            Set-Content -LiteralPath (Join-Path $nested 'notes/rules.md') -Value 'Rules'
+            Set-Content -LiteralPath (Join-Path $game 'AGENTS.md') -Value "# Game`n`nRead `notes/rules.md` first.`n".Replace('notes/rules.md', '`notes/rules.md`')
+            Set-Content -LiteralPath (Join-Path $game 'project.godot') -Value "config_version=5`n`n[application]`n`nconfig/name=`"Nested`"`n"
+            Set-Content -LiteralPath (Join-Path $game 'Nested.csproj') -Value '<Project Sdk="Godot.NET.Sdk/4.8.0"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include="gdUnit4.test.adapter" Version="3.0.0" /></ItemGroup></Project>'
+            $env:GODOT_BIN = $savedGodot
+            Copy-Item -LiteralPath (Join-Path $slow 'git') -Destination (Join-Path $slow 'dotnet')
+            $env:PATH = "$slow$([IO.Path]::PathSeparator)$env:PATH"
+            $d = pwsh -NoProfile -NonInteractive -File $ci doctor -Json -TimeoutSec 16 -Project $game 2>$null | ConvertFrom-Json
+            $env:PATH = $savedPath
+            $steps = @($d.partial.skipped | ForEach-Object step)
+            $untrue = @($d.checks | Where-Object { $_.message -like 'gdUnit4Net generates*' -or $_.message -like '*name files that do not exist*' -or $_.message -like '*SDK not found*' -or $_.message -like '*not in a git repository*' })
+            Assert-True ('.NET SDK' -in $steps -and 'git remote' -in $steps -and $untrue.Count -eq 0) "a game in a folder of its repository gets no false check while git and dotnet hang: $(@($untrue | ForEach-Object message) -join ' | ') ($($steps -join ', '))"
+            Set-Content -LiteralPath (Join-Path $slow 'godot') -Value "#!/bin/sh`nexec sleep 60`n"
+            $env:GODOT_BIN = Join-Path $slow 'godot'
+            # Enough scripts that the scans outlast the second on a fast machine too.
+            foreach ($i in 1..3000) { [IO.File]::WriteAllText((Join-Path $hang "s$i.gd"), "extends Node`n`nfunc f$i() -> void:`n`tpass`n") }
             $d = pwsh -NoProfile -NonInteractive -File $ci doctor -Json -TimeoutSec 1 -Project $hang 2>$null | ConvertFrom-Json
-            Assert-True ($null -ne $d.checks -and @($d.partial.skipped).Count -ge 10 -and (& $isCutShort $d)) "with the limit gone every scan is skipped by name, and doctor still answers: $(@($d.partial.skipped).Count) skipped"
+            Assert-True ($null -ne $d.checks -and 'agent instructions' -in @($d.partial.skipped | ForEach-Object step) -and 'exported documents' -in @($d.partial.skipped | ForEach-Object step) -and -not @($d.partial.skipped | Where-Object waitingOn -like '*earlier git call hung*').Count -and (& $isCutShort $d)) "with the limit gone every scan is skipped by name, and doctor still answers: $(@($d.partial.skipped).Count) skipped"
             $env:GODOT_BIN = $savedGodot; $env:HYPERDOT_INSTALLED = $savedInstalled
             $d = pwsh -NoProfile -NonInteractive -File $ci doctor -Json -Project $hang 2>$null | ConvertFrom-Json
             Assert-True ($null -ne $d.checks -and $null -eq $d.partial -and -not (& $isCutShort $d)) 'without a hang doctor has no partial result and no such WARN'
