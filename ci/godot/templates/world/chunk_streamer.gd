@@ -65,6 +65,15 @@ func waiting() -> int:
 	return _pending.size() + _ready_scenes.size()
 
 
+## Whether every chunk within load_radius of the target is in the tree, or has no file: not without a target, which streams
+## nothing. placement_check.gd waits for it before it checks a level.
+func setup_done() -> bool:
+	if not is_instance_valid(target):
+		return false
+	var centre := chunk_of(target_world_position())
+	return _offsets.all(func(offset: Vector2i) -> bool: return loaded.has(centre + offset) or _missing.has(centre + offset))
+
+
 ## The target's position in the world, the floating origin's shifts added back.
 func target_world_position() -> Vector3:
 	return target.global_position + origin_offset

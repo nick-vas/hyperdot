@@ -43,6 +43,7 @@ try {
         $s = $line[0].Substring(10) | ConvertFrom-Json
         $st = $s.settle
         Assert-True ((Join-Coords $st.settle.loaded) -eq '-1,-1 -1,0 -1,1 0,-1 0,0 0,1 1,-1 1,0 1,1' -and [int]$st.settle.most_per_frame -eq 1) "at rest, load_radius 1 loads the 3 x 3 square, one chunk added a frame ($(Join-Coords $st.settle.loaded))"
+        Assert-True ((@($st.settle.setup_done) -join ' ') -eq 'False True False') "setup_done is true once the square is there, and never without a target ($(@($st.settle.setup_done) -join ' '))"
         Assert-True ([int]$st.step.loads -eq 12 -and [int]$st.step.frees -eq 0 -and @($st.step.loaded).Count -eq 12) "a step into the next chunk loads its new column and frees nothing (unload_radius 2): $($st.step.loads) loads, $($st.step.frees) frees"
         Assert-True ([int]$st.border.loads -eq 0 -and [int]$st.border.frees -eq 0) "40 crossings back and forth over one border load and free nothing ($($st.border.loads), $($st.border.frees))"
         Assert-True ([int]$st.flight.most -le 25 -and [int]$st.flight.farthest -le 2 -and [bool]$st.flight.has_3x3 -and -not [bool]$st.flight.gap_loaded) "flying 10 chunks: at most $($st.flight.most) loaded (of (2 x 2 + 1)^2 = 25), the 3 x 3 square at the end, nothing past unload_radius, the missing chunk skipped"

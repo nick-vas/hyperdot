@@ -416,6 +416,8 @@ money flows that need a sink (`economy`), hold dialogue rules with their transla
 **`placement.json`** (optional, in the Godot project folder) turns on the `placement` runner: `templates/placement_check.gd`
 on every level under `levels` (folders or `.tscn` files), each property in `limits` set from the GDScript constant it names
 (`"res://player.gd:REACH"`) or to the value given. Rules, groups and exemptions: `game-data` section 6.
+The run fails when no level has a node in any group it checks. A level that builds or streams its content is waited for when a
+node has a method or signal `setup_done` (C#: `SetupDone`), up to `max_setup_frames` physics frames (1,800).
 
 ```json
 { "levels": ["res://levels"], "limits": { "reach": "res://player.gd:REACH", "zipline_max_angle": "res://zipline.gd:MAX_ANGLE_DEGREES" } }

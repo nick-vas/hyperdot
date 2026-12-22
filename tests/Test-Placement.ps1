@@ -7,7 +7,8 @@
 # from one stretch of its trail and nothing ahead on the way back; fixed (the balloon is scenery, a canopy over the trail
 # hides the tower for a while, a beacon stands behind the start), each landmark is seen twice and the trail has one in
 # view both ways. Last, the kit's `placement` runner checks the same levels from a placement.json that names the
-# constants to read, with no test written. Needs Godot (GODOT_BIN, or the kit installs it).
+# constants to read, with no test written, and fails or waits where a level has nothing to check yet: another group name,
+# streamed or built content, a navmesh baked at runtime. Needs Godot (GODOT_BIN, or the kit installs it).
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -116,7 +117,7 @@ function Invoke-PlacementKitRunner([string]$Config) {
     $json = pwsh -NoProfile -NonInteractive -File $kit test -Json -Quiet -Project $game -Runners placement -Results $results 2>$null | ConvertFrom-Json
     $runner = @($json.runnerResults | Where-Object runner -eq 'placement')[0]
     $summary = @(Get-Content -LiteralPath (Join-Path $results 'placement/placement.txt') -ErrorAction SilentlyContinue)
-    return [pscustomobject]@{ Ok = $json.ok; Total = $runner.total; Failures = @($runner.failures); Summary = $summary }
+    return [pscustomobject]@{ Ok = $json.ok; Total = $runner.total; Failures = @($runner.failures); Summary = $summary; Warnings = @($runner.warnings) }
 }
 $p = Invoke-PlacementKitRunner '{ "levels": ["res://levels", "res://rule_cases"], "limits": { "reach": "res://player.gd:REACH", "zipline_max_angle": "res://zipline.gd:MAX_ANGLE_DEGREES" } }'
 $failed = @($p.Failures | ForEach-Object { "$($_.name -replace '^placement\.', '')|$($_.message)" })
@@ -162,6 +163,119 @@ Assert-True ($run.Count -eq 1 -and "$($run[0].message)" -eq "placement.json: lim
 $g = Invoke-PlacementKitRunner '{ "levels": ["res://levels"], "limits": { "reach": "res://Tuning.cs:Range" } }'
 $run = @($g.Failures | Where-Object { $_.name -eq 'placement.run' })
 Assert-True ($run.Count -eq 1 -and "$($run[0].message)" -eq "placement.json: limit 'reach' names res://Tuning.cs, which has no constant Range (it has: Jump, Fall, Body, Reach, ZipMaxAngle, Hops, Low, Tau)") "a C# constant that does not exist fails the run: $($g.Failures | ForEach-Object message)"
+
+# Levels the check could not see used to pass (#479): a group under another name, content streamed or built after _ready,
+# a navmesh baked at runtime. Each scene is written here, in a folder of its own.
+function Set-Scene([string]$Path, [string]$Text) {
+    $full = Join-Path $game $Path
+    New-Item -ItemType Directory -Force (Split-Path $full) | Out-Null
+    Set-Content -LiteralPath $full -Value $Text
+}
+$limits = '"limits": { "reach": "res://player.gd:REACH", "zipline_max_angle": 25.0, "max_setup_frames": 40 }'
+$ground = @'
+[sub_resource type="BoxShape3D" id="ground"]
+size = Vector3(20, 1, 20)
+
+[node name="Level" type="Node3D"]
+SCRIPT
+[node name="Ground" type="StaticBody3D" parent="."]
+position = Vector3(0, -0.5, 0)
+
+[node name="Shape" type="CollisionShape3D" parent="Ground"]
+shape = SubResource("ground")
+
+'@
+Set-Scene 'named/shop.tscn' ("[gd_scene format=3]`n`n" + $ground.Replace('SCRIPT', '') + '[node name="Lever" type="Marker3D" parent="." groups=["interactables"]]')
+$r = Invoke-PlacementKitRunner "{ ""levels"": [""res://named""], $limits }"
+$run = @($r.Failures | Where-Object { $_.name -eq 'placement.run' })
+Assert-True (-not $r.Ok -and $run.Count -eq 1 -and "$($run[0].message)" -match '^nothing checked: no node of the 1 level\(s\) is in a group ai_point, interactable, .*their groups: interactables \(1\)') "a run that found nothing to check fails, naming the groups the levels have: $(@($r.Failures | ForEach-Object message) -join ' | ')"
+Assert-True (@($r.Summary -match '^interactable: 0 checked, 0 finding\(s\)').Count -eq 1) 'the summary counts the empty groups too'
+
+$r = Invoke-PlacementKitRunner '{ "levels": ["res://levels", "res://named"], "limits": { "reach": "res://player.gd:REACH", "zipline_max_angle": 25.0 } }'
+Assert-True ($r.Ok -and @($r.Warnings).Count -eq 1 -and $r.Warnings[0].rule -eq 'placement-nothing-checked' -and $r.Warnings[0].file -eq 'res://named/shop.tscn') "one level without a placed object, among others, is a warning: $(@($r.Warnings | ForEach-Object message) -join ' | ')"
+
+# Streamed: the level's only chunk holds a lever 9 m up, loaded on a thread after the level is in the tree.
+Copy-Item (Join-Path $root 'ci/godot/templates/world/chunk_streamer.gd') (Join-Path $game 'chunk_streamer.gd')
+Set-Scene 'chunks/chunk_0_0.tscn' ("[gd_scene format=3]`n`n" + $ground.Replace('SCRIPT', '') + "[node name=""Lever"" type=""Marker3D"" parent=""."" groups=[""interactable""]]`nposition = Vector3(0, 9, 0)")
+$streamed = @'
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://chunk_streamer.gd" id="1"]
+
+[node name="Level" type="Node3D"]
+
+[node name="Player" type="Marker3D" parent="."]
+position = Vector3(1, 0, 1)
+
+[node name="World" type="Node3D" parent="." node_paths=PackedStringArray("target")]
+script = ExtResource("1")
+target = NodePath("../Player")
+chunk_path = "res://chunks/chunk_%d_%d.tscn"
+'@
+Set-Scene 'streamed/world.tscn' $streamed
+$r = Invoke-PlacementKitRunner "{ ""levels"": [""res://streamed""], $limits }"
+Assert-True ((@($r.Failures | ForEach-Object message) -join '|') -match '^res://streamed/world\.tscn World/\S+ \(0\.00, 9\.00, 0\.00\) ground_in_reach: ground 9\.00 m below \(limit 2\.50 m\)$') "a lever in a streamed chunk is checked: $(@($r.Failures | ForEach-Object message) -join ' | ')"
+Assert-True (@($r.Warnings | Where-Object { $_.message -match '^zipline_max_angle is set, but no level has a node in group zipline' }).Count -eq 1) "a limit whose group is empty is a warning: $(@($r.Warnings | ForEach-Object message) -join ' | ')"
+Set-Scene 'streamed/world.tscn' $streamed.Replace("target = NodePath(""../Player"")`n", '')
+$r = Invoke-PlacementKitRunner "{ ""levels"": [""res://streamed""], $limits }"
+Assert-True ((@($r.Failures | ForEach-Object message) -join '|') -eq 'res://streamed/world.tscn World: setup_done did not come within 40 physics frames') "a streamer that never fills fails the level: $(@($r.Failures | ForEach-Object message) -join ' | ')"
+
+# Built in code, with the signal: emitted in _ready with an argument, or some frames later.
+$built = @'
+extends Node3D
+signal setup_done(count: int)
+@export var frames := 0
+func _ready() -> void:
+	for i in frames:
+		await get_tree().physics_frame
+	var lever := Marker3D.new()
+	lever.name = "Lever"
+	lever.position.y = 7.0
+	lever.add_to_group("interactable")
+	add_child(lever)
+	setup_done.emit(1)
+'@
+Set-Scene 'built.gd' $built
+foreach ($frames in 0, 20) {
+    Set-Scene "built/after$frames.tscn" ("[gd_scene format=3]`n`n[ext_resource type=""Script"" path=""res://built.gd"" id=""1""]`n" + $ground.Replace('SCRIPT', "script = ExtResource(""1"")`nframes = $frames`n"))
+}
+$r = Invoke-PlacementKitRunner "{ ""levels"": [""res://built""], $limits }"
+$got = @($r.Failures | ForEach-Object message)
+Assert-True ($r.Total -eq 2 -and $got.Count -eq 2 -and @($got | Where-Object { $_ -match ' Lever \(0\.00, 7\.00, 0\.00\) ground_in_reach: ground 7\.00 m below' }).Count -eq 2) "a level built in code is checked after its setup_done signal: $($got -join ' | ')"
+
+# Baked at runtime, in _ready and a few frames later: the navmesh is empty when the level enters the tree.
+Set-Scene 'bakes.gd' "extends NavigationRegion3D`n@export var frames := 0`nfunc _ready() -> void:`n`tfor i in frames:`n`t`tawait get_tree().physics_frame`n`tbake_navigation_mesh()"
+$bakes = @'
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://bakes.gd" id="1"]
+
+[sub_resource type="NavigationMesh" id="mesh"]
+geometry_parsed_geometry_type = 1
+
+[sub_resource type="BoxShape3D" id="ground"]
+size = Vector3(20, 1, 20)
+
+[node name="Level" type="Node3D"]
+
+[node name="Region" type="NavigationRegion3D" parent="."]
+navigation_mesh = SubResource("mesh")
+script = ExtResource("1")
+frames = FRAMES
+
+[node name="Ground" type="StaticBody3D" parent="Region"]
+position = Vector3(0, -0.5, 0)
+
+[node name="Shape" type="CollisionShape3D" parent="Region/Ground"]
+shape = SubResource("ground")
+
+[node name="Guard" type="Marker3D" parent="." groups=["ai_point"]]
+position = Vector3(3, 0.6, 3)
+'@
+Set-Scene 'baked/ready.tscn' $bakes.Replace('FRAMES', '0')
+Set-Scene 'baked/later.tscn' $bakes.Replace('FRAMES', '10')
+$r = Invoke-PlacementKitRunner '{ "levels": ["res://baked"] }'
+Assert-True ($r.Ok -and $r.Total -eq 2 -and @($r.Summary -match '^ai_point: 2 checked, 0 finding\(s\)').Count -eq 1) "a navmesh baked at runtime is waited for: $(@($r.Failures | ForEach-Object message) -join ' | ') $($r.Summary -join ' | ')"
 
 Remove-Item -Recurse -Force $game
 if ($failures.Count) { throw "$($failures.Count) placement check(s) failed" }
