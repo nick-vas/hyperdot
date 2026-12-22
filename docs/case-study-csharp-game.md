@@ -48,9 +48,9 @@ The kit already covered version pinning, export checks and test-first work. This
 | Debug flags as first-class features (`--autoplay`, `--seed`, `--no-save`, `--stress`, `--shot`...) | Flag table, a C# flag reader, and a vertical-slice plan gate | `automation-hooks`, `plan.json` |
 | Bots with human-like error, game-time logs, `--fixed-fps 60` faster than real time, several seeds in parallel | Recipe and a production plan gate | `automation-hooks`, `plan.json` |
 | Deterministic bots loop; pick a random safe move | Recipe. One-way platforms blocking along +Y is a pitfall | `automation-hooks`, `godot-pitfalls` |
-| Exact solvers for small puzzles (recursion, breadth-first search, GF(2)) | Generalised to "exact solvers for small systems" | `algorithms` |
+| Exact solvers for small state spaces | Recipe | `algorithms` |
 | Test the content end to end with a bot at two skill levels and several seeds | Recipe | `automation-hooks` |
-| One colour grade over mixed assets; pixel billboards with nearest filtering and no shadows | Pattern | `godot-shaders-vfx`, `performance` |
+| One colour grade over mixed assets; no billboard shadows | Pattern | `godot-shaders-vfx`, `performance` |
 | One tagged log line per meaningful event; re-run balance and benchmarks after big changes | Rule in the game AGENTS.md template; the benchmark gate in the plan | `templates/AGENTS.md`, `plan.json` |
 
 ## Found while applying it
