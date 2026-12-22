@@ -1056,7 +1056,7 @@ jobs:
   # their reference and fail their decoy. It runs Godot hundreds of times (the C# arcade game alone takes about an hour
   # and a half), so it runs one job per genre and language, and on a pull request only the pairs whose game changed; a
   # change to the check's own code (the harness, the programme, the templates) runs a sample of three pairs. A push to
-  # main runs that sample and the changed pairs, and every pair when it merges a release.
+  # main runs that sample and the changed pairs, and every pair while a release is pending.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 10

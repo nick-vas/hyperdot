@@ -10,7 +10,7 @@ reusable workflow games call is [godot.yml](godot-pipelines.md). To see which se
 | Event | What runs |
 |---|---|
 | Pull request into `main` | The jobs the change needs (below). A new push to the branch cancels the run of the older commit. |
-| Push to `main` (a merge) | Every job, the steps kept for it and the coverage floors. Of the staged programme, the sample of three pairs and the pairs whose game changed since the last commit of `main` with a green run (`.github/scripts/Get-PushBase.ps1`); every pair when there is no such commit, and when the push changes `CHANGELOG.md`, which the merge of the release pull request does. Each merge keeps its own run. |
+| Push to `main` (a merge) | Every job, the steps kept for it and the coverage floors. Of the staged programme, the sample of three pairs and the pairs whose game changed since the last commit of `main` with a green run (`.github/scripts/Get-PushBase.ps1`); every pair when there is no such commit, and while a release is pending: from the merge of the release pull request until its version has a tag, so no commit is released on a sample. Each merge keeps its own run. |
 | Nightly (02:23 UTC), and `workflow_dispatch` | Everything: the same as a push to `main`, with every pair of the staged programme. The nightly run also catches what a pull request's filter let past. GitHub often starts it hours late; a nightly run of a commit that another nightly or manual run tested in the last 12 hours (queued, running or green) cancels itself (`.github/scripts/Stop-CoveredNightly.ps1`). A push run does not count, since it checks a sample of the pairs. |
 
 | Push to any other branch | Nothing: the pull request tests it. |

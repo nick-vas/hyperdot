@@ -21,8 +21,8 @@
 # GameProgramme.ps1, game-programme.json, tests/Test-GameProgramme.ps1, this script) runs a sample of three pairs:
 # platformer in C# (it caught a git race on release-stage games), arena in GDScript (it caught an ENet race) and cards in
 # GDScript, a third genre. A push to main runs the sample and the pairs whose game changed since the last commit of main with
-# a green run (Get-PushBase.ps1). The nightly run checks every pair, and so does a push that changes CHANGELOG.md: the
-# merge of the release pull request, so nothing is released without them.
+# a green run (Get-PushBase.ps1). The nightly run checks every pair, and so does a push while a release is pending: that
+# script then gives no base, so nothing is released without them.
 #
 # -Files stands in for the changed files (the tests give them; the workflow lets git list them against -Base).
 # -Json prints the result; otherwise it is appended to $GITHUB_OUTPUT, with a ::notice::.
@@ -159,13 +159,13 @@ if (-not $allPairs) {
         git -C $Root fetch -q --depth=1 origin $Base 2>$null
         # -z: a non-ASCII name is listed as it is, not quoted. --no-renames: a file moved out of a gated path lists its old path.
         $listed = (& git -C $Root diff --name-only --no-renames -z $Base HEAD 2>$null) -join ''
-        # Not fetched (a force push, a deleted base): check everything rather than skip.
-        if ($LASTEXITCODE -ne 0) { $allPairs = $true } else { $changed = @($listed.Split([char]0, [System.StringSplitOptions]::RemoveEmptyEntries)) }
+        # Not fetched (a force push, a deleted base): check everything rather than skip. (The step ends with git's exit code
+        # otherwise, and a failed `changes` job skips the jobs that need it.)
+        if ($LASTEXITCODE -ne 0) { $allPairs = $true; $global:LASTEXITCODE = 0 } else { $changed = @($listed.Split([char]0, [System.StringSplitOptions]::RemoveEmptyEntries)) }
     }
 }
 
 $full = $push -or $allPairs
-if ($push -and 'CHANGELOG.md' -cin $changed) { $allPairs = $true }   # a release
 
 $run = [ordered]@{}
 foreach ($job in $gated) { $run[$job] = $full }
