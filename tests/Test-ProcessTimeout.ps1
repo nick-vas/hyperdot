@@ -40,7 +40,13 @@ if ((Get-Content -LiteralPath $log -Raw) -notmatch "printed that it was done but
 if (Get-Process -Id $run.Pid -ErrorAction SilentlyContinue) { $failures += "the program stopped after its done line is still alive ($($run.Pid))" }
 $code = Invoke-Logged $pwshPath @("-NoProfile", "-Command", "Write-Output finished; exit 5") $log -DoneLine "^finished$" -DoneGraceSec 2
 if ($code -ne 5 -or $script:LastLoggedRun.StoppedAfterDone -or -not $script:LastLoggedRun.DoneSeen) { $failures += "a program that exits after its done line should keep its code: $code" }
+# -TimeoutSec: a limit of its own for a program known to be short (export -Run, #495); HYPERDOT_TIMEOUT, when set, goes before it.
+$code = Invoke-Logged $pwshPath @('-NoProfile', '-Command', 'Start-Sleep 4; exit 6') $log -TimeoutSec 1
+if ($code -ne 6) { $failures += "HYPERDOT_TIMEOUT should go before -TimeoutSec: $code, expected 6" }
 Remove-Item Env:HYPERDOT_TIMEOUT
+$clock.Restart()
+$code = Invoke-Logged $pwshPath @('-NoProfile', '-Command', 'Start-Sleep 60') $log -TimeoutSec 2
+if ($code -ne 124 -or $clock.Elapsed.TotalSeconds -gt 15) { $failures += "-TimeoutSec 2 returned $code after $([int]$clock.Elapsed.TotalSeconds) s, expected 124 after about 2" }
 $code = Invoke-Logged $pwshPath @('-NoProfile', '-Command', 'Write-Output out; [Console]::Error.WriteLine(''err''); exit 3') $log
 $lines = @(Get-Content -LiteralPath $log)
 if ($code -ne 3) { $failures += "finished program returned $code, expected 3" }

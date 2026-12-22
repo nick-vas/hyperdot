@@ -3,7 +3,7 @@
 # thread that never stops in _exit_tree, #471; Test-ShotLateExit.ps1 covers shot). Each run must return soon after its done line,
 # not at HYPERDOT_TIMEOUT; keep what it measured; and say that the game blocked its shutdown: lateExit for bench, audio -Mix,
 # clip and credits, a late-exit warning for each test runner (validate, flows, smoke, juice, playthrough, textsize, layout). And a
-# game that exits by itself reports none. Needs Godot (GODOT_BIN, or the kit installs it), a display (Xvfb :99, DISPLAY=:99) and
+# game that exits by itself reports none. Also a game that quits before its last frame, and one with a main loop of its own (#495). Needs Godot (GODOT_BIN, or the kit installs it), a display (Xvfb :99, DISPLAY=:99) and
 # ffmpeg.
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
@@ -134,6 +134,85 @@ try {
     }
     # Seven runners, each a Godot start, its work and the grace: about 2 minutes, far from 7 times the time limit.
     if ($test.Seconds -gt 300) { $failures.Add("test returned after $([int]$test.Seconds) s, expected the grace after each runner, not the time limit") }
+
+    # A game that quits by itself before the last frame (with an error code, which is lost), and one with a main loop of its own, which
+    # must stay the main loop and keep its _init: the same grace (#495). Both treat GDScript's warnings as errors, and have an
+    # autoload that takes every node added under the root for a scene of the game's and keeps itself last there.
+    $odd = @{}
+    foreach ($kind in 'early', 'loop') {
+        $odd[$kind] = Join-Path $temp $kind
+        Copy-Item -LiteralPath $project -Destination $odd[$kind] -Recurse
+        Set-Content -LiteralPath (Join-Path $odd[$kind] 'watcher.gd') -Value @"
+extends Node
+
+
+func _enter_tree() -> void:
+	if not get_tree().node_added.is_connected(_on_added):
+		var _a: int = get_tree().node_added.connect(_on_added)
+		var _b: int = get_tree().root.child_entered_tree.connect(_on_root_child)
+
+
+func _on_added(node: Node) -> void:
+	if node.get_parent() == get_tree().root and node != self and node.name != "Worker" and node is not Control:
+		push_error("watcher: a node the game did not add: %s" % node.name)
+
+
+func _on_root_child(node: Node) -> void:
+	if node != self:
+		_stay_last.call_deferred()
+
+
+func _stay_last() -> void:
+	var root: Window = get_tree().root
+	root.remove_child(self)
+	root.add_child(self)
+
+
+func _ready() -> void:
+	for i: int in 3:
+		get_tree().root.add_child.call_deferred(Control.new())
+"@
+        $worker = Join-Path $odd[$kind] 'worker.gd'
+        (Get-Content -LiteralPath $worker -Raw) -replace 'var _thread := ', 'var _thread: Thread = ' -replace '(?m)^\t_thread\.start\(', "`tvar _error: int = _thread.start(" | Set-Content -LiteralPath $worker -NoNewline
+        $settings = Join-Path $odd[$kind] 'project.godot'
+        $text = (Get-Content -LiteralPath $settings -Raw) -replace '(?m)^\[autoload\]\s*$', "[autoload]`n`nWatcher=`"*res://watcher.gd`""
+        if ($text -notmatch 'watcher\.gd') { $failures.Add('the fixture has no [autoload] section to add the watcher to') }
+        $strict = @(foreach ($w in 'return_value_discarded', 'unsafe_method_access', 'unsafe_property_access', 'unsafe_cast', 'unsafe_call_argument', 'untyped_declaration', 'inferred_declaration', 'shadowed_global_identifier') { "gdscript/warnings/$w=2" }) -join "`n"
+        Set-Content -LiteralPath $settings -NoNewline -Value ($text + "`n[debug]`n`n$strict`n")
+    }
+    # A class of the game's with the name the kit's marker had.
+    Set-Content -LiteralPath (Join-Path $odd.early 'run_marker.gd') -Value "class_name RunMarker`nextends Node"
+    Add-Content -LiteralPath (Join-Path $odd.early 'play.gd') -Value "`n`nfunc _process(_delta: float) -> void:`n`tif Engine.get_process_frames() == 30:`n`t`tget_tree().quit(3)"
+    Set-Content -LiteralPath (Join-Path $odd.loop 'base_loop.gd') -Value "class_name BaseLoop`nextends SceneTree`n`nvar who: String = `"nobody`"`n`n`nfunc _init() -> void:`n`twho = `"mine`""
+    Set-Content -LiteralPath (Join-Path $odd.loop 'my_loop.gd') -Value "class_name MyLoop`nextends BaseLoop`n`n`nfunc _initialize() -> void:`n`tprint(`"[Loop] %s, with %s`" % [who, current_scene.name])"
+    Set-Content -LiteralPath (Join-Path $odd.loop 'playthrough.json') -Value '{ "frames": 120, "expect": ["[Run] ending reached"] }'
+    $scene = Join-Path $odd.loop 'play.tscn'
+    (Get-Content -LiteralPath $scene -Raw) -replace '^\[gd_scene format=3\]', '[gd_scene format=3 uid="uid://b4playscene01"]' | Set-Content -LiteralPath $scene -NoNewline
+    $settings = Join-Path $odd.loop 'project.godot'
+    (Get-Content -LiteralPath $settings -Raw) -replace '(?m)^\[application\]\s*$', "[application]`n`nrun/main_loop_type=`"MyLoop`"" -replace 'run/main_scene="res://play.tscn"', 'run/main_scene="uid://b4playscene01"' | Set-Content -LiteralPath $settings -NoNewline
+    $jobs = @(foreach ($kind in 'early', 'loop') {
+            Start-ThreadJob -ArgumentList $kit, $odd[$kind], (Join-Path $temp "$kind-results") -ScriptBlock {
+                param($Kit, $Game, $Results)
+                & pwsh -NoProfile -NonInteractive -File $Kit test -Json -Project $Game -Runners 'smoke,playthrough' -Results $Results 2>$null | Out-String
+            } })
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $outputs = @(foreach ($job in $jobs) { "$(Receive-Job -Job $job -Wait -AutoRemoveJob)" })
+    if ($clock.Elapsed.TotalSeconds -gt 200) { $failures.Add("a game that quits early or has its own main loop held its runs for $([int]$clock.Elapsed.TotalSeconds) s") }
+    foreach ($i in 0, 1) {
+        $kind = ('early', 'loop')[$i]
+        $doc = $outputs[$i] | ConvertFrom-Json
+        if (-not $doc.PSObject.Properties['runnerResults']) { $failures.Add("${kind}: the kit ran nothing: $($outputs[$i])"); continue }
+        foreach ($r in @($doc.runnerResults)) {
+            $late = @($r.warnings | Where-Object { $_.rule -eq 'late-exit' })
+            $said = @($r.failures | ForEach-Object { $_.message }) -join ' | '
+            # smoke has nothing but the exit code to judge an early quit by; the playthrough has its milestones.
+            $good = if ($kind -eq 'early' -and $r.runner -eq 'smoke') { -not $r.ok -and $said -match '^The game quit by itself at frame 30 and then blocked its shutdown.*exit code is unknown$' } else { $r.ok }
+            if (-not $good -or $late.Count -ne 1 -or ($kind -eq 'early') -ne ($late[0].message -match 'of quitting by itself at frame 30')) { $failures.Add("${kind}: $($r.runner) should keep its result with a late-exit warning (smoke of an early quit fails and says why): $($r | ConvertTo-Json -Depth 4 -Compress)") }
+        }
+        if (@($doc.runnerResults).Count -ne 2) { $failures.Add("${kind}: smoke and playthrough should both have run: $($outputs[$i])") }
+    }
+    $loopLog = Get-Content -LiteralPath (Join-Path $temp 'loop-results/smoke/smoke.log') -Raw
+    if (@([regex]::Matches($loopLog, '\[Loop\] mine, with Play')).Count -ne 1) { $failures.Add("the game's own main loop should run once, with its own _init and its main scene: $loopLog") }
 
     # A game that exits by itself reports no late exit.
     $fine = Join-Path $temp 'fine'

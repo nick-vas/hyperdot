@@ -165,11 +165,14 @@ Any runner that starts Godot has a warning with rule `late-exit` (`file` and `li
 did not exit within 10 s of its done line and the kit stopped it (#471): the line each prints once it has nothing
 left to do (`@@validate done N`, `@@flow done N`, `@@textsize done`, `@@layout done`, `@@placement done`, `@@glyphs done`, `@@mesh done`,
 `@@style done`, GUT's `Results saved to`, GoDotTest's `Test results:`, and for `smoke`, `juice` and `playthrough` the `@@run done` that
-`tools/run.gd` prints in the last frame). Everything was printed by then: the runner is judged on
+`tools/run.gd` prints in the last frame, or its `@@run done early <frame>` as the game quits before it). Everything was printed by then: the runner is judged on
 it, not failed on the exit code, and does not wait for the time limit. Something blocks the game's shutdown, such as a thread joined in
-`_exit_tree`: a player quitting waits for it too. The `dotnet` and `gdunit4` runners, `godottest -Coverage` (coverlet writes after Godot
-exits), `export -Run` (a release build ignores `-s`), a game with its own `application/run/main_loop_type` (the wrapper would replace it)
-and a game that quits by itself before the last frame have no done line: such a game still holds them until `HYPERDOT_TIMEOUT`.
+`_exit_tree`: a player quitting waits for it too. Two runs have no done line. `export -Run`: a release build ignores `-s`; it is stopped
+after 300 s plus a fifth of a second per frame (`HYPERDOT_TIMEOUT`, when set, goes before that) and fails with `export-failed`. And a game with
+its own `application/run/main_loop_type` that is not a GDScript class on `SceneTree` (a C# one): it holds the run until `HYPERDOT_TIMEOUT`.
+The `dotnet` and `gdunit4` runners and `godottest -Coverage` need none: they do not wait for the game's shutdown (measured on 4.8 with an autoload
+that never leaves the tree). When a game quits by itself before its last frame and then blocks, its exit code is lost: `smoke`, which has nothing
+else to judge, fails and says so; `juice` and `playthrough` judge their log, and the warning says it.
 The `juice` runner has one case named `run` (Godot's exit and engine errors) and one per rule and feedback, named
 `<event> -> <feedback> within <ms> ms`; its log is `juice.log` in the results folder. With `runs` in `juice.json`, each run
 has those cases with its name first (`boss: run`, `boss: hit -> flash within 100 ms`) and its own log, `juice-<name>.log`. The `playthrough` runner has `run` and one

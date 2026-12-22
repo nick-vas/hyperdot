@@ -436,9 +436,12 @@ function Invoke-TestRunner {
                 @(Get-RunWrapperArgs $project) + $(if ($GameArgs) { @('--') + $GameArgs })
             $code = Invoke-Logged $godot $smokeArgs $log -DoneLine $script:RunDoneLine -Environment @{ HYPERDOT_RUN_FRAMES = $Frames }
             Stop-LogGroup
-            if (Get-LateExit $code 'the last frame' 'the run is judged on its log') { $code = 0 }
+            # Nothing else judges a smoke run, so one that quit by itself and then blocked fails: it may have quit with an error code (#495).
+            $quitAt = if (Get-LateExit $code (Get-RunEnd $log) 'the run is judged on its log') { $code = 0; Get-RunQuitFrame $log } else { $null }
+            if ($null -ne $quitAt) { $code = 1 }
             $errors = @(Get-GodotLogErrors $log)
-            $message = if ($code -ne 0) { "Godot exited with $code" }
+            $message = if ($null -ne $quitAt) { "The game quit by itself at frame $quitAt and then blocked its shutdown (a thread joined in _exit_tree?), so it was stopped and its exit code is unknown$(if ($errors) { "`n" + ($errors -join "`n") })" }
+                elseif ($code -ne 0) { "Godot exited with $code" }
                 elseif ($errors.Count -gt 0) { $errors -join "`n" }
                 else { "Main scene ran $Frames frames without errors" }
             if ($errors.Count -gt 0 -and $code -eq 0) { $code = 1 }
