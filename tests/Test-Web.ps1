@@ -28,6 +28,7 @@ try {
     Assert-True ($web.Runs.Count -gt 0 -and $web.Runs[0].crossOriginIsolated -eq $false) 'it runs without cross-origin isolation headers, as on itch.io or GitHub Pages'
     $size = if ($web.Exports.Count) { $web.Exports[0].web } else { $null }
     Assert-True ($null -ne $size -and $size.rawMb -gt 30 -and $size.gzipMb -gt 5 -and $size.gzipMb -lt $size.rawMb / 2) "the download size is reported raw and gzipped: $($size | ConvertTo-Json -Depth 10 -Compress)"
+    Assert-True ($web.Exports.Count -eq 1 -and $web.Exports[0].run.launched -eq $true) 'the entry says the web build was launched'
     Assert-True (Test-Path -LiteralPath (Join-Path $output '.gdignore')) 'an output folder inside the project gets a .gdignore'
     Assert-True (@(Get-ChildItem -LiteralPath (Join-Path $output 'Web') -Filter '*.png' | Where-Object Name -like 'screenshot-*').Count -eq 0) 'screenshots stay out of the release folder'
 

@@ -27,7 +27,8 @@ What you are asked to check decides the command:
 - Frame pacing: `bench -Json -Quiet` with the scene, `-GameArgs` and budget you were given. Report avg FPS, 1% and
   0.1% lows, p99 and max frame time, frames over 33 ms, the first hitches, the worst three `hotspots` (where the camera
   was: `centre`, `p99Ms`, `frames`), and custom-monitor deltas (GC counts).
-- Exported build: `export -Json -Quiet -Preset <name> -Run`.
+- Exported build: `export -Json -Quiet -Preset <name> -Run`. With `export-run-skipped`, or `exports[].run.launched` false in
+  a passing run, that build did not run: its verdict is NOT RUN, with the reason, never PASS.
 
 Reply in at most 15 lines (in options mode, one more line per option):
 

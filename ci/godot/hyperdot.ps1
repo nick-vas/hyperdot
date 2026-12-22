@@ -400,6 +400,8 @@ if ($Command -eq 'detect') {
         'godottest-scene' = $info.GoDotTestScene
         'presets'         = ConvertTo-Json -Depth 10 -Compress -InputObject @($presets)
         'preset-platforms' = ConvertTo-Json -Depth 10 -Compress -InputObject $platforms
+        # What export -Run can launch on this machine: the action asks for a launch only of these.
+        'launchable-presets' = ConvertTo-Json -Depth 5 -Compress -InputObject @($platforms.Keys | Where-Object { $platforms[$_] -eq 'Web' -or (Test-CanRunPlatform $platforms[$_]) })
         # The .NET versions to install, lowest first (8.0,10.0); empty for a GDScript project.
         'dotnet-versions' = $info.DotnetChannels -join ','
         # Presets with the shader baker on: their export needs a display (the action starts Xvfb on Linux for them).
@@ -767,6 +769,7 @@ function Invoke-ExportPresets {
             $entry.web = Get-WebBuildSize $dir
             Write-CiLog "Web build: $($entry.web.rawMb) MB, $($entry.web.gzipMb) MB gzipped"
         }
+        if ($Run) { $entry.run = [ordered]@{ launched = $false; reason = 'its launch failed: see error' } }
         $exports += $entry
         Set-JsonField exports $exports
         if ($Run -and $presetInfo.Platform -eq 'Web') {
@@ -774,7 +777,18 @@ function Invoke-ExportPresets {
             Test-WebExport $name $presetInfo $dir $(if ($DebugBuild) { $file })
         }
         elseif ($Run) { Test-ExportedBuild $name $presetInfo.Platform $file $entry }
+        if ($Run -and $script:HistoryExtra.launched.Contains($name)) { $entry.run.launched = $true; $entry.run.reason = $null }
     }
+    # -Run asks whether the builds start: a skipped launch must not read as a passed one.
+    $skipped = @($exports | Where-Object { $Run -and -not $_.run.launched })
+    if ($skipped.Count -eq 0) { return }
+    $named = @($skipped | ForEach-Object { "'$($_.preset)' ($($_.run.reason))" }) -join ', '
+    if ($skipped.Count -eq $exports.Count) {
+        Stop-GodotCi "-Run launched none of the exported builds: $named. The exports are done, but nothing shows that they start; leave out -Run to only export" 'export-run-skipped'
+    }
+    $message = "Exported but not launched: $named"
+    Set-JsonField warnings @($message)
+    Write-CiLog "WARNING: $message"
 }
 
 # Opens a web export in real browsers. Release builds skip script errors silently (a call on null just does nothing),
@@ -812,7 +826,8 @@ function Test-WebExport([string]$Name, $Preset, [string]$ReleaseDir, [string]$De
 # with a window instead, since a headless run draws nothing, and its validation is reported in the export's entry.
 function Test-ExportedBuild([string]$Name, [string]$Platform, [string]$File, $Entry) {
     if (-not (Test-CanRunPlatform $Platform)) {
-        Write-CiLog "Can't launch the '$Name' build ($Platform) on this machine; skipped. Run export -Run on a matching OS."
+        $Entry.run.reason = Get-NoLaunchReason $Platform
+        Write-CiLog "The '$Name' build was not launched: $($Entry.run.reason)"
         return
     }
     if (-not $IsWindows) { Invoke-Checked chmod @('+x', $File) }

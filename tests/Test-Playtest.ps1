@@ -245,6 +245,45 @@ try {
     # 5. Errors.
     $none = Invoke-PlaytestCommand $fixture @('-Results', (Join-Path $work 'none'), '-Sessions', (Join-Path $work 'no-such-folder'))
     Assert-Equal "$($none.ok) $($none.error.code)" 'False no-playtest-sessions' 'a missing sessions folder'
+    # Events of another version, unknown names, no events: nothing counted is a failure, not an empty report. Some bad ones
+    # are a warning, which says when they are the most.
+    $counts = { param([string]$Name, [object[]]$Events)
+        $dir = Join-Path $work "events-$Name"
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        ConvertTo-Json -InputObject ([ordered]@{ session = 's1'; build = '1.0'; events = @($Events) }) -Depth 6 | Set-Content -LiteralPath (Join-Path $dir 's1.json')
+        return Invoke-PlaytestCommand $fixture @('-Results', (Join-Path $work "out-$Name"), '-Sessions', $dir)
+    }
+    $time = { param([int]$Seq, [int]$V) [ordered]@{ event = 'level_time'; v = $V; seq = $Seq; t = 1; fields = [ordered]@{ level = 'cave'; seconds = 60; result = 'finished' } } }
+    $newer = & $counts 'newer' @((& $time 1 2), (& $time 2 2))
+    Assert-Equal "$($newer.ok) $($newer.error.code) $($newer.playtest.invalidEvents) $($newer.playtest.events)" 'False no-playtest-events 2 0' 'every event at another version'
+    if ("$($newer.error.message)" -notmatch 'level_time: version 2; this report reads version 1 \(2 of 2\)') { $failures.Add("the error should give the reason: $($newer.error.message)") }
+    if (Test-Path -LiteralPath (Join-Path $work 'out-newer/playtest.md')) { $failures.Add('no report when nothing was counted') }
+    $foreign = & $counts 'foreign' @([ordered]@{ event = 'boss_seen'; v = 1; seq = 1; t = 1; fields = [ordered]@{} })
+    Assert-Equal "$($foreign.error.code) $($foreign.playtest.otherEvents)" 'no-playtest-events 1' 'only events that are not in the schema'
+    if ("$($foreign.error.message)" -notmatch 'boss_seen.*-Schema') { $failures.Add("the error should name the events and -Schema: $($foreign.error.message)") }
+    $empty = & $counts 'empty' @()
+    Assert-Equal "$($empty.error.code) $($empty.error.message -match 'hold no events')" 'no-playtest-events True' 'batches without events'
+    $few = & $counts 'few' @((& $time 1 1), (& $time 2 1), (& $time 3 2))
+    Assert-Equal "$($few.ok) $($few.playtest.events) $(@($few.playtest.warnings).Count) $($few.playtest.warnings[0] -match '^1 of 3 ') $($few.playtest.warnings[0] -match 'more than half')" 'True 2 1 True False' 'a few bad events: a warning'
+    $most = & $counts 'most' @((& $time 1 1), (& $time 2 2), (& $time 3 2))
+    Assert-Equal "$($most.ok) $($most.playtest.warnings[0] -match '^2 of 3 .*more than half')" 'True True' 'mostly bad events: the warning says so'
+    if ((Get-Content -LiteralPath $most.playtest.summary -Raw) -notmatch '\*\*Warning:\*\* 2 of 3') { $failures.Add('playtest.md should carry the warning') }
+    $high = @(foreach ($n in 1..4) { $x = & $time $n 1; $x.fields.seconds = -1.5 * $n; $x })
+    $range = & $counts 'range' @((& $time 9 1), (& $time 10 2), $high[0], $high[1], $high[2], $high[3])
+    Assert-Equal "$($range.playtest.warnings[0] -match 'most often level_time: seconds does not fit number .*\(4 of 5\)')" 'True' 'the most common reason, whatever the values'
+    # The same batch in two files: the bad event counts once, so one of two is not more than half.
+    $twice = Join-Path $work 'events-twice'
+    New-Item -ItemType Directory -Force $twice | Out-Null
+    $batch = ConvertTo-Json -InputObject ([ordered]@{ session = 's1'; events = @((& $time 1 1), (& $time 2 2)) }) -Depth 6
+    foreach ($file in 'a.json', 'b.json') { Set-Content -LiteralPath (Join-Path $twice $file) -Value $batch }
+    $sent = Invoke-PlaytestCommand $fixture @('-Results', (Join-Path $work 'out-twice'), '-Sessions', $twice)
+    Assert-Equal "$($sent.playtest.events) $($sent.playtest.invalidEvents) $($sent.playtest.duplicates) $($sent.playtest.warnings[0] -match '^1 of 2 ') $($sent.playtest.warnings[0] -match 'more than half')" '1 1 2 True False' 'a batch with a bad event sent twice'
+    Set-Content -LiteralPath (Join-Path $twice 'a.json') -Value '{"session":"s1","events":null}'
+    Remove-Item -LiteralPath (Join-Path $twice 'b.json')
+    $null1 = Invoke-PlaytestCommand $fixture @('-Results', (Join-Path $work 'out-null'), '-Sessions', $twice)
+    Assert-Equal "$($null1.error.code) $($null1.error.message -match 'hold no events')" 'no-playtest-events True' 'events: null'
+    $good = & $counts 'good' @((& $time 1 1), [ordered]@{ event = 'run_end'; v = 1; seq = 2; t = 2; fields = [ordered]@{} })
+    Assert-Equal "$($good.ok) $(@($good.playtest.warnings).Count) $($good.playtest.otherEvents)" 'True 0 1' 'a game''s other events are no warning'
     $config['levels']['cave'].Remove('bounds')
     $config | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $copy 'playtest.json')
     $bad = Invoke-PlaytestCommand $copy @('-Results', (Join-Path $work 'bad'))
