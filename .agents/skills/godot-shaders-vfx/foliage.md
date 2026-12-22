@@ -12,7 +12,8 @@ held to the same numbers by `tests/Test-FoliageCs.ps1`), and `terrain.gdshaderin
   (asset-pipeline skill, geometry.md section 3, has the node-against-MultiMesh numbers; `doctor` notes 100 or more
   copies of one mesh in a scene file). `Scatter.to_multimeshes(transforms, mesh, 16.0)` makes them.
 - Stop grass drawing far away with each chunk's `visibility_range_end` (section 4). `bench -Sweep count=10000,40000,160000
-  -Expect monitor:foliage/blades=sweep` on `tests/foliage/grass_field.tscn` (the monitor counts the blades planted; blades of two triangles over 128 m, 16 m chunks ending at 60 m, eye height):
+  -Expect monitor:foliage/blades=sweep` on `tests/foliage/grass_field.tscn` (the monitor counts the
+  blades planted; blades of two triangles over 128 m, 16 m chunks ending at 60 m, eye height):
 
 | Blades | Triangles drawn a frame | Draw calls |
 |---|---|---|

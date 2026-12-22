@@ -225,6 +225,7 @@ function ConvertFrom-BenchSweep([string[]]$Sweep, [string]$Flag = 'Sweep', [stri
 # (95 when left out). -Expect wig=16,crowd=8 arrives as one 'wig=16,crowd=8' through pwsh -File: split on commas.
 function ConvertFrom-BenchExpect([string[]]$Expect, $Sweep) {
     $entries = @($Expect | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if (-not $entries.Count) { Stop-GodotCi '-Expect is empty (a variable that was not set?), so it would check nothing' 'invalid-arguments' }
     $parsed = foreach ($entry in $entries) {
         if ($entry -notmatch '^(?<subject>[^=@]+?)=(?<count>\d{1,9}|sweep)(?:@(?<percent>\d{1,3}(?:\.\d+)?))?$') {
             Stop-GodotCi ("-Expect takes <subject>=<count>[@<percent>], e.g. -Expect hair=16 (16 nodes of group hair drawn in 95% of " +
@@ -242,6 +243,7 @@ function ConvertFrom-BenchExpect([string[]]$Expect, $Sweep) {
                 Stop-GodotCi ("-Expect '$entry' counts nodes by the values of -Sweep $($Sweep.Name), which must then be whole numbers, not $($bad -join ', '); " +
                     "expect a monitor the game registers instead (monitor:<name>=sweep), which reads $(Format-FlagNumbers $Sweep.Values)") 'invalid-arguments'
             }
+            Assert-FlagNumbersDiffer $Sweep.Values "-Expect '$entry'"
             $count = 'sweep'
         } else {
             $count = [int]::Parse($countText, [cultureinfo]::InvariantCulture)
@@ -257,14 +259,21 @@ function ConvertFrom-BenchExpect([string[]]$Expect, $Sweep) {
 # The number a game's monitor must read for each value of a swept flag or option (bench -Expect monitor:<name>=sweep, shot
 # -Expect monitor:<name>=option): the value itself when every one is a number, else each value's place in the list, from 0
 # (quality=low,medium,high reads 0, 1, 2). One value that is no number makes it places for all, so no two share a number by
-# mixing the two. Mapping is 'value' or 'index'; Numbers is value -> number.
+# mixing the two. A monitor with an order of its own (low 0, medium 1, high 2) therefore needs the list in that order, none
+# left out. Mapping is 'value' or 'index'; Numbers is value -> number.
 function Get-FlagNumbers([string[]]$Values) {
-    $numeric = @($Values | Where-Object { $_ -notmatch '^-?\d{1,9}(\.\d{1,9})?$' }).Count -eq 0
+    $numeric = @($Values | Where-Object { $_ -notmatch '^-?\d{1,15}(\.\d{1,9})?$' }).Count -eq 0
     $numbers = [System.Collections.Generic.Dictionary[string, double]]::new([StringComparer]::Ordinal)
     for ($i = 0; $i -lt $Values.Count; $i++) {
         $numbers[$Values[$i]] = if ($numeric) { [double]::Parse($Values[$i], [cultureinfo]::InvariantCulture) } else { $i }
     }
     return [pscustomobject]@{ Mapping = $(if ($numeric) { 'value' } else { 'index' }); Numbers = $numbers }
+}
+
+# Values written differently that are one number (1 and 1.0) would both be met by a game that never read the flag.
+function Assert-FlagNumbersDiffer([string[]]$Values, [string]$What) {
+    $same = @((Get-FlagNumbers $Values).Numbers.GetEnumerator() | Group-Object Value | Where-Object Count -gt 1)
+    if ($same.Count) { Stop-GodotCi "$What cannot tell $(@($same[0].Group | ForEach-Object Key) -join ' and ') apart: they are the same number" 'invalid-arguments' }
 }
 
 # Those numbers in words: "0 for low, 1 for medium, 2 for high", or "the value itself".
@@ -276,10 +285,11 @@ function Format-FlagNumbers([string[]]$Values) {
 
 # shot -Expect monitor:<name>=<number>, or =option with -Options <name>=...: what a Performance monitor of the game must read
 # as each picture is taken, or a stop (invalid-arguments). $OptionName is $null without -Options and for -Options scenes.
-function ConvertFrom-ShotExpect([string[]]$Expect, [string]$OptionName) {
+function ConvertFrom-ShotExpect([string[]]$Expect, [string]$OptionName, [string[]]$OptionValues) {
     $entries = @($Expect | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if (-not $entries.Count) { Stop-GodotCi '-Expect is empty (a variable that was not set?), so it would check nothing' 'invalid-arguments' }
     $parsed = foreach ($entry in $entries) {
-        if ($entry -notmatch '^monitor:(?<monitor>[^=@]*[^=@\s])=(?<value>-?\d{1,9}(?:\.\d{1,9})?|option)$') {
+        if ($entry -notmatch '^monitor:(?<monitor>[^=@]*[^=@\s])=(?<value>-?\d{1,15}(?:\.\d{1,9})?|option)$') {
             Stop-GodotCi ("shot -Expect takes monitor:<name>=<number>, e.g. -Expect monitor:procgen/seed=7 with -GameArgs '--seed=7', or " +
                 "monitor:<name>=option with -Options, not '$entry' (counting a node group is for bench)") 'invalid-arguments'
         }
@@ -287,6 +297,7 @@ function ConvertFrom-ShotExpect([string[]]$Expect, [string]$OptionName) {
         if ($value -eq 'option' -and -not $OptionName) {
             Stop-GodotCi "-Expect '$entry' takes its number from -Options <name>=<v1>,<v2>,..., and this run has none" 'invalid-arguments'
         }
+        if ($value -eq 'option') { Assert-FlagNumbersDiffer $OptionValues "-Expect '$entry'" }
         [pscustomobject]@{ Monitor = $monitor; Value = $(if ($value -eq 'option') { 'option' } else { [double]::Parse($value, [cultureinfo]::InvariantCulture) }) }
     }
     $twice = @($parsed | Group-Object Monitor -CaseSensitive | Where-Object Count -gt 1 | ForEach-Object Name)
@@ -469,7 +480,9 @@ function Invoke-BenchSweep {
     }
     $failed = @(foreach ($row in $rows) { foreach ($run in $row.rounds) { if (-not $run.ok) {
                     "$($Sweep.Name)=$($row.value)$(if ($Rounds -gt 1) { " round $($run.round)" }) failed ($($run.code)): $($run.message)" } } })
-    if ($failed.Count -gt 0) { Stop-GodotCi "bench -Sweep: $($failed -join '; ') (see sweep.rows)" 'bench-sweep-failed' }
+    # What =sweep asked of a monitor for words is not in the values themselves: say it.
+    $asked = if ($flagCheck.mapping -eq 'index' -and @($rows | Where-Object { $_.code -eq 'bench-subject-missing' }).Count) { "; =sweep expects $(Format-FlagNumbers $values)" } else { '' }
+    if ($failed.Count -gt 0) { Stop-GodotCi "bench -Sweep: $($failed -join '; ')$asked (see sweep.rows)" 'bench-sweep-failed' }
     $limits = if ($BudgetMs -gt 0 -or $MaxDrawCalls -gt 0 -or $MaxLoadMs -gt 0 -or $MaxAllocBytesPerFrame -ge 0) { "; within the limits up to $($Sweep.Name)=$(if ($null -ne $lastWithin) { $lastWithin } else { 'none' })" } else { '' }
     $roundsText = if ($Rounds -gt 1) { " in $Rounds rounds, every other one in reverse order" } else { '' }
     Write-CiLog "Swept $($Sweep.Name) over $($rows.Count) value(s)$roundsText$limits"
@@ -1131,7 +1144,8 @@ function Invoke-ShotOptions {
     $script:ShotSubjectMasks = @{}
     # -Expect monitor:<name>=option (#482): the number each option's run must read.
     $optionNumbers = if ($name) { (Get-FlagNumbers $values).Numbers } else { $null }
-    $optionChecked = @($Expect | Where-Object { $_.Value -eq 'option' }).Count -gt 0
+    $optionMonitors = @($Expect | Where-Object { $_.Value -eq 'option' } | ForEach-Object { $_.Monitor })
+    $unreadOptions = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 
     $rows = [System.Collections.Generic.List[object]]::new()
     $allShots = [System.Collections.Generic.List[object]]::new()
@@ -1161,6 +1175,7 @@ function Invoke-ShotOptions {
             $row.file = $shot.file
             $row.group = if ($Palette) { $Palette } else { Get-ArtSceneGroup $Info.ProjectDir $shot.scene }
             if ($shot.Contains('subject')) { $row.subject = $shot.subject }
+            if ($shot.Contains('expect') -and @($shot.expect | Where-Object { -not $_.ok -and $_.monitor -cin $optionMonitors }).Count) { [void]$unreadOptions.Add($value) }
         }
         foreach ($s in @($script:ShotRunShots)) { $allShots.Add($s) }
         $rows.Add($row)
@@ -1217,8 +1232,8 @@ function Invoke-ShotOptions {
             if ($changed -lt $MinOptionDifference) {
                 # Alike because the game never read the flag, or alike as drawn: only -Expect ...=option tells (#482).
                 $unread = if (-not $name) { '' }
-                    elseif (@(@($a, $b) | Where-Object { $_.code -eq 'shot-expect-unmet' }).Count) { ": likely because the game did not act on --$name (shot-expect-unmet)" }
-                    elseif (-not $optionChecked) { "; -Expect monitor:<name>=option would tell whether the game read --$name at all" }
+                    elseif ($unreadOptions.Contains($a.value) -or $unreadOptions.Contains($b.value)) { ": likely because the game did not act on --$name (shot-expect-unmet)" }
+                    elseif (-not $optionMonitors.Count) { "; -Expect monitor:<name>=option would tell whether the game read --$name at all" }
                     else { '' }
                 foreach ($pair in @(@($a, $b), @($b, $a))) {
                     $pair[0].problems += [ordered]@{ code = 'shot-options-alike'; message = "only $changed% of the subject differs from $($pair[1].label), under $MinOptionDifference%$unread" }
@@ -1257,7 +1272,8 @@ function Invoke-ShotOptions {
         $order = @(@($rows | Where-Object { $_.code } | ForEach-Object { $_.code }) + @('shot-subject-missing', 'shot-subject-small', 'shot-options-out-of-range', 'shot-options-alike'))
         $code = $order | Where-Object { $c = $_; @($failed | Where-Object { @($_.problems | Where-Object { $_.code -eq $c }).Count }).Count } | Select-Object -First 1
         $list = @(foreach ($row in $failed) { foreach ($p in $row.problems) { "$($row.label): $($p.message)" } })
-        Stop-GodotCi "$($failed.Count) of $($rows.Count) options failed, so no sheet was written: $($list -join '; ')" $code
+        $order = if ($unreadOptions.Count) { "; =option expects $(Format-FlagNumbers $values)" } else { '' }
+        Stop-GodotCi "$($failed.Count) of $($rows.Count) options failed, so no sheet was written: $($list -join '; ')$order" $code
     }
     Write-CiLog "Every option passes: $sheet"
 }

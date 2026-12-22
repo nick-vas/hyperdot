@@ -357,9 +357,10 @@ func _count_subjects() -> void:
 
 
 # Whether a monitor or count read the number expected: exactly for a whole number; a fraction as near as a 32-bit float
-# holds it (a property such as a viewport's mesh_lod_threshold gives 0.1 back as 0.10000000149).
+# holds it (a property such as a viewport's mesh_lod_threshold gives 0.1 back as 0.10000000149); is_equal_approx would
+# also take 0 for a fraction under 0.00001.
 func _is_number(read: float, expected: float) -> bool:
-	return read == expected or (expected != floorf(expected) and is_equal_approx(read, expected))
+	return read == expected or (expected != floorf(expected) and absf(read - expected) <= absf(expected) * 0.000001)
 
 
 func _subject_results() -> Array:

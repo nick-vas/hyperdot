@@ -122,6 +122,7 @@ func _initialize() -> void:
 				print("@@shot error %s: cannot load" % scene_path)
 				_count_down()
 				continue
+			var monitors_before := Performance.get_custom_monitor_names()
 			var scene := packed.instantiate()
 			# --shot-force-size=<WxH>: a size an autoload or an earlier scene set does not carry into this one.
 			if force and _restore_size():
@@ -196,6 +197,12 @@ func _initialize() -> void:
 			_count_down()
 			scene.queue_free()
 			await process_frame
+			# A monitor outlives the scene that registered it: left there, it would answer for the next scene (or stop that one
+			# registering its own). Those registered before the scene, an autoload's, stay.
+			if not _expect.is_empty():
+				for monitor in Performance.get_custom_monitor_names():
+					if not monitors_before.has(monitor):
+						Performance.remove_custom_monitor(monitor)
 	_set_pass("", own_locale)
 	print("@@shot done")
 	quit(0)
@@ -218,9 +225,9 @@ func _print_expected() -> void:
 		var expected: float = expectation[1]
 		var registered := Performance.has_custom_monitor(StringName(monitor))
 		var value: Variant = Performance.get_custom_monitor(StringName(monitor)) if registered else null
-		var is_number := value is int or value is float or value is bool
+		var is_number := (value is int or value is float or value is bool) and is_finite(float(value))
 		var read := float(value) if is_number else 0.0
-		var met := is_number and (read == expected or (expected != floorf(expected) and is_equal_approx(read, expected)))
+		var met := is_number and (read == expected or (expected != floorf(expected) and absf(read - expected) <= absf(expected) * 0.000001))
 		print("@@shot expect %s|%s|%d|%d|%s" % [str(expected), str(read) if is_number else "-", int(registered), int(met), monitor])
 
 

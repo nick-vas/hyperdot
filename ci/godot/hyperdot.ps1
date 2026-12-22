@@ -873,7 +873,7 @@ if ($Command -in 'bench', 'audio', 'clip' -and $scenes.Count -gt 1) {
 }
 # bench -Sweep, checked before Godot is set up.
 $benchSweep = if ($Sweep) { ConvertFrom-BenchSweep $Sweep } else { $null }
-$benchExpect = @(if ($Expect -and $Command -eq 'bench') { ConvertFrom-BenchExpect $Expect $benchSweep })
+$benchExpect = @(if ($Command -eq 'bench' -and $PSBoundParameters.ContainsKey('Expect')) { ConvertFrom-BenchExpect $Expect $benchSweep })
 if ($PSBoundParameters.ContainsKey('Rounds')) {
     if (-not $benchSweep) { Stop-GodotCi '-Rounds repeats a -Sweep; a single bench is one run (run it again to compare)' 'invalid-arguments' }
     if ($Rounds -lt 1 -or $Rounds -gt 20) { Stop-GodotCi "-Rounds must be 1 to 20, not $Rounds" 'invalid-arguments' }
@@ -983,7 +983,7 @@ switch ($Command) {
             $notWith = @(foreach ($flag in 'Baseline', 'MaxChangedPercent', 'Locale', 'Pseudo') { if ($PSBoundParameters.ContainsKey($flag)) { "-$flag" } })
             if ($notWith) { Stop-GodotCi "-Options compares the options with each other; $($notWith -join ', ') cannot be used with it" 'invalid-arguments' }
             $optionsPlan = Resolve-ShotOptions -Options $Options -Scene $Scene -GameArgs $GameArgs -MinOptionDifference $MinOptionDifference -RampTolerance $RampTolerance -MinSubjectPercent $MinSubjectPercent
-            $shotExpect = @(if ($Expect) { ConvertFrom-ShotExpect $Expect $optionsPlan.Name })
+            $shotExpect = @(if ($PSBoundParameters.ContainsKey('Expect')) { ConvertFrom-ShotExpect $Expect $optionsPlan.Name @($optionsPlan.Options | ForEach-Object { $_.Value }) })
             Invoke-Setup; Invoke-Build
             Invoke-ShotOptions -Info $info -Options $Options -Scene $Scene -Frames $Frames -Resolution $Resolution -GameArgs $GameArgs -ColorVision $ColorVision -HideGroup $HideGroup -Wait $Wait -ForceResolution:$ForceResolution `
                 -MaxOffPalettePercent $MaxOffPalettePercent -PaletteTolerance $(if ($PSBoundParameters.ContainsKey('PaletteTolerance')) { $PaletteTolerance } else { -1 }) -Palette $Palette `
@@ -991,7 +991,7 @@ switch ($Command) {
                 -MinOptionDifference $MinOptionDifference -RampTolerance $RampTolerance -MinSubjectPercent $MinSubjectPercent -Expect $shotExpect
             break
         }
-        $shotExpect = @(if ($Expect) { ConvertFrom-ShotExpect $Expect })
+        $shotExpect = @(if ($PSBoundParameters.ContainsKey('Expect')) { ConvertFrom-ShotExpect $Expect })
         Invoke-Setup; Invoke-Build
         Invoke-Shot -Info $info -Expect $shotExpect -Scene $Scene -Frames $Frames -Resolution $Resolution -GameArgs $GameArgs -HideGroup $HideGroup -Wait $Wait -ForceResolution:$ForceResolution -Baseline $Baseline -MaxChangedPercent $MaxChangedPercent -Locale $Locale -Pseudo:$Pseudo -ColorVision $ColorVision `
             -MaxOffPalettePercent $MaxOffPalettePercent -PaletteTolerance $(if ($PSBoundParameters.ContainsKey('PaletteTolerance')) { $PaletteTolerance } else { -1 }) -Palette $Palette -OutputDir $commandResultsDir -GpuValidation:$GpuValidation -RequireResolution:$RequireResolution -NameBySize:$NameBySize

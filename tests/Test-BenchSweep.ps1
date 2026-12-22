@@ -96,15 +96,19 @@ try {
     # Whether the game read the flag (#482). It reads no --nothing: the sweep is clean, so it must say nothing was checked.
     $d = Invoke-Sweep (Join-Path $temp 'unread') @('-Sweep', 'nothing=1,2')
     $check = if ($d -and $d.PSObject.Properties['sweep']) { $d.sweep.flagCheck } else { $null }
-    Assert-True ($d.ok -and $check -and @($check.checkedBy).Count -eq 0 -and $check.warning -match '--nothing' -and $check.warning -match '<group>=sweep') "a sweep nothing checks warns: $($check | ConvertTo-Json -Compress)"
+    Assert-True ($d.ok -and $check -and @($check.checkedBy).Count -eq 0 -and $check.warning -match '--nothing' -and $check.warning -match '<group>=sweep') "a sweep nothing checks warns: $($check | ConvertTo-Json -Depth 5 -Compress)"
     $d = Invoke-Sweep (Join-Path $temp 'tier') @('-Sweep', 'tier=low,medium,high', '-Expect', 'monitor:fixture/tier=sweep')
     $check = if ($d -and $d.PSObject.Properties['sweep']) { $d.sweep.flagCheck } else { $null }
-    Assert-True ($d.ok -and $check -and $null -eq $check.warning -and $check.mapping -eq 'index' -and (@($check.checkedBy) -join ',') -eq 'monitor:fixture/tier') "words are expected as their place in the list: $(if ($d.ok) { $check | ConvertTo-Json -Compress } else { $d.error.message })"
+    Assert-True ($d.ok -and $check -and $null -eq $check.warning -and $check.mapping -eq 'index' -and (@($check.checkedBy) -join ',') -eq 'monitor:fixture/tier') "words are expected as their place in the list: $(if ($d.ok) { $check | ConvertTo-Json -Depth 5 -Compress } else { $d.error.message })"
     # The game reads --tier, not --quality: its monitor stays at 0, which only the first value expects.
     $d = Invoke-Sweep (Join-Path $temp 'ignored') @('-Sweep', 'quality=low,medium,high', '-Expect', 'monitor:fixture/tier=sweep')
     $rows = if ($d -and $d.PSObject.Properties['sweep']) { @($d.sweep.rows) } else { @() }
-    Assert-True ($d.error.code -eq 'bench-sweep-failed' -and $rows.Count -eq 3 -and $rows[0].ok -and $rows[1].code -eq 'bench-subject-missing' -and $rows[2].code -eq 'bench-subject-missing') "a game that ignores a flag of words fails: $($d.error.message)"
-    $d = Invoke-Sweep (Join-Path $temp 'scale') @('-Sweep', 'scale=-1.5,0.1,2', '-Expect', 'monitor:fixture/scale=sweep')
+    Assert-True ($d.error.code -eq 'bench-sweep-failed' -and $rows.Count -eq 3 -and $rows[0].ok -and $rows[1].code -eq 'bench-subject-missing' -and $rows[2].code -eq 'bench-subject-missing' -and $d.error.message -match '=sweep expects 0 for low, 1 for medium, 2 for high') "a game that ignores a flag of words fails: $($d.error.message)"
+    $d = Invoke-Sweep (Join-Path $temp 'same') @('-Sweep', 'scale=1,1.0', '-Expect', 'monitor:fixture/scale=sweep')
+    Assert-True ($d.error.code -eq 'invalid-arguments') "values that are one number are refused: $($d.error.message)"
+    $d = Invoke-Sweep (Join-Path $temp 'tiny') @('-Sweep', 'scal=0.000005,2', '-GameArgs', '--scale=0', '-Expect', 'monitor:fixture/scale=sweep')
+    Assert-True (-not $d.ok -and -not @($d.sweep.rows)[0].ok) "a monitor that reads 0 does not meet a tiny fraction: $($d.error.message)"
+    $d = Invoke-Sweep (Join-Path $temp 'scale') @('-Sweep', 'scale=-1.5,0.1,16777216000', '-Expect', 'monitor:fixture/scale=sweep')
     Assert-True ($d.ok -and $d.sweep.flagCheck.mapping -eq 'value') "fractions and negative numbers are expected as they are: $(if (-not $d.ok) { $d.error.message })"
 
     # Refused before any setup.

@@ -22,8 +22,3 @@ func _ready() -> void:
 	elif option == "none":
 		floor_rect.remove_from_group("hyperdot_subject")
 	Performance.add_custom_monitor("floor/option", func() -> int: return COLOURS.keys().find(option))
-
-
-# shot takes every scene in one Godot, and a monitor outlives the scene that registered it.
-func _exit_tree() -> void:
-	Performance.remove_custom_monitor("floor/option")

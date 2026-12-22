@@ -90,7 +90,7 @@ try {
     Assert-True ($d -and (Get-Code $d) -eq 'bench-sweep-failed' -and $rows.Count -eq 2 -and -not $rows[0].ok -and $rows[0].code -eq 'bench-subject-missing' -and $rows[1].ok) "a sweep value whose subject is short fails the sweep: $(Show-Error $d)"
 
     # Refused before any setup.
-    foreach ($bad in @('wig', 'wig=', '=2', 'wig=0', 'wig=x', 'wig=2@0', 'wig=2@101', 'wig=2,wig=3', 'monitor:=2', 'wig=sweep')) {
+    foreach ($bad in @(',', 'wig', 'wig=', '=2', 'wig=0', 'wig=x', 'wig=2@0', 'wig=2@101', 'wig=2,wig=3', 'monitor:=2', 'wig=sweep')) {
         $d = Invoke-SubjectBench 'res://subjects.tscn' @('-Expect', $bad)
         Assert-True ($d -and (Get-Code $d) -eq 'invalid-arguments') "-Expect '$bad' is refused: $(Show-Error $d)"
     }

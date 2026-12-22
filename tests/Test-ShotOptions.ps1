@@ -113,7 +113,15 @@ try {
     $wrong = Invoke-Options 'wrong' @('-GameArgs', '--flor=light', '-Expect', 'monitor:floor/option=2,monitor:floor/none=1')
     Assert-True ($wrong.ok -eq $false -and $wrong.error.code -eq 'shot-expect-unmet' -and $wrong.error.message -match 'read 1, not 2' -and $wrong.error.message -match 'floor/none is not registered') "a misspelt flag and a missing monitor are named ($($wrong.error.message))"
     Assert-True (@($wrong.shots).Count -eq 1 -and $wrong.shots[0].expect[1].registered -eq $false -and $null -eq $wrong.shots[0].expect[1].read) 'the picture is still reported, with what each monitor read'
-    foreach ($bad in 'floor=2', 'monitor:floor/option', 'monitor:floor/option=light', 'monitor:floor/option=sweep', 'monitor:floor/option=option', 'monitor:a=1,monitor:a=2') {
+    # A monitor outlives its scene (floor.gd leaves it): it must not answer for a later scene that registers none.
+    $stale = Invoke-Options 'stale' @('-Scene', 'res://floor.tscn,res://plain.tscn', '-Expect', 'monitor:floor/option=1')
+    Assert-True ($stale.error.code -eq 'shot-expect-unmet' -and $stale.shots[0].expect[0].ok -and $stale.shots[1].expect[0].registered -eq $false) "an earlier scene's monitor does not stand for a later one ($($stale.error.message))"
+    # Alike, but the expectation that failed is another flag's: --floor is not blamed.
+    $other = Invoke-Options 'other' @('-Options', 'floor=mid,near', '-Expect', 'monitor:day/hour=12')
+    Assert-True ($other.error.code -eq 'shot-expect-unmet' -and $other.error.message -notmatch 'did not act on --floor' -and $other.error.message -match '=option would tell') "only an unmet =option blames the option's flag ($($other.error.message))"
+    $same = Invoke-Options 'same' @('-Options', 'floor=1,1.0', '-Expect', 'monitor:floor/option=option')
+    Assert-True ($same.error.code -eq 'invalid-arguments') "options that are one number are refused ($($same.error.message))"
+    foreach ($bad in ',', 'floor=2', 'monitor:floor/option', 'monitor:floor/option=light', 'monitor:floor/option=sweep', 'monitor:floor/option=option', 'monitor:a=1,monitor:a=2') {
         $d = Invoke-Options 'bad' @('-Expect', $bad)
         Assert-True ($d.ok -eq $false -and $d.error.code -eq 'invalid-arguments') "-Expect $bad is refused ($($d.error.message))"
     }

@@ -126,7 +126,8 @@ Rotate one DirectionalLight3D about X for the sun's elevation and about Y for it
 horizon, 5,500 K at noon, a moon at 0.1 lux and 4,100 K at night. Let PhysicalSkyMaterial follow the sun, or blend
 two sky materials. Of the GI that bounces the sun, only SDFGI, VoxelGI (lights move, geometry baked) and SSIL (on screen) follow it as it moves; LightmapGI is
 baked for one hour. Take a `shot` at each key hour (dawn, noon, dusk, night) with the hour set through `-GameArgs`
-(`-Expect monitor:<name>=<hour>`, a monitor that reads the clock, fails a shot whose flag the game ignored), and
+(`-Expect monitor:<name>=<hour>`, a monitor that reads the hour the scene was set to with
+its clock held, fails a shot whose flag the game ignored), and
 compare each hour's `look.json` with its intent by hand: Grading groups scenes by path, so one level's hours share a
 group, and rows for the sun's angle or temperature there would fail every hour but one. Keep such rows for levels with
 a fixed hour.

@@ -146,7 +146,8 @@ are skipped), `max_decals` 32 and `max_voices` 8 (the oldest is reused); 0 turns
 
 ## 8. Prove it
 
-- `bench -Sweep <your flag>=... -Expect monitor:<name>=sweep` (a monitor that reads what was spawned) over the bodies the game spawns at its worst (debris, ragdolls, projectiles), under the
+- `bench -Sweep <your flag>=... -Expect monitor:<name>=sweep` (a monitor that reads what was spawned)
+  over the bodies the game spawns at its worst (debris, ragdolls, projectiles), under the
   engine the game ships with; read `systemsMs.physicsTick` and the frame p99.
 - A test that drops, drives or shatters with `--fixed-fps 60` and checks where things end up, as
   `tests/physics/physics.gd` does; run it under both engines if the setting may change.
