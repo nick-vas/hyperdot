@@ -150,13 +150,17 @@ finding: scene, node path, position, rule, measured value and limit.
 | `route` (a `Path3D`) | `landmark_ahead` | walked each way (metadata `one_way` skips the way back), a landmark is in view ahead on a quarter of it |
 
 - **Nothing to check is not a pass**: a run whose levels have no node in any of these groups fails and lists the groups
-  they do have (`interactables` is not `interactable`); a level without one, or a limit whose group is empty, is a
-  warning (`placement-nothing-checked`). Read the counts in the summary.
+  they do have (`interactables` is not `interactable`); levels without one, or `reach` or
+  `zipline_max_angle` set for a group that is empty, are a warning (`placement-nothing-checked`). Read the counts in the summary.
 - **Content built at runtime**: give the level, or the node that builds it, a method `setup_done() -> bool` or a signal
   `setup_done` (C#: `SetupDone`), and the check waits for it; `chunk_streamer.gd` has the method. Only the chunks around
-  its target load, so list the chunk scenes' folder under `levels` too. A navmesh baked at runtime is waited for;
-  one baked in `_ready` can miss the navigation map for good after a level change (`placement-navmesh-lost`): bake a
-  physics frame later.
+  its target load, so list the chunk scenes' folder under `levels` too. A
+  `NavigationRegion3D` that bakes at runtime is waited for; one baked on a thread in `_ready` can miss the navigation map
+  for good (`placement-navmesh-lost`): bake a physics frame later. A navmesh made elsewhere and assigned later needs
+  `setup_done`.
+- **In a test of your own** that adds the level itself: `check.listen(level)` before `add_child`, then
+  `await check.wait_until_ready(level)` and `check.check_level(level, path)`. Give `check_scenes` every level in one call:
+  each call with nothing to check fails.
 - The wayfinding rules and why they matter: `game-design` section 7. They aim at a landmark's `Marker3D` children
   (the top of a tower), from `eye_height` within `view_fov`; only what has collision hides a landmark.
 - **Limits come from gameplay code**: `check.reach = Player.REACH` with `const Player := preload("res://player.gd")`.

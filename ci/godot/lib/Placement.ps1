@@ -4,7 +4,8 @@
 # every level:
 #   { "levels": ["res://levels"], "limits": { "reach": "res://player.gd:REACH", "zipline_max_angle": "res://zipline.gd:MAX_ANGLE_DEGREES" } }
 # One JUnit case per scene, failed with its findings, one per line; a case `run` when Godot or the configuration fails.
-# A run that finds no node of any group fails; a level, or a group with a limit, without one is a warning (#479).
+# A run that finds no node of any group fails; a level without one, or reach or zipline_max_angle set
+# for a group that is empty, is a warning (#479).
 # The summary (counts per group with the change since the last run, exemptions, wayfinding) goes to placement.txt and
 # the log. Limits are GDScript constants, or C# ones read from the source (get_script_constant_map() is empty for a C#
 # script, 4.7.2 mono): a `const` or `static readonly` field set to a literal or to arithmetic on other such fields.
@@ -55,7 +56,7 @@ function Invoke-PlacementRunner($Info, [string]$ResultsDir) {
     foreach ($line in $result.Summary) { Write-CiLog "placement $line" }
     # A level or a limit's group with nothing in it: the run passes, but checked less than it seems.
     $warnings = @(foreach ($line in $result.Warnings) {
-        [ordered]@{ rule = $(if ($line -match ': its navmesh, baked as the level loads, ') { 'placement-navmesh-lost' } else { 'placement-nothing-checked' }); severity = 'warning'; file = $(if ($line -match '^(res://.+?\.tscn) ') { $Matches[1] } else { 'placement.json' }); line = $null; message = $line }
+        [ordered]@{ rule = $(if ($line -match ': its navmesh missed the navigation map ') { 'placement-navmesh-lost' } elseif ($line -match ': its (setup_done|SetupDone)\(\) is not one ') { 'placement-setup-unasked' } else { 'placement-nothing-checked' }); severity = 'warning'; file = $(if ($line -match '^(res://.+?\.tscn) ') { $Matches[1] } else { 'placement.json' }); line = $null; message = $line }
     })
     ConvertTo-Json -InputObject $warnings -Depth 4 | Set-Content -LiteralPath (Join-Path $ResultsDir 'findings.json') -Encoding utf8
     Write-JUnitCases (Join-Path $ResultsDir 'placement.junit.xml') 'placement' $cases
