@@ -50,7 +50,7 @@ func _run() -> void:
 		_fail("placement.json: limits is not an object")
 		return
 	for name in limits:
-		if not name in check or name in ["findings", "exemptions", "ready_frames"]:
+		if not name in check or name in ["findings", "exemptions", "warnings", "ready_frames"]:
 			_fail("placement.json: '%s' is not a limit of placement_check.gd" % name)
 			return
 		var value = limits[name]
@@ -98,7 +98,10 @@ func _run() -> void:
 	for path in paths:
 		print("@@placement-scene " + path)
 	for finding in findings:
-		print("@@placement " + finding)
+		# Nothing in any level: the run's failure, no scene's.
+		print(("@@placement-error " if finding.begins_with("nothing checked: ") else "@@placement ") + finding)
+	for warning in check.warnings:
+		print("@@placement-warning " + warning)
 	for line in check.summary().split("\n", false):
 		print("@@placement-summary " + line)
 	print("@@placement done")

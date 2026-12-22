@@ -587,7 +587,7 @@ function Invoke-Tests {
     $runnerWarnings = [ordered]@{}
     foreach ($r in $runs) { $warned = @($r.Warnings | Where-Object { $_ }).Count; if ($warned) { $runnerWarnings[$r.Runner] = $warned } }
     Set-TestRunHistory $scope $failing @($runs | Where-Object { -not $_.Ok } | ForEach-Object Runner) -Extra ([ordered]@{
-        retry = $Retry; runnerSeconds = $runnerSeconds; runnerWarnings = $runnerWarnings; flaky = @($flakyIds | Select-Object -First $script:FailureIdCap); quarantined = @($quarantinedIds | Select-Object -First $script:FailureIdCap)
+        retry = $Retry; coverage = $percent; runnerSeconds = $runnerSeconds; runnerWarnings = $runnerWarnings; flaky = @($flakyIds | Select-Object -First $script:FailureIdCap); quarantined = @($quarantinedIds | Select-Object -First $script:FailureIdCap)
         skipped = @($skipped.Ids); skippedCount = $skipped.Count })
     $deltaLine = Format-FailureDelta $delta
     if ($deltaLine) { Write-CiLog $deltaLine }
@@ -1027,6 +1027,7 @@ switch ($Command) {
     }
 }
 Add-RunHistory $true ''
+if ($Command -eq 'test' -or ($Command -eq 'export' -and $Run)) { $null = Start-PlanPhaseAfterRun $info }
 Write-JsonResult
 # Succeeded: say so, rather than leave the exit code of the last program the run called (git, dotnet) to the caller.
 exit 0

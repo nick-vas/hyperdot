@@ -353,8 +353,8 @@ every text in `expect` must appear in a log line, in that order, the ending last
 ```
 
 `smoke` passes a bot that is stuck in the first room; this fails it and names the last milestone it reached. The game may
-quit by itself after the ending. The plan gate `production.playthrough` is checked as `runner:playthrough`: met once the
-runner is set up, so every CI run enforces it. `tests/playthrough-fixture` is a minimal example (`-GameArgs --stuck` fails).
+quit by itself after the ending. The plan gate `production.playthrough` is checked as `runner:playthrough`: met when the
+runner passed in its last run on this machine. `tests/playthrough-fixture` is a minimal example (`-GameArgs --stuck` fails).
 Other keys are ignored by the runner; `"covers": ["GDD:S1", "GDD:S2"]` names the GDD's first-session steps it plays, which
 `status` reads (`gdd.firstSession`). `/game` writes a `playthrough.stub.json` with the steps before the game has a bot;
 no runner reads a `.stub.json`, and it becomes `playthrough.json` once `--autoplay` exists.
@@ -418,6 +418,8 @@ money flows that need a sink (`economy`), hold dialogue rules with their transla
 **`placement.json`** (optional, in the Godot project folder) turns on the `placement` runner: `templates/placement_check.gd`
 on every level under `levels` (folders or `.tscn` files), each property in `limits` set from the GDScript constant it names
 (`"res://player.gd:REACH"`) or to the value given. Rules, groups and exemptions: `game-data` section 6.
+The run fails when no level has a node in any group it checks. A level that builds or streams its content is waited for when a
+node has a method or signal `setup_done` (C#: `SetupDone`), up to `max_setup_frames` physics frames (1,800).
 
 ```json
 { "levels": ["res://levels"], "limits": { "reach": "res://player.gd:REACH", "zipline_max_angle": "res://zipline.gd:MAX_ANGLE_DEGREES" } }

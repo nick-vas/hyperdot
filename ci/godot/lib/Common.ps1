@@ -143,6 +143,37 @@ function Set-TestRunHistory($Scope, $Failing, [string[]]$FailedRunners, [System.
     foreach ($key in $Extra.Keys) { $script:HistoryTestRun[$key] = $Extra[$key] }
 }
 
+# Of the history lines about to be dropped (oldest first), those plan's gates may still need: the newest export -Run, the
+# newest full test run, the newest that passed and measured coverage, for each runner the newest test run without -Filter that had it, and the
+# newest that failed before its runners (no scope), without which an older pass would look like the last word.
+function Select-GateHistory([string[]]$Lines) {
+    $seen = [System.Collections.Generic.HashSet[string]]::new()
+    $keep = [System.Collections.Generic.List[string]]::new()
+    for ($i = $Lines.Count - 1; $i -ge 0; $i--) {
+        $line = $Lines[$i]
+        $needed = $false
+        if ($line -match '"command":"export"' -and $line -match '"run":true') { $needed = $seen.Add('export') }
+        elseif ($line -match '"command":"test"') {
+            try { $run = ConvertFrom-Json -InputObject $line } catch { continue }
+            if (-not (Test-RunLine $run)) { continue }
+            $scope = Get-RunField $run 'scope'
+            if (-not $scope) {
+                # Lines from before scope existed name their failed runners: another case than a run that never reached them.
+                if (-not $run.ok -and $seen.Add("unscoped|$(@(Get-RunField $run 'failedRunners' | Where-Object { $_ }).Count -gt 0)")) { $keep.Insert(0, $line) }
+                continue
+            }
+            if (Get-RunField $scope 'filter') { continue }
+            foreach ($runner in @(Get-RunField $scope 'runners')) { if ($seen.Add("runner|$runner")) { $needed = $true } }
+            if (Test-FullRun $run) {
+                if ($seen.Add('full')) { $needed = $true }
+                if ((Test-SuitePassed $run) -and (Test-PlanNumber (Get-RunField $run 'coverage')) -and $seen.Add('coverage')) { $needed = $true }
+            }
+        }
+        if ($needed) { $keep.Insert(0, $line) }
+    }
+    return @($keep)
+}
+
 function Add-RunHistory([bool]$Ok, [string]$Code) {
     if (-not $script:HistoryCommand) { return }
     $file = Join-Path $script:HistoryProject '.godot/hyperdot-history.jsonl'
@@ -175,13 +206,12 @@ function Add-RunHistory([bool]$Ok, [string]$Code) {
     try {
         New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
         Add-Content -LiteralPath $file -Value ($entry | ConvertTo-Json -Compress -Depth 4) -Encoding utf8
-        # Over 2,500 lines, the newest 2,000 are kept: status and telemetry read the whole file. The newest export -Run line
-        # is kept too, wherever it is: plan's export-run gate reads it, and frequent test runs would otherwise push it out.
+        # Over 2,500 lines, the newest 2,000 are kept: status and telemetry read the whole file. The lines
+        # plan's gates read are kept too, wherever they are: frequent runs would otherwise push them out.
         $kept = @(Get-Content -LiteralPath $file)
         if ($kept.Count -gt 2500) {
             $newest = @($kept | Select-Object -Last 2000)
-            $exportRun = @($kept | Where-Object { $_ -match '"command":"export"' -and $_ -match '"run":true' } | Select-Object -Last 1)
-            $head = @(if ($exportRun.Count -and $newest -notcontains $exportRun[0]) { $exportRun[0] })
+            $head = @(Select-GateHistory @($kept | Select-Object -First ($kept.Count - 2000)))
             [System.IO.File]::WriteAllLines($file, [string[]]@(@($head) + @($newest)))
         }
     } catch {

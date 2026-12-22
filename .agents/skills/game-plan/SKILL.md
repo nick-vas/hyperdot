@@ -31,9 +31,9 @@ Timeboxes are defaults for ~10 hours a week; set `weeklyHours` and resize at the
 
 1. Start every session with `plan -Json`. Work only on `nextActions` of `currentPhase`; in production, on the open
    tasks of `currentMilestone` first (step 7).
-2. `check` is `manual` or automatic (`tests`: a test framework runner, `ci`, `preset`, `export-run`: every preset this
+2. `check` is `manual` or automatic (`tests`: the newest full test run passed on the current files, `test-framework`: one is set up, `ci`, `preset`, `export-run`: every preset this
    machine can launch passed its newest `export -Run`, `file:<path>`: a file that is not empty, `runner:<name>`: that
-   runner is set up, `placeholders`: none left, `verdict:<path>`: a line `Verdict: PROCEED`, `PIVOT` or `KILL`).
+   runner passed in its last run, `placeholders`: none left, `verdict:<path>`: a line `Verdict: PROCEED`, `PIVOT` or `KILL`).
    Automatic gates turn true when the project makes them true; do the work, not the checkbox; an open gate's `detail` says what to run. `plan -Do done` refuses automatic gates (`export-run`
    only when nothing here can be launched). An `optional` gate does not hold its phase back.
 3. Manual gates (the playtest happened, the verdict) need the user's word. Ask; do not mark them yourself. A
@@ -76,7 +76,7 @@ What 20 postmortems say went wrong most (`${CLAUDE_PLUGIN_ROOT}/docs/studio-less
 creep (8), effort underestimated (8), no vertical slice (7), platform surprises (7). What went right most: outside playtests early
 and often (9), pillars with cuts to protect them (9), custom tools (6). Hence the gates `concept.decisions` (multiplayer, saves,
 localisation, accessibility and the camera decided up front, not bolted on), `prototype.variants`, `production.playthrough` (a bot reaches
-the ending on every CI run) and `launch.archive` (ship exactly the build that was tested, with its source tagged). Keep the
+the ending) and `launch.archive` (ship exactly the build that was tested, with its source tagged). Keep the
 first estimate of each phase, and report how far the actual time has slipped from it.
 
 Croteam shipped earlier games as "the alpha plus bug fixes"; The Talos Principle changed a lot after its alpha, through

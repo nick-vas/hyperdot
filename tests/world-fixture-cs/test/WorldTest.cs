@@ -65,6 +65,7 @@ public class WorldTest
         streamer.ChunkLoaded += (_, _) => loads++;
         streamer.ChunkUnloaded += _ => frees++;
         Tree.Root.AddChild(streamer);
+        AssertThat(streamer.SetupDone()).IsFalse();
         for (int i = 0; i < 600 && !(streamer.Loaded.Count == 9 && streamer.Waiting == 0); i++)
         {
             int before = loads;
@@ -73,6 +74,10 @@ public class WorldTest
         }
         AssertThat(Coords(streamer)).IsEqual("-1,-1 -1,0 -1,1 0,-1 0,0 0,1 1,-1 1,0 1,1");
         AssertThat(mostPerFrame).IsEqual(1);
+        AssertThat(streamer.SetupDone()).IsTrue();
+        streamer.Target = null;
+        AssertThat(streamer.SetupDone()).IsFalse();
+        streamer.Target = target;
 
         target.Position = new Vector3(48, 0, 16);
         await Settle(streamer);

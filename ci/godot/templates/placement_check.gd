@@ -26,12 +26,19 @@
 # both ways unless its metadata says one_way = true. From points `route_step` apart, at `eye_height`, a landmark is seen
 # when it is within `view_fov` of the way the player walks and a ray to it hits nothing; the ray aims at the landmark's
 # Marker3D children (the top of a tower), or at its origin when it has none. Only what has collision hides a landmark.
+# A run (one call of check_scenes: give it every level) that finds no node of any group is a finding, not a pass. Levels
+# without one, and `reach` or `zipline_max_angle` set for a group no level has, are warnings in the summary.
+# A level that builds or streams its content says when it is there: any node with a method setup_done() -> bool (asked each
+# physics frame) or a signal setup_done (C#: SetupDone), also on a node added at runtime; chunk_streamer.gd has the method.
+# A NavigationRegion3D that bakes at runtime is waited for; one whose navmesh comes later than bake_grace_frames needs
+# setup_done. A test that adds a level itself calls listen(level) before add_child, then wait_until_ready and check_level.
 # Exempt one node from one rule with the metadata placement_skip = {"rule": "reason"}. Exemptions are listed in the
 # summary; one without a reason is itself a finding. Each finding is one line:
 #   <scene> <node path> (<x>, <y>, <z>) <rule>: <measured value> (limit <limit>)
 extends RefCounted
 
 const GROUPS: Array[String] = ["ai_point", "interactable", "zipline", "landmark", "route"]
+const SETUP_DONE: Array[StringName] = [&"setup_done", &"SetupDone"]
 
 # Limits. The two without a default must come from gameplay code; a rule whose limit is unset reports that instead.
 var reach := -1.0                  # metres from an interactable down to the ground the player stands on
@@ -45,6 +52,8 @@ var zipline_end := NodePath("End")
 var ground_search := 50.0          # how far down to look for ground, so a miss still reports how far it is
 var collision_mask := 0xFFFFFFFF
 var max_wait_frames := 120         # physics frames to wait for navigation before giving up
+var max_setup_frames := 1800       # physics frames to wait for setup_done, and again for navmeshes to bake (30 s at 60 a second)
+var bake_grace_frames := 30        # physics frames a region without a navmesh, or with an empty one, has to start baking
 var eye_height := 1.6              # metres from a route up to the camera; read it from the player's camera
 var view_fov := 90.0               # degrees, horizontal, of the view ahead in which a landmark counts as seen
 var sight_range := 4000.0          # metres a landmark can be seen from (Camera3D's default far plane)
@@ -57,6 +66,7 @@ var counts_file := ""              # where per-group counts are kept, for the ch
 
 var findings: Array[String] = []
 var exemptions: Array[String] = []
+var warnings: Array[String] = []   # what the check could not see: a level or a group with nothing in it
 var ready_frames: Array[int] = []  # physics frames each level needed before navigation answered
 
 var _counts := {}                  # group -> {checked, findings, exempt}
@@ -66,6 +76,13 @@ var _level: Node = null
 var _moved := {}                   # landmark -> metres it moved while watched
 var _walks := []                   # per route and way walked: {route, way, length, share, seen: {landmark: [[from, to]]}}
 var _route_count := 0
+var _listening: Node = null        # the level listen() was given
+var _signals := {}                 # node -> true once its setup_done signal came
+var _askable := {}                 # script -> the setup_done methods the check can ask: no argument, a bool back
+var _empty_levels: Array[String] = []  # levels without a node of any group
+var _empty_warning := ""           # the one warning that lists them
+var _flat := {}                    # group -> members that are not Node3D, which no rule can check
+var _other_groups := {}            # the game's own group names in the levels -> nodes in them
 var _wayfinding: Array[String] = []  # summary lines: what each landmark is seen from, how much of each route sees one
 
 
@@ -87,42 +104,210 @@ static func scenes_in(dir: String) -> Array[String]:
 # Instantiates each scene under parent (which must be in the tree), waits for navigation, checks it and frees it.
 func check_scenes(parent: Node, paths: Array[String]) -> Array[String]:
 	_load_counts()
+	var checked_levels := 0
+	var tree := parent.get_tree()
+	var paused := tree.paused
 	for path in paths:
 		var packed := load(path) as PackedScene
 		if packed == null:
 			findings.append("%s: does not load" % path)
 			continue
 		var level := packed.instantiate()
-		parent.add_child(level)
+		listen(level)  # before _ready, which may be where the level emits setup_done
 		_scene = path
+		parent.add_child(level)
 		if await wait_until_ready(level):
 			await _watch_landmarks(level)
 			check_level(level, path)
+			checked_levels += 1
 		_moved.clear()
 		parent.remove_child(level)
 		level.free()
+		tree.paused = paused  # a level that pauses the game would keep the next ones from setting up
+	if checked_levels > 0:
+		_report_unseen(checked_levels)
 	_save_counts()
 	return findings
 
 
-# Waits until the navigation map answers for every NavigationRegion3D in the level. On Godot 4.7.2 headless that took
-# 4 or 5 physics frames for one region; a query before the first map sync prints an engine error, so poll, with a cap.
-func wait_until_ready(level: Node) -> bool:
-	var map := _map(level)
-	var probes := []  # [region rid, a point on its navmesh]
-	for region in level.find_children("*", "NavigationRegion3D", true, false):
+# What the run could not see: nothing at all is a finding, a group with a limit and no node a warning.
+func _report_unseen(levels: int) -> void:
+	var others: Array = _other_groups.keys()
+	others.sort_custom(func(a: String, b: String) -> bool: return _other_groups[a] > _other_groups[b])
+	var has := "their nodes are in no group" if others.is_empty() else "their groups: %s" % ", ".join(
+		others.slice(0, 10).map(func(name: String) -> String: return "%s (%d)" % [name, _other_groups[name]]))
+	var flat := ", ".join(_flat.keys().map(func(group: String) -> String: return "%d node(s) in %s are not Node3D" % [_flat[group], group]))
+	if not flat.is_empty():
+		has = "%s; %s" % [flat, has]
+	if GROUPS.all(func(group: String) -> bool: return _counts[group].checked == 0):
+		findings.append("nothing checked: no Node3D of the %d level(s) is in a group %s; %s. Content built or streamed at runtime needs setup_done"
+			% [levels, ", ".join(GROUPS), has])
+		return
+	if not flat.is_empty():
+		warnings.append("%s, so they are not checked" % flat)
+	for limit in [["interactable", reach, "reach"], ["zipline", zipline_max_angle, "zipline_max_angle"]]:
+		if limit[1] >= 0.0 and _counts[limit[0]].checked == 0:
+			warnings.append("%s is set, but no level has a node in group %s; %s" % [limit[2], limit[0], has])
+
+
+# Listens for the level's setup_done signals, its nodes added later included. Call it before the level enters the tree.
+func listen(level: Node) -> void:
+	_stop_listening()
+	_listening = level
+	_scene = level.scene_file_path
+	for node in _with_children(level):
+		_listen_to(node)
+	(Engine.get_main_loop() as SceneTree).node_added.connect(_listen_to)
+
+
+func _stop_listening() -> void:
+	var added := (Engine.get_main_loop() as SceneTree).node_added
+	if added.is_connected(_listen_to):
+		added.disconnect(_listen_to)
+	_listening = null
+	_signals.clear()
+
+
+func _listen_to(node: Node) -> void:
+	if _signals.has(node) or not is_instance_valid(_listening) or not (node == _listening or _listening.is_ancestor_of(node)):
+		return
+	for name in SETUP_DONE:
+		if node.has_signal(name):
+			_signals[node] = false
+			var heard := func() -> void: _signals[node] = true
+			for sig in node.get_signal_list():
+				if sig.name == name:
+					node.connect(name, heard.unbind(sig.args.size()) if sig.args.size() > 0 else heard)
+
+
+# The first node whose content is not there yet, or null.
+func _setting_up(level: Node) -> Node:
+	for node in _signals:
+		if is_instance_valid(node) and node.is_inside_tree() and not _signals[node]:
+			return node
+	for node in _with_children(level):
+		for name in SETUP_DONE:
+			if node.has_method(name) and _can_ask(level, node, name):
+				var done: Variant = node.call(name)
+				if not done is bool:
+					_askable[node.get_script()].erase(name)
+					_warn_unasked(level, node, name)
+				elif not done:
+					return node
+	return null
+
+
+# A game's own setup_done may be something else, a signal's handler say: it is asked only without arguments and for a bool.
+func _can_ask(level: Node, node: Node, name: StringName) -> bool:
+	var script: Script = node.get_script()
+	if not _askable.has(script):
+		_askable[script] = []
+		for method in node.get_method_list():
+			if not StringName(method.name) in SETUP_DONE:
+				continue
+			var result: Dictionary = method["return"]
+			if method.args.size() == method.default_args.size() and (result.type == TYPE_BOOL
+					or (result.type == TYPE_NIL and result.usage & PROPERTY_USAGE_NIL_IS_VARIANT)):
+				_askable[script].append(StringName(method.name))
+			else:
+				_warn_unasked(level, node, method.name)
+	return name in _askable[script]
+
+
+func _warn_unasked(level: Node, node: Node, name: StringName) -> void:
+	warnings.append("%s %s: its %s() is not one the check can ask (no argument, returns a bool), so it did not wait for it"
+		% [_scene, level.get_path_to(node), name])
+
+
+func _regions(level: Node) -> Array:
+	return level.find_children("*", "NavigationRegion3D", true, false).filter(func(region: NavigationRegion3D) -> bool: return region.enabled)
+
+
+# Whether a region's navmesh is baking, or missing or empty while one may still come.
+func _baking(level: Node, frame: int) -> bool:
+	for region in _regions(level):
 		var mesh: NavigationMesh = region.navigation_mesh
-		if region.enabled and mesh and mesh.get_polygon_count() > 0:
-			var centre := Vector3.ZERO
-			var polygon := mesh.get_polygon(0)
-			for i in polygon:
-				centre += mesh.get_vertices()[i]
-			probes.append([region.get_rid(), region.global_transform * (centre / polygon.size())])
+		if region.is_baking() or (mesh != null and NavigationServer3D.is_baking_navigation_mesh(mesh)):
+			return true
+		if (mesh == null or mesh.get_polygon_count() == 0) and frame < mini(bake_grace_frames, max_setup_frames):
+			return true
+	return false
+
+
+func _with_children(level: Node) -> Array[Node]:
+	var nodes := level.find_children("*", "", true, false)
+	nodes.push_front(level)
+	return nodes
+
+
+# Waits until the level's content is there (setup_done) and its navmeshes are baked, then until the navigation map answers
+# for every NavigationRegion3D in the level. On Godot 4.7.2 headless that took 4 or 5 physics frames for one region; a query
+# before the first map sync prints an engine error, so poll, with a cap.
+# A navmesh baked on a thread in _ready can miss the map for good (4.8.0: 7 of 15): the bake ends before the region's first
+# sync, which then keeps the empty navmesh. Setting it again puts it in. The game loses it the same way, so it is a warning.
+func wait_until_ready(level: Node) -> bool:
+	if _listening != level:
+		_scene = level.scene_file_path
+		for node in _with_children(level):
+			if SETUP_DONE.any(func(name: StringName) -> bool: return node.has_signal(name)):
+				warnings.append("%s %s: its setup_done signal was not waited for; call listen(level) before the level enters the tree" % [_scene, level.get_path_to(node)])
+	var ready := await _wait_for_content(level) and await _wait_for_navigation(level)
+	_stop_listening()
+	return ready
+
+
+func _wait_for_content(level: Node) -> bool:
+	var setup_frames := 0
+	var bake_frames := 0
+	while true:
+		var slow := _setting_up(level)
+		if slow == null and not _baking(level, bake_frames):
+			return true
+		if slow != null and setup_frames >= max_setup_frames:
+			var untargeted := ["target", "Target"].any(func(name: String) -> bool: return name in slow and slow.get(name) == null)
+			findings.append("%s %s: setup_done did not come within %d physics frames%s" % [_scene, level.get_path_to(slow), max_setup_frames, " (it has no target)" if untargeted else ""])
+			return false
+		if slow == null and bake_frames >= max_setup_frames:
+			findings.append("%s: a navmesh was still baking after %d physics frames" % [_scene, max_setup_frames])
+			return false
+		if slow != null:
+			setup_frames += 1
+		else:
+			bake_frames += 1
+		await level.get_tree().physics_frame
+	return false
+
+
+func _wait_for_navigation(level: Node) -> bool:
+	var map := _map(level)
+	var centres := {}  # region -> a point on its navmesh, in the region's space
+	var set_again: Array[NavigationRegion3D] = []
 	for frame in max_wait_frames:
 		await level.get_tree().physics_frame
+		var probes := []  # [region rid, a point on its navmesh, region]: again each frame, since a chunk can come or go
+		for region in _regions(level):
+			var mesh: NavigationMesh = region.navigation_mesh
+			if not centres.has(region) and mesh != null and mesh.get_polygon_count() > 0:
+				var centre := Vector3.ZERO
+				var vertices := mesh.get_vertices()
+				var polygon := mesh.get_polygon(0)
+				for i in polygon:
+					centre += vertices[i]
+				centres[region] = centre / polygon.size()
+			if centres.has(region):
+				probes.append([region.get_rid(), region.global_transform * centres[region], region])
 		if _navigation_answers(map, probes):
 			ready_frames.append(frame + 1)
+			for region in set_again:
+				if is_instance_valid(region):
+					warnings.append("%s %s: its navmesh missed the navigation map until it was set again; if it bakes in _ready, bake a physics frame later (await get_tree().physics_frame)"
+						% [_scene, level.get_path_to(region)])
 			return true
+		if frame == max_wait_frames / 2:
+			for probe in probes:
+				if not _navigation_answers(map, [probe]):
+					NavigationServer3D.region_set_navigation_mesh(probe[0], probe[2].navigation_mesh)
+					set_again.append(probe[2])
 	findings.append("%s: navigation did not answer within %d physics frames" % [_scene, max_wait_frames])
 	return false
 
@@ -132,12 +317,27 @@ func check_level(level: Node, scene_path: String) -> void:
 	_scene = scene_path
 	_level = level
 	_walk_routes(level)
+	var placed := 0
+	for node in _with_children(level):
+		for name in node.get_groups():
+			if not str(name).begins_with("_") and not str(name) in GROUPS:
+				_other_groups[str(name)] = _other_groups.get(str(name), 0) + 1
 	for group in GROUPS:
 		if not _counts.has(group):
 			_counts[group] = {"checked": 0, "findings": 0, "exempt": 0}
 		for node in _in_level(level, group):
 			_counts[group].checked += 1
+			placed += 1
 			call("_check_" + group, node, group)
+		for node in level.get_tree().get_nodes_in_group(group):
+			if not node is Node3D and (node == level or level.is_ancestor_of(node)):
+				_flat[group] = _flat.get(group, 0) + 1
+	if placed == 0:
+		_empty_levels.append(scene_path)
+		warnings.erase(_empty_warning)
+		_empty_warning = "%s has no node in a group this checks" % scene_path if _empty_levels.size() == 1 else "%d levels have no node in a group this checks: %s%s" % [
+			_empty_levels.size(), ", ".join(_empty_levels.slice(0, 5)), ", ..." if _empty_levels.size() > 5 else ""]
+		warnings.append(_empty_warning)
 
 
 # Watches the level's landmarks for still_frames physics frames: a creature, a drifting balloon or an animated prop
@@ -161,18 +361,17 @@ func report() -> String:
 	for group in GROUPS:
 		if _counts.has(group) and _counts[group].findings > 0:
 			per_group.append("%s %d" % [group, _counts[group].findings])
-	return "%d placement finding(s) (%s)\n%s\n%s" % [findings.size(), ", ".join(per_group), "\n".join(findings), summary()]
+	var groups := "" if per_group.is_empty() else " (%s)" % ", ".join(per_group)
+	return "%d placement finding(s)%s\n%s\n%s" % [findings.size(), groups, "\n".join(findings), summary()]
 
 
-# One line per group with the change since the last run, then every exemption.
+# One line per group with the change since the last run, a group without a node included, then every exemption and warning.
 func summary() -> String:
 	var lines: Array[String] = []
 	for group in GROUPS:
 		if not _counts.has(group):
 			continue
 		var c: Dictionary = _counts[group]
-		if c.checked == 0 and not _previous.has(group):
-			continue
 		var change := ""
 		if _previous.has(group):
 			change = " (%+d since the last run)" % (c.findings - int(_previous[group]))
@@ -181,6 +380,8 @@ func summary() -> String:
 		lines.append("wayfinding: " + line)
 	for line in exemptions:
 		lines.append("exempt: " + line)
+	for line in warnings:
+		lines.append("warning: " + line)
 	if not ready_frames.is_empty():
 		lines.append("navigation answered after %s physics frames" % ", ".join(ready_frames.map(func(f): return str(f))))
 	return "\n".join(lines)

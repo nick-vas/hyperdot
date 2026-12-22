@@ -4,6 +4,8 @@
 # every level:
 #   { "levels": ["res://levels"], "limits": { "reach": "res://player.gd:REACH", "zipline_max_angle": "res://zipline.gd:MAX_ANGLE_DEGREES" } }
 # One JUnit case per scene, failed with its findings, one per line; a case `run` when Godot or the configuration fails.
+# A run that finds no node of any group fails; a level without one, or reach or zipline_max_angle set
+# for a group that is empty, is a warning (#479).
 # The summary (counts per group with the change since the last run, exemptions, wayfinding) goes to placement.txt and
 # the log. Limits are GDScript constants, or C# ones read from the source (get_script_constant_map() is empty for a C#
 # script, 4.7.2 mono): a `const` or `static readonly` field set to a literal or to arithmetic on other such fields.
@@ -13,18 +15,22 @@ function ConvertFrom-PlacementLog([string[]]$Lines) {
     $scenes = [ordered]@{}
     $errors = [System.Collections.Generic.List[string]]::new()
     $summary = [System.Collections.Generic.List[string]]::new()
+    $warnings = [System.Collections.Generic.List[string]]::new()
     foreach ($line in $Lines) {
         if ($line -match '^@@placement-scene (.+)$') { if (-not $scenes.Contains($Matches[1])) { $scenes[$Matches[1]] = [System.Collections.Generic.List[string]]::new() } }
         elseif ($line -match '^@@placement-error (.+)$') { $errors.Add($Matches[1]) }
         elseif ($line -match '^@@placement-summary (.+)$') { $summary.Add($Matches[1]) }
-        elseif ($line -match '^@@placement (\S+)(: does not load| .+)$') {
-            $scene = $Matches[1]
+        elseif ($line -match '^@@placement-warning (.+)$') { $warnings.Add($Matches[1]) }
+        elseif ($line -match '^@@placement (?<scene>\S+?)(?=: | )') {
+            # Of the scenes named so far, the one the line starts with (a path may hold a space).
+            $scene = $Matches['scene']
+            foreach ($known in $scenes.Keys) { if ($line.StartsWith("@@placement ${known}:", [StringComparison]::Ordinal) -or $line.StartsWith("@@placement $known ", [StringComparison]::Ordinal)) { $scene = $known } }
             if (-not $scenes.Contains($scene)) { $scenes[$scene] = [System.Collections.Generic.List[string]]::new() }
             $scenes[$scene].Add($line.Substring('@@placement '.Length))
         }
     }
     $cases = @(foreach ($scene in $scenes.Keys) { @{ Name = $scene; Failure = ($scenes[$scene] -join "`n") } })
-    return [pscustomobject]@{ Cases = $cases; Errors = $errors.ToArray(); Summary = $summary.ToArray() }
+    return [pscustomobject]@{ Cases = $cases; Errors = $errors.ToArray(); Summary = $summary.ToArray(); Warnings = $warnings.ToArray() }
 }
 
 function Invoke-PlacementRunner($Info, [string]$ResultsDir) {
@@ -48,6 +54,11 @@ function Invoke-PlacementRunner($Info, [string]$ResultsDir) {
     elseif ($cases.Count -eq 0) { $cases += @{ Name = 'run'; Failure = 'no level was checked' } }
     Set-Content -LiteralPath (Join-Path $ResultsDir 'placement.txt') -Value @($result.Summary) -Encoding utf8
     foreach ($line in $result.Summary) { Write-CiLog "placement $line" }
+    # A level or a limit's group with nothing in it: the run passes, but checked less than it seems.
+    $warnings = @(foreach ($line in $result.Warnings) {
+        [ordered]@{ rule = $(if ($line -match ': its navmesh missed the navigation map ') { 'placement-navmesh-lost' } elseif ($line -match ': its (setup_done|SetupDone)\(\) is not one ') { 'placement-setup-unasked' } else { 'placement-nothing-checked' }); severity = 'warning'; file = $(if ($line -match '^(res://.+?\.tscn) ') { $Matches[1] } else { 'placement.json' }); line = $null; message = $line }
+    })
+    ConvertTo-Json -InputObject $warnings -Depth 4 | Set-Content -LiteralPath (Join-Path $ResultsDir 'findings.json') -Encoding utf8
     Write-JUnitCases (Join-Path $ResultsDir 'placement.junit.xml') 'placement' $cases
     return 0
 }

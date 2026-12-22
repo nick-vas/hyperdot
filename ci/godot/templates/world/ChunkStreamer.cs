@@ -58,6 +58,15 @@ public partial class ChunkStreamer : Node3D
     /// <summary>Loads requested and not yet collected, and loads collected and not yet added.</summary>
     public int Waiting => _pending.Count + _readyScenes.Count;
 
+    /// <summary>Whether every chunk within LoadRadius of the target is in the tree, or has no file: not without a target,
+    /// which streams nothing. placement_check.gd waits for it before it checks a level.</summary>
+    public bool SetupDone()
+    {
+        if (!IsInstanceValid(Target)) return false;
+        Vector2I centre = ChunkOf(TargetWorldPosition());
+        return _offsets.TrueForAll(offset => Loaded.ContainsKey(centre + offset) || _missing.Contains(centre + offset));
+    }
+
     readonly Dictionary<Vector2I, string> _pending = new();
     readonly List<(Vector2I Coord, PackedScene Scene)> _readyScenes = new();
     readonly HashSet<Vector2I> _missing = new();

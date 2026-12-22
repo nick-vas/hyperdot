@@ -33,6 +33,8 @@ Godot 4.8 has no World Partition and no data layers. The patterns here stand in 
   frame under a quarter of that, with at most two hitches.
 - **Unload with hysteresis**: a chunk is freed only past `unload_radius`, above `load_radius`. Measured: crossing one
   border back and forth 40 times loaded and freed nothing; a flight never held more than (2 x `unload_radius` + 1)^2.
+- **Checks wait for `setup_done()`** (`SetupDone()`): true once every chunk around the target is in the tree. The
+  `placement` runner uses it (`game-data` section 6); without a target it stays false, and the check says so.
 - **Chunks arrive one by one**: requested and added nearest first, but a load finishes when the thread is done with it,
   so the player's own chunk can arrive after a neighbour's. Keep the player's own floor out of the streamed chunks (a low-detail ground for the whole world, or a loading pause until `chunk_loaded` fires for
   the player's chunk) at spawn and after a teleport.
