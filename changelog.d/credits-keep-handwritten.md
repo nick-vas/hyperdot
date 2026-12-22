@@ -1,0 +1,1 @@
+Fixed: `credits` no longer replaces a `CREDITS.md`, `credits.json` or `THIRD-PARTY-NOTICES.txt` that someone wrote by hand: it stops with `credits-not-generated` before writing anything. `CREDITS.md` now starts with a comment saying it is generated; files from earlier versions are still updated (#539).

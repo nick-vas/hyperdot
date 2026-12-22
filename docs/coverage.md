@@ -10,7 +10,7 @@ gives the percentages and the floors CI holds them to.
 | Part | Items | Covered |
 |---|---|---|
 | [Commands](#commands) | 24 | 24 |
-| [Error codes](#error-codes) | 94 | 91 |
+| [Error codes](#error-codes) | 95 | 92 |
 | [Library files](#library-files) | 47 | 45 |
 | [Tools](#tools) | 34 | 33 |
 | [Skills](#skills) | 61 | 61 |
@@ -124,6 +124,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `audio-style` | `Test-Audio.ps1` |
 | `no-asset-manifest` | `Test-ErrorCodes.ps1` |
 | `credits-invalid` | `Test-Credits.ps1` |
+| `credits-not-generated` | `Test-Credits.ps1` |
 | `engine-notices-failed` | `Test-Credits.ps1` |
 | `no-playtest-sessions` | `Test-Playtest.ps1` |
 | `no-playtest-events` | `Test-Playtest.ps1` |
@@ -167,7 +168,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Common.ps1` | 55/85 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Deck.ps1`, `Test-BenchSweep.ps1`, `Test-GpuValidation.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Flows.ps1` and 71 more |
 | `Content.ps1` | 0/8 | `Test-Plan.ps1`, `Test-PlanGates.ps1` |
 | `Context.ps1` | 10/12 | `Test-Context.ps1`, `Test-Help.ps1`, `Test-DoctorFixture.ps1`, `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-Workflow.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1` and 7 more |
-| `Credits.ps1` | 6/7 | `Test-Credits.ps1`, `Test-ErrorCodes.ps1` |
+| `Credits.ps1` | 6/10 | `Test-Credits.ps1`, `Test-ErrorCodes.ps1` |
 | `Data.ps1` | 0/20 | `Test-Data.ps1` |
 | `Deck.ps1` | 3/5 | `Test-Deck.ps1` |
 | `Detect.ps1` | 11/17 | `Test-Addons.ps1`, `Test-BuildSize.ps1`, `Test-Plan.ps1`, `Test-Steam.ps1`, `Test-BenchmarkRepin.ps1`, `Test-Detect.ps1`, `Test-EngineClaims.ps1`, `Test-GodotNames.ps1` and 50 more |
