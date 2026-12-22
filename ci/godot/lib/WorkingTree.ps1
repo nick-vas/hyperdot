@@ -1,6 +1,7 @@
-# What a recorded test run says about the game as it is now: whether it was a full run, and which game files changed since it
-# started. The one place that decides it (#484, #485): the Stop hook (hooks/stop-gate.ps1) and status call it. Needs only git,
-# and nothing from the other lib files, as the hook loads this file alone.
+# What a recorded test run says about the game as it is now: whether it was a full run, which game files changed since it
+# started, and whether those are content only (levels, props, looks). The one place that decides it (#484, #485): the Stop
+# hook (hooks/stop-gate.ps1) and status call it. Needs only git, and nothing from the other lib files, as the hook loads this
+# file alone.
 
 # Milliseconds the functions here may still take: a script block, or $null for no limit. The hook sets its time budget, status
 # its -TimeoutSec. When none is left they throw a TimeoutException, which the caller handles; nothing here swallows it.
@@ -239,4 +240,58 @@ function Get-ChangesSinceRun($Run, [string]$ProjectDir, [string]$Current) {
     if ($null -ne $changes) { return , $changes }
     $start = Get-RunStart $Run
     return , @(Get-GameFiles $ProjectDir | Where-Object { $time = Get-ChangeTime $_; -not $time -or $time -gt $start })
+}
+
+# What project.godot loads as autoloads: res:// paths relative to the project, and uid:// ids as written (a scene's header
+# carries its uid). Such a scene is code, whatever it holds.
+function Get-AutoloadPaths([string]$ProjectDir) {
+    $file = Join-Path $ProjectDir 'project.godot'
+    if (-not (Test-Path -LiteralPath $file)) { return @() }
+    $inAutoload = $false
+    return @(foreach ($line in [System.IO.File]::ReadAllLines($file)) {
+        if ($line -match '^\s*\[(?<s>[^\]]+)\]') { $inAutoload = $Matches.s -eq 'autoload' }
+        elseif ($inAutoload -and $line -match '="\*?res://(?<p>[^"]+)"') { $Matches.p }
+        elseif ($inAutoload -and $line -match '="\*?(?<u>uid://[^"]+)"') { $Matches.u }
+    })
+}
+
+# Whether a changed file is content: a text scene or resource (.tscn, .tres) that adds no behaviour. It is code when it
+# embeds a script, when a resource in it has a script of its own (a weapon's stats: data the logic reads), when it is an
+# autoload, or when its wiring changed ($WiringChanged: a signal connection, or which script a node uses). A deleted file
+# and a binary .scn or .res are code: nothing can be read from them.
+function Test-ContentFile([string]$Full, [string]$ProjectDir, [string[]]$Autoloads, [bool]$WiringChanged) {
+    if ($Full -notmatch '\.(tscn|tres)$' -or -not (Test-Path -LiteralPath $Full -PathType Leaf)) { return $false }
+    if ($WiringChanged) { return $false }
+    $rel = [System.IO.Path]::GetRelativePath($ProjectDir, $Full) -replace '\\', '/'
+    if ($rel -in $Autoloads) { return $false }
+    $section = ''
+    foreach ($line in [System.IO.File]::ReadAllLines($Full)) {
+        if ($line -match '^\[(?<s>\w+)') {
+            $section = $Matches.s
+            if ($section -in 'gd_scene', 'gd_resource' -and $line -match 'uid="(?<u>uid://[^"]+)"' -and $Matches.u -in $Autoloads) { return $false }
+            if ($section -eq 'sub_resource' -and $line -match 'type="(GDScript|CSharpScript)"') { return $false }
+        } elseif ($section -in 'resource', 'sub_resource' -and $line -match '^(script\s*=|script/source\s*=)') { return $false }
+    }
+    return $true
+}
+
+# Wiring lines in a scene: a signal connection, a script resource, a node's script, or an animation track that calls a
+# method. A change to one is behaviour. (Groups, unique names and exported values are not read: the content runners and
+# the next full run cover them; docs/workflow.md says so.)
+$script:WiringPattern = '^(\[connection |\[ext_resource[^]]*type="Script"|script = |tracks/[0-9]+/type = "method"|tracks/[0-9]+/keys = .*"method": )'
+
+# Whether every one of the changed $Files (absolute paths) is content: levels, props and looks, which add no behaviour, so
+# `test -Runners content` is enough after them. $Base is the tree or commit they changed since ('' when not known: then any
+# wiring in a scene counts as changed) and $Current the working folder's tree. No files is not a content change.
+function Test-ContentOnly([string[]]$Files, [string]$ProjectDir, [string]$Base, [string]$Current) {
+    if (@($Files).Count -eq 0 -or @($Files | Where-Object { $_ -notmatch '\.(tscn|tres)$' }).Count -gt 0) { return $false }
+    $autoloads = Get-AutoloadPaths $ProjectDir
+    $wiring = if ($Base) { Get-GameChanges $ProjectDir $Base $Current $script:WiringPattern } else { $null }
+    foreach ($file in $Files) {
+        Assert-TreeTime
+        $changedWiring = if ($null -ne $wiring) { $file -in $wiring }
+            else { (Test-Path -LiteralPath $file -PathType Leaf) -and [bool](Select-String -LiteralPath $file -Pattern $script:WiringPattern -Quiet) }
+        if (-not (Test-ContentFile $file $ProjectDir $autoloads $changedWiring)) { return $false }
+    }
+    return $true
 }

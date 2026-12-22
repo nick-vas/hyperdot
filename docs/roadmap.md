@@ -257,6 +257,12 @@ Each needs the owner: paste the text, save the pages and attach them, or allow t
   a mocked GitHub API and GitHub Models. The first real run on a game, a dry run by hand after `init -Promo` (with `clips:
   true` for the clips), is the check of what the mock cannot show: the check-run name of a reusable workflow's job, GitHub
   Models' answer format, the kit's action setting Godot up in the clips job, and the artifact link in the comment.
+- **A looser Stop hook in a prototype (#456, part C).** The idea: at stage 0-1 (`stages` in `ci/godot/workflow.json`) a run
+  without the game's own tests would also cover code changes, with the plan's phase recorded in the history so that the hook
+  need not work it out. Not built: it loosens the gate for code, so it needs evidence first, a comparison of today's rule
+  with the looser one on tokens, the hidden tests' pass rate and turns spent fixing a broken game.
+  `benchmark/Invoke-SideBySide.ps1` compares work with and without the plugin, not two versions of the kit, and the sessions
+  cost money: the owner decides. The phase is not recorded either, as nothing would read it.
 - **Add-on `archived` flags.** Godot Jolt's, PerfBullets' and py4godot's `archived` in `ci/godot/addons-status.json` are
   still `null`: on 2026-10-29 GitHub's API and repository pages answered 403 in the sandbox that checked the release zips
   (the folders inside them are confirmed, `docs/addons.md`). The canary's first run with API access fills them in; or run

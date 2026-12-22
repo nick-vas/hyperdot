@@ -71,6 +71,10 @@ Rules for a later phase wait until the plan reaches it; without a plan only the 
 A rule's `exceptPhases` (phase-id wildcards) skips it in those phases: `calendar` is not suggested to a jam plan (`jam-*`).
 A rule may name a skill instead of a command (`"skill": "look"`, printed as `/look`): `runner-warnings` fires when the latest
 `test` run's runner (`"runner": "art"`) reported warnings, which the history keeps per runner (`runnerWarnings`).
+`only-content-newer` is the same as "older than the files it covers", but only when everything that changed since the last
+full test run is content by the Stop hook's rule above: `status` then suggests `test -Runners content` instead of `test`.
+When it cannot tell, it suggests `test`, also where the hook would accept a content run: the last full run failed or none is
+on record, or git cannot compare with the files that run tested (a game outside git). Neither reads changes in `addons/`.
 Each command is suggested once, with the first reason that applies. It does not run anything.
 
 To change a rule, edit `ci/godot/workflow.json`; the shipped plans' phases must keep a stage in it.
