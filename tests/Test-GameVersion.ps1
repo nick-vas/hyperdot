@@ -80,6 +80,13 @@ foreach ($case in $expected) {
     if (($paths.TemplatesDir -replace '\\', '/') -notlike $case[5]) { $failures += "${label}: templates $($paths.TemplatesDir), expected $($case[5])" }
     if ($paths.BaseUrl -ne 'https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable') { $failures += "${label}: base URL $($paths.BaseUrl)" }
 }
+# Since 4.8 (its first beta; the dev snapshots before it were universal) macOS has one build per processor (#514).
+foreach ($case in @(@('4.8', 'stable', $true, 'arm64', 'Godot_v4.8-stable_mono_macos.arm64'), @('4.8', 'beta1', $false, 'x86_64', 'Godot_v4.8-beta1_macos.x86_64'),
+        @('4.10.1', 'stable', $false, 'arm64', 'Godot_v4.10.1-stable_macos.arm64'), @('4.7', 'stable', $false, 'arm64', 'Godot_v4.7-stable_macos.universal'),
+        @('4.8', 'dev6', $false, 'arm64', 'Godot_v4.8-dev6_macos.universal'), @('4.9', 'dev1', $false, 'arm64', 'Godot_v4.9-dev1_macos.arm64'), @('4', 'stable', $false, 'arm64', 'Godot_v4-stable_macos.universal'))) {
+    $package = (Get-GodotPaths $case[0] $case[1] $case[2] -Os 'macos' -Arch $case[3]).Package
+    if ($package -ne $case[4]) { $failures += "macOS $($case[0])-$($case[1]) $($case[3]): package $package, expected $($case[4])" }
+}
 try { $null = Get-GodotPaths '4.7.2' 'stable' $true -Os 'freebsd' -Arch 'x86_64'; $failures += 'an unknown OS should stop' }
 catch { if ("$_" -notmatch 'Windows, Linux and macOS') { $failures += "an unknown OS: $_" } }
 

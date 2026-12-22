@@ -40,7 +40,7 @@ Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 
 # The jobs a change can skip; lint, plan and coverage always run.
-$gated = 'zero-config', 'csharp', 'explicit-runners', 'action', 'local-windows', 'init', 'measure', 'game-benchmark', 'field-test', 'web'
+$gated = 'zero-config', 'csharp', 'explicit-runners', 'action', 'local-windows', 'local-macos', 'init', 'measure', 'game-benchmark', 'field-test', 'web'
 
 # Scripts of .github/scripts/ that belong to no job: the release workflows', the token benchmark workflow's and the nightly
 # run's guard (run by the changes job, it decides nothing about jobs), held by lint.
@@ -68,6 +68,8 @@ $patterns = @{
 }
 $patterns['csharp'] = $patterns['zero-config']; $patterns['explicit-runners'] = $patterns['zero-config']
 $patterns['action'] = $patterns['zero-config']; $patterns['local-windows'] = $patterns['zero-config']
+# On a Mac only what differs there: installing Godot and the flows' user folder (Setup and Runners are in the shared core).
+$patterns['local-macos'] = @('^ci/godot/tools/(flows|flow_player|run|run_marker|stage)\.gd$')
 # The jobs that run the kit on the examples take any kit change; the others the libs and tools they exercise.
 
 function Test-Documentation([string]$File) {

@@ -172,6 +172,7 @@ green result for the same hash is a green result for this one.
 | `field-test` | **yes** | A stand-in for the model, a mutant planter, runs on copies of both examples. 0 of 14 failures; 1031 s, already `main`-only for changes outside `benchmark/` ([ci.md](ci.md)). |
 | `web` | **yes, later** | Real browsers (Playwright 1.64.1 pinned, Edge from the image, Firefox under Xvfb), `export -Run`, `-GpuValidation` with Mesa's lavapipe. Results depend on apt packages (`mesa-vulkan-drivers`, `vulkan-validationlayers`) that are not pinned, so the runner image version in the key matters most here. 0 of 16 failures for Web `export -Run`. |
 | `local-windows` | **yes, later** | `Test-ProcessTimeout` and `Test-CrashRetry` are about time limits and crashes; the process-timeout test is a timing test whose pass is only ever a *lack* of a false positive. The C# example with coverage failed twice in the sample. Needs the Windows image version in the key. |
+| `local-macos` | **yes, later** | New (#514), so without a failure history. Installs Godot and plays the headless flows on Apple Silicon; needs the macOS image version in the key. |
 | `coverage` | **never** | It adds up every job's records and, on `main`, nightly and dispatch, enforces floors (`WHOLE_SUITE`); skipped jobs have no records. It is cheap (10-minute timeout), `if: always()`. |
 
 Other workflows:
@@ -248,5 +249,5 @@ runs' and the default branch's, not another branch's, which is the scope stage 1
 
 A row with `runAttempt` above 1 does not count for a hit rate: "Re-run failed jobs" does not run `changes` again, so its
 `hit-*` outputs keep the first attempt's lookups and the second attempt's rows understate the hits. Those rows say so with
-`hitStale: true`. A job on another runner than `changes` (`local-windows`, the Windows and macOS exports in `csharp`) is keyed
+`hitStale: true`. A job on another runner than `changes` (`local-windows`, `local-macos`, the Windows and macOS exports in `csharp`) is keyed
 with a label of its runner (`-RunnerByJob`, set in `self-test.yml`), not an image version, which `changes` cannot read.

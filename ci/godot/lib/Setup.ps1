@@ -103,7 +103,9 @@ function Expand-Zip([string]$Archive, [string]$Destination) {
 function Test-DotnetSdk([string]$Channel, [switch]$OrNewer) {
     if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) { return $false }
     $major = [int]$Channel.Split('.')[0]
-    foreach ($line in @(& dotnet --list-sdks 2>$null)) {
+    $sdks = Invoke-ExternalBounded 'dotnet' @('--list-sdks')
+    if ($sdks.TimedOut) { Add-PartialStep '.NET SDK' 'dotnet --list-sdks' }
+    foreach ($line in $sdks.Lines) {
         if ("$line" -match '^(?<m>\d+)\.' -and ([int]$Matches.m -eq $major -or ($OrNewer -and [int]$Matches.m -gt $major))) { return $true }
     }
     return $false
@@ -120,7 +122,9 @@ function Install-DotnetSdk([string]$Channel, [switch]$OrNewer) {
         $script = Join-Path (Get-ToolsDir) 'dotnet-install.sh'
         Save-Download 'https://dot.net/v1/dotnet-install.sh' $script
         # Invoke-Logged, not Invoke-Checked: a failure here must reach the apt fallback, not end the run.
-        $installed = (Invoke-Logged bash @($script, '--channel', $Channel, '--install-dir', $root, '--no-path')) -eq 0
+        # On a Mac the SDK has the processor of the Godot that loads it: under Rosetta the script would see x86_64 and Get-GodotPaths arm64.
+        $architecture = @(if ($IsMacOS) { '--architecture'; $(if ((Get-HostArch) -eq 'arm64') { 'arm64' } else { 'x64' }) })
+        $installed = (Invoke-Logged bash (@($script, '--channel', $Channel, '--install-dir', $root, '--no-path') + $architecture)) -eq 0
     } catch {
         Write-CiLog "dotnet-install.sh failed: $($_.Exception.Message)"
     }
@@ -179,12 +183,15 @@ function Get-GodotPaths([string]$Version, [string]$Release, [bool]$Mono = $true,
         $dataHome = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $HOME '.local/share' }
         $templatesRoot = Join-Path $dataHome 'godot/export_templates'
     } elseif ($Os -eq 'macos') {
-        # One universal build for Intel and Apple Silicon; the zip holds the app bundle (Godot_mono.app for .NET).
+        # Up to 4.7 one universal build for Intel and Apple Silicon; since 4.8 (its first beta) one per processor (#514). The zip
+        # holds the app bundle (Godot_mono.app for .NET).
+        $perProcessor = $Version -match '^(\d+)\.(\d+)' -and [version]"$($Matches[1]).$($Matches[2])" -ge [version]'4.8' -and -not ($Version -match '^4\.8(\.0)?$' -and $Release -like 'dev*')
+        $macArch = if ($perProcessor) { $Arch } else { 'universal' }
         if ($Mono) {
-            $package = "Godot_v${tag}_mono_macos.universal"
+            $package = "Godot_v${tag}_mono_macos.$macArch"
             $bin = Join-Path $toolsDir 'Godot_mono.app/Contents/MacOS/Godot'
         } else {
-            $package = "Godot_v${tag}_macos.universal"
+            $package = "Godot_v${tag}_macos.$macArch"
             $bin = Join-Path $toolsDir 'Godot.app/Contents/MacOS/Godot'
         }
         $templatesRoot = Join-Path $HOME 'Library/Application Support/Godot/export_templates'
