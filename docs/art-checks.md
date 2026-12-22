@@ -327,7 +327,8 @@ STYLE.md, which turns on the checks the tables allow, and `doctor` says once whe
     (`res://file::id` for one inside a scene), `type`, `line`, `albedoTexture`, `albedoColor`, the `licence` of its albedo
     texture, and `luma`, `mean` and `nearest` of the albedo texture times `albedo_color` (`null` when the texture is not an
     image file, such as a NoiseTexture2D).
-  - `unread`, files that may hold more materials but are not text: binary `.material`, `.res` and `.scn` files and models.
+  - `unread`, files that hold or may hold more materials but are not parsed: binary `.material`, `.res` and `.scn`
+    files, models, and a pack's scenes with a material inside.
 
   `measured` says whether `luma` and `mean` are known. Only PNGs are measured; other formats, an image that cannot be
   decoded and one with no opaque pixel have `null`. `pending: true` means a later run will measure it: a run decodes images
@@ -336,7 +337,7 @@ STYLE.md, which turns on the checks the tables allow, and `doctor` says once whe
   run. `"checks": { "textures": false }` leaves the file out.
 - **Add-ons and tests.** Every scan skips `addons/` and `tests/`, as the `architecture` runner does: GUT ships its own Themes,
   full of colours that are not the game's. The texture inventory skips `tests/`, `docs/` (reference pictures are not
-  the game's to use) and the add-ons with a `plugin.cfg`; it lists an asset pack unpacked under `addons/`, its scenes aside.
+  the game's to use) and the add-ons with a `plugin.cfg`; it lists an asset pack unpacked under `addons/`.
 - **The renderer.** Without Vulkan (a cloud session, most CI runners) Godot falls back to Compatibility, which `shot` reports
   as `renderer.fallbackFromVulkan`. A grade judged there may not be what Forward+ or Mobile shows. Every grading check warns
   when its pictures came from a fallback, and a grading decision is made on pictures from the game's own renderer.

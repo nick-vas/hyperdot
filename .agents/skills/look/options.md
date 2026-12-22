@@ -18,7 +18,7 @@ List the project's textures and materials of that kind before making anything. `
 with their size, median luminance (`luma`, 0-255) and mean colour, the nearest palette colour and its groups, the materials
 using each image, and its `assets.json` licence. Pick by name and folder (stone, cobble, slab, moss, floor), then prefer
 those whose `nearest.groups` holds the area's group or whose `luma` is near the ramp's. `pending: true` is measured by
-the next run. `unread[]` names binary resources and models, whose materials it cannot list: check those by name too.
+the next run. `unread[]` names binary resources, models and pack scenes whose materials it does not list: check those by name too.
 Without a shell, search the files by name (`*.png`, `*.jpg`, `*.webp`, `*.tres`, `*.material`). Build the options from
 what fits: retint to the ramp, rescale, blend two, overlay a detail texture, or add decals. Shades come from the group's
 ramp, never from a guess.

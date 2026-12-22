@@ -511,6 +511,9 @@ try {
     & $resource 'addons/pack/typo.tres' @('[resource]', 'albedo_color = Color(1e, 0.5, 0.5, 1)')
     [System.IO.File]::WriteAllBytes((Join-Path $odd 'packed.material'), [byte[]](0x52, 0x53, 0x52, 0x43, 0, 0, 0, 0))
     Set-Content -LiteralPath (Join-Path $odd 'rock.glb') -Value 'glTF'
+    Set-Content -LiteralPath (Join-Path $odd 'addons/pack/wall.tscn') -Value @('[gd_scene format=3]', '', '[sub_resource type="StandardMaterial3D" id="W"]', '', '[node name="Wall" type="Node3D"]')
+    Set-Content -LiteralPath (Join-Path $odd 'addons/pack/empty.tscn') -Value @('[gd_scene format=3]', '', '[node name="Empty" type="Node3D"]')
+    New-TestPng (Join-Path $odd 'tex/wall_normal.png') 8 8 2 (& $solid 128 128 0)
     if (-not $IsWindows) { $null = New-Item -ItemType SymbolicLink -Path (Join-Path $odd 'addons/pack/gone.tres') -Target (Join-Path $odd 'nowhere.tres') -Force }
     $oddResult = Get-ArtFindings ([pscustomobject]@{ ProjectDir = $odd }) (Read-ArtConfig $odd).Config
     Assert-True ($null -ne $oddResult.Textures) "textures: a file that cannot be read does not lose the inventory ($($oddResult.Notes -join ' | '))"
@@ -519,12 +522,13 @@ try {
     if (-not $IsWindows) { Assert-True (@($oddResult.Notes | Where-Object { $_ -match '^res://addons/pack/gone\.tres cannot be read' }).Count -eq 1) 'textures: a dangling link in a pack is a note' }
     Assert-True (-not $tex.ContainsKey('res://docs/reference/photo.png')) 'textures: a reference picture under docs/ is not the game''s'
     Assert-True (-not $tex['res://tex/button_normal.png'].normalMap -and $tex['res://tex/button_normal.png'].nearest.hex -eq '#5C5957') 'textures: a button''s normal state is not a normal map'
+    Assert-True $tex['res://tex/wall_normal.png'].normalMap 'textures: an unused two-channel normal map is one'
     Assert-True ($tex['res://tex/glass.png'].width -eq 8 -and $tex['res://tex/glass.png'].height -eq 4 -and -not $tex['res://tex/glass.png'].measured -and -not $tex['res://tex/glass.png'].pending) 'textures: an image with no opaque pixel has its size, and nothing measured'
     Assert-True (-not $tex['res://tex/laced.png'].measured -and -not $tex['res://tex/laced.png'].pending) 'textures: an image that cannot be decoded is neither measured nor pending'
     Assert-True ($mat['res://slab.material'].mean -eq '#5C5957') 'materials: a .material file written as text'
     Assert-True ($mat['res://noise.tres'].albedoColor -eq '#5C5957' -and $null -eq $mat['res://noise.tres'].luma -and $null -eq $mat['res://noise.tres'].nearest -and -not $mat['res://noise.tres'].measured) 'materials: with a texture that is not a file, the tint alone is not what the surface shows'
     Assert-True (@($oddResult.Notes | Where-Object { $_ -match '^res://addons/pack/typo\.tres cannot be read' }).Count -eq 1) "textures: a pack resource that cannot be parsed is a note ($($oddResult.Notes -join ' | '))"
-    Assert-True ((@($oddResult.Textures.unread) -join ',') -eq 'res://packed.material,res://rock.glb') "textures: binary resources and models are named as unread ($(@($oddResult.Textures.unread) -join ', '))"
+    Assert-True ((@($oddResult.Textures.unread) -join ',') -eq 'res://packed.material,res://addons/pack/wall.tscn,res://rock.glb') "textures: binary resources, models and a pack's scenes with materials are named as unread ($(@($oddResult.Textures.unread) -join ', '))"
     # Changing a material's colour leaves no entry behind for the old one.
     & $resource 'tinted.tres' @('[ext_resource type="Texture2D" path="res://tex/button_normal.png" id="1"]', '', '[resource]', 'albedo_color = Color(0.5, 0.5, 0.5, 1)', 'albedo_texture = ExtResource("1")')
     foreach ($tint in '0.5', '0.6', '0.7') {

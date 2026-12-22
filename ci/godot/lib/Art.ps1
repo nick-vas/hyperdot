@@ -984,7 +984,7 @@ function Get-ArtTextureStats($Stats, [string]$Path, [double[]]$Tint, [bool]$Norm
 # game's scenes and resources and in an asset pack's resources. Each has its size (PNGs), median sRGB luminance (0-255) and
 # mean colour, the palette colour nearest that mean with the groups it belongs to (not for a normal map), the materials that
 # use an image and in which slot, and the image's assets.json entry. unread lists the files that may hold more materials but
-# are not text: binary resources and models. Not listed: tests/, docs/ (reference pictures are not the game's to use) and
+# are not parsed: binary resources, models and a pack's scenes. Not listed: tests/, docs/ (reference pictures are not the game's to use) and
 # code add-ons. Written as art/art-textures.json (docs/art-checks.md section 6).
 function Get-ArtTextureInventory([string]$ProjectDir, $Files, $Palette, $Stats) {
     Import-PaletteCheck
@@ -1061,14 +1061,16 @@ function Get-ArtTextureInventory([string]$ProjectDir, $Files, $Palette, $Stats) 
         @($paths)
     }
     # What the art checks do not read: a pack's resources, and .material files. Only a text file that names a material type is
-    # parsed, which keeps a pack of thousands of files cheap.
+    # parsed, and a pack's scene with materials inside is only named, which keeps a pack of thousands of files cheap.
     $unread = [System.Collections.Generic.List[string]]::new()
-    $more = @(foreach ($path in @(& $find @($ProjectDir) @('*.material')) + @(& $find $packs @('*.tres', '*.material'))) {
+    $more = @(foreach ($path in @(& $find @($ProjectDir) @('*.material')) + @(& $find $packs @('*.tres', '*.material', '*.tscn'))) {
         $full = Join-Path $ProjectDir $path
         try {
             $text = [System.IO.File]::ReadAllText($full)
             if ($text.StartsWith('RSRC', [StringComparison]::Ordinal) -or $text.StartsWith('RSCC', [StringComparison]::Ordinal)) { $unread.Add("res://$path") }
-            elseif ($text.Contains('"StandardMaterial3D"') -or $text.Contains('"ORMMaterial3D"')) { Read-ArtResourceFile $full $path }
+            elseif ($text.Contains('"StandardMaterial3D"') -or $text.Contains('"ORMMaterial3D"')) {
+                if ($path.EndsWith('.tscn', [StringComparison]::OrdinalIgnoreCase)) { $unread.Add("res://$path") } else { Read-ArtResourceFile $full $path }
+            }
         } catch { $Stats.Notes.Add("res://$path cannot be read ($($_.Exception.GetBaseException().Message)); its materials are not in art-textures.json") }
     })
     foreach ($path in @(& $find (@($ProjectDir) + $packs) @('*.res', '*.scn', '*.glb', '*.gltf', '*.blend', '*.fbx'))) { $unread.Add("res://$path") }
@@ -1137,9 +1139,10 @@ function Get-ArtTextureInventory([string]$ProjectDir, $Files, $Palette, $Stats) 
         if ($later) { $pending++ }
         $sized = $s -and $s.Contains('width')
         $known = [bool](& $isMeasured $s)
-        # By its slots; without a use, by its name, unless its pixels say otherwise (button_normal.png is a button).
+        # By its slots; without a use, by its name, unless its pixels say otherwise (button_normal.png is a button);
+        # one with no blue is a two-channel normal map.
         $normalOnly = if ($uses.Count) { @($uses | Where-Object { $_.slot -notin $script:ArtNormalSlots }).Count -eq 0 }
-            else { [System.IO.Path]::GetFileNameWithoutExtension($path) -match $script:ArtNormalName -and (-not $known -or [double]$s['normalLike'] -ge 0.8) }
+            else { [System.IO.Path]::GetFileNameWithoutExtension($path) -match $script:ArtNormalName -and (-not $known -or [double]$s['normalLike'] -ge 0.8 -or [double]$s['b'] -lt 8) }
         $mean = if ($known) { & $rgbOf ([double]$s['r']) ([double]$s['g']) ([double]$s['b']) } else { $null }
         [ordered]@{
             path = "res://$path"; kind = 'texture'; measured = $known; pending = $later
