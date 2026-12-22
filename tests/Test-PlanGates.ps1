@@ -80,6 +80,20 @@ try {
     Set-CommandDeadline 0; $script:TreeCache = $null
     Assert-True (-not $g.met -and -not $g.recorded -and $g.detail -match '^Not checked') "tests, the time limit ran out: $($g.detail)"
 
+    # A run that failed before its runners (a build error) records no scope: it is the last word on every runner until one passes again.
+    $noBuild = [ordered]@{ time = '2026-12-01T10:05:00Z'; started = '2026-12-01T10:05:00Z'; command = 'test'; ok = $false; code = 'build-failed' }
+    Set-History @((New-Run 1), $noBuild)
+    $g = Get-RunnerGate $info 'playthrough'
+    Assert-True (-not $g.met -and $g.recorded -and $g.detail -match '10:05 UTC failed before the playthrough runner could run \(build-failed\)') "runner, the build failed after it passed: $($g.detail)"
+    Assert-True (-not (Get-TestsGate $info).met) 'tests, the build failed after it passed'
+    Set-History @($noBuild, (New-Run 6 @() @('playthrough')))
+    Assert-True ((Get-RunnerGate $info 'playthrough').met) 'runner, it passed once the build was repaired'
+
+    # A line from before scope existed: its runners ran, so it says nothing of one it does not name.
+    $old = [ordered]@{ time = '2026-12-01T10:05:00Z'; command = 'test'; ok = $false; code = 'tests-failed'; failedRunners = @('gut') }
+    Set-History @((New-Run 1), $old)
+    Assert-True ((Get-RunnerGate $info 'playthrough').met) 'runner, an old line without a scope names another runner'
+
     # Trimming keeps the lines the gates read.
     $full = New-Run 1 -Coverage 80
     Set-History @((New-Run 0), $full)
@@ -88,6 +102,18 @@ try {
     Start-RunHistory 'doctor' $dir
     Add-RunHistory $true ''
     Assert-True (@(Get-Content -LiteralPath (Join-Path $dir '.godot/hyperdot-history.jsonl')).Count -eq 2001 -and (Get-TestsGate $info 60).met -and (Get-RunnerGate $info 'playthrough').met) 'trimming the history keeps the runs the gates read, and only those'
+    # The damaged line after the failed build must not be kept in its place.
+    Set-History @((New-Run 1 -Coverage 80), $noBuild)
+    Add-Content -LiteralPath (Join-Path $dir '.godot/hyperdot-history.jsonl') -Value '{"time":"never","command":"test","ok":false,"code":"build-failed"}', '{"time":"2026-12-01T10:06:00Z","command":"test","ok":false,"code":"buil'
+    Add-Content -LiteralPath (Join-Path $dir '.godot/hyperdot-history.jsonl') -Value @(1..2499 | ForEach-Object { $filler })
+    Start-RunHistory 'doctor' $dir
+    Add-RunHistory $true ''
+    Assert-True (-not (Get-RunnerGate $info 'playthrough').met) 'trimming the history does not drop the failed build and keep the pass before it'
+    Set-History @((New-Run 1 -Coverage 80), (New-Run 2 @('gut') -Coverage 80), (New-Run 3))
+    Add-Content -LiteralPath (Join-Path $dir '.godot/hyperdot-history.jsonl') -Value @(1..2499 | ForEach-Object { $filler })
+    Start-RunHistory 'doctor' $dir
+    Add-RunHistory $true ''
+    Assert-True ((Get-TestsGate $info 60).met) 'trimming the history keeps the coverage of a run that passed, not of a red one'
     Set-History @((New-Run 1))
     Set-Content -LiteralPath (Join-Path $dir 'plan/plan.json') -Value '{}'
     Assert-True ((Get-TestsGate $info).met) 'tests, a change of the plan is not a change of the game'

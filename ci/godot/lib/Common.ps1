@@ -144,7 +144,8 @@ function Set-TestRunHistory($Scope, $Failing, [string[]]$FailedRunners, [System.
 }
 
 # Of the history lines about to be dropped (oldest first), those plan's gates may still need: the newest export -Run, the
-# newest full test run, the newest that measured coverage, and for each runner the newest test run without -Filter that had it.
+# newest full test run, the newest that passed and measured coverage, for each runner the newest test run without -Filter that had it, and the
+# newest that failed before its runners (no scope), without which an older pass would look like the last word.
 function Select-GateHistory([string[]]$Lines) {
     $seen = [System.Collections.Generic.HashSet[string]]::new()
     $keep = [System.Collections.Generic.List[string]]::new()
@@ -152,15 +153,20 @@ function Select-GateHistory([string[]]$Lines) {
         $line = $Lines[$i]
         $needed = $false
         if ($line -match '"command":"export"' -and $line -match '"run":true') { $needed = $seen.Add('export') }
-        elseif ($line -match '"command":"test"' -and $line -match '"scope":\{') {
+        elseif ($line -match '"command":"test"') {
             try { $run = ConvertFrom-Json -InputObject $line } catch { continue }
             if (-not (Test-RunLine $run)) { continue }
             $scope = Get-RunField $run 'scope'
+            if (-not $scope) {
+                # Lines from before scope existed name their failed runners: another case than a run that never reached them.
+                if (-not $run.ok -and $seen.Add("unscoped|$(@(Get-RunField $run 'failedRunners' | Where-Object { $_ }).Count -gt 0)")) { $keep.Insert(0, $line) }
+                continue
+            }
             if (Get-RunField $scope 'filter') { continue }
             foreach ($runner in @(Get-RunField $scope 'runners')) { if ($seen.Add("runner|$runner")) { $needed = $true } }
             if (Test-FullRun $run) {
                 if ($seen.Add('full')) { $needed = $true }
-                if ($null -ne (Get-RunField $run 'coverage') -and $seen.Add('coverage')) { $needed = $true }
+                if ((Test-SuitePassed $run) -and (Test-PlanNumber (Get-RunField $run 'coverage')) -and $seen.Add('coverage')) { $needed = $true }
             }
         }
         if ($needed) { $keep.Insert(0, $line) }

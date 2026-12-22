@@ -184,7 +184,8 @@ function Read-TestsGate($Info, [double]$MinCoverage) {
 }
 
 # The runner:<name> gate (#483): that runner is set up and passed in the newest run without -Filter that ran it, on this
-# machine. Later edits do not open it again, unlike the tests gate: it is one runner's last word, not the suite's.
+# machine. Later edits do not open it again, unlike the tests gate: it is one runner's last word, not the suite's. A run that failed
+# before its runners (a build error) has no scope and opens it, as it does the tests gate: the runner has nothing to run.
 function Get-RunnerGate($Info, [string]$Runner) { return (Get-GateResult "runner|$Runner" { Read-RunnerGate $Info $Runner }) }
 function Read-RunnerGate($Info, [string]$Runner) {
     if (@($Info.Runners) -notcontains $Runner) { return [ordered]@{ met = $false; recorded = $true; detail = "The $Runner runner is not set up (detect does not list it)" } }
@@ -194,6 +195,11 @@ function Read-RunnerGate($Info, [string]$Runner) {
         if (-not (Test-RunLine $history[$i])) { continue }
         $failed = @(Get-RunField $history[$i] 'failedRunners') -contains $Runner
         $scope = Get-RunField $history[$i] 'scope'
+        if (-not $scope -and -not $failed) {
+            if ($history[$i].ok -or @(Get-RunField $history[$i] 'failedRunners' | Where-Object { $_ }).Count) { continue }
+            $code = "$(Get-RunField $history[$i] 'code')"
+            return [ordered]@{ met = $false; recorded = $true; detail = "The test run of $(Format-PlanRunTime $history[$i]) failed before the $Runner runner could run$(if ($code) { " ($code)" }). Run: $command" }
+        }
         if (-not $failed -and @(Get-RunField $scope 'runners') -notcontains $Runner) { continue }
         if (Get-RunField $scope 'filter') { continue }
         $when = Format-PlanRunTime $history[$i]
