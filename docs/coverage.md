@@ -26,7 +26,7 @@ The values of `hyperdot.ps1`'s `-Command`, and the self-tests and workflow steps
 | `test` | `Test-Art.ps1`, `Test-AtmosphereCs.ps1`, `Test-AudioSpaceCs.ps1`, `Test-CommandFlags.ps1`, `Test-DotnetTempDir.ps1`, `Test-EditCheck.ps1`, `Test-ErrorCodes.ps1`, `Test-ErrorKeys.ps1` and 42 more |
 | `build` | `Test-BuildSize.ps1`, `Test-CrashRetry.ps1`, `Test-ErrorCodes.ps1` |
 | `export` | `Test-BuildSize.ps1`, `Test-CrashRetry.ps1`, `Test-ErrorCodes.ps1`, `Test-ExportRun.ps1`, `Test-GameVersion.ps1`, `Test-GpuValidation.ps1`, `Test-ShaderBaker.ps1`, `Test-Web.ps1` and 1 more |
-| `setup` | `Test-Atmosphere.ps1`, `Test-AudioSpace.ps1`, `Test-BenchmarkIsolation.ps1`, `Test-DownloadFailed.ps1`, `Test-EngineClaims.ps1`, `Test-FieldTest.ps1`, `Test-Foliage.ps1`, `Test-GameBenchmark.ps1` and 16 more |
+| `setup` | `Test-Atmosphere.ps1`, `Test-AudioSpace.ps1`, `Test-BenchmarkIsolation.ps1`, `Test-DownloadFailed.ps1`, `Test-EngineClaims.ps1`, `Test-FieldTest.ps1`, `Test-Foliage.ps1`, `Test-GameBenchmark.ps1` and 17 more |
 | `detect` | `Test-CommandFlags.ps1`, `Test-Detect.ps1`, `Test-ErrorCodes.ps1`, `Test-ExportRun.ps1`, `Test-FixedFps.ps1`, `Test-Localization.ps1`, `Test-OldState.ps1`, `Test-Playthrough.ps1` and 5 more |
 | `doctor` | `Test-Addons.ps1`, `Test-Art.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-ErrorCodes.ps1`, `Test-EvalGraders.ps1` and 14 more |
 | `init` | `Test-ErrorCodes.ps1`, `Test-ErrorKeys.ps1`, `Test-InitializeGame.ps1`, `Test-OldState.ps1`, `Test-Plan.ps1`, `Test-Promo.ps1`, `Test-UpdatePins.ps1`, self-test.yml init: Agent efficiency and 2 more |

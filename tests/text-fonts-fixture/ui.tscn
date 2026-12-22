@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="FontFile" path="res://digits.tres" id="digits"]
+[ext_resource type="Script" path="res://ui.gd" id="script"]
 
 [sub_resource type="LabelSettings" id="tiny"]
 font_size = 6
@@ -20,6 +21,7 @@ layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+script = ExtResource("script")
 
 [node name="TinySettings" type="Label" parent="."]
 layout_mode = 0
@@ -176,3 +178,114 @@ offset_top = 606.0
 offset_right = 130.0
 offset_bottom = 638.0
 theme = SubResource("field")
+
+[node name="CodeStyled" type="RichTextLabel" parent="."]
+layout_mode = 0
+offset_left = 500.0
+offset_top = 0.0
+offset_right = 800.0
+offset_bottom = 30.0
+theme_override_fonts/normal_font = ExtResource("digits")
+bbcode_enabled = true
+
+[node name="CodeIcon" type="RichTextLabel" parent="."]
+layout_mode = 0
+offset_left = 500.0
+offset_top = 34.0
+offset_right = 800.0
+offset_bottom = 64.0
+bbcode_enabled = true
+
+[node name="CodeMissing" type="RichTextLabel" parent="."]
+layout_mode = 0
+offset_left = 500.0
+offset_top = 68.0
+offset_right = 800.0
+offset_bottom = 98.0
+bbcode_enabled = true
+
+[node name="CodeReplaced" type="RichTextLabel" parent="."]
+layout_mode = 0
+offset_left = 500.0
+offset_top = 102.0
+offset_right = 800.0
+offset_bottom = 132.0
+bbcode_enabled = true
+text = "始"
+
+[node name="Keyed" type="RichTextLabel" parent="."]
+layout_mode = 0
+offset_left = 500.0
+offset_top = 136.0
+offset_right = 660.0
+offset_bottom = 166.0
+bbcode_enabled = true
+text = "RICH"
+scroll_active = false
+
+[node name="Unclipped" type="RichTextLabel" parent="."]
+layout_mode = 0
+offset_left = 500.0
+offset_top = 170.0
+offset_right = 660.0
+offset_bottom = 200.0
+clip_contents = false
+text = "The bridge is out, so take the long way round by the mill."
+scroll_active = false
+
+[node name="Snug" type="RichTextLabel" parent="."]
+layout_mode = 0
+offset_left = 500.0
+offset_top = 204.0
+offset_right = 660.0
+offset_bottom = 223.0
+text = "Gold 125"
+scroll_active = false
+
+[node name="Wrapped" type="Button" parent="."]
+layout_mode = 0
+offset_left = 500.0
+offset_top = 227.0
+offset_right = 660.0
+offset_bottom = 297.0
+text = "Start the long way round"
+text_overrun_behavior = 3
+autowrap_mode = 3
+
+[node name="BadChar" type="RichTextLabel" parent="."]
+layout_mode = 0
+offset_left = 500.0
+offset_top = 301.0
+offset_right = 660.0
+offset_bottom = 331.0
+bbcode_enabled = true
+text = "[char=0]始"
+
+[node name="Items" type="ItemList" parent="."]
+layout_mode = 0
+offset_left = 500.0
+offset_top = 335.0
+offset_right = 660.0
+offset_bottom = 395.0
+theme_override_fonts/font = ExtResource("digits")
+
+[node name="Credits" type="ScrollContainer" parent="."]
+layout_mode = 0
+offset_left = 500.0
+offset_top = 399.0
+offset_right = 800.0
+offset_bottom = 479.0
+
+
+[node name="Names" type="RichTextLabel" parent="Credits"]
+layout_mode = 2
+custom_minimum_size = Vector2(280, 900)
+text = "The bridge is out, so take the long way round by the mill."
+
+[node name="Thanks" type="RichTextLabel" parent="."]
+layout_mode = 0
+offset_left = 500.0
+offset_top = 700.0
+offset_right = 800.0
+offset_bottom = 1100.0
+text = "Thanks"

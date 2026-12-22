@@ -3,3 +3,6 @@ msgstr "Language: fr\n"
 
 msgid "TITLE"
 msgstr "Départ"
+
+msgid "RICH"
+msgstr "[b]Aller[/b] au [color=red]moulin[/color]"

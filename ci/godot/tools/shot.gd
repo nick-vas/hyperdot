@@ -814,10 +814,10 @@ func _check_text(node: Node) -> void:
 		var shown := "".join(runs.map(func(run): return run["text"])) if control is RichTextLabel else str(runs[0]["text"])
 		var where := str(node.get_path_to(control))
 		var problems := PackedStringArray()
-		var rect := control.get_global_rect()
+		var rect := _text_rect(control)
 		if rect.intersects(screen) and not screen.encloses(rect):
 			problems.append("off screen|%s" % _quote(shown))
-		var tags_broken: bool = pseudo and control is RichTextLabel and control.get("bbcode_enabled") and str(control.get("text")).contains("[")
+		var tags_broken: bool = pseudo and control is RichTextLabel and control.get("bbcode_enabled") and control.atr(str(control.get("text"))).count("[") > 1
 		var cut := "" if tags_broken else _cut_off(control, runs[0])
 		if cut != "":
 			problems.append("cut off|%s: %s" % [cut, _quote(shown)])
@@ -827,7 +827,7 @@ func _check_text(node: Node) -> void:
 			var text: String = run["text"]
 			for i in text.length():
 				var code := text.unicode_at(i)
-				if code > 32 and not _is_format_char(code) and not made_up.contains(char(code)) and not (run["font"] as Font).has_char(code) and not missing.contains(char(code)):
+				if code > 32 and not _is_format_char(code) and not made_up.contains(char(code)) and not missing.contains(char(code)) and not _can_draw(run, code):
 					if missing == "":
 						lacking = text
 					missing += char(code)
@@ -838,16 +838,41 @@ func _check_text(node: Node) -> void:
 			reported += 1
 
 
-# How a control's text is cut off, or "". Text that scrolls (a RichTextLabel with its scroll bar, a field the player types in,
-# a list) is not cut off.
+# Whether the run's font has the character. Of rich text filled by code, which font draws what is unknown: any of the label's
+# fonts will do, and private-use characters (icon fonts) come from one pushed in code.
+func _can_draw(run: Dictionary, code: int) -> bool:
+	if run.has("fonts"):
+		return (code >= 0xE000 and code <= 0xF8FF) or code >= 0xF0000 or (run["fonts"] as Array).any(func(font): return (font as Font).has_char(code))
+	return (run["font"] as Font).has_char(code)
+
+
+# Where a control's text has to be on screen: its rectangle, for rich text without the empty room under it. What scrolls is
+# reached by scrolling, so there the scrolling box has to be.
+func _text_rect(control: Control) -> Rect2:
+	var rect := control.get_global_rect()
+	var rich := control as RichTextLabel
+	if rich != null and rich.is_finished() and rich.vertical_alignment == VERTICAL_ALIGNMENT_TOP:
+		var used := (rich.get_content_height() + rich.get_theme_stylebox("normal").get_minimum_size().y) * rich.get_global_transform().get_scale().y
+		rect.size.y = minf(rect.size.y, used)
+	var parent := control.get_parent()
+	while parent != null:
+		if parent is ScrollContainer:
+			rect = (parent as Control).get_global_rect()
+		parent = parent.get_parent()
+	return rect
+
+
+# How a control's text is cut off, or "". Text that scrolls (a RichTextLabel with its scroll bar or scrolled by code, a field
+# the player types in, a list) is not cut off.
 func _cut_off(control: Control, run: Dictionary) -> String:
 	var style := control.get_theme_stylebox("normal")
 	var margins := style.get_minimum_size() if style else Vector2.ZERO
 	if control is RichTextLabel:
 		var rich := control as RichTextLabel
-		if not rich.is_finished():
-			return ""   # still laid out on its thread
-		if not rich.scroll_active and rich.get_content_height() > rich.size.y - margins.y + 1.0:
+		if not rich.is_finished() or not rich.clip_contents or rich.get_v_scroll_bar().value > 0.0:
+			return ""   # still laid out on its thread, drawn outside its box, or scrolled by code
+		# A box a few pixels short of the line height loses only the empty room under the letters.
+		if not rich.scroll_active and rich.get_content_height() - (run["font"] as Font).get_descent(run["size"]) > rich.size.y - margins.y:
 			return "needs %d px of height, has %d" % [rich.get_content_height(), floori(rich.size.y - margins.y)]
 		if rich.autowrap_mode == TextServer.AUTOWRAP_OFF and rich.get_content_width() > rich.size.x - margins.x + 1.0:
 			return "needs %d px, has %d" % [rich.get_content_width(), floori(rich.size.x - margins.x)]
@@ -856,7 +881,7 @@ func _cut_off(control: Control, run: Dictionary) -> String:
 	if label != null and label.autowrap_mode != TextServer.AUTOWRAP_OFF:
 		return "%d of %d lines show" % [label.get_visible_line_count(), label.get_line_count()] if label.get_visible_line_count() < label.get_line_count() else ""
 	var clips := false
-	if control is Label or control is Button:
+	if control is Label or (control is Button and (control as Button).autowrap_mode == TextServer.AUTOWRAP_OFF):
 		clips = control.get("clip_text") or int(control.get("text_overrun_behavior")) != TextServer.OVERRUN_NO_TRIMMING
 	elif control is LinkButton:
 		clips = (control as LinkButton).text_overrun_behavior != TextServer.OVERRUN_NO_TRIMMING

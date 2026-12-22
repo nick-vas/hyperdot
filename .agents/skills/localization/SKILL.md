@@ -100,11 +100,12 @@ pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 shot -Scene res://ui/Menu.tscn 
 
 Each scene is taken again in each language (`Menu.de.png`), and `-Pseudo` adds a pass that is accented, 40% longer and
 bracketed: `[_Ĥéłłô_]`. Text with no brackets on screen was never translated (a hard-coded string); a missing `]` was cut
-off. After each picture the visible labels and buttons are checked, and any problem fails the run with `shot-text`:
+off. After each picture the visible text is checked (labels, buttons, rich text, fields, lists, tabs), and any problem fails
+the run with `shot-text`:
 
 | `problem` | Meaning | Fix |
 |---|---|---|
-| `cut off` | A clipped or trimmed label or button is narrower than its text, or a wrapped label shows fewer lines | Let containers size it, wrap it, or give it room; German and Finnish run about 30% longer |
+| `cut off` | A clipped or trimmed label or button is narrower than its text, a wrapped label shows fewer lines, or rich text without a scroll bar is higher than its box | Let containers size it, wrap it, or give it room; German and Finnish run about 30% longer |
 | `off screen` | Part of the text is outside the window | Anchor it inside a container |
 | `missing glyphs` | None of the control's fonts has these characters | Add a fallback font (below) |
 
