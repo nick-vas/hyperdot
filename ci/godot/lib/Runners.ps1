@@ -271,8 +271,8 @@ function Get-FixedFpsWarning([string]$ProjectDir, [int]$FixedFps) {
     return "-FixedFps $FixedFps differs from the game's physics tick rate ($ticks per second, project.godot physics/common/physics_ticks_per_second): each frame runs $perFrame physics ticks$capped, so tests that wait for frames and tests that wait for ticks see different times. Use -FixedFps $ticks"
 }
 
-# GoDotTest's last line, once every test has run: Godot gets a short grace to exit after it (#471). With -Coverage, coverlet
-# writes its file only after Godot exits, so a Godot stopped then leaves no coverage.
+# GoDotTest's last line, once every test has run: Godot gets a short grace to exit after it (#471). Not with -Coverage: coverlet
+# writes its file only after Godot exits, which a stop would lose.
 $script:GoDotTestDoneLine = 'Test results: Passed: \d+ \| Failed: \d+'
 function Invoke-TestRunner {
     param([string]$Runner, $Info, [string]$ResultsDir, [string]$Filter, [bool]$Coverage, [int]$Frames, [string[]]$GameArgs, [int]$FixedFps = 0)
@@ -314,7 +314,7 @@ function Invoke-TestRunner {
                 $targetArgs = (($testArgs + '--coverage') | ForEach-Object { if ($_ -match '\s') { """$_""" } else { $_ } }) -join ' '
                 $code = Invoke-Logged $coverlet @($bin, '--target', $godot, '--targetargs', $targetArgs,
                     '--format', 'cobertura', '--output', (Join-Path $ResultsDir 'coverage/godottest.cobertura.xml'),
-                    '--exclude-by-file', '**/test/**/*.cs', '--exclude-assemblies-without-sources', 'MissingAll') $log -DoneLine $script:GoDotTestDoneLine
+                    '--exclude-by-file', '**/test/**/*.cs', '--exclude-assemblies-without-sources', 'MissingAll') $log
             } else {
                 $code = Invoke-Logged $godot $testArgs $log -DoneLine $script:GoDotTestDoneLine
             }
@@ -425,7 +425,7 @@ function Invoke-TestRunner {
             Start-LogGroup "Smoke run ($Frames frames$(if ($FixedFps -gt 0) { " at a fixed $FixedFps fps" }))"
             # tools/run.gd marks the last frame: a game whose shutdown blocks is stopped a short grace after it, a warning (#471).
             $smokeArgs = @('--headless', '--path', $project, '--quit-after', "$Frames") + $(if ($FixedFps -gt 0) { @('--fixed-fps', "$FixedFps") }) +
-                @(Get-RunWrapperArgs) + $(if ($GameArgs) { @('--') + $GameArgs })
+                @(Get-RunWrapperArgs $project) + $(if ($GameArgs) { @('--') + $GameArgs })
             $code = Invoke-Logged $godot $smokeArgs $log -DoneLine $script:RunDoneLine -Environment @{ HYPERDOT_RUN_FRAMES = $Frames }
             Stop-LogGroup
             if (Get-LateExit $code 'the last frame' 'the run is judged on its log') { $code = 0 }

@@ -122,7 +122,7 @@ function Invoke-JuiceRunner($Info, [string]$ResultsDir, [string[]]$GameArgs) {
         do {
             $attempt++
             # tools/run.gd marks the last frame: a game whose shutdown blocks is stopped a short grace after it (#471).
-            $code = Invoke-Logged $env:GODOT_BIN ($engine + @(Get-RunWrapperArgs) + $(if ($runArgs) { @('--') + $runArgs })) $log -DoneLine $script:RunDoneLine -Environment @{ HYPERDOT_RUN_FRAMES = $run.frames }
+            $code = Invoke-Logged $env:GODOT_BIN ($engine + @(Get-RunWrapperArgs $Info.ProjectDir) + $(if ($runArgs) { @('--') + $runArgs })) $log -DoneLine $script:RunDoneLine -Environment @{ HYPERDOT_RUN_FRAMES = $run.frames }
             $cases = @(Test-JuiceLog @(Get-Content -LiteralPath $log) $run $run.frames)
             $verdict = Get-JuiceRunVerdict $code @(Get-Content -LiteralPath $log) $cases
             # A crash that cost a rule its verdict may be the engine's, not the game's: the run is repeated once, and a second crash fails.

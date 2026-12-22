@@ -160,10 +160,11 @@ Any runner that starts Godot has a warning with rule `late-exit` (`file` and `li
 did not exit within 10 s of its done line and the kit stopped it (#471): the line each prints once it has nothing
 left to do (`@@validate done N`, `@@flow done N`, `@@textsize done`, `@@layout done`, `@@placement done`, `@@glyphs done`, `@@mesh done`,
 `@@style done`, GUT's `Results saved to`, GoDotTest's `Test results:`, and for `smoke`, `juice` and `playthrough` the `@@run done` that
-`tools/run.gd` prints in the last frame, or the playthrough's last expected line). Everything was printed by then: the runner is judged on
+`tools/run.gd` prints in the last frame). Everything was printed by then: the runner is judged on
 it, not failed on the exit code, and does not wait for the time limit. Something blocks the game's shutdown, such as a thread joined in
-`_exit_tree`: a player quitting waits for it too. The `dotnet` and `gdunit4` runners, and `export -Run` (a release build ignores `-s`),
-have no done line yet: such a game still holds them until `HYPERDOT_TIMEOUT`.
+`_exit_tree`: a player quitting waits for it too. The `dotnet` and `gdunit4` runners, `godottest -Coverage` (coverlet writes after Godot
+exits), `export -Run` (a release build ignores `-s`), a game with its own `application/run/main_loop_type` (the wrapper would replace it)
+and a game that quits by itself before the last frame have no done line: such a game still holds them until `HYPERDOT_TIMEOUT`.
 The `juice` runner has one case named `run` (Godot's exit and engine errors) and one per rule and feedback, named
 `<event> -> <feedback> within <ms> ms`; its log is `juice.log` in the results folder. With `runs` in `juice.json`, each run
 has those cases with its name first (`boss: run`, `boss: hit -> flash within 100 ms`) and its own log, `juice-<name>.log`. The `playthrough` runner has `run` and one
@@ -482,8 +483,8 @@ could not be made is `shot-failed`.
 stopped it with its children (something blocks the game's shutdown, such as a thread joined in `_exit_tree`), or crashing on
 the way out. It has `afterScene` (the scene of the last picture), `graceSec`, `stopped` (true when the kit
 stopped it), `exitCode` (Godot's own, `null` when stopped) and `message`. The pictures are kept and it is a warning, not
-`shot-failed` (#461). With `-Options` it is the first option's that ended badly. `bench` (`@@bench`, its result; with `-Sweep` the first
-run's, with `run` naming it), `audio -Mix` (`@@mix done`), `clip` (`@@run done` in its last frame; in `promo`, the first clip's) and
+`shot-failed` (#461). With `-Options` it is the last option's that ended badly. `bench` (`@@bench`, its result; with `-Sweep` the last late
+run's, with `run` naming it; also in `deck`), `audio -Mix` (`@@mix done`), `clip` (`@@run done` in its last frame; in `promo`, the last late clip's) and
 `credits` (`@@notices done`) have the same `lateExit`, without `afterScene`, for a Godot the kit stopped (a crash after the done line still fails them) (#471): what the run printed or recorded is kept (ffmpeg
 reads the recording Godot never closed), and it is a warning, not `bench-failed`, `audio-failed`, `clip-failed` or `engine-notices-failed`.
 Every shot also has `palette` when the project's `docs/STYLE.md` has a palette (every `#RRGGBB` in the table rows under

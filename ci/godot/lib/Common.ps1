@@ -500,7 +500,11 @@ function Get-LateExit([int]$Code, [string]$Done, [string]$Kept, [switch]$CrashTo
 # prints "@@run done" in the last frame of --quit-after, given to it as HYPERDOT_RUN_FRAMES (Invoke-Logged -Environment): the run's
 # done line (#471).
 $script:RunDoneLine = '^@@run done$'
-function Get-RunWrapperArgs {
+# A game with a main loop of its own (application/run/main_loop_type) runs without the wrapper, which would replace it: no done
+# line, so a blocked shutdown still holds the run until the time limit.
+function Get-RunWrapperArgs([string]$ProjectDir) {
+    $settings = Join-Path $ProjectDir 'project.godot'
+    if ((Test-Path -LiteralPath $settings) -and (Get-Content -LiteralPath $settings -Raw) -match '(?m)^run/main_loop_type="(?!SceneTree")') { return @() }
     return @('-s', ((Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/run.gd')).Path -replace '\\', '/'))
 }
 

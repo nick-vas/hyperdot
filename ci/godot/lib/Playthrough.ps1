@@ -59,11 +59,11 @@ function Invoke-PlaythroughRunner($Info, [string]$ResultsDir, [string[]]$GameArg
     $log = Join-Path $ResultsDir 'playthrough.log'
     Start-LogGroup "Playthrough (up to $frames frames$(if ($gameArgs) { ', ' + ($gameArgs -join ' ') }))"
     $engine = @('--headless', '--path', $Info.ProjectDir, '--fixed-fps', '60', '--quit-after', "$frames")
-    # Done at the ending (the last expected line; the game may quit by itself after it) or in the last frame (tools/run.gd): a
-    # game whose shutdown blocks is stopped a short grace after it (#471).
-    $ending = @($config['expect'] | Where-Object { "$_".Trim() })[-1]
-    $code = Invoke-Logged $env:GODOT_BIN ($engine + @(Get-RunWrapperArgs) + $(if ($gameArgs) { @('--') + $gameArgs })) $log `
-        -DoneLine "$($script:RunDoneLine)|(?-i:$([regex]::Escape("$ending")))" -Environment @{ HYPERDOT_RUN_FRAMES = $frames }
+    # Done in the last frame (tools/run.gd): a game whose shutdown blocks is stopped a short grace after it (#471). Not at the
+    # ending: a game may stay on its end screen until the last frame, and its errors there still count. A game that quits by
+    # itself after the ending and then blocks its shutdown still holds the run until the time limit.
+    $code = Invoke-Logged $env:GODOT_BIN ($engine + @(Get-RunWrapperArgs $Info.ProjectDir) + $(if ($gameArgs) { @('--') + $gameArgs })) $log `
+        -DoneLine $script:RunDoneLine -Environment @{ HYPERDOT_RUN_FRAMES = $frames }
     Stop-LogGroup
     $cases = @(Test-PlaythroughLog @(Get-Content -LiteralPath $log) $config $frames)
     $errors = @(Get-GodotLogErrors $log)
