@@ -1,0 +1,1 @@
+Fixed: `test -Results <folder>` wiped a folder outside the project whatever was in it. It now refuses any folder with files the kit did not make (`unsafe-results-dir`), wherever it is, also after `build` or `export` wrote their log there, and no longer takes another tool's `summary.json` for its own (#525).

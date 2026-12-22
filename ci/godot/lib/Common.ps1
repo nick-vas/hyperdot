@@ -77,10 +77,32 @@ $script:QuietMode = $false
 $script:RunLogWriter = $null
 $script:RunLogPath = $null
 
+# The items of a results folder that make it someone else's: test wipes its -Results, so a folder with anything in it must be the kit's own
+# (#525). It is when it holds the summary.json of a test run, or a run log that did not start among files the kit did not make: build,
+# export and others write their log into a folder without wiping it, and say so in its first line.
+$script:ForeignFolderLine = '[hyperdot] This folder held files the kit did not make, so test -Results will not wipe it'
+function Get-ForeignResultItems([string]$Dir) {
+    if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return @() }
+    $items = @(Get-ChildItem -LiteralPath $Dir -Force)
+    if ($items.Count -eq 0) { return @() }
+    $summary = Join-Path $Dir 'summary.json'
+    if (Test-Path -LiteralPath $summary -PathType Leaf) {
+        try {
+            $read = Get-Content -LiteralPath $summary -Raw | ConvertFrom-Json -AsHashtable
+            if ($read -is [System.Collections.IDictionary] -and $read.Contains('runners') -and $read.Contains('godotVersion')) { return @() }
+        } catch [System.ArgumentException] { Write-Verbose "$summary is not the kit's: $($_.Exception.Message)" }
+    }
+    $log = Join-Path $Dir 'hyperdot.log'
+    if ((Test-Path -LiteralPath $log -PathType Leaf) -and "$(Get-Content -LiteralPath $log -TotalCount 1)" -ne $script:ForeignFolderLine) { return @() }
+    return @($items | Where-Object { $_.Name -ne 'hyperdot.log' })
+}
+
 function Start-RunLog([string]$Path) {
     New-Item -ItemType Directory -Force (Split-Path $Path) | Out-Null
+    $foreign = @(Get-ForeignResultItems (Split-Path $Path)).Count -gt 0
     $script:RunLogWriter = [System.IO.StreamWriter]::new($Path, $false, [System.Text.UTF8Encoding]::new($false))
     $script:RunLogWriter.AutoFlush = $true
+    if ($foreign) { $script:RunLogWriter.WriteLine($script:ForeignFolderLine) }
     $script:RunLogPath = $Path
 }
 
