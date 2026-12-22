@@ -797,6 +797,10 @@ jobs:
         if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-TextSize.ps1
+      - name: textsize and shot -Locale check the font and size a control really draws with
+        if: matrix.part == 'soak'
+        shell: pwsh
+        run: ./tests/Test-TextFonts.ps1
       - name: The kit runs from a folder with [ ] in its name
         if: matrix.part == 'screens'
         shell: pwsh

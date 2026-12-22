@@ -468,7 +468,8 @@ are not frame times to keep.
 **shot**: `shots[]` with `scene`, `file` (absolute path of the PNG, `<name>.png` after the scene, or after its path, `a_main.png`,
 when two scenes share a name), `width`, `height`, `locale` (`null` for the project's own,
 else the `-Locale` entry or `pseudo`) and `text[]`: `node` (path from the scene root), `problem` (`cut off`, `off screen`,
-`missing glyphs`) and `detail`; with groups to hide (`-HideGroup`, default `hud`; not with `none`), also `hidden`: per group, how many
+`missing glyphs`) and `detail` (every visible label, rich text, button, field, item list and tab bar in the scene, each with the font it draws with, `LabelSettings` and
+BBCode fonts included; not `Tree`s or closed popups. Of rich text filled by code the font is unknown: a glyph is missing when none of the label's fonts has it, icons aside. Item lists and tab bars are checked for glyphs and the screen's edge, not for being cut off; text that scrolls is not cut off, and inside a `ScrollContainer` the container has to be on screen. `pseudo`'s own accents are not missing, and Godot breaks BBCode tags in `pseudo`, so text with tags is checked in the other passes); with groups to hide (`-HideGroup`, default `hud`; not with `none`), also `hidden`: per group, how many
 nodes were still hidden when the picture was drawn (0 for a group with none: a misspelt group shows here), and `shownAgain` when the
 game showed any of them again before the picture (it sets `visible` every frame; those are in the picture, and the log warns). The
 scene's own root is never hidden, and the text check (`text[]`) still sees the hidden nodes. `renderer`: `driver` (`vulkan`, `opengl3`, `d3d12` or `metal`, from Godot's own line), `method` (`Forward+`, `Mobile` (Godot prints `Forward Mobile`) or

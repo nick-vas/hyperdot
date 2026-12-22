@@ -374,7 +374,8 @@ leaves fonts out). `tests/l10n-fixture` has one of each; see [localization.md](l
 
 **`textsize.json`** (optional, in the Godot project folder) turns on the `textsize` runner, which measures every visible text
 on the listed scenes (the main scene by default) at each resolution (1280x800 by default, the Steam Deck), headless: the stretch
-scale comes from the project settings and the letters' height from the font. A font size under `minPx` (9) fails; capitals under
+scale comes from the project settings and the letters' height from the font each control draws with: `LabelSettings` before the
+theme, and the smallest size where BBCode sets several. A font size under `minPx` (9) fails; capitals under
 `minPx` or a size under `wantPx` (12) are warnings. Integer scaling with a base bigger than the window fails (drawn 1:1, cut off).
 Subtitles are text in the `subtitleGroup` node group (`subtitles`), or inside a node in it, hidden or not; their sizes are
 given at 1080p and scaled with each window's height: a font size under `subtitleMinPx` (28) fails, under `subtitleWantPx` (46)
