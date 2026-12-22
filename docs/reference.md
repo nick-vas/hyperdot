@@ -410,7 +410,8 @@ the scenes, unless `autoloads` is `false` or lists the names to check. A listed 
 **`data.json`** (optional, in the Godot project folder) turns on the `data` runner, which checks the game's data tables without
 Godot. Each table names its file (JSON: an array of objects or an object keyed by id; or CSV), its `id` column and its fields:
 `type` (`string`, `int`, `number`, `bool`), `min`/`max`, `enum`, `pattern`, `ref` (another table whose ids the value must name),
-`list` (a JSON array, or `;` between values in a CSV cell) and `optional`. Columns that data.json does not list fail (`"extra": "allow"`
+`list` (a JSON array, or `;` between values in a CSV cell) and `optional`. An unknown key or `type` in data.json fails, with the
+near name, and so does a data.json without tables; a table without rows is a warning. Columns that data.json does not list fail (`"extra": "allow"`
 to permit them), and so does a CSV table without a committed `.import` saying `importer="keep"`: Godot imports every `.csv` as a
 translation otherwise, and the exported game cannot read the file. Tables can also add up per group (`totals`), name
 money flows that need a sink (`economy`), hold dialogue rules with their translations (`"kind": "responses"`,
