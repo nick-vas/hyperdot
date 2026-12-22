@@ -62,7 +62,7 @@ Off by default, `rendering/lights_and_shadows/use_physical_light_units`. With it
 - **DirectionalLight3D takes lux; Omni, Spot and Area take lumens.** Omni, Spot and Area default to 1,000 lm.
 - **Exposure is mandatory.** With physical units on, give the WorldEnvironment or the Camera3D a
   `CameraAttributesPhysical` (aperture f/16 outdoors and f/2 to f/4 indoors, shutter 1/50 to 1/100, ISO 50 to 400) or
-  the view is white. `doctor` warns when none exists.
+  the view is white. `doctor` warns when no scene, resource or script has one.
 - **`light_temperature` (Kelvin) does nothing with physical units off.** Godot neither applies nor saves it, and doctor
   warns. Measured in 4.8: 1,500 K and 6,500 K draw the same pixel with units off. With units on, 1,500 K turns white light
   orange (0.48, 0.17, 0.0). Without physical units, set `light_color` instead.
@@ -153,7 +153,9 @@ dithering beats white noise where a shader samples randomly (fewer visible clump
 
 ## 9. Check it
 
-1. `doctor`: no warning about units, exposure or renderer, and every LightmapGI baked.
+1. `doctor`: no warning about units, exposure or renderer, and every LightmapGI baked. It reads saved scenes and resources, and
+   the assignments in scripts (a tier that turns SDFGI on), not the conditions around them: for a script it only notes, check
+   yourself that the effect stays off on the renderers that do not draw it.
 2. `shot` of each level (and each key hour): the `look.json` lists the lights with the sun's `elevation` and `azimuth`,
    the GI nodes, the sky material and the light units, and `art` passes its Grading rows.
 3. `bench` the heaviest view with its GI on the lowest target machine.
