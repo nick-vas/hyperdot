@@ -117,7 +117,10 @@ try {
     Assert-True ($saves['lint'] -eq 'true' -and $saves['plan'] -eq 'false' -and $saves['zero-config'] -eq 'false' -and $saves['web'] -eq 'false' -and $saves['measure'] -eq 'false') 'a marker is saved for a green job without one, not for a hit, a skipped job or a failed one'
     $observed = @(Get-Content -LiteralPath (Join-Path $temp 'cache-observations.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })
     $zero = $observed | Where-Object { $_.job -eq 'zero-config' }
-    Assert-True ($observed.Count -eq 12 -and @($observed | Where-Object { $_.job -eq 'plan' -and $_.selected -and $_.hit }).Count -eq 1 -and $zero.hit -eq $true -and $zero.selected -eq $true -and $zero.runAttempt -eq 2 -and $zero.runId -eq '7' -and $zero.hitStale -eq $true) 'an observation per job: hash, hit, selected, result, run attempt and run id'
+    # Every job that has a hash is observed: one added to Select-Jobs.ps1 alone would leave the record short without a word.
+    $hashed = @((Get-Hashes).Keys | Sort-Object); $seen = @($observed | ForEach-Object job | Sort-Object)
+    Assert-True ($hashed.Count -gt 0 -and ($hashed -join ',') -eq ($seen -join ',')) "the jobs with a hash are the jobs observed: $(@(Compare-Object $hashed $seen | ForEach-Object { "$($_.InputObject) $($_.SideIndicator)" }) -join ', ')"
+    Assert-True (@($observed | Where-Object { $_.job -eq 'plan' -and $_.selected -and $_.hit }).Count -eq 1 -and $zero.hit -eq $true -and $zero.selected -eq $true -and $zero.runAttempt -eq 2 -and $zero.runId -eq '7' -and $zero.hitStale -eq $true) 'an observation per job: hash, hit, selected, result, run attempt and run id'
     Assert-True ((Get-Content -LiteralPath $summary -Raw) -match 'Input hashes' -and (Get-Content -LiteralPath $summary -Raw) -match 'bbbbbbbbbbbb') 'the summary table names the first 12 characters of each hash'
     foreach ($f in $outFile) { Set-Content -LiteralPath $f -Value '' }
     $env:GITHUB_OUTPUT = $outFile; $env:GITHUB_STEP_SUMMARY = $summary

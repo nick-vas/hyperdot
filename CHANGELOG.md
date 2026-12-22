@@ -157,7 +157,7 @@
 - a continuation of a benchmark run (`-SkipDone`) must have the same selection as the run it continues (tier, model, plugin, repeat, narrowing) and is refused otherwise, naming what differs; its summary lists the runs it continues (`meta.continues`), and `Get-HyperdotLabel.ps1` reads a run and its continuations as one unit, so a continued configuration can be rated.
 - `docs/roadmap.md` records what was measured about the two binding errors that print no JSON (a flag without its value, a value of the wrong type): a launcher catches both, breaks `-Switch:$false`, and the type case alone needs 23 parameters retyped; nothing was changed in the script.
 - Poly Pizza is dropped from the asset sources in `docs/awesome-lists.md` and the roadmap (the owner's decision; its licences were never read).
-- `detect`, `plan` and `status` are several times faster in a large game (BreakoutTheBreakout, 4,500 files: `detect` 9 s to 1.7 s, `plan` 15 s to 2 s, `status` 21 s to 4 s): the project file search walks with .NET instead of `Get-ChildItem` and a pipeline per folder, files are read once instead of line by line, the git root is remembered, and the suggested commands match file names without a pipeline per file. The results are the same files in the same order.
+- `detect`, `plan` and `status` are several times faster in a large game (4,500 files: `detect` 9 s to 1.7 s, `plan` 15 s to 2 s, `status` 21 s to 4 s): the project file search walks with .NET instead of `Get-ChildItem` and a pipeline per folder, files are read once instead of line by line, the git root is remembered, and the suggested commands match file names without a pipeline per file. The results are the same files in the same order.
 - the flows runner counts a flow as failed only from its own end line or an error of its own between its markers. The errors Godot's C# bindings log (`Handle is not initialized.`, godotengine/godot#124587) are warnings (`runnerResults[].warnings[]`, rule `engine-internal-error`, with the flow that was running) instead of failing flows that ended `ok`; the same for `validate`. The flows run with a throwaway `user://` folder on Linux and Windows, so a setting saved by an earlier run (a camera-sway toggle once turned `menu_navigation` red) does not reach them. The pull request comment's list of warnings is headed "Warnings", not "Architecture warnings". Fixes #231.
 - when a runner fails in a game programme check without naming a failing test, the check now says why (`dotnet failed: reported no test results (exit code 1)`, with the locked file if there is one) instead of `dotnet failed`, so a failure that passes on a re-run (the racing C# milestone on `main`) leaves something to diagnose it from.
 - `Fun: none` is valid at any GDD priority: a `must` or `should` feature can be work the game needs that serves no kind of fun (credits a licence requires, crash reports, cloud saves) without claiming a kind it does not serve or dropping to `could`. `doctor` no longer fails it; `status -Json` lists such features as `gdd.supportFeatures` for a design review, and the `game` and `game-design` skills no longer treat them as the first to cut (#285).
@@ -903,8 +903,7 @@
   keep their names. Old state moves once: `.godot/godot-ci-history.jsonl` to `.godot/hyperdot-history.jsonl`, GUT's
   `.godot-ci-version` stamp and `~/.godot-ci` on any run; on `init`, a game's `godot-ci.yml` workflow becomes `hyperdot.yml`
   calling `nick-vas/hyperdot`, and `.claude/settings.json`'s `godot-agent-kit` plugin entry becomes `hyperdot`. The C#
-  example is `examples/csharp` (`Example.sln`, `Example.Core`, project name "CSharp Example"), so it is no longer
-  confused with Breakout Roguelike.
+  example is `examples/csharp` (`Example.sln`, `Example.Core`, project name "CSharp Example").
 - Docs cleanup for the first release. README: a prerequisites section (Node.js for Web runs and two MCP servers, uv, ffmpeg, a
   display), the `-Project` form throughout, 50 skills grouped by area, every page in `docs/` linked, what each command
   writes into a project, and a refreshed status (exports run, eval results). `docs/roadmap.md` keeps only what is open
@@ -1445,7 +1444,7 @@
 - The README now recommends cloning the kit outside the game and using `-Project`. `init -Agents` then writes the kit's full
   (quoted, when needed) path into `AGENTS.md` instead of a fragile `../../` path.
 - `init -Agents` reports skills that already exist as skipped instead of added.
-- From the Breakout Roguelike case study (`docs/case-study-breakout-roguelike.md`):
+- From the case study of a real C# game (`docs/case-study-csharp-game.md`):
   - `bench`: frame pacing of a scene (1%/0.1% lows, p50/p99/max, frames over 20/33 ms, hitch log, draw calls, custom monitors such as GC
     counts), a labelled CSV row per run, and a `-BudgetMs` gate (`bench-over-budget`).
   - `shot`: PNG screenshots of scenes at a resolution, for agents to look at (`shot-failed`, `no-display`).

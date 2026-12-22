@@ -1,6 +1,6 @@
-# Case study: Breakout Roguelike
+# Case study: a real C# game
 
-Lessons from building **Breakout Roguelike** (Godot 4.7.2 .NET, C#, 2.5D, a five-act roguelike) from a game-jam design document,
+Lessons from building a real game (Godot 4.7.2 .NET, C#) from a design document,
 and what this kit does with each one. The findings come from the project's own write-up. Where this repository tested a claim, the
 result is stated. Where a finding needed a correction, that is stated too.
 
@@ -12,7 +12,7 @@ The project's hardest problems were not in code that unit tests reach. They were
 - a renderer that ignored V-Sync;
 - layout that only broke at the real resolution;
 - debug entry points that exports silently ignored;
-- balance and puzzle bugs that only a bot playing the game found.
+- bugs in balance and game rules that only a bot playing the game found.
 
 The kit already covered version pinning, export checks and test-first work. This round adds the missing tools:
 
@@ -43,15 +43,14 @@ The kit already covered version pinning, export checks and test-first work. This
 | Screenshot every screen at the real resolution after each change | **New:** `shot`, and a vertical-slice gate. This caught a real bug in the kit's own Breakout example (the 640x480 arena sat in the top-left at 1080p), now fixed with `canvas_items`/`keep` | `shot`, `plan.json` |
 | 2D gameplay with 3D presentation; style classes; the `Visual` wrapper | Pattern | `patterns` |
 | Grade shader on `CanvasLayer -1`; posterize plus fog banding; fog darkens additive particles | Pattern and pitfall | `godot-shaders-vfx`, `godot-pitfalls` |
-| Run state as plain C# in an autoload; deterministic RNG per map node | Pattern, plus the testability argument | `patterns`, `procgen` |
-| Slay-the-Spire-style map with fairness rules | Example of "generated content with rules" | `procgen` |
+| Run state as plain C# in an autoload; a deterministic RNG per generated part | Pattern, plus the testability argument | `patterns`, `procgen` |
+| Generated content with fairness rules | Example | `procgen` |
 | Debug flags as first-class features (`--autoplay`, `--seed`, `--no-save`, `--stress`, `--shot`...) | Flag table, a C# flag reader, and a vertical-slice plan gate | `automation-hooks`, `plan.json` |
 | Bots with human-like error, game-time logs, `--fixed-fps 60` faster than real time, several seeds in parallel | Recipe and a production plan gate | `automation-hooks`, `plan.json` |
-| Fight length vs HP, waves vs HP inflation, boss = 3x, 20-25 min per act | Genre-specific numbers, kept here and not in a skill | this page |
-| Breakout mechanics: front piece only, narrow gaps trap the ball, one-way pieces, one action per shot, edge aiming, time limits | Genre-specific. The general lesson (deterministic bots loop; pick a random safe move) is in `automation-hooks`. The one-way +Y rule is a pitfall | this page, `godot-pitfalls` |
-| Puzzle solvers (recursion, BFS, GF(2)), par = optimal + slack, minimal take-back, sentinel bug, solver-backed hints | Generalised to "exact solvers for small systems" | `algorithms` |
-| Test every puzzle end to end with a bot at two skill levels and several seeds (found five bugs solvers missed) | Recipe | `automation-hooks` |
-| Cheerful assets under a stark grade; per-act tint; pixel billboards with nearest filtering and no shadows | Pattern | `godot-shaders-vfx`, `performance` |
+| Deterministic bots loop; pick a random safe move | Recipe. One-way platforms blocking along +Y is a pitfall | `automation-hooks`, `godot-pitfalls` |
+| Exact solvers for small state spaces | Recipe | `algorithms` |
+| Test the content end to end with a bot at two skill levels and several seeds | Recipe | `automation-hooks` |
+| One colour grade over mixed assets; no billboard shadows | Pattern | `godot-shaders-vfx`, `performance` |
 | One tagged log line per meaningful event; re-run balance and benchmarks after big changes | Rule in the game AGENTS.md template; the benchmark gate in the plan | `templates/AGENTS.md`, `plan.json` |
 
 ## Found while applying it
@@ -61,18 +60,3 @@ The kit already covered version pinning, export checks and test-first work. This
 - Scripts run with `-s` don't get the scene's `_ready` until the first frame. `bench` waits one frame before reading monitors.
 - On machines without a sound device, the ALSA driver prints an engine error. `bench` and `shot` use the dummy audio driver.
 - `xvfb-run` merges stderr into stdout, which breaks `-Json`. Start `Xvfb` directly.
-
-## Breakout-specific notes (kept for the next ball game)
-
-- The ball reaches only the front piece of a column. Ball-played puzzles need rows or staggered rows with line of sight from the
-  paddle; 2D grids (sliding tiles, a full Lights Out grid, a peg triangle) don't work.
-- A gap slightly wider than the ball traps it, ping-ponging sideways. Put pieces edge to edge, or leave gaps several ball-widths wide.
-- Anything that closes every lane traps the ball behind it. Make pieces one-way: solid to a ball moving up, passable from behind.
-- Arm the ball when the paddle returns it; the first piece struck from below plays a move and disarms it. One action per shot.
-- Aim at a piece's front edge, not its centre, and trace candidate return angles (folding in wall bounces) to find the one whose
-  first strike is the wanted piece. If none reaches it, prefer a shot that hits nothing.
-- Puzzle time limits scale with the work: 90 s plus 6 s per strike a perfect solve needs, at least 3 minutes.
-- Each board reports which pieces are harmless to strike right now; the bot treats them as misses and the board outlines the rest.
-- Balance numbers from this game (act I): fight length is about 3.5 s per enemy HP; reinforcement waves hit the 2-5 minute target
-  better than inflating HP; bosses need about 3x a normal fight's HP; about 10 nodes per act gives 20-25 minutes per act. Damage
-  carried between fights plus fewer repair drops gives real attrition.

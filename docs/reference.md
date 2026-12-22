@@ -25,7 +25,7 @@ naming the commands that take it (`soak -BudgetMs`: "-BudgetMs is for bench, dec
 | `-Runners` | detected | `validate`, `architecture`, `dotnet`, `gdunit4`, `godottest`, `gut`, `flows`, `smoke`, `juice`, `playthrough`, `l10n`, `data`, `textsize`, `layout`, `placement`, `art`; `none` to only build |
 | `-Filter` | | Passed to each runner's filter |
 | `-Retry` | `0` (off) | `test`: run a runner that failed again, up to this many times (at most 5); a test that passes only on a retry passes but is listed in `flaky[]`, `summary.md` and the run history. Tests in the project's `quarantine.json` (owner and end date each) run but do not fail the run ([json.md](json.md)) |
-| `-TimeoutSec` | `120` for `status` and a plain `plan`, none for `plan -Do sync`/`move`/... | `status`, `plan`: a time limit in seconds for what can wait on something outside the script (git, a GitHub call, a long folder walk); `0` turns it off. When it runs out the result keeps what was gathered and `partial` lists each skipped step and what it waited for ([json.md](json.md)); a GitHub call of `plan -Do sync` that outlives it stops the command with `command-timeout`. Refused on other commands (`invalid-arguments`) |
+| `-TimeoutSec` | `120` for `status`, `doctor` and a plain `plan`, none for `plan -Do sync`/`move`/... | `status`, `plan`, `doctor`: a time limit in seconds for what can wait on something outside the script (git, a GitHub call, a long folder walk, for `doctor` also `GODOT_BIN --version`; not the `gh issue create` that `-ReportIssue` runs after a yes); `0` turns it off. When it runs out the result keeps what was gathered and `partial` lists each skipped step and what it waited for ([json.md](json.md)); a GitHub call of `plan -Do sync` that outlives it stops the command with `command-timeout`. Refused on other commands (`invalid-arguments`) |
 | `-Coverage` | off | One merged coverage report |
 | `-MinCoverage` | `0` (off) | Fail below this line coverage percentage |
 | `-Preset` | every preset | `export`: which presets |
@@ -71,7 +71,7 @@ naming the commands that take it (`soak -BudgetMs`: "-BudgetMs is for bench, dec
 | `-ForceResolution` | off | `shot`: put the `-Resolution` window size (windowed) and the project`s content scale back before each scene, after its first frame and just before the picture, when a scene or autoload changes them (a settings autoload restoring a saved resolution). Without it, `shot-size` and its warning name what changed the size |
 | `-HideGroup <group,...>` | `hud` | `shot`: hide the visible nodes of these groups just before each picture (not the scene's own root), so a HUD or a title overlay does not cover what is judged; the text check still sees them, and they are shown again after the scene. `none` keeps everything: pass it for store screenshots and for pictures of the HUD itself. `shots[].hidden` counts what was hidden |
 | `-Wait <seconds>` | `0` | `shot`: real time to wait after `-Frames` (0 to 600), for a title card or a fade: frames run uncapped under Xvfb, so they are not time |
-| `-Flow <file,...>` | - | `shot`: play these flows (`*.flow.json`: `res://`, or a path from here or from the project) and take a picture at each of their `{ "shot": "<name>" }` steps, for a state reached by playing, each flow with a throwaway `user://` folder (Linux, Windows); not with `-Scene`, `-Frames` or `-Options`, and nothing is hidden unless `-HideGroup` is given |
+| `-Flow <file,...>` | - | `shot`: play these flows (`*.flow.json`: `res://`, or a path from here or from the project) and take a picture at each of their `{ "shot": "<name>" }` steps, for a state reached by playing, each flow with a throwaway `user://` folder; not with `-Scene`, `-Frames` or `-Options`, and nothing is hidden unless `-HideGroup` is given |
 | `-Baseline` | | `shot`: a folder of earlier screenshots; each new one is compared with the one of the same name (not the `-Output` folder). `audio -Mix`: an earlier run's results (or its `audio.json`); the mix is compared with it window by window on Master (`mix.baseline`) |
 | `-MaxChangedPercent` | | `shot -Baseline`: fail with `shot-changed` when a picture differs by more than this percentage of pixels (at quarter size), or changed size; without it `-Baseline` only reports. With `shot-tolerances.json` in the `-Baseline` folder, it holds only for pictures no rule matches ([shot-tolerances.md](shot-tolerances.md)) |
 | `-Locale`, `-Pseudo` | | `shot`: also take each scene in these locales (`fr,ar,ja`) and pseudolocalized, and fail (`shot-text`) on text that is cut off, off screen or missing glyphs |
@@ -196,7 +196,7 @@ when Godot's Gradle build used them. When an exported preset turns the shader ba
 action installs Mesa's software Vulkan and Xvfb on a Linux runner and exports with a display, so the build has baked shaders
 (`exports[].shaderBaker` says whether it has); on Windows and macOS runners it does not.
 
-**Runners:** GitHub's Linux, Windows and macOS runners; `setup` downloads the macOS build of Godot (universal, `Godot.app`
+**Runners:** GitHub's Linux, Windows and macOS runners; `setup` downloads the macOS build of Godot (for this Mac's processor since 4.8, universal before, `Godot.app`
 or `Godot_mono.app`) on macOS, so macOS and iOS presets can export there. Your own machines:
 [self-hosted-runners.md](self-hosted-runners.md).
 
