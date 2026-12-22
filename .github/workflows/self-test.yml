@@ -772,6 +772,10 @@ jobs:
         if: matrix.part == 'bench'
         shell: pwsh
         run: ./tests/Test-BenchSubjects.ps1
+      - name: bench fails when the game went to another scene or size than asked
+        if: matrix.part == 'bench'
+        shell: pwsh
+        run: ./tests/Test-BenchScene.ps1
       - name: bench counts what each frame allocates and fails -MaxAllocBytesPerFrame
         if: matrix.part == 'bench'
         shell: pwsh

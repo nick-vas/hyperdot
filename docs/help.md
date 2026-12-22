@@ -184,7 +184,7 @@ The Steam Deck check in one run at 1280x800: text size, layout, a screenshot and
 
     hyperdot.ps1 deck -Json [-Scene res://levels/Boss.tscn] [-BudgetMs 33.3] [-MaxDrawCalls 2000] [-MaxLoadMs 3000] [-MaxAllocBytesPerFrame 0]
 
-Every part runs even when one fails; the run fails with deck-failed, and deck.parts gives each part's own code. Needs
+Every part runs even when one fails; the run fails with deck-failed, and deck.parts gives each part's own code. bench runs on every -Scene, and a window that is not 1280x800 fails. Needs
 a display. bench measures this machine at the Deck's resolution, not a Deck's speed.
 deck.framePacing warns when the project's frame cap does not divide a Deck display's rate (60 on the OLED's 90 Hz alternates between
 90 and 45): Steam's store page now shows each tested game's average frame rate on a Deck, with a histogram.
