@@ -171,6 +171,11 @@ param(
     [string[]]$HideGroup = @('hud'),
     # shot: wait this many seconds of real time after the frames, for a title card or a fade (frames run uncapped under Xvfb).
     [double]$Wait = 0,
+    # clip: leave out the scene's first seconds (0 to 30), a fade-in or a loading screen.
+    [double]$Skip = 0,
+    # clip: compatibility (what a virtual display draws; the default on Linux) or project (the project's renderer; the default elsewhere).
+    [ArgumentCompletions('compatibility', 'project')]
+    [string]$Renderer = '',
     # shot: put the requested window size and content scale back before each picture, when a scene or autoload changes them
     # (a settings autoload restoring a saved resolution); without it shot-size names the scene that changed them.
     [switch]$ForceResolution,
@@ -604,6 +609,7 @@ function Invoke-Tests {
             quarantined = @(foreach ($q in $result.Quarantined) { [ordered]@{ name = $q.Name; message = $q.Message; owner = $q.Owner; until = $q.Until; reason = $q.Reason } }) }
         if ($result.PSObject.Properties['Glyphs']) { $entry['glyphs'] = $result.Glyphs }
         if ($result.PSObject.Properties['Inventory']) { $entry['inventory'] = @($result.Inventory) }
+        if ($result.PSObject.Properties['Notes']) { $entry['notes'] = @($result.Notes) }
         $entry })
 
     $failed = @($runs | Where-Object { -not $_.Ok } | ForEach-Object { $_.Runner + $(if ($_.PSObject.Properties['Reason'] -and $_.Reason) { " ($($_.Reason))" }) })
@@ -957,7 +963,7 @@ switch ($Command) {
     }
     'clip' {
         Invoke-Setup; Invoke-Build
-        Invoke-Clip -Info $info -Scene ($scenes -join ',') -Seconds $(if ($PSBoundParameters.ContainsKey('Seconds')) { $Seconds } else { 5 }) -Resolution $Resolution `
+        Invoke-Clip -Info $info -Scene ($scenes -join ',') -Seconds $(if ($PSBoundParameters.ContainsKey('Seconds')) { $Seconds } else { 5 }) -Skip $Skip -Resolution $Resolution -Renderer $Renderer `
             -GameArgs $GameArgs -Label $Label -OutputDir $commandResultsDir
     }
     'calendar' { Invoke-Calendar -Info $info -Source $Source -Days $Days -Offline ([bool]$Offline) -Comparable $Comparable -ResultsDir $commandResultsDir }

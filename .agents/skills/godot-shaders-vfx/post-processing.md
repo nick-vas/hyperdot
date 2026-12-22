@@ -24,7 +24,7 @@ white one in a sun of 4 is 4.0. Templates: `${CLAUDE_PLUGIN_ROOT}/ci/godot/templ
 
 Godot prints one warning for each missing effect except Compositor effects, which do nothing silently on Compatibility,
 and glow, whose missing part gives no warning. `doctor` warns about TAA and FSR on a project, or an Android, iOS or Web
-export preset, drawn by Mobile or Compatibility, and notes FXAA, SMAA, depth of field and glow under Compatibility.
+export preset, drawn by Mobile or Compatibility, and notes FXAA, SMAA, depth of field and glow under Compatibility, set in the project, a scene or a script.
 
 Two traps measured here:
 - Under Compatibility a custom `render_mode unshaded` shader's `ALBEDO` is taken as already displayed: `ALBEDO = vec3(0.5)`

@@ -4,6 +4,8 @@
 # The game must not notice it: an internal node, added with the root's and the tree's signals blocked, so that nothing that
 # watches them for scenes, or keeps itself last too, reacts. Fully typed, with no result dropped: a project may treat GDScript's
 # warnings as errors.
+# With HYPERDOT_RUN_RENDERER set it first prints "@@run renderer <method> <method>": the renderer
+# Godot draws with, and the one the project asks for on this platform, overrides included (clip records both).
 extends Node
 
 var _root: Window
@@ -25,6 +27,9 @@ func _init() -> void:
 # Adds the marker to a tree's root, once the tree has started. Returns it, for a member initializer.
 func watch(root: Window) -> Node:
 	_root = root
+	if OS.get_environment("HYPERDOT_RUN_RENDERER") != "":
+		var wanted: String = str(ProjectSettings.get_setting_with_override("rendering/renderer/rendering_method"))
+		print("@@run renderer %s %s" % [RenderingServer.get_current_rendering_method(), wanted])
 	if root.is_inside_tree():
 		_start()
 	else:

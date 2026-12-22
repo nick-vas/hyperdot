@@ -693,6 +693,74 @@ try {
     $noStyle = Get-ArtFindings ([pscustomobject]@{ ProjectDir = $bare }) (Read-ArtConfig $bare).Config
     Assert-True (@($noStyle.Findings).Count -eq 0 -and ($noStyle.Notes -join ' ') -match 'No palette check' -and ($noStyle.Notes -join ' ') -match 'No font check') "a project without STYLE.md gets notes, not findings ($($noStyle.Notes -join ' | '))"
 
+    # A rule that did not run is a skipped case with why, never a passed one (#480); so is one turned off or with nothing to judge by.
+    $bareResults = Join-Path $temp 'bare-results'
+    New-Item -ItemType Directory -Force $bareResults | Out-Null
+    function Get-ArtCases([string]$Project) {
+        $null = Invoke-ArtRunner ([pscustomobject]@{ ProjectDir = $Project }) $bareResults
+        $cases = [ordered]@{}
+        foreach ($case in ([xml](Get-Content -LiteralPath (Join-Path $bareResults 'art.junit.xml') -Raw)).SelectNodes('//testcase')) {
+            $skipped = $case.SelectSingleNode('skipped'); $failure = $case.SelectSingleNode('failure')
+            $cases[$case.name] = $(if ($failure) { "failed: $($failure.InnerText)" } elseif ($skipped) { "skipped: $($skipped.GetAttribute('message'))" } else { 'passed' })
+        }
+        return $cases
+    }
+    $cases = Get-ArtCases $bare
+    Assert-True (@('palette', 'font', 'shape', 'icons', 'environment' | Where-Object { $cases[$_] -notmatch '^skipped: .*docs/STYLE\.md' }).Count -eq 0) "without docs/STYLE.md the palette, font, shape, icon and grading cases are skipped with why ($(@($cases.Keys | ForEach-Object { "${_}: $($cases[$_])" }) -join ' | '))"
+    Assert-True ($cases['override'] -eq 'passed' -and @('import', 'filter', 'source', 'wholeScale', 'budget', 'density', 'scale', 'material', 'albedo', 'lineup' | Where-Object { $cases[$_] -notmatch '^skipped: ' }).Count -eq 0) 'override ran, and the rules no class or file asks for are skipped'
+    # The issue's 3D game: a model with its own materials, and a material with a JPG texture.
+    Set-Content -LiteralPath (Join-Path $bare 'crate.glb') -Value 'glTF' -NoNewline
+    Set-Content -LiteralPath (Join-Path $bare 'black.jpg') -Value 'jpg' -NoNewline
+    Set-Content -LiteralPath (Join-Path $bare 'rock.tres') -Value "[gd_resource type=`"StandardMaterial3D`" load_steps=2 format=3]`n`n[ext_resource type=`"Texture2D`" path=`"res://black.jpg`" id=`"1`"]`n`n[resource]`nalbedo_texture = ExtResource(`"1`")`n"
+    $cases = Get-ArtCases $bare
+    $saidNotes = @(Get-Content -LiteralPath (Join-Path $bareResults 'art-notes.json') -Raw | ConvertFrom-Json)
+    Assert-True ($cases['material'] -eq 'passed' -and $cases['albedo'] -match '^skipped: no material has an albedo' -and @($saidNotes -match '^Materials not read in 1 file\(s\).*res://crate\.glb$').Count -eq 1 -and @($saidNotes -match '^Pixels not read in 1 texture\(s\) that are not PNG.*res://black\.jpg$').Count -eq 1) "a model and a JPG texture the checks cannot read are named in the notes ($($saidNotes -join ' | '))"
+    Set-Content -LiteralPath (Join-Path $bare 'art.json') -Value '{ "checks": { "materials": false, "albedo": false } }'
+    $cases = Get-ArtCases $bare
+    Assert-True ($cases['material'] -eq 'skipped: turned off in art.json ("checks": { "materials": false })' -and @(Get-Content -LiteralPath (Join-Path $bareResults 'art-notes.json') -Raw | ConvertFrom-Json | Where-Object { $_ -match 'not read' }).Count -eq 0) "a check turned off is skipped, and says nothing about files ($($cases['material']))"
+    # More models than a note names: all of them in art-unread.json. Classes that ask, with no file in them, judge nothing.
+    foreach ($n in 1..24) { Set-Content -LiteralPath (Join-Path $bare "m$n.glb") -Value 'glTF' -NoNewline }
+    New-Item -ItemType Directory -Force (Join-Path $bare 'docs') | Out-Null
+    Set-Content -LiteralPath (Join-Path $bare 'docs/STYLE.md') -Value @('## Palette', '', '| Role | Hex |', '|---|---|', '| Ink | #101010 |', '', '## Grading', '', '| Setting | Allowed |', '|---|---|', '| Environment.glow_enabled | perhaps |')
+    Set-Content -LiteralPath (Join-Path $bare 'line.tscn') -Value "[gd_scene format=3]`n`n[node name=`"Line`" type=`"Node3D`"]`n"
+    Set-Content -LiteralPath (Join-Path $bare 'art.json') -Value '{ "lineup": "line.tscn", "classes": { "sprites": { "glob": "sprites/**", "grid": 16, "lineup": true, "import": { "mipmaps": false, "filter": "nearest" } } } }'
+    $cases = Get-ArtCases $bare
+    $unread = Get-Content -LiteralPath (Join-Path $bareResults 'art-unread.json') -Raw | ConvertFrom-Json
+    Assert-True (@($unread.materials).Count -eq 25 -and (@($unread.pixels) -join ',') -eq 'black.jpg' -and @(Get-Content -LiteralPath (Join-Path $bareResults 'art-notes.json') -Raw | ConvertFrom-Json | Where-Object { $_ -match 'in 25 file\(s\).* and 5 more \(all in art-unread\.json\)$' }).Count -eq 1) 'a note names 20 files, art-unread.json all'
+    Assert-True (@('import', 'filter', 'source', 'lineup' | Where-Object { $cases[$_] -notmatch '^skipped: no (image|PNG|scene or model) is in a class' }).Count -eq 0) "rules whose class has no file are skipped ($(@('import', 'filter', 'source', 'lineup' | ForEach-Object { "${_}: $($cases[$_])" }) -join ' | '))"
+    Assert-True ($cases['environment'] -match "^skipped: no Grading row of docs/STYLE\.md can be read: .*'perhaps'") "a Grading row that cannot be read is the reason, not a missing table ($($cases['environment']))"
+    # A Godot that stops in the middle fails the case, before the art lock too.
+    $crash = Join-Path $temp 'crash'
+    New-Item -ItemType Directory -Force (Join-Path $crash 'props'), (Join-Path $crash 'docs') | Out-Null
+    Set-Content -LiteralPath (Join-Path $crash 'project.godot') -Value 'config_version=5'
+    Set-Content -LiteralPath (Join-Path $crash 'art.json') -Value '{ "classes": { "props": { "glob": "props/**", "maxTriangles": 100 } } }'
+    Set-Content -LiteralPath (Join-Path $crash 'props/box.tscn') -Value "[gd_scene format=3]`n`n[node name=`"Box`" type=`"Node3D`"]`n"
+    Set-Content -LiteralPath (Join-Path $crash 'docs/STYLE.md') -Value @('## Shapes', '', '| Style | Box | Corner radius |', '|---|---|---|', '| * | StyleBoxFlat | 0 |')
+    $savedGodot = $env:GODOT_BIN
+    $fakeDone = Join-Path $temp 'godot-done.ps1'
+    # Invoke-Logged is replaced for these two runs: a Godot that prints nothing and exits with 139, and one that finishes.
+    $realLogged = ${function:Invoke-Logged}
+    try {
+        Set-Content -LiteralPath $fakeDone -Value ''
+        $env:GODOT_BIN = $fakeDone
+        ${function:Invoke-Logged} = { param($FilePath, $ArgumentList, $LogFile, $DoneLine) Set-Content -LiteralPath $LogFile -Value 'Godot Engine'; return 139 }
+        $cases = Get-ArtCases $crash
+        Assert-True ($cases['shape'] -match '^failed: Godot stopped before measuring every scene \(exit 139;' -and $cases['budget'] -match '^failed: Godot stopped after measuring 0 of 1 model\(s\) \(exit 139;' -and $cases['density'] -match '^skipped: ') "a crashed shapes or models run fails its cases before the art lock (shape: $($cases['shape']); budget: $($cases['budget']); density: $($cases['density']))"
+        ${function:Invoke-Logged} = { param($FilePath, $ArgumentList, $LogFile, $DoneLine) Set-Content -LiteralPath $LogFile -Value @('@@mesh res://props/box.tscn|12|1|1.0|-1|-1', '@@mesh done', '@@style done'); return 0 }
+        $cases = Get-ArtCases $crash
+        Assert-True ($cases['shape'] -match '^skipped: no StyleBox' -and $cases['budget'] -eq 'passed') "a run that finishes passes, and with no box drawn the shape rule judged nothing (shape: $($cases['shape']); budget: $($cases['budget']))"
+        # A model Godot cannot load counts against every rule its class asks for; one without a texture has no density.
+        Set-Content -LiteralPath (Join-Path $crash 'art.json') -Value '{ "strict": true, "classes": { "props": { "glob": "props/**", "maxTriangles": 100, "texelDensity": [1, 2], "height": [1, 2] } } }'
+        $cases = Get-ArtCases $crash
+        Assert-True ($cases['density'] -match '^skipped: no model of a class with "texelDensity" has a texture' -and $cases['scale'] -eq 'passed') "a model without a texture has no density to judge ($($cases['density']))"
+        ${function:Invoke-Logged} = { param($FilePath, $ArgumentList, $LogFile, $DoneLine) Set-Content -LiteralPath $LogFile -Value @('@@mesh error res://props/box.tscn|cannot load', '@@mesh done', '@@style done'); return 0 }
+        $cases = Get-ArtCases $crash
+        Assert-True (@('budget', 'density', 'scale' | Where-Object { $cases[$_] -notmatch '^failed: .*could not be measured: cannot load' }).Count -eq 0) "a model that cannot be loaded fails each of its rules after the art lock (density: $($cases['density']))"
+    } finally { ${function:Invoke-Logged} = $realLogged; $env:GODOT_BIN = $savedGodot }
+    $env:GODOT_BIN = ''
+    try { $cases = Get-ArtCases $crash } finally { $env:GODOT_BIN = $savedGodot }
+    Assert-True ($cases['budget'] -match '^skipped: Godot is not set up here') "without Godot the models are not judged: skipped ($($cases['budget']))"
+
     # --- strict: the art lock -------------------------------------------------------------------------------------------------
     $results = Join-Path $temp 'results'
     New-Item -ItemType Directory -Force $results | Out-Null
@@ -780,6 +848,7 @@ try {
         $run = pwsh -NoProfile -NonInteractive -File $kit test -Json -Project $project -Runners art 2>$null | ConvertFrom-Json
         $art = if ($run) { @($run.runnerResults | Where-Object runner -eq 'art')[0] } else { $null }
         Assert-True ($run.ok -and $art -and @($art.warnings).Count -eq 10 -and @($art.inventory).Count -eq $inventory.Count) "test -Runners art passes with 10 warnings and the inventory ($(if ($run -and -not $run.ok) { $run.error.message }))"
+        Assert-True (@($art.notes | Where-Object { $_ }).Count -gt 0 -and $art.skipped -gt 0 -and @($art.skippedTests).Count -eq $art.skipped) "-Json has the art runner's notes and names the rules that did not run ($(@($art.skippedTests) -join ', '); $(@($art.notes) -join ' | '))"
         $history = @(Get-Content -LiteralPath (Join-Path $project '.godot/hyperdot-history.jsonl') | ConvertFrom-Json | Where-Object command -eq 'test')
         Assert-True ($history.Count -eq 1 -and $history[0].runnerWarnings.art -eq 10) 'the history line records the art warning count'
         $status = pwsh -NoProfile -NonInteractive -File $kit status -Json -Project $project 2>$null | ConvertFrom-Json

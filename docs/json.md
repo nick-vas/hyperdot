@@ -86,7 +86,7 @@ Branch on `error.code`; `message` can change.
 | `no-palette` | `shot -MaxOffPalettePercent` or `-Palette`, or `palette`: the project has no `docs/STYLE.md`, or its `## Palette` table has no `#RRGGBB` colours; checked before Godot starts | `palette.problem` |
 | `no-display` | `bench` (without `-Headless`), `shot`, `audio -Mix` or `clip` on Linux with no display server; start a virtual one (`Xvfb :99 &`, `export DISPLAY=:99`), not `xvfb-run`, which mixes stderr into stdout and breaks `-Json` | - |
 | `no-ffmpeg` | `audio` and `clip` need ffmpeg on the `PATH` | - |
-| `clip-failed` | `clip`: Godot exited non-zero while recording (a scene that does not exist, a crash) before its last frame, or ffmpeg could not encode the recording (a Godot stopped after its last frame is `lateExit`, a warning) | `error.message` |
+| `clip-failed` | `clip`: Godot exited non-zero while recording (a scene that does not exist, a crash) before its last frame, ffmpeg could not encode the recording, or the game ended within `-Skip` (a Godot stopped after its last frame is `lateExit`, a warning) | `error.message` |
 | `audio-failed` | `audio`: ffmpeg could not read a sound file, or Godot could not start the scene or exited non-zero while recording the mix (a Godot stopped after it printed the mix is `lateExit`, a warning) | `error.message` |
 | `audio-silent` | `audio -Mix`: the recording is silent (nothing played) | `audio.mix` |
 | `audio-clipping` | `audio -Mix`: the mix's true peak is above -1 dBTP | `audio.mix` |
@@ -193,7 +193,11 @@ navmesh that the navigation map missed until the check set it again (`placement-
 takes arguments or returns no bool, which is not waited for (`placement-setup-unasked`), in `runnerResults[].warnings`; the summary (counts per group with the change since the last
 run, exemptions, wayfinding) is `placement/placement.txt` in the results folder.
 The `art` runner ([art-checks.md](art-checks.md)) has one case per rule (`palette`, `override`, `font`, `shape`, `icons`,
-`import`, `filter`, `source`, `wholeScale`, `environment`, `budget`, `density`, `scale`, `material`, `albedo`, `lineup`); its
+`import`, `filter`, `source`, `wholeScale`, `environment`, `budget`, `density`, `scale`, `material`, `albedo`, `lineup`);
+a rule that did not run (no table in docs/STYLE.md, no class that asks for it, turned off, nothing to judge) is a skipped case with why, and one
+whose Godot run stopped before measuring everything fails, before the art lock too. `runnerResults[].notes` says what was not checked: the skipped
+tables, the files the material and albedo rules cannot read (models, binary resources) and the textures that are not PNG
+(up to 20 of each; all are in `art/art-unread.json`: `materials[]`, `pixels[]`). When every rule is skipped, as with all checks turned off in `art.json`, the runner fails: it tested nothing. Its
 findings are `runnerResults[].warnings` until the art lock (the plan's `beta.artlock` gate done, or without a plan
 `"strict": true` in `art.json`), and from then on they fail their case. `runnerResults[].inventory` lists every colour the
 scenes and resources set (`hex`, `count`, `setIn[]`: up to 20 `res://file:line`), most used first; the same is
@@ -467,7 +471,8 @@ are not frame times to keep.
 **shot**: `shots[]` with `scene`, `file` (absolute path of the PNG, `<name>.png` after the scene, or after its path, `a_main.png`,
 when two scenes share a name), `width`, `height`, `locale` (`null` for the project's own,
 else the `-Locale` entry or `pseudo`) and `text[]`: `node` (path from the scene root), `problem` (`cut off`, `off screen`,
-`missing glyphs`) and `detail`; with groups to hide (`-HideGroup`, default `hud`; not with `none`), also `hidden`: per group, how many
+`missing glyphs`) and `detail` (every visible label, rich text, button, field, item list and tab bar in the scene, each with the font it draws with, `LabelSettings` and
+BBCode fonts included; not `Tree`s or closed popups. Of rich text filled by code the font is unknown: a glyph is missing when none of the label's fonts has it, icons aside. Item lists and tab bars are checked for glyphs and the screen's edge, not for being cut off; text that scrolls is not cut off, and inside a `ScrollContainer` the container has to be on screen. `pseudo`'s own accents are not missing, and Godot breaks BBCode tags in `pseudo`, so text with tags is checked in the other passes); with groups to hide (`-HideGroup`, default `hud`; not with `none`), also `hidden`: per group, how many
 nodes were still hidden when the picture was drawn (0 for a group with none: a misspelt group shows here), and `shownAgain` when the
 game showed any of them again before the picture (it sets `visible` every frame; those are in the picture, and the log warns). The
 scene's own root is never hidden, and the text check (`text[]`) still sees the hidden nodes. `renderer`: `driver` (`vulkan`, `opengl3`, `d3d12` or `metal`, from Godot's own line), `method` (`Forward+`, `Mobile` (Godot prints `Forward Mobile`) or
@@ -834,7 +839,7 @@ in `.gitignore`).
 **promo** (reads git and the GitHub API; without `-DryRun` opens one issue, creates one tag and closes the previous briefs; never
 touches the game's files): `promo [-DryRun] [-GitHubOutput]`. Changes come from `Marketing:` trailers (with `Marketing-Priority: high|normal|low`,
 `Marketing-Visual: yes`, and for a clip `Marketing-Scene: res://...tscn`, `Marketing-Args: --flag --other` (no comma and no bare `--`,
-which cannot reach the game: no clip then) and `Marketing-Seconds: 1-30`, default 5; a scene makes the change visual) in commit messages, and in the description of the merged pull request of a main-line commit that
+which cannot reach the game: no clip then), `Marketing-Seconds: 1-30`, default 5, and `Marketing-Skip: 0-30`, the scene's first seconds to leave out; a scene makes the change visual) in commit messages, and in the description of the merged pull request of a main-line commit that
 has none. `-GitHubOutput` writes `clips` (the `clips[]` below, as JSON), `issue` and `green` (the commit's sha) to `$GITHUB_OUTPUT`
 for the workflow's clip job. `-DryRun` on another command, or `-Promo` on any command but `init`, is `invalid-arguments`. The result is `promo`:
 - `repository`, `check` (the gating check run, `<job> / Test`, its job read from `workflow`, the file that calls `godot.yml`),
@@ -867,10 +872,10 @@ for the workflow's clip job. `-DryRun` on another command, or `-Promo` on any co
   `text`: `discord`, `bluesky`, `steam` as the channels and stage allow, Steam from `store-page` on; as they will be pasted, in
   code blocks in the issue). Carried tasks are read from the `## Tasks` section only.
 - `issue` (`number`, `url`) and `tag` (`mkt/N`), `null` in a dry run and `tag` `null` in a dates-only brief; `previous[]` (`number`, `closed`).
-- `clips[]`: each shipped change that names a `Marketing-Scene` (one per scene, flags and length), highest priority first: `name` (the clip's folder and file name,
-  `<N>-<i>-<text>`), `text`, `scene`, `gameArgs[]`, `seconds`, `sha`. Empty when none does.
+- `clips[]`: each shipped change that names a `Marketing-Scene` (one per scene, flags, length and skip), highest priority first: `name` (the clip's folder and file name,
+  `<N>-<i>-<text>`), `text`, `scene`, `gameArgs[]`, `seconds`, `skip`, `sha`. Empty when none does.
 - `warnings[]`: a failed close, AI drafts not used, an unknown `Marketing-Priority`, a `Marketing-Scene` that is not a res:// scene or
-  `Marketing-Seconds` out of 1 to 30 (no clip, 5 s), a plan.json that cannot be read, Steam's event
+  `Marketing-Seconds` out of 1 to 30 (no clip, 5 s), a `Marketing-Skip` out of 0 to 30, a plan.json that cannot be read, Steam's event
   page not read (`Coming up: ...`; the plan's deadlines are still listed).
 
 **promo -Do clips** (after the workflow's clip job; posts one comment, never touches the game): `promo -Do clips [-Id <issue>]
@@ -878,7 +883,7 @@ for the workflow's clip job. `-DryRun` on another command, or `-Promo` on any co
 without it, each folder in `-Results`) and comments on brief `-Id` with what was recorded, linking `HYPERDOT_CLIPS_URL` (the artifact),
 and what was not. Without `-Id`, or with `-DryRun`, the comment goes to the job summary only. An `-Id` that is not a number, or
 `-Do` other than `status` and `clips`, or `-GitHubOutput` with `-Do clips`, is `invalid-arguments`. The result is `promo.clipComment`: `issue`, `posted`, `url`, `recorded[]`
-(`name`, `text`, `mp4`, `gif`, `seconds`), `failed[]` (`name`, `text`, `scene`), `comment`.
+(`name`, `text`, `mp4`, `gif`, `seconds`, `warnings[]`: the clip's own, which the comment lists under it), `failed[]` (`name`, `text`, `scene`), `comment`.
 
 **palette** (writes into `-Output`, default `style/palette` in the project; no Godot): `palette` with `source` (the style
 guide), `output`, `groups[]` and `files[]` (`file`, the absolute path; `status`: `written`, `unchanged`, `removed` (a
@@ -888,14 +893,21 @@ there, which is left alone and logged as a warning). Files: `<group>.gpl` and
 wrote. A style guide without a palette fails with `no-palette`.
 
 **clip** (records a scene; writes `<name>.mp4`, `<name>.gif`, `<name>.log` and `clip.json` in `-Output`, default `clips`; needs a display
-and ffmpeg): `clip [-Scene res://...] [-Seconds 5] [-Resolution 1280x720] [-GameArgs ...] [-Label <name>]`. Godot's Movie Maker plays the
+and ffmpeg): `clip [-Scene res://...] [-Seconds 5] [-Skip 0] [-Resolution 1280x720] [-Renderer compatibility|project] [-GameArgs ...] [-Label <name>]`. Godot's Movie Maker plays the
 scene at a fixed 30 fps, so a slow machine records the same clip; ffmpeg encodes an MP4 (H.264, AAC) and a 480-wide 15 fps GIF.
-Movie Maker records at the project's viewport size: the MP4 is scaled to `-Resolution` when given, else a viewport under 720 lines
-is scaled up to 720 (nearest neighbour), and always to even sides. On Linux it draws with OpenGL (the Compatibility renderer), which
-a virtual display can run; elsewhere with the project's renderer.
-`-Seconds` outside 1 to 30 or more than one `-Scene` is `invalid-arguments`. The result is `clip`: `name` (`-Label`, else the scene's
-file name, else `main`), `scene`, `seconds`, `fps`, `gameArgs[]`, `mp4`, `gif`, `log`, `width`, `height`, `mp4Bytes`, `gifBytes`; errors the
-game printed while recorded are a warning, not a failure.
+Movie Maker records at the project's viewport size: the MP4 is fitted into `-Resolution` when given, with bars where the shape differs
+by more than 1% (`padded`), else a viewport under 720 lines is scaled up to 720, and always to even sides. Pixel art (Nearest as the project's
+`default_texture_filter`) is scaled with nearest neighbour, everything else with Lanczos. On Linux it draws with OpenGL (the Compatibility
+renderer), which a virtual display can run, elsewhere with the project's renderer; `-Renderer` picks one (`project` on Linux needs Vulkan: a
+GPU, or Mesa's lavapipe, which is slow). `-Skip` leaves out the scene's first seconds.
+`-Seconds` outside 1 to 30, `-Skip` outside 0 to 30 or more than one `-Scene` is `invalid-arguments`. The result is `clip`: `name` (`-Label`, else the scene's
+file name, else `main`), `scene`, `seconds`, `skip`, `fps`, `gameArgs[]`, `mp4`, `gif`, `log`, `width`, `height` (the MP4's), `sourceWidth`, `sourceHeight`
+(the recording's), `scaled`, `padded`, `renderer` (what drew it, as Godot reports it: `forward_plus`, `mobile` or `gl_compatibility`; `null` when a game with
+its own main loop does not say), `projectRenderer` (what the project asks for on this platform), `content`, `warnings[]`, `mp4Bytes`, `gifBytes`. The sizes, and
+`padded` with a `-Resolution`, are `null` without ffprobe. `content` is in seconds: `seconds` (the clip's real length), `blackStart` (a fade-in included), `black` (no pixel over 8%
+bright), `frozenStart`, `frozen` and `frozenLongest` (identical frames for a second or more, so a loading screen with a spinner is not still). `warnings[]` holds a
+renderer other than the project's, a game that ended early, a clip that starts with 0.25 s of black or 1 s of stillness, and one that is black, or stands
+still in one stretch, for half its length; the document's `warnings[]` has them too, and errors the game printed while recorded. None of them fails the command.
 
 **calendar** (reads the network or its cache, writes `calendar.ics` and the cache, never the game; it never fails on what it
 finds, only with `calendar-unavailable` when no source could be read): `calendar [-Source steam,itch,epic,lootradar] [-Days 365]

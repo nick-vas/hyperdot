@@ -187,7 +187,8 @@ Switching on an unsupported effect only prints a warning; check `RenderingServer
 Keep tonemapping and glow the same in every tier: they are the look, not a cost. Apply a tier in one function that sets the
 `Viewport`, the `Environment` and the sun (`RenderingServer.DirectionalShadowAtlasSetSize`,
 `DirectionalSoftShadowFilterSetQuality`, `EnvironmentSetSsaoQuality`), and let `--quality=low` select it so `bench` can
-compare tiers in one run: `bench -Sweep quality=low,medium,high`.
+compare tiers in one run: `bench -Sweep quality=low,medium,high`. Turn SSR, SSIL, SDFGI and volumetric fog on only where
+`RenderingServer.get_current_rendering_method()` is `forward_plus`: `doctor` warns about a tier that does not ask.
 
 ## 6. Shaders from GodotShaders.com and elsewhere
 

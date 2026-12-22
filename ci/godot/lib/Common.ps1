@@ -1246,7 +1246,7 @@ $script:KitCommandFlags = [ordered]@{
     calendar  = @('Source', 'Days', 'Offline', 'Comparable')
     brief     = @('Do', 'Id', 'Value', 'Quote', 'TextFile')
     promo     = @('Do', 'Id', 'DryRun', 'GitHubOutput')
-    clip      = @('Scene', 'Seconds', 'Resolution', 'GameArgs', 'Label')
+    clip      = @('Scene', 'Seconds', 'Skip', 'Resolution', 'Renderer', 'GameArgs', 'Label')
     palette   = @()
 }
 # What a refusal adds for a flag that is easily taken for another command's.

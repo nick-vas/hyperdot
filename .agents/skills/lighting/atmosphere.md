@@ -18,7 +18,7 @@ The C# twins are held by `tests/Test-AtmosphereCs.ps1`.
 - **Volumetric fog is Forward+ only.** Mobile and Compatibility print "Volumetric fog is only available when using the
   Forward+ renderer." and draw the scene as if it were off; Compatibility also prints "shader type fog not supported in
   OpenGL renderer" for a FogVolume. `doctor` warns (with VoxelGI, SDFGI, SSIL, SSR and contact shadows) when a scene
-  has either and the project, or an Android, iOS or Web preset, draws with Mobile or Compatibility.
+  or a script has either and the project, or an Android, iOS or Web preset, draws with Mobile or Compatibility.
 - **A FogVolume draws nothing unless the Environment's volumetric fog is on**, even under Forward+: it adds density to
   the volumetric fog's grid (`volumetric_fog_density` 0.05 by default; set it to 0 for fog only inside the volumes).
 - For every renderer: exponential or height fog, with `fog_sun_scatter` for the glow toward the sun and

@@ -281,7 +281,9 @@ Marketing-Visual: yes           (worth a clip)
   "check every claim"; on any error, or a Bluesky post over 300 graphemes, the brief keeps the template drafts. Off by default.
 - **Clips:** set `clips: true` in the caller to record a first take of each shipped change that names its scene in a
   `Marketing-Scene: res://levels/storm.tscn` trailer (`Marketing-Args: --seed=3` for the game's flags, with no comma, `Marketing-Seconds: 8` for
-  the length, 5 by default). Clips are drawn with the Compatibility renderer, what the runner's virtual display can draw. A second job sets Godot up at the commit the brief shipped, records each scene with `clip` under Xvfb
+  the length, 5 by default, `Marketing-Skip: 3` to start past a fade-in or loading screen). Clips are drawn with the Compatibility renderer, what the runner's virtual display can draw, so a
+  Forward+ game's volumetric fog, SDFGI and SSR are missing: the comment says so under the clip, and names one that starts black or stands still. For store footage, record on
+  a computer with a GPU (`clip` on Windows or macOS uses the project's renderer; on Linux add `-Renderer project`). A second job sets Godot up at the commit the brief shipped, records each scene with `clip` under Xvfb
   (Movie Maker at 30 fps, an MP4 and a GIF), keeps them as the `marketing-clips` artifact for 14 days, and comments on the brief
   with the link and any scene it could not record. It adds several minutes of Actions time a week; off by default.
 - **Permissions:** the caller grants `contents: write` (the tag), `issues: write`, `checks: read`, `pull-requests: read` and
