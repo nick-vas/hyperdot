@@ -604,6 +604,7 @@ function Invoke-Tests {
             quarantined = @(foreach ($q in $result.Quarantined) { [ordered]@{ name = $q.Name; message = $q.Message; owner = $q.Owner; until = $q.Until; reason = $q.Reason } }) }
         if ($result.PSObject.Properties['Glyphs']) { $entry['glyphs'] = $result.Glyphs }
         if ($result.PSObject.Properties['Inventory']) { $entry['inventory'] = @($result.Inventory) }
+        if ($result.PSObject.Properties['Notes']) { $entry['notes'] = @($result.Notes) }
         $entry })
 
     $failed = @($runs | Where-Object { -not $_.Ok } | ForEach-Object { $_.Runner + $(if ($_.PSObject.Properties['Reason'] -and $_.Reason) { " ($($_.Reason))" }) })
