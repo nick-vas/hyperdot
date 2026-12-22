@@ -54,7 +54,8 @@ glance. Facts here were read from Steamworks' pages and Chris Zukowski's (howtom
   microtrailer, so it should be gameplay throughout. H.264 and AAC, up to 1920x1080, 30 or 60 fps, 44.1 or 48 kHz audio;
   `doctor` reads `store/steam/trailer*` with ffprobe and names what differs.
   A release cannot go out while a trailer is still encoding. Capture its footage with the HUD, music and cursor off
-  (capture mode and a free camera, `debug-tools`); screenshots keep the UI. Edit it (Derek Lieu, "Trailer Made",
+  (capture mode and a free camera, `debug-tools`); screenshots keep the UI. `clip` records shots of up to 30 s: read its `warnings`
+  (black, still, another renderer than the game's), and on Linux add `-Renderer project`, on a machine with a GPU. Edit it (Derek Lieu, "Trailer Made",
   GDC): open with the hook, and teach early, like a tutorial, the one idea the rest depends on; keep a shot if it is clear,
   interesting, new and pretty, in that order; a logo few people recognise goes on the end slate with the call to action;
   show the cut to someone who has not seen the game.
@@ -146,7 +147,8 @@ social-platform advice and wishlist conversion figures are dated and left out: s
   The `calendar` skill reads that page, checks the planned discounts against Steam's rules and writes a `.ics` file.
 - **Weekly posts:** `init -Promo` adds a workflow that opens an issue every Monday with what shipped (from `Marketing:` commit
   trailers, gated on the kit's tests passing), the next 4 weeks' Steam fests and release deadlines, a checklist and drafts for
-  Discord, Bluesky and Steam news; `promo -DryRun` previews it.
+  Discord, Bluesky and Steam news; `promo -DryRun` previews it. Its clips are first takes for posts, not store footage: read
+  what the comment says under each before posting it.
 - **Reviews:** Valve's rule is not to ask customers to review the game from inside it (no credits-screen or end-screen prompt,
   no pop-up), and not to reward reviews; free copies to press are the exception (store/reviews). Asking in a devlog or on social
   media is outside that rule. Keep the
