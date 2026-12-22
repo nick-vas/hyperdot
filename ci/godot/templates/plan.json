@@ -114,8 +114,8 @@
       "gates": [
         {
           "id": "slice.tests",
-          "text": "A test framework is chosen and tests run in CI (hyperdot detect lists a test runner)",
-          "check": "tests"
+          "text": "A test framework is chosen and set up (hyperdot detect lists a test runner), so CI runs its tests",
+          "check": "test-framework"
         },
         {
           "id": "slice.export",
@@ -188,7 +188,7 @@
         },
         {
           "id": "production.playthrough",
-          "text": "A bot reaches the ending on every CI run (the playthrough runner: playthrough.json lists the milestones), so no build ships that nobody finished",
+          "text": "A bot reaches the ending (the playthrough runner passed in its last run: playthrough.json lists the milestones), so no build ships that nobody finished",
           "check": "runner:playthrough"
         },
         {
@@ -256,7 +256,7 @@
         },
         {
           "id": "beta.tests",
-          "text": "Full suite green with a coverage floor you chose",
+          "text": "Full suite green on the current files (C#: put the line coverage floor you choose in this gate's minCoverage, in percent)",
           "check": "tests"
         }
       ]

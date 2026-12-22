@@ -45,8 +45,8 @@ Three inputs, cross-referenced:
 remove gates freely: `plan.json` is yours after `init`. A manual gate marked done too early opens again with
 `plan -Do reopen -Id <gate>`; an automatic gate opens by itself when the project stops meeting it.
 
-Automatic checks: `tests` (a test framework's runner is detected), `ci` (a GitHub workflow calls the kit's reusable workflow or composite action), `preset` (an export
-preset exists), `export-run` (see below), `runner:<name>` (that runner is set up), `file:<path>` (a folder, or a file that is not empty: an empty
+Automatic checks: `tests` (the suite is green, see below), `test-framework` (a test framework's runner is detected), `ci` (a GitHub workflow calls the kit's reusable workflow or composite action), `preset` (an export
+preset exists), `export-run` (see below), `runner:<name>` (that runner passed in its last run, see below), `file:<path>` (a folder, or a file that is not empty: an empty
 `docs/RISKS.md` is not a risk log; the path is looked up from the repository root, then the Godot project),
 `verdict:<path>` (the file, looked up the same way, has a line recording one verdict: `Verdict: PROCEED`, `PIVOT` or
 `KILL`, any case, also as a list item, heading or in bold; a list such as `Verdict: PROCEED, PIVOT or KILL`, anything
@@ -59,6 +59,15 @@ the future, the line `/look`'s decide mode writes; the template's example and ot
 uses it). `beta.artlock` is manual: once it is done, the art checks' warnings become failures
 ([art-checks.md](art-checks.md)). `beta.audiolock` is manual too: once it is done, `audio`'s warnings become failures
 (`audio-style`, [sound-checks.md](sound-checks.md)).
+
+`tests` and `runner:<name>` read this machine's run history too. `tests` holds when the newest full test run (every detected
+runner, no `-Filter`) passed and no game file changed since it started, the same evidence the Stop hook and `status` use; a
+gate with `"minCoverage": 60` also wants that run to have measured at least 60% line coverage (`test -MinCoverage 60`; C#
+only). `runner:<name>` holds when that runner passed in the newest run without `-Filter` that ran it; later edits do not
+reopen it. While one is open, `nextActions[].detail` says why ("The suite is red since the full test run of …") and what to
+run. A run in CI does not count, and a fresh clone starts with them open. Once a later phase has begun they stay met, with a
+warning when the suite is red or the game changed. Plans made before `test-framework` have `tests` on `slice.tests` and
+`jam.tests`, which only ask for a framework: `plan` still reads them that way and warns until their `check` is changed.
 
 `export-run` reads this machine's run history (`.godot/hyperdot-history.jsonl`): it holds when every preset this machine
 can launch (its own desktop platform, and Web in a browser) passed its newest `export -Run` and was launched. A run that

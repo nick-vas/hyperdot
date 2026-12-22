@@ -1,5 +1,5 @@
 # `plan`: an A-to-Z plan for one developer. plan/plan.json holds phases, each with gates. A gate is either
-# checked automatically from the project ("check": "tests", "ci", "preset", "export-run", "file:<path>", "verdict:<path>", "runner:<name>",
+# checked automatically from the project ("check": "tests", "test-framework", "ci", "preset", "export-run", "file:<path>", "verdict:<path>", "runner:<name>",
 # "placeholders", "style") or marked done by hand ("manual"). A gate with "optional": true does not hold its phase back. `plan`
 # reports the current phase, what blocks it, and warns when a phase overruns its timebox or too many tasks are in progress.
 
@@ -41,10 +41,14 @@ function Get-PlanProblems($Plan) {
         foreach ($gate in @($phase.gates)) {
             if ($gate -isnot [pscustomobject] -or -not $gate.PSObject.Properties['id']) { $problems.Add("a gate of phase '$($phase.id)' has no id"); continue }
             $check = $gate.PSObject.Properties['check'] ? "$($gate.check)" : 'manual'
-            if ($check -notmatch '^(manual|tests|preset|export-run|ci|placeholders|style|milestones|runner:[a-z0-9]+|file:.+|verdict:.+)$') {
-                $problems.Add("gate '$($gate.id)' has an unknown check '$check' (use manual, tests, preset, export-run, ci, placeholders, style, milestones, file:<path>, verdict:<path>, runner:<name>)")
+            if ($check -notmatch '^(manual|tests|test-framework|preset|export-run|ci|placeholders|style|milestones|runner:[a-z0-9]+|file:.+|verdict:.+)$') {
+                $problems.Add("gate '$($gate.id)' has an unknown check '$check' (use manual, tests, test-framework, preset, export-run, ci, placeholders, style, milestones, file:<path>, verdict:<path>, runner:<name>)")
             }
         }
+    }
+    foreach ($gate in @($Plan.PSObject.Properties['phases'] ? @($Plan.phases | Where-Object { $_ -is [pscustomobject] -and $_.PSObject.Properties['gates'] } | ForEach-Object { $_.gates }) : @())) {
+        if ($gate -isnot [pscustomobject] -or -not $gate.PSObject.Properties['minCoverage']) { continue }
+        if (-not (Test-PlanNumber $gate.minCoverage) -or $gate.minCoverage -lt 0 -or $gate.minCoverage -gt 100) { $problems.Add("gate '$($gate.PSObject.Properties['id'] ? $gate.id : '?')': minCoverage must be a number from 0 to 100") }
     }
     foreach ($task in @($Plan.PSObject.Properties['tasks'] ? $Plan.tasks : @())) {
         if ($task -isnot [pscustomobject] -or -not $task.PSObject.Properties['id'] -or -not $task.PSObject.Properties['column']) { $problems.Add('a task has no id or no column') }
@@ -102,6 +106,60 @@ function Get-ExportRunGate($Info) {
     $command = Format-KitCommand ('export -Run -Preset "' + ($open -join ',') + '"')
     return [ordered]@{ met = $false; detail = "$($text.Substring(0, 1).ToUpperInvariant())$($text.Substring(1)). Run: $command"; lastGood = $null }
 }
+
+function Format-PlanRunTime($Run) { return (Get-RunStart $Run).ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture) + ' UTC' }
+
+# The tests gate (#483): the newest full test run recorded on this machine (.godot/hyperdot-history.jsonl) passed, no game
+# file changed since it started, and its line coverage is at least $MinCoverage (the gate's "minCoverage", 0 for none). It is
+# the evidence the Stop hook and status ask for. A test framework that is only set up proves nothing. recorded is false when
+# there is no run to judge by (a fresh clone); detail says why the gate is open, or which run closed it.
+function Get-TestsGate($Info, [double]$MinCoverage = 0) {
+    $command = Format-KitCommand $(if ($MinCoverage -gt 0) { "test -MinCoverage $($MinCoverage.ToString([cultureinfo]::InvariantCulture))" } else { 'test' })
+    $open = { param([string]$Why, [bool]$Recorded = $true) [ordered]@{ met = $false; recorded = $Recorded; detail = "$Why. Run: $command" } }
+    if (@($Info.Runners | Where-Object { $_ -in $script:TestFrameworkRunners }).Count -eq 0) {
+        return [ordered]@{ met = $false; recorded = $true; detail = 'No test framework is set up (detect lists none), so nothing tests the game' }
+    }
+    $runs = @(Read-RunHistory $Info.ProjectDir | Where-Object { Get-LastFullTestRun @($_) @($Info.Runners) })
+    if ($runs.Count -eq 0) { return (& $open 'No full test run is recorded on this machine' $false) }
+    $run = $runs[-1]
+    if (-not $run.ok) {
+        $first = $run
+        for ($i = $runs.Count - 2; $i -ge 0 -and -not $runs[$i].ok; $i--) { $first = $runs[$i] }
+        $what = @(Get-RunField $run 'failedRunners' | Where-Object { $_ }) -join ', '
+        if (-not $what) { $what = "$(Get-RunField $run 'code')" }
+        return (& $open "The suite is red since the full test run of $(Format-PlanRunTime $first)$(if ($what) { " (now: $what)" })")
+    }
+    $evidence = Get-FullTestEvidence $run $Info
+    if ($null -eq $evidence.current) { return (& $open "What changed since the full test run of $(Format-PlanRunTime $run) could not be read") }
+    if (-not $evidence.current) { return (& $open "The game changed since the last full test run passed, on $(Format-PlanRunTime $run) ($($evidence.changedFiles[0]))") }
+    $coverage = Get-RunField $run 'coverage'
+    if ($MinCoverage -gt 0) {
+        if ($null -eq $coverage) { return (& $open "The full test run of $(Format-PlanRunTime $run) passed but measured no coverage, and the gate asks for $MinCoverage%") }
+        if ([double]$coverage -lt $MinCoverage) { return (& $open "Line coverage was $coverage% in the full test run of $(Format-PlanRunTime $run), below the gate's $MinCoverage%") }
+    }
+    return [ordered]@{ met = $true; recorded = $true; detail = "The full test run of $(Format-PlanRunTime $run) passed$(if ($null -ne $coverage) { " with $coverage% line coverage" }), and the game has not changed since" }
+}
+
+# The runner:<name> gate (#483): that runner is set up and passed in the newest run without -Filter that ran it, on this
+# machine. Later edits do not open it again, unlike the tests gate: it is one runner's last word, not the suite's.
+function Get-RunnerGate($Info, [string]$Runner) {
+    if (@($Info.Runners) -notcontains $Runner) { return [ordered]@{ met = $false; recorded = $true; detail = "The $Runner runner is not set up (detect does not list it)" } }
+    $command = Format-KitCommand "test -Runners $Runner"
+    $runs = @(Read-RunHistory $Info.ProjectDir | Where-Object { Test-RunLine $_ })
+    for ($i = $runs.Count - 1; $i -ge 0; $i--) {
+        $failed = @(Get-RunField $runs[$i] 'failedRunners') -contains $Runner
+        $scope = Get-RunField $runs[$i] 'scope'
+        if (-not $failed -and @(Get-RunField $scope 'runners') -notcontains $Runner) { continue }
+        if (Get-RunField $scope 'filter') { continue }
+        $when = Format-PlanRunTime $runs[$i]
+        if ($failed) { return [ordered]@{ met = $false; recorded = $true; detail = "The $Runner runner failed in its last run, on $when. Run: $command" } }
+        return [ordered]@{ met = $true; recorded = $true; detail = "The $Runner runner passed in its last run, on $when" }
+    }
+    return [ordered]@{ met = $false; recorded = $false; detail = "The $Runner runner is set up, but no result of it is recorded on this machine. Run: $command" }
+}
+
+# The minCoverage of a gate, 0 without one.
+function Get-GateMinCoverage($Gate) { return [double]($Gate.PSObject.Properties['minCoverage'] ? $Gate.minCoverage : 0) }
 
 # The verdict gate: the file (looked up from the repository root, then the Godot project, as file:) holds a line that
 # records one verdict, "Verdict: PROCEED", "PIVOT" or "KILL", any case, as a list item, heading or in bold too. A line
@@ -163,10 +221,10 @@ function Test-PlanGate($Gate, $Info) {
     $root = Split-Path (Split-Path (Get-PlanPath $Info))
     switch -Regex ($check) {
         '^manual$' { return $null }
-        '^tests$' { return @($Info.Runners | Where-Object { $_ -in $script:TestFrameworkRunners }).Count -gt 0 }
+        '^tests$' { return (Get-TestsGate $Info (Get-GateMinCoverage $Gate)).met }
+        '^test-framework$' { return @($Info.Runners | Where-Object { $_ -in $script:TestFrameworkRunners }).Count -gt 0 }
         '^preset$' { return $Info.Presets.Count -gt 0 }
-        # The runner is set up for the project (detected or listed), so every CI run enforces it.
-        '^runner:(?<runner>[a-z0-9]+)$' { return @($Info.Runners) -contains $Matches.runner }
+        '^runner:(?<runner>[a-z0-9]+)$' { return (Get-RunnerGate $Info $Matches.runner).met }
         # A GitHub workflow that calls the kit's reusable workflow or composite action.
         '^ci$' {
             $files = @(Get-ChildItem -LiteralPath (Join-Path $root '.github/workflows') -File -ErrorAction SilentlyContinue)
@@ -193,7 +251,7 @@ function Test-PlanGate($Gate, $Info) {
         '^verdict:(?<path>.+)$' { return (Get-VerdictGate $Info $Matches.path).met }
         '^style$' { return (Get-StyleGate $Info).met }
         '^milestones$' { return (Get-MilestonesGate $Info).met }
-        default { Stop-GodotCi "Gate '$($Gate.id)' has an unknown check '$check' (use manual, tests, preset, export-run, ci, placeholders, style, milestones, file:<path>, verdict:<path>, runner:<name>)" 'invalid-plan' }
+        default { Stop-GodotCi "Gate '$($Gate.id)' has an unknown check '$check' (use manual, tests, test-framework, preset, export-run, ci, placeholders, style, milestones, file:<path>, verdict:<path>, runner:<name>)" 'invalid-plan' }
     }
 }
 
@@ -498,6 +556,21 @@ function Get-PlanState($Plan, $Info, [datetime]$Today = [datetime]::UtcNow.Date)
                 # One failed export -Run while working on a later phase does not send the plan back to this one.
                 if ($auto -eq $false -and $laterStarted) {
                     $warnings.Add("Gate '$($gate.id)' ($($phase.name)) no longer holds, but a later phase has begun, so it stays met: $detail")
+                    $auto = $true
+                }
+            } elseif ($check -eq 'tests' -and $gate.id -in 'slice.tests', 'jam.tests') {
+                # Kit templates before test-framework: these two ask for a framework, not for a green suite, which is what tests
+                # means since #483. Read as what their text says, so that an older plan keeps its place.
+                $auto = Test-PlanGate ([pscustomobject]@{ id = $gate.id; check = 'test-framework' }) $Info
+                $warnings.Add("Gate '$($gate.id)' asks for a test framework that is set up, but its check, tests, now asks for a passing full test run: set its ""check"" to ""test-framework"" in plan.json (until then it is read as that)")
+            } elseif ($check -eq 'tests' -or $check -match '^runner:(?<runner>.+)$') {
+                $result = if ($check -eq 'tests') { Get-TestsGate $Info (Get-GateMinCoverage $gate) } else { Get-RunnerGate $Info $Matches.runner }
+                $auto = $result.met
+                $detail = $result.detail
+                # As for export-run: a red or changed suite in a later phase is a warning, not a way back. With no run recorded
+                # here (a fresh clone) there is nothing to warn of.
+                if (-not $auto -and $laterStarted) {
+                    if ($result.recorded) { $warnings.Add("Gate '$($gate.id)' ($($phase.name)) no longer holds, but a later phase has begun, so it stays met: $detail") }
                     $auto = $true
                 }
             } elseif ($check -match '^verdict:(?<path>.+)$') {
@@ -1013,6 +1086,8 @@ function Sync-PlanProject([string]$Path, [string]$Dir, $Info, [string]$Board) {
 
 function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string]$Title, [string]$Column, [string]$Board, [string]$Feature, [string]$Item, [string]$PlanProfile = 'full',
     [string]$GateId, [string]$PhaseId, [switch]$Override) {
+    # plan reads the state up to three times and changes no game file: the working tree is read once.
+    $script:TreeCache = @{}
     if (($GateId -and $Action -notin 'add', 'link') -or ($PhaseId -and $Action -notin 'add', 'link') -or ($Override -and $Action -ne 'done')) {
         Stop-GodotCi '-Gate and -Phase go with plan -Do add or link, -Override with plan -Do done' 'invalid-arguments'
     }

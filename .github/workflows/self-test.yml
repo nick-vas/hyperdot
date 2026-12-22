@@ -615,6 +615,9 @@ jobs:
       - name: A suite of skipped tests fails, and status and the Stop hook take a run only for the files it started on
         shell: pwsh
         run: ./tests/Test-Evidence.ps1
+      - name: The plan's result gates are done only after a passing run, and say why they are open
+        shell: pwsh
+        run: ./tests/Test-PlanGates.ps1
       # The l10n test makes its localized voice files with ffmpeg; without it the remap checks have nothing to find.
       - uses: ./.github/actions/apt
         with:

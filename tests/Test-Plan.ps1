@@ -74,7 +74,7 @@ Assert-True ($trailer -match '(?m)^\| Mechanic \|.*\| On-screen feedback a viewe
 
 # The release timeline (plan.json "release"), on fixed days: Steam's 21 days after the fee, 2 weeks of Coming Soon,
 # 7 business days per review (the store page before the build), the date lock, and the Next Fest demo deadline.
-foreach ($lib in 'Common', 'Detect', 'Report', 'Assets', 'Palette', 'Status', 'Plan', 'Content') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
+foreach ($lib in 'Common', 'WorkingTree', 'Detect', 'Report', 'Assets', 'Palette', 'Status', 'Plan', 'Content') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
 $fields = @($template.release.PSObject.Properties.Name)
 Assert-True (@($script:ReleaseDateFields | Where-Object { $_ -notin $fields }).Count -eq 0 -and $fields -contains 'pressPreview') "the plan template has every release field: $($fields -join ', ')"
 Assert-True ((Get-BusinessDayCount ([datetime]'2027-03-04') ([datetime]'2027-03-15')) -eq 7 -and (Get-BusinessDayBefore ([datetime]'2027-03-15') 7) -eq [datetime]'2027-03-04') 'business days skip the weekend'
