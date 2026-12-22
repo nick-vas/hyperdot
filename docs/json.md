@@ -189,7 +189,9 @@ findings are `runnerResults[].warnings` until the art lock (the plan's `beta.art
 `"strict": true` in `art.json`), and from then on they fail their case. `runnerResults[].inventory` lists every colour the
 scenes and resources set (`hex`, `count`, `setIn[]`: up to 20 `res://file:line`), most used first; the same is
 `art/art-inventory.json` in the results folder; 3D measurements (triangles, materials, height, texel density per
-model) are `art/art-meshes.json`. A wrong `art.json` is `invalid-arguments`.
+model) are `art/art-meshes.json`; the project's images and materials, each with its median luminance, mean colour,
+nearest palette colour, users and `assets.json` licence, are `art/art-textures.json` (`textures[]`, `materials[]`, `unread[]`; fields
+in [art-checks.md](art-checks.md) section 6), not in `-Json`. A wrong `art.json` is `invalid-arguments`.
 The `layout` runner has a passing case per profile that is clean, and one failing case per profile, scene and node
 (`phone_portrait res://ui/menu.tscn TopBar/Pause`) whose message lists each problem as `kind: detail` (`off-screen`,
 `unsafe-area`, `small-target`, and `small-control` when `layout.json` sets `minControlDp`: a TouchScreenButton or a Control

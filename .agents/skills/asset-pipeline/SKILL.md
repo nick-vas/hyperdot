@@ -7,6 +7,8 @@ description: Use when bringing art into a Godot game (textures, pixel art, Blend
 
 From source file to what the player sees, and where each asset came from. Sources and tests: `${CLAUDE_PLUGIN_ROOT}/docs/art.md`.
 Commit every `.import` file (it holds the import settings and the asset's UID); never commit `.godot/`.
+Before adding or generating a texture, see what the project has: `test -Runners art` lists every image and material in
+`test-results/art/art-textures.json`, with its luminance, nearest palette colour and `assets.json` licence.
 
 ## 1. Textures
 
