@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[node name="Menu" type="Label" groups=["title"]]
+offset_right = 200.0
+offset_bottom = 40.0
+text = "Title"

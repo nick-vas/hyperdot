@@ -59,8 +59,8 @@ $gameLibs = Get-LibPattern 'Doctor', 'Context', 'Addons', 'Architecture', 'Asset
 $patterns = @{
     'zero-config' = '^ci/godot/', '^\.github/workflows/godot\.yml$'
     'init'        = '^ci/godot/', '^hooks/', '^agents/', '^\.agents/', '^\.claude-plugin/'
-    'measure'     = $measureLibs, '^ci/godot/tools/(bench|shot|textsize|text_fonts|layout|notices|glyphs|Palette|editcheck|meshes|mix|run|run_marker|placement|styles|validate|flows)\.(gd|cs)$', '^hooks/edit-check\.ps1$', '^docs/json\.md$', '^\.agents/skills/(materials|lighting|godot-shaders-vfx|performance|game-audio|look|world|asset-pipeline|procgen|physics)/', '^docs/addons\.md$', '^ci/godot/templates/(reflection|post|water|audio|world|geometry|atmosphere|foliage|physics)/'
-    'web'         = (Get-LibPattern 'Web', 'BuildSize', 'Measure', 'Platforms'), '^ci/godot/tools/(web-smoke\.mjs|bench\.gd|shot\.gd)$'
+    'measure'     = $measureLibs, '^ci/godot/tools/(bench|shot|textsize|text_fonts|layout|notices|glyphs|Palette|editcheck|meshes|mix|run|run_marker|stage|placement|styles|validate|flows)\.(gd|cs)$', '^hooks/edit-check\.ps1$', '^docs/json\.md$', '^\.agents/skills/(materials|lighting|godot-shaders-vfx|performance|game-audio|look|world|asset-pipeline|procgen|physics)/', '^docs/addons\.md$', '^ci/godot/templates/(reflection|post|water|audio|world|geometry|atmosphere|foliage|physics)/'
+    'web'         = (Get-LibPattern 'Web', 'BuildSize', 'Measure', 'Platforms'), '^ci/godot/tools/(web-smoke\.mjs|bench\.gd|shot\.gd|stage\.gd)$'
     'field-test'  = '^benchmark/(?!games/)'
     'game-benchmark' = '^benchmark/(?!games/)', $gameLibs
 }

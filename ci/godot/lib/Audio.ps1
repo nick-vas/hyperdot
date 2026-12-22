@@ -338,6 +338,32 @@ $script:MixOrder = @(
 # A window counts as playing when the bus is within this of full scale.
 $script:MixActiveDb = -60
 
+# The scenes the recording played in, as tools/mix.gd saw them: scene ($null while there was none), asked (the one it was started with), ui (a Control root)
+# and seconds.
+function Get-MixScenes([string[]]$Lines) {
+    @(foreach ($line in $Lines) {
+            if ($line -notmatch '^@@mix scene (?<path>[^|]*)\|(?<asked>[01])\|(?<ui>[01])\|(?<frames>\d+)$') { continue }
+            [ordered]@{ scene = $(if ($Matches['path']) { [uri]::UnescapeDataString($Matches['path']) }); asked = $Matches['asked'] -eq '1'; ui = $Matches['ui'] -eq '1'
+                seconds = [math]::Round([int]$Matches['frames'] / 60.0, 2) }
+        })
+}
+
+# The mix is only the game's when the game played: without -Scene, a recording that never left a screen of UI (a title, a menu)
+# is that screen's; with one, a scene that sent the game elsewhere for most of the time. Advice, as a card game is all UI and
+# a level may end: it never fails a run.
+function Get-MixSceneWarning([object[]]$Scenes, [string]$Scene) {
+    if (-not $Scenes) { return $null }
+    $list = @($Scenes | ForEach-Object { "$(if ($_.scene) { $_.scene } else { 'no scene Godot knows of' }) ($($_.seconds) s)" }) -join ', '
+    if (-not $Scene) {
+        if (@($Scenes | Where-Object { -not $_.ui }).Count) { return $null }
+        return [ordered]@{ file = $Scenes[0].scene; rule = 'mix-menu'; message = "the recording never left the UI: $list. If that is a menu, this is the menu's loudness, not the game's: pass -Scene with a level, or -GameArgs with the game's autoplay flag" }
+    }
+    $total = 0.0; $asked = 0.0
+    foreach ($s in $Scenes) { $total += $s.seconds; if ($s.asked) { $asked += $s.seconds } }
+    if ($asked -ge $total / 2) { return $null }
+    return [ordered]@{ file = $Scene; rule = 'mix-scene'; message = "played for only $([math]::Round($asked, 2)) of $([math]::Round($total, 2)) s of the recording: $list. The loudness is mostly another scene's" }
+}
+
 # Each bus as tools/mix.gd measured it: its level in the mix per window (its capture times its fader and every fader on
 # its way to Master at that moment; muted is silent), its own fader per window, its kind and role, how much of the run it
 # played and its median level while playing; the order between kinds where both play; and the players heard.
@@ -674,6 +700,11 @@ function Invoke-Audio {
         if ($LASTEXITCODE -ne 0) { Stop-GodotCi "ffmpeg could not take the sound out of $movie" 'audio-failed' }
         Remove-Item -LiteralPath $movie
         $mixResult = [ordered]@{ file = $wav; scene = $(if ($Scene) { $Scene } else { 'main scene' }); gameArgs = @($GameArgs) } + (Measure-Loudness $wav)
+        # Which scenes that sound came from (#472).
+        $played = @(Get-MixScenes @(Get-Content -LiteralPath $log))
+        $mixResult.scenes = $played
+        $sceneWarning = Get-MixSceneWarning $played $Scene
+        if ($sceneWarning) { $warnings.Add($sceneWarning) }
         $declared = @($style.Levels | ForEach-Object { $_.over } | ForEach-Object { $_ })
         $buses = Measure-MixBuses @(Get-Content -LiteralPath $log) $(if ($declared.Count) { $declared } else { $script:MixOrder })
         $mixResult.buses = $buses.Buses
