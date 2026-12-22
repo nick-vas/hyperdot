@@ -103,12 +103,15 @@ jobs:
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
 
       - name: Record the clips
+        # Whatever happens here, the clips recorded so far are uploaded and the comment is written before the job's own limit.
+        timeout-minutes: 23
+        continue-on-error: true
         shell: pwsh
         env:
           CLIPS: ${{ needs.promo.outputs.clips }}
           PROJECT: ${{ inputs.project }}
         run: |
-          # A clip that hangs is stopped after 8 minutes, and none starts after 15, so the job (30 minutes) keeps the others.
+          # A game that hangs is stopped after 8 minutes, and no clip starts after 15, so the others are kept.
           if (-not $env:HYPERDOT_TIMEOUT) { $env:HYPERDOT_TIMEOUT = '480' }
           $clock = [System.Diagnostics.Stopwatch]::StartNew()
           foreach ($clip in @($env:CLIPS | ConvertFrom-Json)) {

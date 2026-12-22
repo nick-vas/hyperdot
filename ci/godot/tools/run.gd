@@ -1,4 +1,4 @@
-# Runs the game as Godot runs it, and prints "@@run done" in its last frame, or as it quits before that (run_marker.gd, #471),
+# Runs the game as Godot runs it, and prints "@@run done" in its last frame, or "@@run done early <frame>" as it quits before that (run_marker.gd, #471),
 # so the kit can stop a game whose shutdown blocks (an autoload joining a thread that never ends, in _exit_tree) a short
 # grace after its run, instead of waiting for the time limit:
 #   HYPERDOT_RUN_FRAMES=<frames> godot --path <project> --quit-after <frames> -s <this file> [scene] [-- game args]
@@ -8,18 +8,19 @@
 # node has left the tree, so a done line there would come too late.
 extends SceneTree
 
-const RunMarker = preload("run_marker.gd")
+const HyperdotRunMarker: GDScript = preload("run_marker.gd")
 
 
 func _initialize() -> void:
-	RunMarker.new().watch(root)
+	@warning_ignore("unsafe_method_access")
+	var _marker: Node = HyperdotRunMarker.new().watch(root)
 	if current_scene == null:
-		var path := str(ProjectSettings.get_setting("application/run/main_scene", ""))
-		var packed := load(path) as PackedScene if path != "" else null
+		var path: String = str(ProjectSettings.get_setting("application/run/main_scene", ""))
+		var packed: PackedScene = load(path) as PackedScene if path != "" else null
 		if packed == null:
 			printerr("@@run error the project's main scene '%s' cannot be loaded" % path)
 			quit(1)
 			return
-		var scene := packed.instantiate()
+		var scene: Node = packed.instantiate()
 		root.add_child(scene)
 		current_scene = scene

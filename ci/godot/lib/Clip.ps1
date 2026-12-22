@@ -47,7 +47,7 @@ function Invoke-Clip($Info, [string]$Scene, [double]$Seconds, [string]$Resolutio
     Start-LogGroup "Record $(if ($Scene) { $Scene } else { 'the main scene' }) for $Seconds s"
     $code = Invoke-Logged $env:GODOT_BIN $engine $log -DoneLine $script:RunDoneLine -Environment @{ HYPERDOT_RUN_FRAMES = $frames }
     Stop-LogGroup
-    $lateExit = Get-LateExit $code 'the last frame' 'the clip is kept'
+    $lateExit = Get-LateExit $code (Get-RunEnd $log) 'the clip is kept'
     if ($lateExit -or -not $script:JsonDoc.Contains('lateExit')) { Set-JsonField lateExit $lateExit }
     if ((-not $lateExit -and $code -ne 0) -or -not (Test-Path -LiteralPath $movie)) { Stop-GodotCi "Godot exited with $code while recording; see $log" 'clip-failed' }
 

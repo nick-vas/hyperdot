@@ -67,7 +67,7 @@ function Invoke-PlaythroughRunner($Info, [string]$ResultsDir, [string[]]$GameArg
     Stop-LogGroup
     $cases = @(Test-PlaythroughLog @(Get-Content -LiteralPath $log) $config $frames)
     $errors = @(Get-GodotLogErrors $log)
-    $lateExit = Get-LateExit $code 'the run' 'the log is judged'
+    $lateExit = Get-LateExit $code (Get-RunEnd $log) 'the log is judged'
     $runFailure = if ($code -ne 0 -and -not $lateExit) { "Godot exited with $code" } elseif ($errors) { $errors -join "`n" } else { '' }
     $cases = @(@{ Name = 'run'; Failure = $runFailure }) + $cases
     Write-JUnitCases (Join-Path $ResultsDir 'playthrough.junit.xml') 'playthrough' $cases

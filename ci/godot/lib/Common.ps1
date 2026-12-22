@@ -536,9 +536,20 @@ function Get-LateExit([int]$Code, [string]$Done, [string]$Kept, [switch]$CrashTo
 }
 
 # Runs of the game itself (smoke, juice, playthrough, clip) go through tools/run.gd, which starts it as Godot does and
-# prints "@@run done" in the last frame of --quit-after, given to it as HYPERDOT_RUN_FRAMES (Invoke-Logged -Environment), or as
-# the game quits before that: the run's done line (#471, #495).
-$script:RunDoneLine = '^@@run done$'
+# prints "@@run done" in the last frame of --quit-after, given to it as HYPERDOT_RUN_FRAMES (Invoke-Logged -Environment), or
+# "@@run done early <frame>" as the game quits before that: the run's done line (#471, #495).
+$script:RunDoneLine = '^@@run done( early \d+)?$'
+# The frame at which the game quit by itself, from its log; $null when it ran to its last frame. Godot tells nobody the exit
+# code it was asked for until it has exited, so when the kit has to stop such a game that code is lost.
+function Get-RunQuitFrame([string]$Log) {
+    foreach ($line in @(Get-Content -LiteralPath $Log)) { if ($line -match '^@@run done early (\d+)$') { return [int]$Matches[1] } }
+    return $null
+}
+# What the late exit of a run came after, for Get-LateExit's message.
+function Get-RunEnd([string]$Log) {
+    $frame = Get-RunQuitFrame $Log
+    return $(if ($null -eq $frame) { 'the last frame' } else { "quitting by itself at frame $frame, with an exit code the kit cannot know," })
+}
 # The arguments that do it. A game with a main loop of its own (application/run/main_loop_type) keeps it: when it is a GDScript
 # class on SceneTree, a small script that extends it adds the same marker (tools/run_marker.gd), and the main scene is named,
 # as Godot loads none by itself for a script. $Scene is the scene the caller adds after these arguments. Another main loop (C#,
@@ -551,9 +562,26 @@ function Get-RunWrapperArgs([string]$ProjectDir, [string]$Scene) {
     $class = $Matches.c
     $main = if ($Scene) { $Scene } elseif ($text -match '(?m)^run/main_scene="(?<s>[^"]+)"' -and $text -notmatch '(?m)^run/main_scene\.') { $Matches.s } else { '' }
     if (-not $main -or -not (Test-GDScriptSceneTree $ProjectDir $class)) { return @() }
+    # Godot 4.4 runs no scene at all for a uid:// on the command line, so the scene goes by its path.
+    if (-not $Scene -and $main -like 'uid://*') {
+        $main = Find-SceneByUid $ProjectDir $main
+        if (-not $main) { return @() }
+    }
+    # A member, not an _init: GDScript would skip the game's own _init for it, and super() does not parse when there is none.
     $file = Join-Path $ProjectDir '.godot/hyperdot-run-loop.gd'
-    Set-Content -LiteralPath $file -Encoding utf8NoBOM -Value @("extends $class", '', '', 'func _init() -> void:', "`tload(`"$(& $tool 'run_marker.gd')`").new().watch(root)")
+    Set-Content -LiteralPath $file -Encoding utf8NoBOM -Value @("extends $class", '', '@warning_ignore("unsafe_method_access")', "var _hyperdot_marker: Node = load(`"$(& $tool 'run_marker.gd')`").new().watch(root)")
     return @('-s', ((Resolve-Path -LiteralPath $file).Path -replace '\\', '/')) + $(if (-not $Scene) { @($main) })
+}
+
+# The res:// path of the text scene whose header has this uid; '' when none has (a binary scene).
+function Find-SceneByUid([string]$ProjectDir, [string]$Uid) {
+    foreach ($file in @(Find-ProjectFiles $ProjectDir '*.tscn')) {
+        $first = @(Get-Content -LiteralPath $file.FullName -TotalCount 1)
+        if ($first.Count -and "$($first[0])".Contains("uid=`"$Uid`"")) {
+            return 'res://' + ([System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName) -replace '\\', '/')
+        }
+    }
+    return ''
 }
 
 # Whether a class_name is a GDScript class on SceneTree, directly or through other GDScript classes, by the list Godot keeps of

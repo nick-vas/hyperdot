@@ -397,6 +397,24 @@ try {
     $out = & pwsh -NoProfile -NonInteractive -File $ci init -Promo -Json -Project $repo 2>$null | Out-String
     $doc = $out | ConvertFrom-Json -Depth 10
     Assert-True ($doc.ok -and (Get-Content -LiteralPath (Join-Path $repo 'docs/promo.json') -Raw).Trim() -eq '{ "ai": true }' -and (Get-Content -LiteralPath $caller -Raw) -eq $callerText -and @($doc.steps | Where-Object { $_.status -eq 'skipped' -and $_.message -match 'promo' }).Count -eq 2) 'a second init -Promo skips both and overwrites nothing'
+
+    # The workflow's clip step, on a stand-in kit: a clip that fails costs only itself, and a game that hangs has a limit far
+    # below the job's (#495).
+    $yaml = (Get-Content -LiteralPath (Join-Path $root '.github/workflows/promo.yml') -Raw) -replace '\r'
+    $step = [regex]::Match($yaml, '(?ms)^      - name: Record the clips\n(?<head>.*?)^        run: \|\n(?<run>.*?)(?=^      - )')
+    $steps = Join-Path $work 'clip-step'; $stub = Join-Path $steps '.godot-pipelines/ci/godot/hyperdot.ps1'
+    New-Item -ItemType Directory -Force (Split-Path $stub) | Out-Null
+    Set-Content -LiteralPath $stub -Value 'Add-Content -LiteralPath "$PWD/calls.txt" -Value "$env:HYPERDOT_TIMEOUT $args"; exit $(if ("$args" -match "bad") { 1 } else { 0 })'
+    Set-Content -LiteralPath (Join-Path $steps 'step.ps1') -Value ($step.Groups['run'].Value -replace '(?m)^ {10}')
+    $before = $env:CLIPS, $env:HYPERDOT_TIMEOUT
+    $env:CLIPS = '[{"name":"bad","scene":"res://a.tscn","seconds":5,"text":"One","gameArgs":[]},{"name":"good","scene":"res://b.tscn","seconds":5,"text":"Two","gameArgs":["--x"]}]'; $env:HYPERDOT_TIMEOUT = $null
+    Push-Location $steps
+    try { $said = @(& pwsh -NoProfile -NonInteractive -File step.ps1); $stepCode = $LASTEXITCODE } finally { Pop-Location; $env:CLIPS, $env:HYPERDOT_TIMEOUT = $before }
+    $calls = @(Get-Content -LiteralPath (Join-Path $steps 'calls.txt'))
+    Assert-True ($stepCode -eq 0 -and $calls.Count -eq 2 -and $calls[1] -match '^480 clip -Scene res://b\.tscn .*-GameArgs --x' -and @($said -match '::warning::The clip of One was not recorded').Count -eq 1) "a clip that fails does not stop the next one, each with 8 minutes: $($calls -join ' | ') / $($said -join ' | ')"
+    $jobLimit = [int][regex]::Match($yaml.Substring(0, $step.Index), '(?s).*timeout-minutes: (\d+)').Groups[1].Value
+    $stepLimit = [int][regex]::Match($step.Groups['head'].Value, 'timeout-minutes: (\d+)').Groups[1].Value
+    Assert-True ($stepLimit -gt 15 -and $stepLimit -le $jobLimit - 5 -and $step.Groups['head'].Value -match 'continue-on-error: true') "the step ends before the job does ($stepLimit of $jobLimit min), and the upload follows it whatever happened"
 } finally {
     try { $null = Invoke-WebRequest -Uri "$api/__stop" -SkipHttpErrorCheck -TimeoutSec 2 } catch { $null = $_ }
     if (-not $server.WaitForExit(3000)) { $server.Kill() }
