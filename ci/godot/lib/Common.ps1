@@ -96,6 +96,9 @@ $script:HistoryCommand = $null
 $script:HistoryProject = $null
 $script:HistoryStart = $null
 $script:HistoryTestRun = $null
+# The commit and working tree a test run started on (@{ commit; tree }): what it tested. Files edited while it ran are not
+# in it, so the Stop hook and status count them as changed since (#484).
+$script:HistoryTested = $null
 # More keys for this run's history line, set by the command (export: run, presets, launched); readers skip unknown keys.
 $script:HistoryExtra = $null
 
@@ -105,6 +108,11 @@ function Start-RunHistory([string]$Command, [string]$ProjectDir) {
     $script:HistoryStart = Get-Date
     $script:HistoryTestRun = $null
     $script:HistoryExtra = $null
+    $script:HistoryTested = $null
+    if ($Command -eq 'test') {
+        try { $script:HistoryTested = @{ commit = Get-HeadCommit $ProjectDir; tree = Get-WorkingTreeId $ProjectDir } }
+        catch { Write-RunLog "[hyperdot] Could not read the working tree: $_" }
+    }
     $script:RunErrorKeys.Clear()
 }
 
@@ -139,7 +147,8 @@ function Add-RunHistory([bool]$Ok, [string]$Code) {
     if (-not $script:HistoryCommand) { return }
     $file = Join-Path $script:HistoryProject '.godot/hyperdot-history.jsonl'
     $entry = [ordered]@{
-        time = (Get-Date).ToUniversalTime().ToString('o'); command = $script:HistoryCommand; ok = $Ok; code = $Code
+        time = (Get-Date).ToUniversalTime().ToString('o'); started = $script:HistoryStart.ToUniversalTime().ToString('o')
+        command = $script:HistoryCommand; ok = $Ok; code = $Code
         seconds = [math]::Round(((Get-Date) - $script:HistoryStart).TotalSeconds, 1)
     }
     if ($script:HistoryTestRun) {
@@ -156,9 +165,8 @@ function Add-RunHistory([bool]$Ok, [string]$Code) {
     }
     # Where and with what errors: status groups runs by error key (Get-RecurringErrors).
     try {
-        $entry['commit'] = Get-HeadCommit $script:HistoryProject
-        # The tree of the working folder: the Stop hook compares it with the tree in front of it, not file times.
-        if ($script:HistoryCommand -eq 'test') { $entry['tree'] = Get-WorkingTreeId $script:HistoryProject }
+        if ($script:HistoryTested) { $entry['commit'] = $script:HistoryTested.commit; $entry['tree'] = $script:HistoryTested.tree }
+        else { $entry['commit'] = Get-HeadCommit $script:HistoryProject }
         $entry['errorKeys'] = @(Get-RunErrorKeys @(Read-RunLogLines) @($script:RunErrorKeys))
     } catch {
         Write-RunLog "[hyperdot] Could not read the run's error keys: $_"

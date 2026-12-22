@@ -612,6 +612,9 @@ jobs:
       - name: test -Retry reports tests that passed on a retry; quarantine.json excuses only its own test, until its date
         shell: pwsh
         run: ./tests/Test-Flaky.ps1
+      - name: A suite of skipped tests fails, and status and the Stop hook take a run only for the files it started on
+        shell: pwsh
+        run: ./tests/Test-Evidence.ps1
       # The l10n test makes its localized voice files with ffmpeg; without it the remap checks have nothing to find.
       - uses: ./.github/actions/apt
         with:
@@ -647,7 +650,7 @@ jobs:
           if (-not (Test-Path $d.log) -or (Get-Item $d.log).Length -lt 2000) { throw "the full log should be in $($d.log)" }
           $history = @(Get-Content (Join-Path $game '.godot/hyperdot-history.jsonl') | ConvertFrom-Json)
           if ($history[-1].ok -or $history[-1].code -ne 'tests-failed') { throw "history: $($history | ConvertTo-Json)" }
-          # The Stop hook blocks once while changed code has no passing run, lets a second stop through, and is quiet after a green run.
+          # The Stop hook blocks once while changed code has no passing run, lets a second stop through, and is quiet after a green full run.
           $hook = { param($active) "{""cwd"":""$($game -replace '\\', '/')"",""stop_hook_active"":$active}" | pwsh -NoProfile -File ./hooks/stop-gate.ps1 }
           $first = & $hook 'false'
           if (($first | ConvertFrom-Json).decision -ne 'block') { throw "the Stop hook should block: $first" }
@@ -656,7 +659,13 @@ jobs:
           $d = pwsh -NoProfile -File ./ci/godot/hyperdot.ps1 test -Json -Quiet -Project $game -Runners gut -Results $results 2>$null | ConvertFrom-Json
           if (-not $d.ok) { throw "the fixed test should pass: $($d | ConvertTo-Json -Depth 6)" }
           if (@($d.failureDelta.fixed | ForEach-Object name) -notcontains $f.name -or @($d.failureDelta.new).Count -ne 0) { throw "the fixed test should be in failureDelta.fixed: $($d.failureDelta | ConvertTo-Json -Depth 4)" }
-          if (& $hook 'false') { throw 'the Stop hook should allow stopping after a passing run' }
+          # One framework is not a full run (#484): the hook still asks for one, and is quiet after it.
+          $partial = & $hook 'false'
+          if (-not $partial -or ($partial | ConvertFrom-Json).decision -ne 'block' -or $partial -notmatch 'no full test run is recorded') { throw "the Stop hook should ask for a full run after -Runners gut: $partial" }
+          $d = pwsh -NoProfile -File ./ci/godot/hyperdot.ps1 test -Json -Quiet -Project $game -Results $results 2>$null | ConvertFrom-Json
+          if (-not $d.ok) { throw "the full run should pass: $($d | ConvertTo-Json -Depth 6)" }
+          $after = & $hook 'false'
+          if ($after) { throw "the Stop hook should allow stopping after a passing full run: $after" }
           # init -Agents -CopySkills copies the verifier with this machine's kit path; init -Agents enables the plugin instead of copying.
           ./ci/godot/hyperdot.ps1 init -Agents -CopySkills -Project $game | Out-Null
           if ($LASTEXITCODE) { throw "init -Agents -CopySkills failed ($LASTEXITCODE)" }
