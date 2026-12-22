@@ -1,0 +1,9 @@
+{
+  "name": "a node that handles the click first",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "set": ".", "prop": "eat_clicks", "value": true },
+    { "press": "Play" },
+    { "assert": { "node": ".", "prop": "visible", "equals": true } }
+  ]
+}

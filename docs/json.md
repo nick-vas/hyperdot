@@ -46,6 +46,7 @@ Branch on `error.code`; `message` can change.
 | `coverage-below-minimum` | Line coverage under `-MinCoverage` | `coverage` |
 | `no-coverage` | `-MinCoverage` set but nothing was collected | - |
 | `export-failed`, `no-presets`, `preset-not-found` | Export problems | `exports[]` (completed so far) |
+| `export-run-skipped` | `export -Run`: every preset was exported, but this machine can launch none of them (a Windows or Linux build needs its own system; a macOS, Android or iOS build is never launched), so nothing shows that a build starts. When some were launched, the run passes and `warnings[]` names the others | `exports[]`, `exports[].run` |
 | `export-no-path` | A preset to export has an empty `export_path`; found before anything is built or downloaded | |
 | `export-no-keystore` | An Android export found no keystore to sign with (Godot: "Could not find release keystore"). The message names the variables to set (`GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `_USER`, `_PASSWORD`) and, for a release build, `-DebugBuild` | `engineErrors[]`, `exports[]` |
 | `export-template-missing` | An export template for the preset's platform and version is not installed. For Windows Desktop and Linux presets the kit checks the template files itself before the import and the build; other platforms are found out by Godot's export. The path is in the message | `engineErrors[]`, `exports[]` |
@@ -95,6 +96,7 @@ Branch on `error.code`; `message` can change.
 | `credits-invalid` | `credits`: an entry lacks what its licence needs, or its licence cannot ship in a sold game (the files are still written) | `credits.errors[]` |
 | `engine-notices-failed` | `credits`: Godot exited with an error, or wrote no notices, when asked for the engine's notices; nothing is written, so an earlier `THIRD-PARTY-NOTICES.txt` is kept (Godot's MIT text must ship with the game) | `error.message` |
 | `no-playtest-sessions` | `playtest`: the sessions folder (`-Sessions`, default `<project>/playtests/sessions`) does not exist or holds no telemetry batch | `error.message` |
+| `no-playtest-events` | `playtest`: batches were read, but none of their events could be counted: another `v` or fields than the schema's, names that are not in it, or no events at all. No report is written; the message has the most common reason | `playtest` (`invalid[]`, `invalidEvents`, `otherEvents`) |
 | `invalid-playtest-schema` | `playtest -Schema`: the file is not JSON, has no `events`, or an event or field is malformed (a `v` below 1, an unknown key or `kind`, a number without `min` and `max`, an empty `allowed`, a `level` that is not a label); every problem is named | `error.message` |
 | `invalid-playtest-config` | `playtest`: `playtest.json` is not valid (an unknown setting, a bad cell, plane or bounds, an image without bounds or missing), a level's screenshot is not a PNG it can read (8-bit, not interlaced), or a level's grid would exceed 2048 cells a side | `error.message` |
 | `shallow-checkout` | `export -GameVersion auto` in a shallow clone, which has neither the tags nor the commits to count (actions/checkout fetches one commit unless `fetch-depth: 0`); checked before Godot is set up. No version is guessed | `error.message` |
@@ -155,7 +157,8 @@ an error (`Handle is not initialized.`) while a file was checked: `file` is the 
 `message` the error line; a file fails only on its own end marker or an error of its own. They have a warning with rule `exit-leak`
 when Godot reported objects leaked at exit (`5 ObjectDB instances were leaked at exit`, `1 RID of type "CanvasItem" was leaked`): the leak
 lines, with `file` the last flow or file that ran (any of them may have made the leak). When the runner fails on its exit code, its
-failure also carries those lines, so a failed runner always names a reason. A rule set to `error` in the project's `architecture.json` reports its findings as `failures` instead.
+failure also carries those lines, so a failed runner always names a reason. The `flows` runner warns with rule `flow-without-check` about each
+flow that has no `assert` or `wait_until` step (`file` is the flow): it passes whatever the game does. A rule set to `error` in the project's `architecture.json` reports its findings as `failures` instead.
 Any runner that starts Godot has a warning with rule `late-exit` (`file` and `line` `null`, `message` naming the cause) when its Godot
 did not exit within 10 s of its done line and the kit stopped it (#471): the line each prints once it has nothing
 left to do (`@@validate done N`, `@@flow done N`, `@@textsize done`, `@@layout done`, `@@placement done`, `@@glyphs done`, `@@mesh done`,
@@ -316,7 +319,7 @@ groups the history by key (`recurringErrors`), after Activision's error buckets 
 ([gdc/call-of-duty-error-keys.md](gdc/call-of-duty-error-keys.md)).
 The plugin's Stop hook and the `retro` skill read it, and `telemetry` reports on it.
 
-**export**: `exports[]`: `preset`, `platform`, `file`, `size` (below), `debug` (`true` with `-DebugBuild`, absent otherwise), `retried` (1 or 2, present when Godot crashed during the export, an exit code of 128 or more or a negative one, and the export was run again; the export's file is deleted first, and a crash on every run still fails with `export-failed`), and for Web presets `web` (`files`, `rawMb`, `gzipMb`: the export
+**export**: `exports[]`: `preset`, `platform`, `file`, `size` (below), `debug` (`true` with `-DebugBuild`, absent otherwise), `run` (with `-Run`, absent otherwise: `launched`, `true` when the build was launched and passed, and `reason`, `null` then, else why not; the presets not launched are also named in the top-level `warnings[]`), `retried` (1 or 2, present when Godot crashed during the export, an exit code of 128 or more or a negative one, and the export was run again; the export's file is deleted first, and a crash on every run still fails with `export-failed`), and for Web presets `web` (`files`, `rawMb`, `gzipMb`: the export
 folder's download size), `shaderBaker` for a preset that turns Godot's shader baker on (`shader_baker/enabled=true`) and
 draws with Forward+ or Mobile, absent otherwise (`enabled`, `renderer`, `baked`, `reason`: `null` when baked, else why
 not; Godot bakes only with a display, so `export` runs it with one and the game's renderer then, and without a display,
@@ -676,10 +679,10 @@ until the real sounds are in and the flag is removed (#353). An unknown
 
 **playtest**: `playtest` with `sessionsDir`, `resultsDir`, `files` (`.json` and `.jsonl` files read), `batches`, `sessions`
 (distinct session ids), `builds[]`, `events` (playtest events counted), `otherEvents` (events that are not playtest events,
-such as `run_end`, ignored), `duplicates` (the same session and `seq` seen again: a batch sent twice), `invalidEvents` and
+such as `run_end`, ignored), `duplicates` (the same session and `seq` seen again, among the counted or among the invalid events: a batch sent twice), `invalidEvents` and
 `invalid[]` (up to 20: `file`, `session`, `event`, `seq`, `reason`: an event that does not fit
 `ci/godot/templates/playtest-events.json`, or the `-Schema` file, left out), `skipped[]` (`file`, `reason`: a file or `.jsonl` line that is not JSON
-or not a batch; a `.jsonl` line that is one event with its `session` is a batch of one), `unknownLevels[]` (levels with events that `playtest.json` does not list, when it lists any), `levels[]`
+or not a batch; a `.jsonl` line that is one event with its `session` is a batch of one), `warnings[]` (when events did not fit: how many of how many, and the most common reason), `unknownLevels[]` (levels with events that `playtest.json` does not list, when it lists any), `levels[]`
 and `heatmaps[]`, `report` (the same document, `<Results>/playtest.json`) and `summary` (`<Results>/playtest.md`, a table and
 the pictures). Each `levels[]` entry: `level`, `sessions` (sessions with any event in it), `levelTime` (`count`, `median`,
 `min`, `max` seconds of its `level_time` events, and how many `finished`, `quit`, `failed`), `deaths` (`total`,
@@ -734,7 +737,7 @@ line) and `path`, the Markdown page it wrote (`.godot/kit-help.md` of the game g
 that is both a command and the skill built on it (`calendar`) gives the command as `entry` and the skill in `also[]`. A name
 help does not know, or a name given to another command, fails with `invalid-arguments`.
 
-**flows** is a runner like the others: it appears in `runnerResults[]`; each failure's `name` is the flow file and `message` is `step N (<step>): <reason>`.
+**flows** is a runner like the others: it appears in `runnerResults[]`; each failure's `name` is the flow file and `message` is `step N (<step>): <reason>`. A `press` that did not press its button fails with why: hidden, disabled, outside the window, or what took the click.
 
 **plan**: `plan` (path), `currentPhase` (`id`, `name`, `goal`, `timeboxWeeks`, `elapsedWeeks`, `timeboxDays`, `elapsedDays`; a jam plan sizes phases in days, the other plan in weeks, and both are given), `nextActions[]`
 (`id`, `text`, `auto`, `check`, `optional`: an open optional gate does not hold the phase back; `detail`: for an

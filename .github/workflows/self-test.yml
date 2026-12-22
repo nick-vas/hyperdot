@@ -724,7 +724,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [bench, audio, screens, soak]
+        part: [bench, audio, screens, rendering, soak]
     name: measure (${{ matrix.part }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -810,61 +810,55 @@ jobs:
         shell: pwsh
         run: ./tests/Test-Deck.ps1
       - name: The materials skill's shader recipes draw under Compatibility, and their cost against a StandardMaterial3D
-        if: matrix.part == 'screens'
+        if: matrix.part == 'rendering'
         shell: pwsh
         run: ./tests/Test-MaterialRecipes.ps1
+      # Forward+ and Mobile on the CPU: the tests check what each renderer draws, not how fast a GPU draws it. In screens too:
+      # its tests that set no renderer run on Forward+ where there is a Vulkan.
+      - name: Software Vulkan (Mesa's lavapipe)
+        if: matrix.part == 'rendering' || matrix.part == 'screens'
+        run: sudo apt-get update -q && sudo apt-get install -y -q mesa-vulkan-drivers
       - name: The lighting skill's GI choices draw under Forward+ (software Vulkan) and are ignored under Compatibility
-        if: matrix.part == 'screens'
+        if: matrix.part == 'rendering'
         shell: pwsh
-        run: |
-          # Mesa's lavapipe: Forward+ on the CPU, so the test checks what each GI draws, not how fast a GPU draws it.
-          sudo apt-get update -q && sudo apt-get install -y -q mesa-vulkan-drivers
-          ./tests/Test-LightingGI.ps1
+        run: ./tests/Test-LightingGI.ps1
       - name: The lighting skill's shadow bias, SSAO, SSR and SSIL, and the planar reflection template draw as it says under Forward+, Mobile and Compatibility
-        if: matrix.part == 'screens'
+        if: matrix.part == 'rendering'
         shell: pwsh
-        # Mesa's lavapipe, installed by the step before.
         run: ./tests/Test-Shadows.ps1
       - name: The post-processing skill's tonemapping, exposure, grading, anti-aliasing and screen shaders draw as it says under Forward+, Mobile and Compatibility
-        if: matrix.part == 'screens'
+        if: matrix.part == 'rendering'
         shell: pwsh
-        # Mesa's lavapipe, installed by the step before the shadows one.
         run: ./tests/Test-PostProcessing.ps1
       - name: The water template's waves agree on the CPU and GPU, and its depth colour, refraction, foam and buoyancy hold under Forward+, Mobile and Compatibility
-        if: matrix.part == 'screens'
+        if: matrix.part == 'rendering'
         shell: pwsh
-        # Mesa's lavapipe, installed by the step before the shadows one.
         run: ./tests/Test-Water.ps1
       - name: The asset-pipeline skill's HLOD, impostor, MultiMesh and LOD numbers hold on Forward+ and Compatibility
-        if: matrix.part == 'screens'
+        if: matrix.part == 'rendering'
         shell: pwsh
-        # Mesa's lavapipe, installed by the step before the shadows one.
         run: ./tests/Test-Geometry.ps1
       - name: The lighting skill's fog, god ray, cloud and wind numbers hold on Forward+, Mobile and Compatibility
-        if: matrix.part == 'screens'
+        if: matrix.part == 'rendering'
         shell: pwsh
-        # Mesa's lavapipe, installed by the step before the shadows one.
         run: ./tests/Test-Atmosphere.ps1
       - name: The foliage page's leaf edges, backlight, fades, wind, terrain layers, scattering and grass field hold on Forward+, Mobile and Compatibility
-        if: matrix.part == 'screens'
+        if: matrix.part == 'rendering'
         shell: pwsh
-        # Mesa's lavapipe, installed by the step before the shadows one.
         run: ./tests/Test-Foliage.ps1
       - name: The physics skill's engines, rigid bodies, vehicles, debris and impacts, and the particles page, hold on both engines and three renderers
-        if: matrix.part == 'screens'
+        if: matrix.part == 'rendering'
         shell: pwsh
-        # Mesa's lavapipe, installed by the step before the shadows one.
         run: ./tests/Test-Physics.ps1
       - name: bench reports the warm-up, first-use pipelines, the frame by system and each GPU pass under Forward+, Mobile and Compatibility
-        if: matrix.part == 'screens'
+        if: matrix.part == 'rendering'
         shell: pwsh
-        # Mesa's lavapipe, installed by the step before the shadows one.
         run: ./tests/Test-BenchRendering.ps1
       - name: The performance skill's batching tables and render passes hold under Forward+, Mobile and Compatibility
-        if: matrix.part == 'screens'
+        if: matrix.part == 'rendering'
         shell: pwsh
         run: ./tests/Test-PerformanceSkill.ps1
-      - name: UI flows rotate the window with an action held, and name every bad resize, hold and release
+      - name: UI flows click buttons as a player would, rotate the window with an action held, and name every step that cannot do what it says
         if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-Flows.ps1
@@ -1293,6 +1287,9 @@ jobs:
       - name: export -Json breaks the build size down by folder and kind of file, from the pack in or next to the executable
         shell: pwsh
         run: ./tests/Test-BuildSize.ps1
+      - name: export -Run fails when it launched nothing, and names what it did not launch
+        shell: pwsh
+        run: ./tests/Test-ExportRun.ps1
       # Here because the export templates are already installed; Vulkan is Mesa's lavapipe under Xvfb.
       - name: -GpuValidation catches a Vulkan misuse in bench, shot and export -Run, and refuses runs it cannot validate
         shell: pwsh

@@ -1,0 +1,9 @@
+{
+  "name": "a dialog window in front of the button",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "call": ".", "method": "open_dialog_over", "args": ["Play"] },
+    { "press": "Play" },
+    { "assert": { "node": ".", "prop": "visible", "equals": true } }
+  ]
+}

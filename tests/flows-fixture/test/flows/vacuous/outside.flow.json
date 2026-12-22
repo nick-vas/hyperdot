@@ -1,0 +1,8 @@
+{
+  "name": "a button outside the window",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "press": "Outside" },
+    { "assert": { "node": ".", "prop": "visible", "equals": true } }
+  ]
+}

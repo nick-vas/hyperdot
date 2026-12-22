@@ -1,0 +1,8 @@
+{
+  "name": "a set on a property that is not there",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "set": ".", "prop": "eat_click", "value": true },
+    { "assert": { "node": ".", "prop": "visible", "equals": true } }
+  ]
+}

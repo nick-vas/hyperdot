@@ -1,0 +1,8 @@
+{
+  "name": "a button on a screen in the world",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "press": "Screen/InWorld" },
+    { "assert": { "node": ".", "prop": "visible", "equals": true } }
+  ]
+}
