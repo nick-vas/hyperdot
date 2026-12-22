@@ -168,7 +168,7 @@ and it works with no editor bridge, no plan and no GitHub Project. Everything un
 | **Build errors as data** | `build -Json` | `diagnostics[]` with file, line and C# error code |
 | **Coverage floor** | `-MinCoverage 60` | merged report, fails below the floor |
 | **Drive the game** | `-GameArgs '--autoplay','--seed=3'` | your game's own flags, passed to smoke runs, `export -Run`, `bench` and `shot` |
-| **Keep "done" honest** | the plugin's Stop hook | once for each set of changes, stops Claude from ending its turn while Godot files changed since the last full passing `test` run (no `-Filter`, a real test framework), and tells it to run the tests; if the tests ran and failed, or Claude stops again, the turn ends and Claude must report the result. A reply that presents pictures the `godot-verifier` failed is blocked once too, unless it opens with the verdict. It only checks that the tests passed after the last edit: it is not a design or code review |
+| **Keep "done" honest** | the plugin's Stop hook | once for each set of changes, stops Claude from ending its turn while Godot files changed since the last full passing `test` run started (every runner of the project, no `-Filter`), and tells it to run the tests; if the tests ran and failed, or Claude stops again, the turn ends and Claude must report the result. A reply that presents pictures the `godot-verifier` failed is blocked once too, unless it opens with the verdict. It only checks that the tests passed after the last edit: it is not a design or code review |
 
 ### Ship
 

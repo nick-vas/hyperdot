@@ -64,7 +64,7 @@ watches it fail before the code (`godot-test-loop`); `playthrough.stub.json` bec
 | missing | no code for it | where you looked |
 | started | code exists, some "Done when" lines are not met | files, the unmet lines |
 | works | the code meets every "Done when" line, but no tagged test proves it | files, a passing smoke or flow run |
-| proven | tagged tests or flows cover every "Done when" line, and the latest test run passed | test names (`file:line`), run time |
+| proven | tagged tests or flows cover every "Done when" line, and `testedAndPassing` is true (else `notPassingBecause` says why) | test names (`file:line`), run time |
 
 ### Design and architecture review
 

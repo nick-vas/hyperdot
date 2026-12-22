@@ -5,7 +5,7 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
 $root = Split-Path $PSScriptRoot
-foreach ($lib in 'Common', 'Report', 'Status') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
+foreach ($lib in 'Common', 'Report', 'WorkingTree', 'Status') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
 $failures = @()
 function New-Run([double]$Seconds, [bool]$Ok = $true, [string]$Filter = '', [string[]]$Runners = @('dotnet', 'smoke'), [string]$Command = 'test') {
     [pscustomobject]@{ time = '2026-10-22T10:00:00Z'; command = $Command; ok = $Ok; seconds = $Seconds
@@ -31,6 +31,9 @@ if (-not $last -or -not $last.ok -or $last.seconds -ne 40) { $failures += 'a lat
 $stopped = [pscustomobject]@{ time = '2026-10-22T12:00:00Z'; command = 'test'; ok = $false; code = 'build-failed'; seconds = 2 }
 $last = Get-LastFullTestRun @($full + (New-Run 40 -Runners @('architecture', 'gut', 'validate')) + $stopped) @('validate', 'architecture', 'gut')
 if (-not $last -or $last.ok) { $failures += 'a run that stopped before its runners (no scope) counts as the last full run' }
+$buildOnly = [pscustomobject]@{ time = '2026-10-22T12:00:00Z'; command = 'test'; ok = $true; code = ''; seconds = 2 }
+$last = Get-LastFullTestRun @($full + $buildOnly) @('validate', 'architecture', 'gut')
+if (-not $last -or $last.ok) { $failures += 'a build-only run (-Runners none) must not hide the failed full run before it' }
 if ($null -ne (Get-LastFullTestRun @((New-Run 3 -Runners @('validate'))) @('validate', 'gut'))) { $failures += 'a run of one runner is no full run' }
 
 if ($failures) { $failures | ForEach-Object { Write-Host "FAIL $_" -ForegroundColor Red }; exit 1 }

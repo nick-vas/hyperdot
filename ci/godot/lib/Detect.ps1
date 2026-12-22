@@ -202,6 +202,42 @@ function Get-NoLaunchReason([string]$Platform) {
 # The runners that run the game's own tests; the others check that it loads and holds together.
 $script:GameTestRunners = @('dotnet', 'gdunit4', 'godottest', 'gut')
 
+# The runners a plain `test` runs on the project: what its files ask for. $ProjectGodot is project.godot's text.
+function Get-DetectedRunners([string]$ProjectDir, [string]$ProjectGodot, [string]$Solution) {
+    $selected = @()
+    # Every project gets the load check and the architecture scan; neither needs tests.
+    $selected += 'validate', 'architecture'
+    # dotnet test on the solution covers xUnit/NUnit/MSTest and gdUnit4Net suites alike.
+    if ($Solution) {
+        $csprojs = @(Find-ProjectFiles -Root (Split-Path $Solution) -Filter '*.csproj')
+        if (Test-ContainsText $csprojs 'Microsoft\.NET\.Test\.Sdk|gdUnit4\.test\.adapter') { $selected += 'dotnet' }
+    }
+    $gameCsprojs = @(Get-ChildItem -LiteralPath $ProjectDir -File -Filter '*.csproj')
+    if (Test-ContainsText $gameCsprojs 'Chickensoft\.GoDotTest') { $selected += 'godottest' }
+    if (@(Get-GutTestFiles $ProjectDir).Count -gt 0) { $selected += 'gut' }
+    if (@(Find-ProjectFiles -Root $ProjectDir -Filter '*.flow.json').Count -gt 0) { $selected += 'flows' }
+    if ($ProjectGodot -match '(?m)^run/main_scene=') { $selected += 'smoke' }
+    # A bot run that checks every gameplay event got its feedback in time, when juice.json says what to expect.
+    if (Test-Path -LiteralPath (Join-Path $ProjectDir 'juice.json')) { $selected += 'juice' }
+    # The game's bot plays to the ending, when playthrough.json names the milestones it must log.
+    if (Test-Path -LiteralPath (Join-Path $ProjectDir 'playthrough.json')) { $selected += 'playthrough' }
+    # Translation tables are checked for duplicate, untranslated, missing and too long keys; translation remaps
+    # (localized voice, textures) for missing files and sounds that differ from their source.
+    $translations = Get-TranslationSources $ProjectDir
+    if ($translations.Csv.Count -gt 0 -or $translations.Po.Count -gt 0 -or $ProjectGodot -match '(?m)^locale/translation_remaps=\{[^}]*"') { $selected += 'l10n' }
+    # Data tables are checked against data.json: ids, fields, types, ranges and references.
+    if (Test-Path -LiteralPath (Join-Path $ProjectDir 'data.json')) { $selected += 'data' }
+    # Text sizes are measured on small screens (the Steam Deck's 1280x800) when textsize.json asks for it.
+    if (Test-Path -LiteralPath (Join-Path $ProjectDir 'textsize.json')) { $selected += 'textsize' }
+    # Screens are laid out on phones, a tablet and an ultrawide monitor when layout.json asks for it.
+    if (Test-Path -LiteralPath (Join-Path $ProjectDir 'layout.json')) { $selected += 'layout' }
+    # Objects placed in levels are checked against the gameplay code's limits when placement.json names them.
+    if (Test-Path -LiteralPath (Join-Path $ProjectDir 'placement.json')) { $selected += 'placement' }
+    # Colours, fonts and the lineup are read against docs/STYLE.md when art.json is there (docs/art-checks.md).
+    if (Test-Path -LiteralPath (Join-Path $ProjectDir 'art.json')) { $selected += 'art' }
+    return $selected
+}
+
 function Get-ProjectInfo {
     param([string]$Project, [string]$Solution, [string]$GodotVersion, [string[]]$Runners, [switch]$SkipRunners)
 
@@ -234,46 +270,19 @@ function Get-ProjectInfo {
         if ($selected.Count -gt 1) { Stop-GodotCi "-Runners content selects the runners itself; use it alone (got $($selected -join ', '))" 'invalid-arguments' }
         $selected = @()
     }
+    $detected = $false   # the runners are detection's whole list
     # A command that runs no tests (export) skips the runner search, which walks the project several times: tens of seconds
     # in a large project, before an error that needs none of it.
     if ($SkipRunners) {
         $selected = @()
     } elseif ($selected.Count -eq 0) {
-        # Every project gets the load check and the architecture scan; neither needs tests.
-        $selected += 'validate', 'architecture'
-        # dotnet test on the solution covers xUnit/NUnit/MSTest and gdUnit4Net suites alike.
-        if ($sln) {
-            $csprojs = @(Find-ProjectFiles -Root (Split-Path $sln) -Filter '*.csproj')
-            if (Test-ContainsText $csprojs 'Microsoft\.NET\.Test\.Sdk|gdUnit4\.test\.adapter') { $selected += 'dotnet' }
-        }
-        $gameCsprojs = @(Get-ChildItem -LiteralPath $projectDir -File -Filter '*.csproj')
-        if (Test-ContainsText $gameCsprojs 'Chickensoft\.GoDotTest') { $selected += 'godottest' }
-        if (@(Get-GutTestFiles $projectDir).Count -gt 0) { $selected += 'gut' }
-        if (@(Find-ProjectFiles -Root $projectDir -Filter '*.flow.json').Count -gt 0) { $selected += 'flows' }
-        if ($projectGodot -match '(?m)^run/main_scene=') { $selected += 'smoke' }
-        # A bot run that checks every gameplay event got its feedback in time, when juice.json says what to expect.
-        if (Test-Path -LiteralPath (Join-Path $projectDir 'juice.json')) { $selected += 'juice' }
-        # The game's bot plays to the ending, when playthrough.json names the milestones it must log.
-        if (Test-Path -LiteralPath (Join-Path $projectDir 'playthrough.json')) { $selected += 'playthrough' }
-        # Translation tables are checked for duplicate, untranslated, missing and too long keys; translation remaps
-        # (localized voice, textures) for missing files and sounds that differ from their source.
-        $translations = Get-TranslationSources $projectDir
-        if ($translations.Csv.Count -gt 0 -or $translations.Po.Count -gt 0 -or $projectGodot -match '(?m)^locale/translation_remaps=\{[^}]*"') { $selected += 'l10n' }
-        # Data tables are checked against data.json: ids, fields, types, ranges and references.
-        if (Test-Path -LiteralPath (Join-Path $projectDir 'data.json')) { $selected += 'data' }
-        # Text sizes are measured on small screens (the Steam Deck's 1280x800) when textsize.json asks for it.
-        if (Test-Path -LiteralPath (Join-Path $projectDir 'textsize.json')) { $selected += 'textsize' }
-        # Screens are laid out on phones, a tablet and an ultrawide monitor when layout.json asks for it.
-        if (Test-Path -LiteralPath (Join-Path $projectDir 'layout.json')) { $selected += 'layout' }
-        # Objects placed in levels are checked against the gameplay code's limits when placement.json names them.
-        if (Test-Path -LiteralPath (Join-Path $projectDir 'placement.json')) { $selected += 'placement' }
-        # Colours, fonts and the lineup are read against docs/STYLE.md when art.json is there (docs/art-checks.md).
-        if (Test-Path -LiteralPath (Join-Path $projectDir 'art.json')) { $selected += 'art' }
+        $selected = @(Get-DetectedRunners $projectDir $projectGodot $sln)
+        $detected = -not $content
         if ($content) {
             $all = $selected
             $selected = @($selected | Where-Object { $_ -notin $script:GameTestRunners })
             # Nothing left out (a game without tests of its own): the run is a full run, and is recorded as one.
-            if ($selected.Count -eq $all.Count) { $content = $false }
+            if ($selected.Count -eq $all.Count) { $content = $false; $detected = $true }
         }
     } elseif ($selected -contains 'none') {
         $selected = @()
@@ -300,6 +309,8 @@ function Get-ProjectInfo {
         # -Runners content that left a test runner out: the history records it, so the Stop hook knows the run covered every
         # check but the game's tests.
         ContentRun     = [bool]$content
+        # Every runner detection selects, so a run without -Filter is a full one (scope.full in the history).
+        AllRunners     = [bool]$detected
         GoDotTestScene = $(if ($SkipRunners) { $null } else { Find-GoDotTestScene $projectDir })
         Presets        = @(Get-ExportPresets $projectDir)
         DotnetChannels = @(if ($isCSharp) { Get-DotnetChannels $projectDir $sln $version })

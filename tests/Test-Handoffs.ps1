@@ -35,15 +35,22 @@ try {
     Assert-True ($null -eq $r.Doc.PSObject.Properties['features']) 'recording a handoff does not run the whole status'
 
     # One line of text each: -Checked is cut at 500 characters and -Verdict at 300, and a text at its limit is kept whole.
-    $r = Invoke-Kit @('status', '-Handoff', 'godot-verifier', '-Checked', ('c' * 501), '-Verdict', ('v' * 301))
+    $r = Invoke-Kit @('status', '-Handoff', 'godot-verifier', '-Checked', ('c' * 501), '-Verdict', ('PASS ' + 'v' * 296))
     Assert-True ($r.Doc.handoff.checked.Length -eq 500 -and $r.Doc.handoff.verdict.Length -eq 300) "an over-long -Checked is cut to 500 and -Verdict to 300 ($($r.Doc.handoff.checked.Length), $($r.Doc.handoff.verdict.Length))"
-    $r = Invoke-Kit @('status', '-Handoff', 'godot-verifier', '-Checked', ('c' * 500), '-Verdict', ('v' * 300))
+    $r = Invoke-Kit @('status', '-Handoff', 'godot-verifier', '-Checked', ('c' * 500), '-Verdict', ('PASS ' + 'v' * 295))
     Assert-True ($r.Doc.handoff.checked.Length -eq 500 -and $r.Doc.handoff.verdict.Length -eq 300) 'a -Checked of 500 and a -Verdict of 300 are kept whole'
     [System.IO.File]::WriteAllLines($log, [string[]]@(Get-Content -LiteralPath $log | Select-Object -First 1))   # back to the one line the checks below count
+
+    $r = Invoke-Kit @('status', '-Handoff', 'godot-verifier', '-Checked', 'shot', '-Verdict', 'NOT RUN: no display')
+    Assert-True ($r.Code -eq 0 -and $r.Doc.handoff.verdict -eq 'NOT RUN: no display') 'NOT RUN is a verdict'
+    $r = Invoke-Kit @('status', '-Handoff', 'godot-architect', '-Checked', 'saves', '-Verdict', 'Proposed 0003-saves.md: JSON')
+    Assert-True ($r.Code -eq 0) 'the fixed verdicts are the verifier''s only'
+    [System.IO.File]::WriteAllLines($log, [string[]]@(Get-Content -LiteralPath $log | Select-Object -First 1))
 
     # Refusals: invalid-arguments, and nothing recorded (not even a failed run in the run history).
     foreach ($case in @(
             @{ Name = 'a name that is not a subagent'; Args = @('status', '-Handoff', 'Godot Verifier', '-Checked', 'x', '-Verdict', 'PASS') },
+            @{ Name = 'a verifier verdict outside the fixed set'; Args = @('status', '-Handoff', 'godot-verifier', '-Checked', 'shot', '-Verdict', 'BLOCKED: no display') },
             @{ Name = 'no -Verdict'; Args = @('status', '-Handoff', 'godot-verifier', '-Checked', 'x') },
             @{ Name = '-Checked without -Handoff'; Args = @('status', '-Checked', 'x') },
             @{ Name = 'the flags on test'; Args = @('test', '-Handoff', 'godot-verifier', '-Checked', 'x', '-Verdict', 'PASS') })) {
