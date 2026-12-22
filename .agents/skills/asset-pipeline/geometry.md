@@ -54,7 +54,7 @@ counts meshes only: a lamp's 10 m range does not make the quad 20 m wide.
 
 | 10,000 boxes, one mesh and material | Objects | Draw calls | Render CPU a frame |
 |---|---|---|---|
-| `MeshInstance3D` nodes, Forward+ | 10,000 | 1 | over 5 times the MultiMesh's |
+| `MeshInstance3D` nodes, Forward+ | 10,000 | 1 | over 3 times the MultiMesh's |
 | One `MultiMeshInstance3D` | 1 | 1 | the base |
 | `MeshInstance3D` nodes, Compatibility | 10,000 | 10,000 | over 1.5 times the MultiMesh's |
 

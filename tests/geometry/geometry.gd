@@ -65,15 +65,17 @@ func _hlod(world: Node3D) -> Dictionary:
 	return out
 
 
+# The median of 60 frames: a frame the machine interrupts would weigh on a mean, most of all on the MultiMesh's 0.1 ms.
 func _cpu_ms() -> float:
 	var viewport := root.get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(viewport, true)
 	await _settle()
-	var total := 0.0
-	for i in 30:
+	var times: Array[float] = []
+	for i in 60:
 		await process_frame
-		total += RenderingServer.viewport_get_measured_render_time_cpu(viewport) + RenderingServer.get_frame_setup_time_cpu()
-	return snappedf(total / 30.0, 0.001)
+		times.append(RenderingServer.viewport_get_measured_render_time_cpu(viewport) + RenderingServer.get_frame_setup_time_cpu())
+	times.sort()
+	return snappedf((times[29] + times[30]) / 2.0, 0.001)
 
 
 func _grid(i: int) -> Vector3:

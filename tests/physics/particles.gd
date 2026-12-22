@@ -248,13 +248,16 @@ func _falling(amount: int) -> GPUParticles3D:
 
 
 ## 200 still particles spread over a 3 m box, a GPUParticlesAttractorSphere3D of strength 30 and radius 4 at the middle:
-## the lit pixels' mean distance from the middle of the frame after a second and a half, with and without it.
+## the lit pixels' mean distance from the middle of the frame after a second and a half, with and without it. Both start
+## from the same places (a fixed seed): random ones alone moved the ratio between 0.49 and 0.58.
 func _attractor() -> Dictionary:
 	var out := {}
 	for attract in [false, true]:
 		_fresh(Vector3(0, 0, 6), Vector3.ZERO)
 		var p := _falling(200)
 		p.position = Vector3.ZERO
+		p.use_fixed_seed = true
+		p.seed = 1
 		var process := p.process_material as ParticleProcessMaterial
 		process.gravity = Vector3.ZERO
 		process.emission_box_extents = Vector3(1.5, 1.5, 0.1)
@@ -267,6 +270,13 @@ func _attractor() -> Dictionary:
 			sphere.radius = 4.0
 			sphere.strength = 30.0
 			_world.add_child(sphere)
+		# From when the particles first show, as in _collision: a system that draws late is attracted for less time.
+		var until := Time.get_ticks_msec() + 10000
+		var seen := _split(await _shot(), 0)
+		while seen.above + seen.below == 0 and Time.get_ticks_msec() < until:
+			await _frames(5)
+			seen = _split(await _shot(), 0)
+		p.restart()
 		await _wait(1.5)
 		var image := await _shot()
 		var middle := Vector2(image.get_width(), image.get_height()) / 2.0

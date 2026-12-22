@@ -72,7 +72,8 @@ try {
     }
     if ($runs.ContainsKey('forward_plus')) {
         $m = $runs['forward_plus'].multimesh.'10000'
-        Assert-True ([int]$m.nodes.draws -eq 1 -and [double]$m.nodes.cpu_ms -gt 5 * [double]$m.multimesh.cpu_ms) "Forward+ merges 10,000 copies into 1 draw call but culls each: $($m.nodes.cpu_ms) ms of render CPU against $($m.multimesh.cpu_ms) for one MultiMesh"
+        # 4.7 to 9.7 times on CI's runners, over 10 on a desktop CPU: the ratio follows the machine, so the claim is 3.
+        Assert-True ([int]$m.nodes.draws -eq 1 -and [double]$m.nodes.cpu_ms -gt 3 * [double]$m.multimesh.cpu_ms) "Forward+ merges 10,000 copies into 1 draw call but culls each: $($m.nodes.cpu_ms) ms of render CPU against $($m.multimesh.cpu_ms) for one MultiMesh"
     }
     if ($runs.ContainsKey('gl_compatibility')) {
         $m = $runs['gl_compatibility'].multimesh.'10000'
@@ -90,13 +91,13 @@ try {
     }
 
     foreach ($quote in 'visibility_parent', '48', '(20)', '(56)', '(68)', '55 m', '45 m', 'Dependencies', 'Clearing `visibility_parent` at run time',
-        '16,640', '11 levels', '2,860', '2,838', 'under 1%', '42 m', '38 m', 'BILLBOARD_FIXED_Y', 'ALPHA_CUT_DISCARD', '| 10,000 | 1 | over 5 times the MultiMesh''s |',
+        '16,640', '11 levels', '2,860', '2,838', 'under 1%', '42 m', '38 m', 'BILLBOARD_FIXED_Y', 'ALPHA_CUT_DISCARD', '| 10,000 | 1 | over 3 times the MultiMesh''s |',
         '| 10,000 | 10,000 | over 1.5 times the MultiMesh''s |', '41.8 m', 'lamp''s 10 m range', '`Vector3.MODEL_FRONT`', '2 m, `GridMap`''s default `cell_size`', '100 or more', 'Populate Surface', '998,400', '4,136', '| 8 | 704 |',
         '-Sweep lod=0,1,8', '`memory_budget_mb` (512)', '`max_lod` (3)', '`rendering/textures/streaming/enabled` (false)', 'StreamedTexture2D',
         'TextureStreaming', 'ResourceImporterStreamedTexture', 'Nanite', 'Hi-Z', 'Virtual texturing', 'GPU-driven', 'Hierarchical instanced') {
         Assert-True ($page.Contains($quote)) "geometry.md quotes $quote"
     }
-    foreach ($quote in '[geometry.md](geometry.md)', 'visibility_parent', 'within 1%', 'over five times', '`doctor` notes 100 or more', '-Sweep lod=0,1,8') {
+    foreach ($quote in '[geometry.md](geometry.md)', 'visibility_parent', 'within 1%', 'over three times', '`doctor` notes 100 or more', '-Sweep lod=0,1,8') {
         Assert-True ($skill.Contains($quote)) "the skill quotes $quote"
     }
 } finally {
