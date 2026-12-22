@@ -1,0 +1,9 @@
+{
+  "name": "steps written together run in their order",
+  "scene": "res://values.tscn",
+  "steps": [
+    { "call": ".", "method": "add", "args": [2], "assert": { "node": ".", "prop": "score", "equals": 5 }, "wait": 1 },
+    { "press": "Add", "force": true, "assert": { "node": ".", "prop": "score", "gt": 4 } },
+    { "wait": 2, "wait_until": { "node": ".", "prop": "frames", "ge": 3 }, "timeout": 60 }
+  ]
+}

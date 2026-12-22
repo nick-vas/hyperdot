@@ -1,0 +1,7 @@
+{
+  "name": "a prop of a node that is not there",
+  "scene": "res://values.tscn",
+  "steps": [
+    { "assert": { "node": "Gone", "exists": false, "prop": "score", "equals": 3 } }
+  ]
+}

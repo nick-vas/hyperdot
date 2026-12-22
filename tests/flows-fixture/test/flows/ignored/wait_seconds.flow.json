@@ -1,0 +1,8 @@
+{
+  "name": "a wait in seconds",
+  "scene": "res://values.tscn",
+  "steps": [
+    { "wait": 0.5 },
+    { "assert": { "node": ".", "prop": "score", "equals": 3 } }
+  ]
+}

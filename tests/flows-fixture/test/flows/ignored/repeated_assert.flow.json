@@ -1,0 +1,6 @@
+{
+  "scene": "res://values.tscn",
+  "steps": [
+    { "assert": { "prop": "score", "equals": 999 }, "wait": 1, "assert": { "prop": "score", "equals": 3 } }
+  ]
+}

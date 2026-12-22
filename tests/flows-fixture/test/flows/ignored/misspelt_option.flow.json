@@ -1,0 +1,8 @@
+{
+  "name": "holdd",
+  "scene": "res://values.tscn",
+  "steps": [
+    { "action": "jump", "holdd": 30 },
+    { "assert": { "node": ".", "prop": "score", "equals": 3 } }
+  ]
+}

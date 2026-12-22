@@ -1,0 +1,9 @@
+{
+  "name": "every part of a condition is checked, and a range takes two operators",
+  "scene": "res://values.tscn",
+  "steps": [
+    { "assert": { "node": ".", "prop": "score", "gt": 1, "lt": 100, "not_equals": 4 } },
+    { "assert": { "node": ".", "exists": true, "prop": "score", "equals": 3 } },
+    { "assert": { "node": ".", "exists": true, "prop": "score" } }
+  ]
+}
