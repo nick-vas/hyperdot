@@ -62,11 +62,12 @@ uses it). `beta.artlock` is manual: once it is done, the art checks' warnings be
 
 `tests` and `runner:<name>` read this machine's run history too. `tests` holds when the newest full test run (every detected
 runner, no `-Filter`) passed and no game file changed since it started, the same evidence the Stop hook and `status` use; a
-gate with `"minCoverage": 60` also wants that run to have measured at least 60% line coverage (`test -MinCoverage 60`; C#
-only). `runner:<name>` holds when that runner passed in the newest run without `-Filter` that ran it; later edits do not
+gate with `"minCoverage": 60` also wants at least 60% line coverage, measured by that run or an earlier full run of the same
+files (`test -MinCoverage 60`; C# only, a GDScript game cannot meet it). `runner:<name>` holds when that runner passed in the newest run without `-Filter` that ran it; later edits do not
 reopen it. While one is open, `nextActions[].detail` says why ("The suite is red since the full test run of …") and what to
 run. A run in CI does not count, and a fresh clone starts with them open. Once a later phase has begun they stay met, with a
-warning when the suite is red or the game changed. Plans made before `test-framework` have `tests` on `slice.tests` and
+warning when the suite is red or the game changed: a passing `test` or `export -Run` that closes a phase's last gate writes the
+next phase's `startedAt` to `plan.json` (commit it), so the next edit does not send the plan back. Plans made before `test-framework` have `tests` on `slice.tests` and
 `jam.tests`, which only ask for a framework: `plan` still reads them that way and warns until their `check` is changed.
 
 `export-run` reads this machine's run history (`.godot/hyperdot-history.jsonl`): it holds when every preset this machine

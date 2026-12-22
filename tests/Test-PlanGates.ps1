@@ -23,13 +23,13 @@ try {
     Set-Content -LiteralPath (Join-Path $dir 'player.gd') -Value 'extends Node'
     Set-Content -LiteralPath (Join-Path $dir '.gitignore') -Value '.godot/'
     git -C $dir init -q 2>$null
-    $info = [pscustomobject]@{ ProjectDir = $dir; Solution = ''; Runners = @('validate', 'gut', 'playthrough'); Presets = @() }
+    $info = [pscustomobject]@{ ProjectDir = $dir; Solution = ''; Runners = @('validate', 'gut', 'playthrough', 'dotnet'); Presets = @() }
     function Set-History([object[]]$Lines) {
         Set-Content -LiteralPath (Join-Path $dir '.godot/hyperdot-history.jsonl') -Value @($Lines | ForEach-Object { $_ | ConvertTo-Json -Compress -Depth 5 })
     }
-    function New-Run([int]$Minute, [string[]]$Failing = @(), [string[]]$Runners = @('gut', 'playthrough', 'validate'), [string]$Filter = '', $Coverage = $null) {
+    function New-Run([int]$Minute, [string[]]$Failing = @(), [string[]]$Runners = @('dotnet', 'gut', 'playthrough', 'validate'), [string]$Filter = '', $Coverage = $null) {
         $scope = [ordered]@{ runners = @($Runners); filter = $Filter }
-        if ($Runners.Count -eq 3 -and -not $Filter) { $scope.full = $true }
+        if ($Runners.Count -eq 4 -and -not $Filter) { $scope.full = $true }
         $time = "2026-12-01T10:$($Minute.ToString('00')):00Z"
         return [ordered]@{ time = $time; started = $time; command = 'test'; ok = ($Failing.Count -eq 0); code = $(if ($Failing.Count) { 'tests-failed' } else { '' })
             failedRunners = @($Failing); scope = $scope; coverage = $Coverage; tree = (Get-WorkingTreeId $dir) }
@@ -51,7 +51,7 @@ try {
     $g = Get-RunnerGate $info 'playthrough'
     Assert-True (-not $g.met -and $g.detail -match 'failed in its last run, on 2026-12-01 10:02 UTC') "runner, it failed: $($g.detail)"
     Assert-True ((Get-TestsGate $info).met) 'tests, a failed run of one runner is not the suite'
-    Set-History @((New-Run 1 @('gut')), (New-Run 2 @() @('gut')), (New-Run 3 @() @('gut', 'playthrough', 'validate') 'one_test'))
+    Set-History @((New-Run 1 @('gut')), (New-Run 2 @() @('gut')), (New-Run 3 @() @('dotnet', 'gut', 'playthrough', 'validate') 'one_test'))
     Assert-True (-not (Get-TestsGate $info).met) 'tests, a green run of one runner or with -Filter does not close it'
     Set-History @((New-Run 1 -Coverage 61.5))
     Assert-True ((Get-TestsGate $info 60).met) 'tests, coverage at the floor'
@@ -60,6 +60,35 @@ try {
     Set-History @((New-Run 1))
     $g = Get-TestsGate $info 60
     Assert-True (-not $g.met -and $g.detail -match 'measured no coverage') "tests, a floor and no coverage: $($g.detail)"
+    Set-History @((New-Run 1 -Coverage 80), (New-Run 2))
+    Assert-True ((Get-TestsGate $info 60).met) 'tests, a plain test after one that measured the same files keeps its coverage'
+    Set-History @((New-Run 1 -Coverage 'abc'))
+    Assert-True ((Get-TestsGate $info 60).detail -match 'measured no coverage') 'tests, a coverage that is no number is none'
+    $below = New-Run 1 -Coverage 40; $below.ok = $false; $below.code = 'coverage-below-minimum'
+    Set-History @($below)
+    $g = Get-TestsGate $info 60
+    Assert-True (-not $g.met -and $g.detail -match "The suite passed, but line coverage is 40%, below the gate's 60%" -and (Get-TestsGate $info).met) "tests, a run that failed on its coverage alone: $($g.detail)"
+    $gdscript = [pscustomobject]@{ ProjectDir = $dir; Solution = ''; Runners = @('validate', 'gut'); Presets = @() }
+    Assert-True ((Get-TestsGate $gdscript 60).detail -match 'only the C# runners') 'tests, a floor in a game without a runner that measures says so'
+    $flaky = New-Run 1; $flaky.flaky = @('gut|a'); $flaky.quarantined = @('gut|b', 'gut|c')
+    Set-History @($flaky)
+    Assert-True ((Get-TestsGate $info).detail -match 'passed \(1 flaky, 2 quarantined\)') 'tests, flaky and quarantined tests are named'
+    Set-History @((New-Run 1), 5, 'text', @{}, @{ command = 'test' }, @{ command = 'test'; ok = $true; time = 'never' })
+    Assert-True ((Get-TestsGate $info).met -and (Get-RunnerGate $info 'gut').met) 'damaged lines are skipped'
+    Set-CommandDeadline 1; $script:CommandDeadline.Seconds = 0; $script:TreeCache = @{}
+    $g = Get-TestsGate $info
+    Set-CommandDeadline 0; $script:TreeCache = $null
+    Assert-True (-not $g.met -and -not $g.recorded -and $g.detail -match '^Not checked') "tests, the time limit ran out: $($g.detail)"
+
+    # Trimming keeps the lines the gates read.
+    $full = New-Run 1 -Coverage 80
+    Set-History @((New-Run 0), $full)
+    $filler = '{"time":"2026-12-01T11:00:00Z","command":"test","ok":true,"code":"","failedRunners":[],"scope":{"runners":["gut"],"filter":"x"}}'
+    Add-Content -LiteralPath (Join-Path $dir '.godot/hyperdot-history.jsonl') -Value @(1..2499 | ForEach-Object { $filler })
+    Start-RunHistory 'doctor' $dir
+    Add-RunHistory $true ''
+    Assert-True (@(Get-Content -LiteralPath (Join-Path $dir '.godot/hyperdot-history.jsonl')).Count -eq 2001 -and (Get-TestsGate $info 60).met -and (Get-RunnerGate $info 'playthrough').met) 'trimming the history keeps the runs the gates read, and only those'
+    Set-History @((New-Run 1))
     Set-Content -LiteralPath (Join-Path $dir 'plan/plan.json') -Value '{}'
     Assert-True ((Get-TestsGate $info).met) 'tests, a change of the plan is not a change of the game'
     Add-Content -LiteralPath (Join-Path $dir 'player.gd') -Value '# edited'
@@ -83,6 +112,11 @@ try {
     Set-History @()
     $state = Get-PlanState $plan $info
     Assert-True ($state.current.id -eq 'launch' -and @($state.warnings | Where-Object { $_ -match 'beta\.tests' }).Count -eq 0) 'nor a warning in a clone without runs'
+    $plan.phases[0].gates[0] | Add-Member -NotePropertyName minCoverage -NotePropertyValue 101
+    Assert-True ((@(Get-PlanProblems $plan) -join ' ') -match "'slice\.tests': minCoverage must be a number from 0 to 100") 'minCoverage is 0 to 100'
+    $plan.phases[0].gates[0].minCoverage = 60
+    $plan.phases[2].PSObject.Properties.Remove('startedAt')
+    Assert-True ((Get-PlanState $plan $info).current.id -eq 'slice') 'slice.tests with a minCoverage asks for the suite'
     $plan.phases[1].gates[0] | Add-Member -NotePropertyName minCoverage -NotePropertyValue 'sixty'
     Assert-True ((@(Get-PlanProblems $plan) -join ' ') -match "'beta\.tests': minCoverage must be a number") 'minCoverage must be a number'
 
@@ -103,8 +137,8 @@ try {
         $null = Invoke-Kit @('plan', '-Do', 'init')
         $planFile = Join-Path $game 'plan/plan.json'
         $doc = Get-Content -LiteralPath $planFile -Raw | ConvertFrom-Json -Depth 10
-        # Only the gate under test, so that its phase is the current one.
-        $doc.phases = @($doc.phases | Where-Object { @($_.gates.id) -contains 'beta.tests' })
+        # Only the gates under test, so that their phase is the current one, and a phase after it.
+        $doc.phases = @($doc.phases | Where-Object { @($_.gates.id) -contains 'beta.tests' }) + @([pscustomobject]@{ id = 'after'; name = 'After'; goal = 'g'; timeboxWeeks = 1; gates = @([pscustomobject]@{ id = 'after.go'; text = 'go'; check = 'manual' }) })
         $doc.phases[0].gates = @($doc.phases[0].gates | Where-Object id -eq 'beta.tests') + @([pscustomobject]@{ id = 'x.gut'; text = 'GUT passes'; check = 'runner:gut' }, [pscustomobject]@{ id = 'x.framework'; text = 'GUT is there'; check = 'test-framework' })
         $doc | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $planFile
         $detail = { param($Result, [string]$Id) "$(@($Result.nextActions | Where-Object id -eq $Id | ForEach-Object detail) -join '')" }
@@ -116,12 +150,18 @@ try {
         Set-Content -LiteralPath $bad -Value "extends GutTest`n`nfunc test_green() -> void:`n`tassert_true(true)`n"
         $run = Invoke-Kit $test
         $p = Invoke-Kit @('plan')
-        Assert-True ($run.ok -and $p.ok -and $null -eq $p.currentPhase) "after a green full run: closed ($($run.ok ? 'ok' : $run.error.message); $(& $detail $p 'beta.tests'))"
+        Assert-True ($run.ok -and $p.ok -and $p.currentPhase.id -eq 'after' -and (Get-Content -LiteralPath $planFile -Raw | ConvertFrom-Json -Depth 10).phases[1].PSObject.Properties['startedAt']) "after a green full run: closed, and the next phase has begun ($($run.ok ? 'ok' : $run.error.message); $(& $detail $p 'beta.tests'))"
         Add-Content -LiteralPath $bad -Value '# edited'
+        $p = Invoke-Kit @('plan')
+        Assert-True ($p.ok -and $p.currentPhase.id -eq 'after' -and @($p.warnings | Where-Object { $_ -match "'beta\.tests'.*stays met.*test_plan_gate\.gd" }).Count -eq 1) 'after an edit: no way back, a warning'
+        # The same edit while the phase after has not begun: open, with the reason in status.
+        $doc = Get-Content -LiteralPath $planFile -Raw | ConvertFrom-Json -Depth 10
+        $doc.phases[1].PSObject.Properties.Remove('startedAt')
+        $doc | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $planFile
         # Without a time limit, which the working tree's comparison must take too.
         $status = Invoke-Kit @('status', '-TimeoutSec', '0')
         $gates = @($status.plan.openGates)
-        Assert-True ($status.ok -and (@($gates.id) -join ',') -eq 'beta.tests' -and $gates[0].detail -match 'test_plan_gate\.gd') "after an edit, in status: $($gates[0].detail)"
+        Assert-True ($status.ok -and (@($gates.id) -join ',') -eq 'beta.tests' -and $gates[0].detail -match 'test_plan_gate\.gd') "an edit before it began, in status: $($gates[0].detail)"
     }
 } finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }

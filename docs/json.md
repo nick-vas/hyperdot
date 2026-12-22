@@ -301,7 +301,8 @@ its own nothing is left out and the line is a plain full run), `failures` (up to
 `<runner>|<test name>`, in ordinal order) and `failuresTruncated`; the next run of the same scope compares itself with them.
 An `export` line also records `run` (`true` with `-Run`), `presets` (the presets it was asked for) and `launched` (the
 ones whose build was launched and passed: `-Run` skips a preset this machine cannot launch); `plan`'s `export-run` gate
-reads them. Trimming the file keeps the newest `export` line with `run` true, wherever it is.
+reads them. Trimming the file (to 2,000 lines, once it passes 2,500) keeps the lines `plan`'s gates read wherever they are: the newest
+`export` line with `run` true, the newest full `test` run, the newest one with `coverage`, and each runner's newest run without `-Filter`.
 A `test` line also records `coverage` (line coverage in percent, `null` when none was collected; `plan`'s `tests` gate reads it), `retry`, `flaky`, `quarantined` and `skipped` (ids as in `failures`, up to 200 each), `skippedCount`, `runnerSeconds` (each runner's seconds, retries included; `telemetry` reads it) and `runnerWarnings` (each runner's warning count, for runners that warned; `status`'s `runner-warnings` rules read the newest run without `-Filter` that ran that runner). Lines only gain keys; a reader
 ignores the ones it does not know.
 Every `test` line also has `tree`, the git tree of the working folder when the run started (tracked and untracked files, what `.gitignore` leaves in; `null` outside git): what the run tested, so an edit made while it ran is a change since. The plugin's Stop hook lets a session finish when no game file differs from the tree of a passing `full` run, whatever the file times say, and `status` reads it the same way. Every line also has `commit` (the short hash checked out, for `test` when it started, without uncommitted changes; `null` outside git) and `errorKeys`:

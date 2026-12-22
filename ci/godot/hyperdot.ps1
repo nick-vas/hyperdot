@@ -1007,6 +1007,7 @@ switch ($Command) {
     }
 }
 Add-RunHistory $true ''
+if ($Command -eq 'test' -or ($Command -eq 'export' -and $Run)) { $null = Start-PlanPhaseAfterRun $info }
 Write-JsonResult
 # Succeeded: say so, rather than leave the exit code of the last program the run called (git, dotnet) to the caller.
 exit 0

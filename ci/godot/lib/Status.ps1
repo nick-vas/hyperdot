@@ -449,6 +449,7 @@ function Add-Handoff([string]$ProjectDir, [string]$Subagent, [string]$Checked, [
 function Invoke-Status($Info) {
     # Its own evidence and the plan's tests gate ask about the same moment: the working tree is read once.
     $script:TreeCache = @{}
+    $script:GateCache = @{}
     $warnings = [System.Collections.Generic.List[string]]::new()
 
     $gddPath = Get-GddPath $Info
