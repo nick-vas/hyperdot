@@ -231,7 +231,7 @@ Assert-True ($vacuous.Cases.Count -eq $want.Count) "every vacuous flow ran: $($v
 # Everything a step says is done or checked (#527): steps written together run in their order, every part of a condition counts, a list is
 # compared with a vector or a colour member by member, and notes are let through.
 $keys = Invoke-Flows 'flows/keys/'
-Assert-True ($keys.Ok -and $keys.Cases.Count -eq 5) "steps, conditions and notes written together pass: $(@($keys.Cases | Where-Object Message | ForEach-Object { "$($_.Name): $($_.Message)" }) -join ' | ')"
+Assert-True ($keys.Ok -and $keys.Cases.Count -eq 6) "steps, conditions and notes written together pass: $(@($keys.Cases | Where-Object Message | ForEach-Object { "$($_.Name): $($_.Message)" }) -join ' | ')"
 
 # What was ignored without a word until #527: each fails, naming the step and the key.
 $ignored = Invoke-Flows 'flows/ignored/'
@@ -253,6 +253,14 @@ $want = [ordered]@{
     'hold_name.flow.json'             = 'step 1 .*: hold beside action is a whole number of frames, not "jump"'
     'misspelt_steps.flow.json'        = '^unknown key "step"; did you mean "steps"\?'
     'not_equals_vector.flow.json'     = 'step 1 .*: \.\.pos is \(3\.0, 4\.0\), expected not_equals'
+    'repeated_assert.flow.json'       = '^line 4 has "assert" a second time in one object'
+    'repeated_operator.flow.json'     = '^line 4 has "not_equals" a second time in one object'
+    'top_timeout.flow.json'           = '^"timeout" goes with a wait_until step'
+    'set_vector_size.flow.json'       = 'step 1 .*: \.\.pos is the Vector2 \(3\.0, 4\.0\): set it to 2 numbers, not \[9'
+    'not_equals_text.flow.json'       = 'step 1 .*: \.\.pos is \(3\.0, 4\.0\), expected not_equals'
+    'not_equals_list.flow.json'       = 'step 1 .*: \.\.score is the int 3, which \[3.* cannot equal'
+    'not_equals_object.flow.json'     = 'step 1 .*: \.\.pos is the Vector2 .* cannot equal'
+    'not_equals_plane.flow.json'      = 'step 1 .*: \.\.ground is .*, expected not_equals'
     'vector_size.flow.json'           = 'step 1 .*: \.\.pos is the Vector2 \(3\.0, 4\.0\): compare it with 2 numbers, not \[3'
 }
 foreach ($file in $want.Keys) {

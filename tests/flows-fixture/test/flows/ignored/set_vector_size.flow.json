@@ -1,0 +1,7 @@
+{
+  "scene": "res://values.tscn",
+  "steps": [
+    { "set": ".", "prop": "pos", "value": [9, 9, 9] },
+    { "assert": { "prop": "score", "equals": 3 } }
+  ]
+}

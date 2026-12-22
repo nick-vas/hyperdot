@@ -89,7 +89,9 @@ func play(path: String) -> void:
 		failure = "not a JSON object"
 		return
 	var flow: Dictionary = parsed
-	failure = _flow_key_problem(flow)
+	failure = _repeated_key(FileAccess.get_file_as_string(path))
+	if failure == "":
+		failure = _flow_key_problem(flow)
 	if failure != "":
 		return
 	var scene_path: String = str(flow.get("scene", ""))
@@ -302,7 +304,16 @@ func _do(verb: String, step: Dictionary) -> String:
 		var unknown := _missing_property(target, str(step["prop"]), str(step["set"]), true)
 		if unknown != "":
 			return unknown
-		target.set_indexed(NodePath(str(step["prop"])), step["value"])
+		var current: Variant = target.get_indexed(NodePath(str(step["prop"])))
+		var numbers := _member_count(current)
+		var value: Variant = step["value"]
+		if typeof(value) == TYPE_ARRAY and numbers > 0:
+			# Godot leaves a vector as it is when given a list, without an error.
+			value = _from_numbers(current, value)
+			if value == null:
+				return "%s.%s is the %s %s: set it to %d numbers, not %s" % [
+					step["set"], step["prop"], type_string(typeof(current)), str(current), numbers, JSON.stringify(step["value"])]
+		target.set_indexed(NodePath(str(step["prop"])), value)
 		return ""
 	if verb == "call":
 		var callee := _node(str(step["call"]))
@@ -344,19 +355,25 @@ func _flow_key_problem(flow: Dictionary) -> String:
 			return "\"%s\" is a step: put it in \"steps\"" % key
 		var near := _closest(key, FLOW_KEYS + STEPS.keys())
 		if near != "":
-			return "unknown key \"%s\"; did you mean \"%s\"?" % [key, near]
+			return "unknown key \"%s\"; did you mean \"%s\"? (a note of your own starts with \"_\")" % [key, near]
+		for verb: String in STEPS:
+			if key in STEPS[verb]:
+				return "\"%s\" goes with a %s step: put it there" % [key, verb]
 	return ""
 
 
 # Why something the step says would be ignored or cannot be used, or "".
 func _step_key_problem(step: Dictionary, verbs: Array[String]) -> String:
+	var notes := step.keys().filter(_is_note).size()
 	if verbs.is_empty():
+		if notes > 0 and notes == step.size():
+			return ""
 		for key: String in step:
 			var near := "" if _is_note(key) else _closest(key, STEPS.keys())
 			if near != "":
 				return "unknown step \"%s\"; did you mean \"%s\"?" % [key, near]
 		return "unknown step (use %s)" % ", ".join(STEPS.keys())
-	if step.has("shot") and step.size() > 1:
+	if step.has("shot") and step.size() - notes > 1:
 		return "a shot step holds only its name; give the rest a step of its own"
 	var options: Array = []
 	for verb in verbs:
@@ -430,7 +447,7 @@ func _closest(key: String, names: Array) -> String:
 	var least := 3
 	for name: String in names:
 		var slips := _slips(key.to_lower(), name)
-		if slips < least and slips <= maxi(1, name.length() / 3):
+		if slips < least and slips <= maxi(1, floori(name.length() / 3.0)):
 			best = name
 			least = slips
 	return best
@@ -707,6 +724,8 @@ func _check(cond: Dictionary) -> String:
 				var numbers := _member_count(actual)
 				if typeof(expected) == TYPE_ARRAY and numbers > 0 and (expected as Array).size() != numbers and not (actual is Color and (expected as Array).size() == 3):
 					return "%s.%s is the %s %s: compare it with %d numbers, not %s" % [path, prop, type_string(typeof(actual)), str(actual), numbers, JSON.stringify(expected)]
+				if (typeof(expected) == TYPE_DICTIONARY and numbers > 0) or (typeof(expected) == TYPE_ARRAY and numbers == 0 and actual != null and not _is_list(actual)):
+					return "%s.%s is the %s %s, which %s cannot equal" % [path, prop, type_string(typeof(actual)), str(actual), JSON.stringify(expected)]
 				ok = _same(actual, expected) == (op == "equals")
 			"gt": ok = actual > expected
 			"ge": ok = actual >= expected
@@ -723,6 +742,11 @@ func _check(cond: Dictionary) -> String:
 func _same(a: Variant, b: Variant) -> bool:
 	if typeof(a) in [TYPE_INT, TYPE_FLOAT] and typeof(b) in [TYPE_INT, TYPE_FLOAT]:
 		return is_equal_approx(float(a), float(b))
+	# "(3, 4)", as Godot prints a vector.
+	if typeof(b) == TYPE_STRING and _member_count(a) > 0 and (b as String).begins_with("(") and (b as String).ends_with(")"):
+		var numbers: Variant = JSON.parse_string("[%s]" % (b as String).substr(1, (b as String).length() - 2))
+		if typeof(numbers) == TYPE_ARRAY:
+			return _same(a, numbers)
 	if typeof(b) == TYPE_ARRAY:
 		var members := _members(a)
 		if a is Color and (b as Array).size() == 3:
@@ -764,4 +788,57 @@ func _members(value: Variant) -> Array:
 			return [value.r, value.g, value.b, value.a]
 		TYPE_RECT2, TYPE_RECT2I:
 			return [value.position.x, value.position.y, value.size.x, value.size.y]
+		TYPE_PLANE:
+			return [value.x, value.y, value.z, value.d]
+		TYPE_AABB:
+			return [value.position.x, value.position.y, value.position.z, value.size.x, value.size.y, value.size.z]
 	return Array(value) if _is_list(value) else []
+
+
+# A list of numbers as the type of the value it replaces (a Color also without its alpha), or null when they do not fit it.
+func _from_numbers(like: Variant, list: Array) -> Variant:
+	if list.size() != _member_count(like) and not (like is Color and list.size() == 3):
+		return null
+	var n: Array[float] = []
+	for item: Variant in list:
+		if not _is_number(item):
+			return null
+		n.append(_number(item))
+	match typeof(like):
+		TYPE_VECTOR2, TYPE_VECTOR2I:
+			return type_convert(Vector2(n[0], n[1]), typeof(like))
+		TYPE_VECTOR3, TYPE_VECTOR3I:
+			return type_convert(Vector3(n[0], n[1], n[2]), typeof(like))
+		TYPE_VECTOR4, TYPE_VECTOR4I:
+			return type_convert(Vector4(n[0], n[1], n[2], n[3]), typeof(like))
+		TYPE_QUATERNION:
+			return Quaternion(n[0], n[1], n[2], n[3])
+		TYPE_COLOR:
+			return Color(n[0], n[1], n[2], n[3] if n.size() == 4 else (like as Color).a)
+		TYPE_RECT2, TYPE_RECT2I:
+			return type_convert(Rect2(n[0], n[1], n[2], n[3]), typeof(like))
+		TYPE_PLANE:
+			return Plane(n[0], n[1], n[2], n[3])
+		TYPE_AABB:
+			return AABB(Vector3(n[0], n[1], n[2]), Vector3(n[3], n[4], n[5]))
+	return null
+
+
+# Why an object of this (valid) JSON text that holds a key twice cannot be played, "" when none does: the parser keeps only the last, so what
+# the first one says would be ignored. The author's notes may repeat.
+func _repeated_key(text: String) -> String:
+	var tokens := RegEx.create_from_string("\"(?:[^\"\\\\]|\\\\.)*\"(\\s*:)?|[{}]")
+	var objects: Array[Dictionary] = []
+	for token in tokens.search_all(text):
+		var part := token.get_string()
+		if part == "{":
+			objects.append({})
+		elif part == "}":
+			objects.pop_back()
+		elif token.get_string(1) != "" and not objects.is_empty():
+			var key := str(JSON.parse_string(part.substr(0, part.rfind("\"") + 1)))
+			if objects.back().has(key) and not _is_note(key):
+				return "line %d has \"%s\" a second time in one object, where only the last counts: give each a step of its own" % [
+					text.count("\n", 0, token.get_start()) + 1, key]
+			objects.back()[key] = true
+	return ""

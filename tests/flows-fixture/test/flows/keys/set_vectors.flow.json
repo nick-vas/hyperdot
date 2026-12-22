@@ -1,0 +1,13 @@
+{
+  "scene": "res://values.tscn",
+  "steps": [
+    { "set": ".", "prop": "pos", "value": [9, 8] },
+    { "assert": { "prop": "pos", "equals": [9, 8] } },
+    { "set": ".", "prop": "tint", "value": [0, 0.5, 1] },
+    { "assert": { "prop": "tint", "equals": [0, 0.5, 1, 1] } },
+    { "set": ".", "prop": "slots", "value": [5, 6, 7] },
+    { "assert": { "prop": "slots", "equals": [5, 6, 7] } },
+    { "assert": { "prop": "ground", "equals": [0, 1, 0, 2] } },
+    { "assert": { "prop": "pos", "equals": "(9, 8)", "not_equals": "(9.0, 7.0)" } }
+  ]
+}

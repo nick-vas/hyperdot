@@ -5,6 +5,7 @@ var score := 3
 var pos := Vector2(3, 4)
 var tint := Color(1, 0.5, 0)
 var slots := [1, 2]
+var ground := Plane(0, 1, 0, 2)
 var weights := PackedFloat32Array([0.5, 1])
 var bag := { "gems": 3 }
 var frames := 0
