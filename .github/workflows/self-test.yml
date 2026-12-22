@@ -903,6 +903,10 @@ jobs:
         if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-ShotOverlays.ps1
+      - name: shot-size names the scene that set the window size, and -ForceResolution puts it back
+        if: matrix.part == 'screens'
+        shell: pwsh
+        run: ./tests/Test-ShotSize.ps1
       - name: shot -MaxChangedPercent fails a screen that changed against its baseline
         if: matrix.part == 'screens'
         shell: pwsh
