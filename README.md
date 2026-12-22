@@ -386,7 +386,7 @@ the latest version; in a game, read the `docs/` of the kit it uses, which match 
 - [docs/json.md](docs/json.md): the `-Json` contract and error codes
 - [docs/coverage.md](docs/coverage.md): which self-test covers each command, error code, kit file, tool, skill, subagent and workflow job, and the gaps
 - [docs/ci.md](docs/ci.md): what the kit's own CI runs when, what it costs, and which tests ever caught anything
-- [docs/ci-cache.md](docs/ci-cache.md): a design for a CI cache keyed by the inputs of a job: stage 0 (hashes and markers, nothing skipped) is built; the rest awaits decisions
+- [docs/ci-cache.md](docs/ci-cache.md): a design for a CI cache keyed by the inputs of a job, what it would have saved, and why it was dropped
 - [docs/godot-pipelines.md](docs/godot-pipelines.md): test frameworks, versions, release-safe packaging
 - [docs/self-hosted-runners.md](docs/self-hosted-runners.md): the workflow on your own machines
 - [docs/plan.md](docs/plan.md): the A-to-Z plan, tasks and GitHub Project sync

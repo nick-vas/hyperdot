@@ -2,7 +2,7 @@
 
 What `.github/workflows/self-test.yml` runs, when, and what that costs. The workflow is the kit's own check; the
 reusable workflow games call is [godot.yml](godot-pipelines.md). To see which self-test covers what, read
-[coverage.md](coverage.md). A design for skipping a job whose inputs already passed (awaiting the owner's decision):
+[coverage.md](coverage.md). Why no job is skipped because its inputs already passed (measured, and dropped):
 [ci-cache.md](ci-cache.md).
 
 ## What runs when
@@ -28,9 +28,7 @@ On a pull request `.github/scripts/Select-Jobs.ps1` (the `changes` job) lists th
 | The staged programme's own code (`benchmark/templates/`, `GameProgramme.ps1`, `game-programme.json`, `Test-GameProgramme.ps1`) | A sample of three pairs: platformer in C# (it caught a git race on release-stage games), arena in GDScript (it caught an ENet race) and cards in GDScript. |
 | A game folder (`benchmark/games/<genre>/<language>/`) | That pair. |
 
-Alongside, every run measures an *input hash* per job and records which jobs went green on which hash (the `record` job and the `cache-observations` artifact; [ci-cache.md](ci-cache.md), stage 0). It skips nothing yet.
-
-The `measure` job runs as five parts side by side, a matrix under one job id (`bench`, `audio`, `screens`, `rendering`, `soak`; each step's `if:` names its part). In one job its steps set the length of every full run. `rendering` holds the tests that draw under several renderers; it was split from `screens`, which had grown to 19 to 30 minutes against the limit of 30 (December 2026). By the times of its steps each half takes about 11 to 16 minutes; when a part nears 20, split it rather than raise the limit. Being one job id, it is selected, hashed and recorded as one job. `lint` runs the same way, as three parts (`1` to `3`) balanced by its steps' times on `main`: about 27 minutes in one job, about 9 a part.
+The `measure` job runs as five parts side by side, a matrix under one job id (`bench`, `audio`, `screens`, `rendering`, `soak`; each step's `if:` names its part). In one job its steps set the length of every full run. `rendering` holds the tests that draw under several renderers; it was split from `screens`, which had grown to 19 to 30 minutes against the limit of 30 (December 2026). By the times of its steps each half takes about 11 to 16 minutes; when a part nears 20, split it rather than raise the limit. Being one job id, it is selected as one job. `lint` runs the same way, as three parts (`1` to `3`) balanced by its steps' times on `main`: about 27 minutes in one job, about 9 a part.
 
 A full run is limited by how many jobs GitHub runs at once for the repository (about 20): its jobs need about 550 runner-minutes, 85% of them in the `game-programme` pairs, so a slow pair is shortened by using less runner time, not by more jobs. Each pair grades three tasks at once (`Test-GameProgramme.ps1 -Parallel 3`): a grading run of the kit is mostly one busy core of the runner's four, and the idle C# alpha stage took 256 s instead of 445 with the same results.
 

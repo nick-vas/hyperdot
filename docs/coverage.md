@@ -15,7 +15,7 @@ gives the percentages and the floors CI holds them to.
 | [Tools](#tools) | 34 | 33 |
 | [Skills](#skills) | 61 | 61 |
 | [Subagents](#subagents) | 2 | 2 |
-| [Workflow jobs, actions and hooks](#workflow-jobs-actions-and-hooks) | 38 | 35 |
+| [Workflow jobs, actions and hooks](#workflow-jobs-actions-and-hooks) | 37 | 34 |
 
 ## Commands
 
@@ -199,7 +199,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Telemetry.ps1` | 11/11 | `Test-Telemetry.ps1` |
 | `TextSize.ps1` | 3/5 | `Test-Deck.ps1`, `Test-TextSize.ps1` |
 | `Version.ps1` | 3/6 | `Test-GameVersion.ps1`, `Test-KitPaths.ps1` |
-| `Web.ps1` | 3/3 | `Test-InputHash.ps1`, `Test-SelectJobs.ps1`, `Test-ErrorCodes.ps1` |
+| `Web.ps1` | 3/3 | `Test-SelectJobs.ps1`, `Test-ErrorCodes.ps1` |
 | `Workflow.ps1` | 3/3 | `Test-Workflow.ps1`, `Test-Art.ps1`, `Test-Plan.ps1`, `Test-Gdd.ps1` |
 | `WorkingTree.ps1` | 0/18 | `Test-DoctorFixture.ps1`, `Test-Evidence.ps1`, `Test-FailureDelta.ps1`, `Test-Plan.ps1`, `Test-PlanGates.ps1`, `Test-StopGate.ps1`, `Test-TestDuration.ps1`, `Test-Workflow.ps1` |
 
@@ -340,7 +340,7 @@ A job of `self-test.yml` is a test itself (it lists what it runs); another workf
 | promo.yml/clips | **none** |
 | release-pr.yml/propose | `Test-ReleasePr.ps1`, `Test-SelectJobs.ps1`, `Test-WorkflowLint.ps1` |
 | release.yml/release | `Test-ReleaseNotes.ps1`, `Test-ReleasePr.ps1`, `Test-SelectJobs.ps1`, `Test-WorkflowLint.ps1` |
-| self-test.yml/lint | itself (on every pull request, push to main and nightly run); runs `Test-Addons.ps1`, `Test-ArchitectureFixtures.ps1`, `Test-AssetManifest.ps1`, `Test-BenchmarkRepin.ps1`, `Test-Brief.ps1`, `Test-Calendar.ps1`, `Test-Changelog.ps1`, `Test-ClaudeAuth.ps1`, `Test-CommandFlags.ps1`, `Test-Context.ps1`, `Test-CoverageMap.ps1`, `Test-CrashRetry.ps1`, `Test-Data.ps1`, `Test-Detect.ps1`, `Test-DocLinks.ps1`, `Test-DoctorFixture.ps1`, `Test-DotnetTempDir.ps1`, `Test-DownloadFailed.ps1`, `Test-EngineClaims.ps1`, `Test-EvalGraders.ps1`, `Test-FailureDelta.ps1`, `Test-FixedFps.ps1`, `Test-GameVersion.ps1`, `Test-Gdd.ps1`, `Test-Handoffs.ps1`, `Test-Help.ps1`, `Test-HyperdotLabel.ps1`, `Test-InitializeGame.ps1`, `Test-InputHash.ps1`, `Test-InstallAddon.ps1`, `Test-InstallLock.ps1`, `Test-JuiceLog.ps1`, `Test-KitPaths.ps1`, `Test-LibNames.ps1`, `Test-OldState.ps1`, `Test-Platforms.ps1`, `Test-Playtest.ps1`, `Test-PowerShellPatterns.ps1`, `Test-PrComment.ps1`, `Test-ProcessTimeout.ps1`, `Test-ProjectSync.ps1`, `Test-Promo.ps1`, `Test-ReleaseNotes.ps1`, `Test-ReleasePr.ps1`, `Test-RepoHygiene.ps1`, `Test-ReviewPairs.ps1`, `Test-SceneCount.ps1`, `Test-SelectJobs.ps1`, `Test-Sfx.ps1`, `Test-Site.ps1`, `Test-SkillFixtures.ps1`, `Test-Steam.ps1`, `Test-StopGate.ps1`, `Test-Store.ps1`, `Test-Telemetry.ps1`, `Test-TestDuration.ps1`, `Test-TestsNotRun.ps1`, `Test-TokenBenchmark.ps1`, `Test-UpdatePins.ps1`, `Test-VersionMentions.ps1`, `Test-Workflow.ps1`, `Test-WorkflowLint.ps1`, `Test-Skills.ps1`, 2 step(s) of its own |
+| self-test.yml/lint | itself (on every pull request, push to main and nightly run); runs `Test-Addons.ps1`, `Test-ArchitectureFixtures.ps1`, `Test-AssetManifest.ps1`, `Test-BenchmarkRepin.ps1`, `Test-Brief.ps1`, `Test-Calendar.ps1`, `Test-Changelog.ps1`, `Test-ClaudeAuth.ps1`, `Test-CommandFlags.ps1`, `Test-Context.ps1`, `Test-CoverageMap.ps1`, `Test-CrashRetry.ps1`, `Test-Data.ps1`, `Test-Detect.ps1`, `Test-DocLinks.ps1`, `Test-DoctorFixture.ps1`, `Test-DotnetTempDir.ps1`, `Test-DownloadFailed.ps1`, `Test-EngineClaims.ps1`, `Test-EvalGraders.ps1`, `Test-FailureDelta.ps1`, `Test-FixedFps.ps1`, `Test-GameVersion.ps1`, `Test-Gdd.ps1`, `Test-Handoffs.ps1`, `Test-Help.ps1`, `Test-HyperdotLabel.ps1`, `Test-InitializeGame.ps1`, `Test-InstallAddon.ps1`, `Test-InstallLock.ps1`, `Test-JuiceLog.ps1`, `Test-KitPaths.ps1`, `Test-LibNames.ps1`, `Test-OldState.ps1`, `Test-Platforms.ps1`, `Test-Playtest.ps1`, `Test-PowerShellPatterns.ps1`, `Test-PrComment.ps1`, `Test-ProcessTimeout.ps1`, `Test-ProjectSync.ps1`, `Test-Promo.ps1`, `Test-ReleaseNotes.ps1`, `Test-ReleasePr.ps1`, `Test-RepoHygiene.ps1`, `Test-ReviewPairs.ps1`, `Test-SceneCount.ps1`, `Test-SelectJobs.ps1`, `Test-Sfx.ps1`, `Test-Site.ps1`, `Test-SkillFixtures.ps1`, `Test-Steam.ps1`, `Test-StopGate.ps1`, `Test-Store.ps1`, `Test-Telemetry.ps1`, `Test-TestDuration.ps1`, `Test-TestsNotRun.ps1`, `Test-TokenBenchmark.ps1`, `Test-UpdatePins.ps1`, `Test-VersionMentions.ps1`, `Test-Workflow.ps1`, `Test-WorkflowLint.ps1`, `Test-Skills.ps1`, 2 step(s) of its own |
 | self-test.yml/plan | itself (on every pull request, push to main and nightly run); runs `Test-Plan.ps1` |
 | self-test.yml/zero-config | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run) |
 | self-test.yml/csharp | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run) |
@@ -356,7 +356,6 @@ A job of `self-test.yml` is a test itself (it lists what it runs); another workf
 | self-test.yml/local-windows | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-CrashRetry.ps1`, `Test-ProcessTimeout.ps1`, 7 step(s) of its own |
 | self-test.yml/local-macos | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-Flows.ps1`, 2 step(s) of its own |
 | self-test.yml/coverage | itself (on every pull request, push to main and nightly run) |
-| self-test.yml/record | itself (on every pull request, push to main and nightly run) |
 | token-benchmark.yml/plan | `Test-BenchmarkIsolation.ps1`, `Test-FieldTest.ps1`, `Test-GameBenchmark.ps1`, `Test-GameProgramme.ps1`, `Test-TokenBenchmark.ps1`; plans the matrix for the benchmark job; started by hand |
 | token-benchmark.yml/benchmark | `Test-BenchmarkIsolation.ps1`, `Test-ClaudeAuth.ps1`, `Test-FieldTest.ps1`, `Test-GameBenchmark.ps1`, `Test-GameProgramme.ps1`, `Test-SelectJobs.ps1`, `Test-TokenBenchmark.ps1`, `Test-WorkflowLint.ps1`; each real run costs money; `-DryRun` is what the self-test runs |
 | token-benchmark.yml/calibrate | `Test-ClaudeAuth.ps1`, `Test-GameBenchmark.ps1`, `Test-ReviewPairs.ps1` |

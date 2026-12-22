@@ -165,8 +165,6 @@ try {
     & $gitCommit 'space' | Out-Null
     $s = Get-Selection -Base $base2 -Where $temp -NoFiles
     Assert-True ($s.'zero-config' -and -not $s.full) 'a changed file with a space in its name is selected'
-    $listed = (& pwsh -NoProfile -NonInteractive -File $script -Root $temp -Inputs) -join "`n" | ConvertFrom-Json -AsHashtable
-    Assert-True ('examples/gdscript/art/café.png' -in $listed['zero-config'] -and 'examples/gdscript/art/a b.png' -in $listed['zero-config']) '-Inputs lists a non-ASCII name and a name with a space as they are'
 } finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
 
 if ($failures.Count) { Write-Host "`n$($failures.Count) failed" -ForegroundColor Red; exit 1 }

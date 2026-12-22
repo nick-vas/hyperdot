@@ -29,10 +29,7 @@ param(
     [string]$Base = $env:BASE,
     [string[]]$Files,
     [string]$Root = (Split-Path (Split-Path $PSScriptRoot)),
-    [switch]$Json,
-    # Instead of a selection: every tracked file that is not documentation, under each job that a change to it alone would run
-    # (JSON: job -> files). The input hash of .github/scripts/Get-InputHash.ps1 is a hash of these files.
-    [switch]$Inputs
+    [switch]$Json
 )
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
@@ -125,21 +122,6 @@ function Get-FileJobs([string]$File) {
         if (@($patterns[$job] | Where-Object { $File -match $_ }).Count -gt 0) { $job; continue }
         if ($File -match '^tests/' -and ($null -eq $testJobs -or $job -in $testJobs)) { $job }
     }
-}
-
-if ($Inputs) {
-    $sets = [ordered]@{}
-    foreach ($job in $gated) { $sets[$job] = [System.Collections.Generic.List[string]]::new() }
-    # (-z: git prints a non-ASCII name in quotes and octal otherwise, and no regex below would match it.)
-    $tracked = (& git -C $Root ls-files -z) -join ''
-    if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed' }
-    foreach ($file in $tracked.Split([char]0, [System.StringSplitOptions]::RemoveEmptyEntries)) {
-        if (Test-Documentation $file) { continue }
-        foreach ($job in @(Get-FileJobs $file)) { $sets[$job].Add($file) }
-    }
-    $out = [ordered]@{}; foreach ($job in $gated) { $out[$job] = @($sets[$job]) }
-    ConvertTo-Json -InputObject $out -Depth 4
-    return
 }
 
 $spec = Get-Content -Raw -LiteralPath (Join-Path $Root 'benchmark/game-programme.json') | ConvertFrom-Json
