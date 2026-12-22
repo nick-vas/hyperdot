@@ -1,7 +1,7 @@
 #!/usr/bin/env pwsh
 # Self-test of shot -Flow (#464) on tests/shot-flow-fixture: a flow opens a panel with a click and pictures it (the paused game
 # behind it, the panel measured as foreground, a hud node not hidden), one pictures a level its gym launched, one after a
-# resize. A flow that stops fails with shot-flow-failed and keeps only the pictures before it; bad flows and flags are refused
+# resize; what a game does meanwhile (a countdown, a scene swap, a quit, an error) does not lose a picture unsaid. A flow that stops fails with shot-flow-failed and keeps only the pictures before it; bad flows and flags are refused
 # before Godot starts. The flows runner, headless, passes the same flows with a note, and frees the level a flow changed to.
 # Needs Godot (GODOT_BIN, or the kit installs it) and a display (Xvfb :99, DISPLAY=:99).
 Set-StrictMode -Version 3.0
@@ -57,18 +57,44 @@ try {
     $pseudo = Get-Shot $r 'panel' 'pseudo'
     Assert-True (@($r.shots).Count -eq 4 -and $pseudo -and (Split-Path $pseudo.file -Leaf) -eq 'panel.pseudo.png' -and (Get-Centre $pseudo) -eq 'ff0000') "each locale plays the flow again: $(@($r.shots | ForEach-Object { Split-Path $_.file -Leaf }) -join ', ') $($r.error.message)"
 
+    Assert-True ((Get-Centre (Get-Shot $r 'menu' 'pseudo')) -eq '0000ff') 'and starts without what the first locale saved in user:// (a black menu)'
+
+    # What a game does around a picture: a countdown that unpauses it, a scene freed while -Wait runs, scenes swapped by hand under a
+    # name with a bar in it, an exit in the middle of a flow, an error before the step that fails for it.
+    $odd = { param([string]$Name, [string]$Steps) Set-Content -LiteralPath (Join-Path $project "$Name.flow.json") -Value "{ ""scene"": ""res://odd.tscn"", ""steps"": [ $Steps ] }" }
+    & $odd 'countdown' '{ "call": ".", "method": "countdown" }, { "shot": "counting" }, { "assert": { "node": ".", "prop": "done", "equals": false } }, { "wait_until": { "node": ".", "prop": "done", "equals": true } }, { "wait": 5 }, { "assert": { "node": ".", "prop": "ticks", "gt": 2 } }'
+    & $odd 'swapped' '{ "call": ".", "method": "swap" }, { "wait": 2 }, { "shot": "swapped" }, { "assert": { "node": "Floor", "exists": true } }'
+    & $odd 'later' '{ "call": ".", "method": "later" }, { "shot": "later" }, { "assert": { "node": "Floor", "exists": true } }'
+    $r = Invoke-Kit shot @('-Flow', 'res://countdown.flow.json,res://swapped.flow.json,res://later.flow.json', '-Output', (Join-Path $temp 'odd'), '-Resolution', '640x360', '-Wait', '0.3')
+    Assert-True ($r.ok -and @($r.shots).Count -eq 3 -and (Get-Centre (Get-Shot $r 'swapped')) -eq '00ff00' -and (Get-Shot $r 'swapped').scene -eq 'Swapped_In' -and (Get-Shot $r 'later').scene -eq 'res://level.tscn') "a countdown goes on after its picture, a scene swapped by hand or while -Wait runs is the one pictured: $($r.error.message)"
+    & $odd 'quits' '{ "shot": "first" }, { "call": ".", "method": "leave" }, { "wait": 5 }, { "shot": "second" }'
+    $r = Invoke-Kit shot @('-Flow', 'res://quits.flow.json,res://flows/gym.flow.json', '-Output', (Join-Path $temp 'quits'))
+    Assert-True ($r.error.code -eq 'shot-flow-failed' -and $r.error.message -match 'quits\.flow\.json: the game quit before the end' -and $r.error.message -match 'no picture level' -and @($r.shots).Count -eq 1) "a game that quits in a flow fails, with the pictures it cost: $($r.error.message)"
+    & $odd 'errors' '{ "call": ".", "method": "wrong" }, { "assert": { "node": ".", "prop": "ticks", "lt": 0 } }, { "shot": "never" }'
+    $r = Invoke-Kit shot @('-Flow', 'res://errors.flow.json', '-Output', (Join-Path $temp 'errors'))
+    Assert-True ($r.error.code -eq 'shot-flow-failed' -and $r.error.message -match 'went wrong' -and @($r.engineErrors).Count -ge 1) "an error the game printed is reported with the step that failed: $($r.error.message)"
+    if (-not $IsWindows) {
+        $link = Join-Path $temp 'link'
+        New-Item -ItemType SymbolicLink -Path $link -Target $project | Out-Null
+        . (Join-Path $root 'ci/godot/lib/Measure.ps1')
+        Assert-True (@(Resolve-ShotFlows @{ ProjectDir = $link } @((Join-Path $project 'flows/gym.flow.json')))[0].Path -eq 'res://flows/gym.flow.json') 'a linked project folder takes the path of the real one'
+    }
+
     $broken = Join-Path $temp 'broken'
     $r = Invoke-Kit shot @('-Flow', 'res://broken/stops.flow.json', '-Output', $broken)
     Assert-True ($r.error.code -eq 'shot-flow-failed' -and $r.error.message -match 'step 2 .*no node Missing' -and @($r.shots).Count -eq 1 -and -not (Test-Path -LiteralPath (Join-Path $broken 'after.png'))) "a step that fails stops the flow, and there is no picture of what was not reached: $($r.error.code) $($r.error.message)"
 
     Set-Content -LiteralPath (Join-Path $project 'none.flow.json') -Value '{ "scene": "res://menu.tscn", "steps": [{ "wait": 1 }] }'
     Set-Content -LiteralPath (Join-Path $project 'named.flow.json') -Value '{ "scene": "res://menu.tscn", "steps": [{ "shot": "a/b" }] }'
+    Set-Content -LiteralPath (Join-Path $project 'mixed.flow.json') -Value '{ "scene": "res://menu.tscn", "steps": [{ "wait": 3, "shot": "panel" }] }'
     Set-Content -LiteralPath (Join-Path $project 'twice.flow.json') -Value '{ "scene": "res://menu.tscn", "steps": [{ "shot": "Panel" }] }'
     Set-Content -LiteralPath (Join-Path $project 'bad.flow.json') -Value '{ "scene": '
     foreach ($case in @(
             @{ More = @('-Flow', 'res://none.flow.json'); Match = 'no shot step' }
             @{ More = @('-Flow', 'res://named.flow.json'); Match = 'needs a name' }
             @{ More = @('-Flow', 'res://flows/options.flow.json,res://twice.flow.json'); Match = 'used twice' }
+            @{ More = @('-Flow', 'res://mixed.flow.json'); Match = 'something else in it \(wait\)' }
+            @{ More = @('-Flow', 'res://flows/resized.flow.json', '-RequireResolution', '-Resolution', '640x360'); Match = '-RequireResolution would fail' }
             @{ More = @('-Flow', 'res://bad.flow.json'); Match = 'not valid JSON' }
             @{ More = @('-Flow', 'res://missing.flow.json'); Match = 'no such file' }
             @{ More = @('-Flow', 'res://menu.tscn'); Match = 'not a \*\.flow\.json' }

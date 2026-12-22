@@ -990,7 +990,7 @@ switch ($Command) {
         if ($PSBoundParameters.ContainsKey('Flow')) {
             $notWith = @(foreach ($flag in 'Scene', 'Frames', 'Options') { if ($PSBoundParameters.ContainsKey($flag)) { "-$flag" } })
             if ($notWith) { Stop-GodotCi "-Flow names its own scene and waits in its own steps; $($notWith -join ', ') cannot be used with it" 'invalid-arguments' }
-            $flows = @(Resolve-ShotFlows $info $Flow -ForceResolution:$ForceResolution)
+            $flows = @(Resolve-ShotFlows $info $Flow -ForceResolution:$ForceResolution -RequireResolution:$RequireResolution)
             # What a flow opens is often the interface itself.
             if (-not $PSBoundParameters.ContainsKey('HideGroup')) { $HideGroup = @('none') }
         }

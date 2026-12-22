@@ -58,10 +58,9 @@ void fragment() {
 """
 
 var _options := {}
-# --shot-dir and the valid kinds of --shot-colorvision; and how many pictures could not be saved.
+# --shot-dir and the valid kinds of --shot-colorvision.
 var _dir := ""
 var _kinds := PackedStringArray()
-var _errors := 0
 # Pictures still to take; at 0 "@@shot done" is printed (_count_down).
 var _left := 0
 # The window size and content scale size when shot.gd started (after autoloads had their first frame), and what
@@ -140,6 +139,7 @@ func _initialize() -> void:
 				# ...nor one this scene sets in _ready or its first frame.
 				if force and n == 0:
 					_restore_size()
+			await _wait()
 			await _take(scene, scene_path, str(names[scene_path]) + ("." + pass_name if pass_name != "" else ""), pass_name, size_before, scale_before)
 			_count_down()
 			scene.queue_free()
@@ -149,15 +149,19 @@ func _initialize() -> void:
 	quit(0)
 
 
-# Takes the picture of the scene as it is now and measures it. For a "shot" step of a flow (--shot-flow), flow is its file and step
-# the name it gives the picture.
-func _take(scene: Node, scene_path: String, stem: String, pass_name: String, size_before: Vector2i, scale_before: Vector2i, flow := "", step := "") -> void:
-	var force := _force_size != Vector2i.ZERO
-	# --shot-wait=<seconds> (#465): real time on top of the frames, for a title card or a fade: frames run uncapped
-	# under Xvfb, so they are not time. The timer runs while paused and ignores the time scale.
+# --shot-wait=<seconds> (#465): real time on top of the frames, for a title card or a fade: frames run uncapped under Xvfb, so
+# they are not time. The timer runs while paused and ignores the time scale.
+func _wait() -> void:
 	var wait := float(_options.get("wait", "0"))
 	if wait > 0.0:
 		await create_timer(wait, true, false, true).timeout
+
+
+# Takes the picture of the scene as it is now and measures it; returns whether it was saved. For a "shot" step of a flow
+# (--shot-flow), flow is its file and step the name it gives the picture.
+func _take(scene: Node, scene_path: String, stem: String, pass_name: String, size_before: Vector2i, scale_before: Vector2i, flow := "", step := "") -> bool:
+	var saved := false
+	var force := _force_size != Vector2i.ZERO
 	# --shot-hide=<group,...> (#465): what the game draws over the subject (the hud group by default) is hidden
 	# just before the picture, so a node spawned late is caught too; it stays hidden for the passes below, and is
 	# shown again once this scene is done (a HUD autoload outlives the scene).
@@ -167,12 +171,14 @@ func _take(scene: Node, scene_path: String, stem: String, pass_name: String, siz
 		await process_frame
 	await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()
-	# A flow goes on after this picture from the moment it shows: the game waits while the picture is measured.
+	# A flow goes on after this picture from the moment it shows: the game waits while the picture is measured, paused and at time
+	# scale 0, which also stops the timers of create_timer() (they run on while the tree is paused).
 	var was_paused := paused
+	var time_scale := Engine.time_scale
 	if flow != "":
 		paused = true
+		Engine.time_scale = 0.0
 	if image == null or image.is_empty():
-		_errors += 1
 		print("@@shot error %s: the viewport returned no image" % scene_path)
 	else:
 		# --shot-name-by-size=1: the picture's own size goes in its name (main.1920x1080.png), so the pictures of one scene at several
@@ -181,6 +187,7 @@ func _take(scene: Node, scene_path: String, stem: String, pass_name: String, siz
 		var file := _dir.path_join(sized + ".png")
 		var err := image.save_png(file)
 		if err == OK:
+			saved = true
 			print("@@shot ok %s|%s|%d|%d|%s" % [scene_path, file, image.get_width(), image.get_height(), pass_name])
 			if flow != "":
 				print("@@shot flow %s|%s" % [flow, step])
@@ -203,7 +210,8 @@ func _take(scene: Node, scene_path: String, stem: String, pass_name: String, siz
 			_save_look(file)
 			# The text check sees the hidden nodes too: cut-off HUD text in another language is still a finding.
 			_set_shown(hidden, true)
-			_check_text(scene)
+			if is_instance_valid(scene):   # a flow's game may be changing scene
+				_check_text(scene)
 			_set_shown(hidden, false)
 			if pass_name == "":
 				await _save_background(scene_path, file, str(_options.get("foreground", "hyperdot_foreground")))
@@ -214,14 +222,18 @@ func _take(scene: Node, scene_path: String, stem: String, pass_name: String, siz
 			if not _kinds.is_empty():
 				await _save_color_vision(scene_path, image, file, _kinds)
 		else:
-			_errors += 1
 			print("@@shot error %s: save_png failed (%s)" % [scene_path, error_string(err)])
 	_set_shown(hidden, true)
 	if flow != "":
 		# The time the measuring took is over before the game goes on.
 		await process_frame
 		await process_frame
-		paused = was_paused
+		# Not over a change the game made meanwhile (a node that always processes).
+		if paused:
+			paused = was_paused
+		if Engine.time_scale == 0.0:
+			Engine.time_scale = time_scale
+	return saved
 
 
 # --shot-flow=<res://a.flow.json,...> (#464): plays each flow, in each locale, with a picture at each of its "shot" steps. Prints
@@ -231,20 +243,30 @@ func _take_flows(flows: PackedStringArray, passes: PackedStringArray, own_locale
 	var player: RefCounted = load((get_script() as Script).resource_path.get_base_dir().path_join("flow_player.gd")).new()
 	player.size = _force_size if _force_size != Vector2i.ZERO else _start_size
 	player.begin(self)
+	var scale_size := root.content_scale_size
+	var scale_factor := root.content_scale_factor
+	var first := true
 	for pass_name in passes:
 		_set_pass(pass_name, own_locale)
 		for path in flows:
+			# Every flow, in every locale, starts from the same state: without what one before it saved, or the scale it set.
+			if not first:
+				_empty_user_folder(OS.get_user_data_dir())
+				root.content_scale_size = scale_size
+				root.content_scale_factor = scale_factor
+			first = false
 			if _force_size != Vector2i.ZERO:
 				_restore_size()
 			var scale_before := root.content_scale_size
 			player.shoot = func(step: String) -> String:
+				await _wait()
 				var scene: Node = player.scene()
 				if scene == null:
 					return "the game is between two scenes; wait until the next one is there"
 				var scene_path := scene.scene_file_path if scene.scene_file_path != "" else str(scene.name)
-				var before := _errors
-				await _take(scene, scene_path, step + ("." + pass_name if pass_name != "" else ""), pass_name, player.size, scale_before, path, step)
-				return "" if _errors == before else "the picture could not be taken"
+				# null when a script error stopped it half way.
+				var saved: Variant = await _take(scene, scene_path.replace("|", "_"), step + ("." + pass_name if pass_name != "" else ""), pass_name, player.size, scale_before, path, step)
+				return "" if saved == true else "the picture could not be taken"
 			print("@@flow begin %s" % path)
 			await player.play(path)
 			if player.failure != "":
@@ -255,6 +277,19 @@ func _take_flows(flows: PackedStringArray, passes: PackedStringArray, own_locale
 	player.end()
 	# The callable holds the player it belongs to.
 	player.shoot = Callable()
+
+
+# Empties user://, only when it is the throwaway folder the kit made for this run (never on macOS, which has none): not Godot's own
+# logs and shader caches, which it holds open.
+func _empty_user_folder(dir: String, top := true) -> void:
+	if not dir.contains("hyperdot-user-"):
+		return
+	for sub in DirAccess.get_directories_at(dir):
+		if not (top and sub in ["logs", "shader_cache", "vulkan"]):
+			_empty_user_folder(dir.path_join(sub), false)
+			DirAccess.remove_absolute(dir.path_join(sub))
+	for file in DirAccess.get_files_at(dir):
+		DirAccess.remove_absolute(dir.path_join(file))
 
 
 # One picture (or flow) fewer to take. After the last, every picture is saved and measured: the kit gives Godot a short grace to exit

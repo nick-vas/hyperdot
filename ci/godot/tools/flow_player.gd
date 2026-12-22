@@ -59,7 +59,15 @@ func end() -> void:
 func scene() -> Node:
 	if is_instance_valid(_scene) and not _scene.is_queued_for_deletion():
 		return _scene
-	return tree.current_scene if is_instance_valid(tree.current_scene) else null
+	if is_instance_valid(tree.current_scene):
+		return tree.current_scene
+	# A game that swaps its scenes by hand (add_child on the root) sets no current_scene: the last one it added.
+	var children := root.get_children()
+	children.reverse()
+	for child in children:
+		if not child in _baseline and not child.is_queued_for_deletion():
+			return child
+	return null
 
 
 # Loads the flow's scene and plays its steps; failure is "" when every one passed. clean_up() follows, always.
@@ -107,7 +115,8 @@ func play(path: String) -> void:
 			break
 		var problem: String = await _step(step)
 		if problem != "":
-			failure = "step %d (%s): %s" % [i + 1, JSON.stringify(step), problem]
+			# On one line, as the kit reads it.
+			failure = ("step %d (%s): %s" % [i + 1, JSON.stringify(step), problem]).replace("\n", "\\n")
 			break
 	if not _not_taken.is_empty():
 		print("@@flow note %s took no picture for its shot step%s (%s): shot -Flow does" % [path, "" if _not_taken.size() == 1 else "s", ", ".join(_not_taken)])
@@ -184,6 +193,8 @@ func _reset_autoload_state() -> Array[String]:
 
 # Returns "" when the step passed, else the reason it failed.
 func _step(step: Dictionary) -> String:
+	if step.has("shot") and step.size() > 1:
+		return "a shot step holds only its name; give the rest a step of its own"
 	if step.has("wait"):
 		for _n in int(step["wait"]):
 			await tree.physics_frame
