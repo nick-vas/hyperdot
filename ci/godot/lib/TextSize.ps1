@@ -30,7 +30,7 @@ function Get-TextSizeConfig([string]$ProjectDir) {
     }
     foreach ($key in @($script:TextSizeOverride.Keys)) { $config[$key] = $script:TextSizeOverride[$key] }
     if ("$($config.subtitleGroup)" -notmatch '^[^\s,]+$') { Stop-GodotCi "textsize.json: subtitleGroup '$($config.subtitleGroup)' is not a node group name" 'invalid-arguments' }
-    if ($config.autoloads -isnot [bool]) { Stop-GodotCi "textsize.json: autoloads is true or false, not '$($config.autoloads)'" 'invalid-arguments' }
+    $config.autoloads = ConvertTo-AutoloadArgument $config.autoloads 'textsize.json'
     foreach ($res in @($config.resolutions)) {
         if ("$res" -notmatch '^\d+x\d+$') { Stop-GodotCi "textsize.json: resolution '$res' is not WIDTHxHEIGHT" 'invalid-arguments' }
     }
@@ -49,10 +49,11 @@ function ConvertFrom-TextSizeLog([string[]]$Lines, $Config) {
                 $failures[$Matches[1]].Add("stretch scale_mode is integer and the base size $($Matches[2]) is bigger than the window: the game is drawn 1:1 and cut off (use fractional, or a base no bigger than $($Matches[1]))")
             }
         } elseif ($line -match '^@@textsize-runtime ([^|]+)\|([^|]+)\|(.+)$') {
-            # Said once per change, not per scene and resolution.
-            $change = "the game set the window's $($Matches[3]), where the project has $($Matches[2]): text is measured with the game's (a saved UI scale changes the result)"
-            if (-not @($warnings | Where-Object { $_.message -eq $change }).Count) {
-                $warnings.Add([ordered]@{ rule = 'ui-scale-runtime'; severity = 'warning'; file = $Matches[1]; line = $null; message = $change })
+            # Said once for the autoloads and once per scene, not per resolution: the scale may follow the window's size.
+            $who = $Matches[1]
+            $change = "$who set the window's $($Matches[3]), where it was $($Matches[2]): text is measured with that (a saved UI scale changes the result)"
+            if (-not @($warnings | Where-Object { $_.rule -eq 'ui-scale-runtime' -and $_.file -eq $who }).Count) {
+                $warnings.Add([ordered]@{ rule = 'ui-scale-runtime'; severity = 'warning'; file = $who; line = $null; message = $change })
             }
         } elseif ($line -match '^@@textsize-error ([^|]+)\|(.*)$') {
             foreach ($res in @($failures.Keys)) { $failures[$res].Add("$($Matches[1]) $($Matches[2])") }
@@ -82,16 +83,25 @@ function ConvertFrom-TextSizeLog([string[]]$Lines, $Config) {
     return [pscustomobject]@{ Cases = $cases; Warnings = $warnings.ToArray(); Measured = $measured }
 }
 
+# The "autoloads" setting of textsize.json and layout.json as the tools take it: true (all, 1), false (none, 0) or names.
+function ConvertTo-AutoloadArgument($Value, [string]$File) {
+    if ($Value -is [bool]) { return $(if ($Value) { '1' } else { '0' }) }
+    $names = @($Value)
+    if ($names.Count -and -not @($names | Where-Object { $_ -isnot [string] -or $_ -notmatch '^[^\s,\d][^\s,]*$' }).Count -and $Value -isnot [string]) { return $names -join ',' }
+    Stop-GodotCi "${File}: autoloads is true, false or a list of autoload names, not '$Value'" 'invalid-arguments'
+}
+
 # What a runner that measures screens could not see (#477), from its "@@<tool>-seen <size>|<scene>|<seen>|<hidden>|<screen>" lines
-# over every size: a listed screen (UI from its root) with nothing visible and something hidden was not checked at all, so it is a
-# Failure; a level like that, an autoload like that, or a listed scene with nothing to measure is a warning. $What names the
+# over every size: a listed screen (UI from its root) that shows nothing (<screen> 1) and has something hidden was not checked at all, so
+# it is a Failure; a level, a HUD or an autoload with only hidden ones, or a listed scene with nothing to measure, is a warning. $What names the
 # things ('text', 'button, input or text').
 function Get-UnseenScreens([string[]]$Lines, [string]$Tool, [string]$What) {
     $scenes = [ordered]@{}
     foreach ($line in $Lines) {
         if ($line -notmatch "^@@$Tool-seen [^|]+\|(?<scene>[^|]+)\|(?<seen>\d+)\|(?<hidden>\d+)\|(?<screen>[01])$") { continue }
-        if (-not $scenes.Contains($Matches.scene)) { $scenes[$Matches.scene] = @{ seen = 0; hidden = 0; screen = $Matches.screen -eq '1' } }
+        if (-not $scenes.Contains($Matches.scene)) { $scenes[$Matches.scene] = @{ seen = 0; hidden = 0; screen = $false } }
         $entry = $scenes[$Matches.scene]
+        if ($Matches.screen -eq '1') { $entry.screen = $true }
         $entry.seen += [int]$Matches.seen
         $entry.hidden = [math]::Max($entry.hidden, [int]$Matches.hidden)
     }
@@ -128,14 +138,15 @@ function Invoke-TextSizeRunner($Info, [string]$ResultsDir) {
     $code = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $Info.ProjectDir, '-s', $tool, '--',
         "--scenes=$($scenes -join ',')", "--resolutions=$(@($config.resolutions) -join ',')", "--min=$($config.minPx)", "--want=$($config.wantPx)",
         "--subtitle-group=$($config.subtitleGroup)", "--subtitle-min=$($config.subtitleMinPx)", "--subtitle-want=$($config.subtitleWantPx)",
-        "--autoloads=$([int]$config.autoloads)") $log -DoneLine '^@@textsize done$'
+        "--autoloads=$($config.autoloads)") $log -DoneLine '^@@textsize done$'
     Stop-LogGroup
     # After "@@textsize done" Godot gets a short grace to exit; one stopped then is judged on what it printed, and a warning (#471).
     if (Get-LateExit $code 'the last scene' 'every scene it measured is judged') { $code = 0 }
     $lines = @(Get-Content -LiteralPath $log)
     $result = ConvertFrom-TextSizeLog $lines $config
     $unseen = Get-UnseenScreens $lines 'textsize' 'text'
-    $cases = @($result.Cases) + @(foreach ($name in $unseen.Failures.Keys) { @{ Name = $name; Failure = $unseen.Failures[$name] } })
+    # The hidden screens first: -Json keeps the first 10 failures.
+    $cases = @(foreach ($name in $unseen.Failures.Keys) { @{ Name = $name; Failure = $unseen.Failures[$name] } }) + @($result.Cases)
     $warnings = @($result.Warnings) + @($unseen.Warnings)
     $errors = @(Get-GodotLogErrors $log)
     if ($code -ne 0 -or $errors) { $cases += @{ Name = 'run'; Failure = $(if ($code -ne 0) { "Godot exited with $code" } else { $errors -join "`n" }) } }

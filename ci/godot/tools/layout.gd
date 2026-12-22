@@ -8,9 +8,10 @@
 # Profiles are separated by ";". A profile is a built-in name or name:WIDTHxHEIGHT@DPI[:touch][:insets=LEFT,TOP,RIGHT,BOTTOM].
 # If the game has a SafeArea autoload with set_insets(left, top, right, bottom) (SetInsets in C#), the profile's insets are
 # passed to it first, so the game's own safe-area handling is what gets measured (a fake notch).
-# The game's autoloads are checked with every scene, as "autoload <name>" (--autoloads=0 leaves them out).
+# The game's autoloads are checked with every scene, as "autoload <name>" (--autoloads=0 leaves them out, --autoloads=Hud,Map
+# checks those). One of theirs entirely off screen is waiting there (a toast, a drawer): "@@layout-parked", with @@layout's fields but the kind.
 # Prints "@@layout <profile>|<scene>|<node path>|<kind>|<detail>" per problem, "@@layout-checked <profile> <count>" per
-# profile, "@@layout-seen <profile>|<scene>|<checked>|<hidden>|<1: the scene is UI from its root>" per scene and "@@layout-error <scene>|<message>" when a scene cannot be loaded. Exits 0; the runner judges.
+# profile, "@@layout-seen <profile>|<scene>|<checked>|<hidden>|<1: a screen that shows nothing>" per scene and "@@layout-error <scene>|<message>" when a scene cannot be loaded. Exits 0; the runner judges.
 extends SceneTree
 
 const BUILTIN := {
@@ -70,7 +71,7 @@ func _run() -> void:
 			# Containers sort on the next frame; two frames let nested containers settle.
 			await process_frame
 			await process_frame
-			checked += _check(p, scene_path, scene, _is_screen(scene), safe_win, min_dp, min_css, min_control_dp, checks)
+			checked += _check(p, scene_path, scene, _is_blank_screen(scene), safe_win, min_dp, min_css, min_control_dp, checks)
 			for autoload in _autoloads():
 				checked += _check(p, "autoload %s" % autoload.name, autoload, false, safe_win, min_dp, min_css, min_control_dp, checks)
 			scene.queue_free()
@@ -106,7 +107,7 @@ func _profile(text: String) -> Dictionary:
 	return out
 
 
-func _check(p: Dictionary, scene_path: String, scene: Node, screen: bool, safe_win: Rect2, min_dp: float, min_css: float,
+func _check(p: Dictionary, scene_path: String, scene: Node, blank: bool, safe_win: Rect2, min_dp: float, min_css: float,
 		min_control_dp: float, checks: PackedStringArray) -> int:
 	var win := Rect2(Vector2.ZERO, Vector2(p.size))
 	var to_window := root.get_final_transform()   # canvas (stretched) coordinates -> window pixels
@@ -150,11 +151,14 @@ func _check(p: Dictionary, scene_path: String, scene: Node, screen: bool, safe_w
 				continue
 			rect = to_window * (c.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, c.size))
 		checked += 1
-		var where := str(scene.get_path_to(n))
+		var where := _path(scene, n)
 		# Content inside a ScrollContainer is meant to leave the screen.
 		var scrolled := _inside_scroll(n)
 		if not scrolled and not win.encloses(rect.grow(-0.5)):
-			if checks.has("off-screen"):
+			if scene_path.begins_with("autoload ") and not win.intersects(rect):
+				if checks.has("off-screen"):
+					print("@@layout-parked %s|%s|%s|%s" % [p.name, scene_path, where, _r(rect)])
+			elif checks.has("off-screen"):
 				_report(p.name, scene_path, where, "off-screen", "%s is outside the %dx%d window" % [_r(rect), p.size.x, p.size.y])
 		elif not scrolled and not safe_win.encloses(rect.grow(-0.5)):
 			if checks.has("unsafe-area"):
@@ -174,23 +178,43 @@ func _check(p: Dictionary, scene_path: String, scene: Node, screen: bool, safe_w
 			var control_dp: float = side * 160.0 / float(p.dpi)
 			if control_dp < min_control_dp:
 				_report(p.name, scene_path, where, "small-control", "%.0f dp (%.1f mm, %.0f px), under %.0f dp" % [control_dp, side / p.dpi * 25.4, side, min_control_dp])
-	print("@@layout-seen %s|%s|%d|%d|%d" % [p.name, scene_path, checked, hidden, 1 if screen else 0])
+	print("@@layout-seen %s|%s|%d|%d|%d" % [p.name, scene_path, checked, hidden, 1 if blank else 0])
 	return checked
 
 
 # The game's autoloads in the tree: a HUD, a pause menu or a subtitle box is often one, outside every scene (#477).
 func _autoloads() -> Array[Node]:
 	var nodes: Array[Node] = []
-	if str(_opt.get("autoloads", "1")) == "1":
+	var wanted := str(_opt.get("autoloads", "1"))
+	if wanted != "0":
 		for child in root.get_children():
-			if ProjectSettings.has_setting("autoload/" + str(child.name)):
+			if ProjectSettings.has_setting("autoload/" + str(child.name)) and (wanted == "1" or wanted.split(",").has(str(child.name))):
 				nodes.append(child)
 	return nodes
 
 
-# Whether a scene is a screen, UI from its root, rather than a level that may have some.
-static func _is_screen(scene: Node) -> bool:
-	return scene is Control or scene is CanvasLayer
+# Whether a scene is a screen, UI from its root rather than a level that may have some, that shows nothing: a visible bar or
+# icon beside a hidden prompt is a screen that was seen. Bare Controls, containers and Node2Ds draw nothing themselves.
+static func _is_blank_screen(scene: Node) -> bool:
+	if not (scene is Control or scene is CanvasLayer):
+		return false
+	var stack: Array[Node] = [scene]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for child in n.get_children():
+			stack.push_back(child)
+		var item := n as CanvasItem
+		if item == null or not item.is_visible_in_tree():
+			continue
+		var bare := item.get_class() in ["Control", "Node2D"] or (item is Container and not item is PanelContainer)
+		if not bare or item.has_method("_draw"):
+			return false
+	return true
+
+
+# A node's path for a line whose fields are separated by "|".
+static func _path(scene: Node, node: Node) -> String:
+	return str(scene.get_path_to(node)).replace("|", "_")
 
 
 # The part of a TouchScreenButton that takes touches, in its own coordinates. As Godot 4.7 hit-tests it: the shape, moved

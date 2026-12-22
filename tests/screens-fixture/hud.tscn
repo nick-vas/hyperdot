@@ -11,8 +11,16 @@ theme_override_font_sizes/font_size = 40
 text = "Who goes there?"
 
 [node name="Map" type="Button" parent="."]
-offset_left = -300.0
-offset_right = -20.0
+offset_left = -100.0
+offset_right = 300.0
 offset_bottom = 120.0
 theme_override_font_sizes/font_size = 40
 text = "Map"
+
+[node name="Toast" type="Label" parent="."]
+offset_left = 400.0
+offset_top = -200.0
+offset_right = 1200.0
+offset_bottom = -100.0
+theme_override_font_sizes/font_size = 40
+text = "Saved"

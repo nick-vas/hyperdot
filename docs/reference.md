@@ -381,7 +381,7 @@ Subtitles are text in the `subtitleGroup` node group (`subtitles`), or inside a 
 given at 1080p and scaled with each window's height: a font size under `subtitleMinPx` (28) fails, under `subtitleWantPx` (46)
 warns (`subtitle-below-recommended`). The numbers come from two GDC talks ([docs/gdc/subtitles-are-changing.md](gdc/subtitles-are-changing.md)).
 The game's autoloads (a HUD, a pause menu, a subtitle box) are checked with
-the scenes, unless `autoloads` is `false`. A listed screen that starts hidden fails, since nothing of it was checked: list a scene that shows it.
+the scenes, unless `autoloads` is `false` or lists the names to check. A listed screen that starts hidden fails, since nothing of it was checked: list a scene that shows it, also when it shows itself after a timer.
 `-Runners textsize` runs it without the file, with the defaults.
 
 ```json
@@ -397,7 +397,7 @@ pointer targets, since the Deck is played with its controls and trackpads), or
 `name:WIDTHxHEIGHT@DPI[:touch][:insets=L,T,R,B]`. If the game has a `SafeArea` autoload with `set_insets`/`SetInsets(left, top, right,
 bottom)`, each profile's insets are passed to it first, so the game's own safe-area handling is measured. `checks` limits what is
 reported. The game's autoloads (a HUD, a pause menu, a subtitle box) are checked with
-the scenes, unless `autoloads` is `false`. A listed screen that starts hidden fails, since nothing of it was checked: list a scene that shows it.
+the scenes, unless `autoloads` is `false` or lists the names to check. A listed screen that starts hidden fails, since nothing of it was checked: list a scene that shows it, also when it shows itself after a timer.
 `-Runners layout` runs it without the file, with the defaults.
 
 ```json

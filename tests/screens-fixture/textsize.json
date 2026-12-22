@@ -1,1 +1,1 @@
-{ "scenes": ["res://menu.tscn", "res://pause.tscn", "res://level.tscn", "res://empty.tscn"], "resolutions": ["1920x1080"] }
+{ "scenes": ["res://big.tscn", "res://menu.tscn", "res://bar.tscn", "res://panel.tscn", "res://pause.tscn", "res://level.tscn", "res://empty.tscn"], "resolutions": ["1920x1080"] }

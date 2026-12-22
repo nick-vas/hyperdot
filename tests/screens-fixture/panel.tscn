@@ -1,0 +1,9 @@
+[gd_scene format=3]
+
+[node name="Panel" type="Control"]
+
+[node name="Box" type="VBoxContainer" parent="."]
+visible = false
+
+[node name="Quit|Now" type="Button" parent="Box"]
+text = "Quit"

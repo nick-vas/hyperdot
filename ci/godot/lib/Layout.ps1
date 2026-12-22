@@ -29,7 +29,7 @@ function Get-LayoutConfig([string]$ProjectDir) {
     foreach ($check in @($config.checks)) {
         if ("$check" -notin 'off-screen', 'unsafe-area', 'small-target', 'small-control') { Stop-GodotCi "layout.json: unknown check '$check' (off-screen, unsafe-area, small-target, small-control)" 'invalid-arguments' }
     }
-    if ($config.autoloads -isnot [bool]) { Stop-GodotCi "layout.json: autoloads is true or false, not '$($config.autoloads)'" 'invalid-arguments' }
+    $config.autoloads = ConvertTo-AutoloadArgument $config.autoloads 'layout.json'
     if (@($config.profiles).Count -eq 0) { Stop-GodotCi 'layout.json: "profiles" is empty' 'invalid-arguments' }
     return $config
 }
@@ -40,6 +40,7 @@ function ConvertFrom-LayoutLog([string[]]$Lines, $Config) {
     $byProfile = [ordered]@{}
     foreach ($profileText in @($Config.profiles)) { $byProfile[("$profileText" -split ':')[0]] = [ordered]@{} }
     $errors = [System.Collections.Generic.List[string]]::new()
+    $warnings = [System.Collections.Generic.List[object]]::new()
     $checked = 0
     foreach ($line in $Lines) {
         if ($line -match '^@@layout ([^|]+)\|([^|]+)\|([^|]*)\|([a-z-]+)\|(.*)$') {
@@ -48,6 +49,12 @@ function ConvertFrom-LayoutLog([string[]]$Lines, $Config) {
             if (-not $byProfile[$name].Contains($where)) { $byProfile[$name][$where] = [System.Collections.Generic.List[string]]::new() }
             $problem = "$($Matches[4]): $($Matches[5])"
             if (-not $byProfile[$name][$where].Contains($problem)) { $byProfile[$name][$where].Add($problem) }
+        } elseif ($line -match '^@@layout-parked ([^|]+)\|([^|]+)\|([^|]*)\|(.*)$') {
+            # An autoload's toast or drawer waits off screen: a warning, once, with the first profile it is off on.
+            $who, $what, $detail = $Matches[2], $Matches[3], "$($Matches[4]) on $($Matches[1])"
+            if (-not @($warnings | Where-Object { $_.file -eq $who -and $_.message.StartsWith("$what is ") }).Count) {
+                $warnings.Add([ordered]@{ rule = 'autoload-off-screen'; severity = 'warning'; file = $who; line = $null; message = "$what is entirely off screen: $detail" })
+            }
         } elseif ($line -match '^@@layout-checked \S+ (\d+)$') {
             $checked += [int]$Matches[1]
         } elseif ($line -match '^@@layout-error ([^|]+)\|(.*)$') {
@@ -58,7 +65,7 @@ function ConvertFrom-LayoutLog([string[]]$Lines, $Config) {
         if ($byProfile[$name].Count -eq 0) { @{ Name = $name; Failure = '' } }
         foreach ($where in $byProfile[$name].Keys) { @{ Name = "$name $where"; Failure = ($byProfile[$name][$where] -join '; ') } }
     })
-    return [pscustomobject]@{ Cases = $cases; Errors = $errors.ToArray(); Checked = $checked }
+    return [pscustomobject]@{ Cases = $cases; Errors = $errors.ToArray(); Checked = $checked; Warnings = $warnings.ToArray() }
 }
 
 function Invoke-LayoutRunner($Info, [string]$ResultsDir) {
@@ -76,20 +83,22 @@ function Invoke-LayoutRunner($Info, [string]$ResultsDir) {
     $code = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $Info.ProjectDir, '-s', $tool, '--',
         "--scenes=$($scenes -join ',')", "--profiles=$(@($config.profiles) -join ';')", "--min-dp=$($config.minTouchDp)",
         "--min-css=$($config.minPointerPx)", "--min-control-dp=$($config.minControlDp)", "--checks=$(@($config.checks) -join ',')",
-        "--autoloads=$([int]$config.autoloads)") $log -DoneLine '^@@layout done$'
+        "--autoloads=$($config.autoloads)") $log -DoneLine '^@@layout done$'
     Stop-LogGroup
     # After "@@layout done" Godot gets a short grace to exit; one stopped then is judged on what it printed, and a warning (#471).
     if (Get-LateExit $code 'the last profile' 'every scene it laid out is judged') { $code = 0 }
     $lines = @(Get-Content -LiteralPath $log)
     $result = ConvertFrom-LayoutLog $lines $config
     $unseen = Get-UnseenScreens $lines 'layout' 'button, input or text'
-    $cases = @($result.Cases) + @(foreach ($name in $unseen.Failures.Keys) { @{ Name = $name; Failure = $unseen.Failures[$name] } })
+    # The hidden screens first: -Json keeps the first 10 failures.
+    $cases = @(foreach ($name in $unseen.Failures.Keys) { @{ Name = $name; Failure = $unseen.Failures[$name] } }) + @($result.Cases)
+    $warnings = @($result.Warnings) + @($unseen.Warnings)
     $problems = @($result.Errors) + @(Get-GodotLogErrors $log)
     if ($code -ne 0) { $problems = @("Godot exited with $code") + $problems }
     if ($problems) { $cases += @{ Name = 'run'; Failure = ($problems -join "`n") } }
     elseif ($result.Checked -eq 0) { $cases += @{ Name = 'run'; Failure = "no visible buttons, inputs or text found on $($scenes -join ', ')" } }
     Write-JUnitCases (Join-Path $ResultsDir 'layout.junit.xml') 'layout' $cases
-    ConvertTo-Json -InputObject @($unseen.Warnings) -Depth 4 | Set-Content -LiteralPath (Join-Path $ResultsDir 'findings.json') -Encoding utf8
-    foreach ($w in $unseen.Warnings) { Write-CiLog "layout warning $($w.file): $($w.message)" }
+    ConvertTo-Json -InputObject $warnings -Depth 4 | Set-Content -LiteralPath (Join-Path $ResultsDir 'findings.json') -Encoding utf8
+    foreach ($w in $warnings) { Write-CiLog "layout warning $($w.file): $($w.message)" }
     return 0
 }

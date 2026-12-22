@@ -1,6 +1,7 @@
 ; Screens textsize and layout could pass without seeing them (#477, tests/Test-UnseenScreens.ps1): pause.tscn's root starts
-; hidden, level.tscn is a level whose only text is a hidden prompt, empty.tscn has none; Hud is an autoload with a subtitle and a
-; button off screen, Console a hidden one, and Settings applies a saved UI scale of 0.5.
+; hidden, panel.tscn's only panel does, level.tscn is a level whose only text is a hidden prompt, bar.tscn a HUD with a bar and a
+; hidden prompt, empty.tscn has nothing, big.tscn sets a UI scale of its own. Hud is an autoload with a subtitle, a button partly
+; off screen and a toast parked off it, Console a hidden one, and Settings applies a saved UI scale of 0.5.
 config_version=5
 
 [application]
