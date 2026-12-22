@@ -14,6 +14,8 @@ const SIZE_HINT := "resize needs [width, height] in pixels, whole numbers from 1
 
 var _failure := ""
 var _scene: Node
+# Whether a press moved the mouse during this flow.
+var _mouse_moved := false
 # The node paths this flow has found so far: "exists": false on one of them is no typo, even when its parent went too.
 var _found := {}
 # Actions pressed by a hold step and not yet released, in the order they were held.
@@ -115,6 +117,10 @@ func _run_flow(path: String) -> void:
 	_scene.queue_free()
 	await process_frame
 	_scene = null
+	# Back to where it is headless, so that what the next flow aims or places by the mouse does not depend on this one's clicks.
+	if _mouse_moved:
+		_move_mouse(Vector2.ZERO)
+		_mouse_moved = false
 	await _reset_state(path)
 
 
@@ -183,7 +189,10 @@ func _step(step: Dictionary) -> String:
 			return "no node %s" % step["press"]
 		if not button is BaseButton:
 			return "%s is not a button" % step["press"]
-		if bool(step.get("force", false)):
+		var force: Variant = step.get("force", false)
+		if typeof(force) != TYPE_BOOL:
+			return "force is true or false, not %s" % JSON.stringify(force)
+		if force:
 			(button as BaseButton).pressed.emit()
 			await process_frame
 			return ""
@@ -308,11 +317,9 @@ func _click(button: BaseButton, path: String) -> String:
 	var note := func() -> void: pressed[0] = true
 	button.pressed.connect(note)
 	# The events are flushed at once instead of at the next drawn frame, so the button cannot move before the click lands.
-	var motion := InputEventMouseMotion.new()
-	motion.position = at
-	motion.global_position = at
-	Input.parse_input_event(motion)
-	Input.flush_buffered_events()
+	_move_mouse(at)
+	if button is TextureButton and (button as TextureButton).texture_click_mask != null:
+		at = _point_in_mask(button as TextureButton, to_window * button.get_global_transform_with_canvas(), at)
 	var why := _why_missed(button)
 	for down: bool in [true, false]:
 		var event := InputEventMouseButton.new()
@@ -329,6 +336,32 @@ func _click(button: BaseButton, path: String) -> String:
 	if pressed[0]:
 		return ""
 	return "the click at %s did not press %s: %s %s" % [Vector2i(at), path, why, FORCE]
+
+
+func _move_mouse(at: Vector2) -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.position = at
+	motion.global_position = at
+	Input.parse_input_event(motion)
+	Input.flush_buffered_events()
+	_mouse_moved = true
+
+
+# A click mask may leave the button's centre out: of a 9 x 9 grid, the point nearest the centre that the button takes, with the
+# mouse left on it, else the centre.
+func _point_in_mask(button: TextureButton, to_window: Transform2D, centre: Vector2) -> Vector2:
+	var points: Array[Vector2] = []
+	for x in 9:
+		for y in 9:
+			points.append(Vector2(x - 4, y - 4) / 9.0)
+	points.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.length_squared() < b.length_squared())
+	for point in points:
+		var at := to_window * (button.size * (point + Vector2(0.5, 0.5)))
+		_move_mouse(at)
+		if button.get_viewport().gui_get_hovered_control() == button:
+			return at
+	_move_mouse(centre)
+	return centre
 
 
 # The parent that cuts off the button's centre (a ScrollContainer scrolled elsewhere, a panel that clips), or null.
@@ -349,7 +382,7 @@ func _why_missed(button: BaseButton) -> String:
 	if button.mouse_filter == Control.MOUSE_FILTER_IGNORE:
 		return "its mouse_filter is Ignore"
 	if button is TextureButton and (button as TextureButton).texture_click_mask != null and button.get_viewport().gui_get_hovered_control() != button:
-		return "its texture_click_mask may leave its centre out, or something is in front of it"
+		return "its texture_click_mask takes no click, or something is in front of it"
 	var over := button.get_viewport().gui_get_hovered_control()
 	if over == null:
 		over = root.gui_get_hovered_control()

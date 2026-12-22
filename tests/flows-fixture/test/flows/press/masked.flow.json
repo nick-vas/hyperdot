@@ -1,0 +1,16 @@
+{
+  "name": "a click mask that leaves the centre out",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    {
+      "press": "Masked"
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "presses",
+        "equals": 1
+      }
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+Fixed: after a flow that pressed a button the mouse goes back to (0, 0), so the next flow does not start with it on that button. `press` finds a point a `TextureButton`'s click mask takes when its centre is left out, and `force` must be true or false (#478).

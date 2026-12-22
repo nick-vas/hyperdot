@@ -192,7 +192,7 @@ Assert-True ($broken.Cases.Count -eq $want.Count) "every broken flow ran: $($bro
 # A press is the click a player makes (#478): it runs button_down, button_up and the toggle, and finds the button under an icon, turned, in a
 # list, a SubViewport, a layer and a dialog, also after the window changed shape. "force" only emits pressed.
 $press = Invoke-Flows 'flows/press/'
-Assert-True ($press.Ok -and $press.Cases.Count -eq 6) "a press clicks the button as a player would: $(@($press.Cases | Where-Object Message | ForEach-Object { "$($_.Name): $($_.Message)" }) -join ' | ')"
+Assert-True ($press.Ok -and $press.Cases.Count -eq 8) "a press clicks the button as a player would: $(@($press.Cases | Where-Object Message | ForEach-Object { "$($_.Name): $($_.Message)" }) -join ' | ')"
 Assert-True (@($press.Warnings | Where-Object { $_.rule -eq 'flow-without-check' }).Count -eq 0) 'a flow that asserts has no flow-without-check warning'
 
 # Flows that passed without doing what they say until #478: each fails at the step, with why.
@@ -209,6 +209,7 @@ $want = [ordered]@{
     'outside.flow.json'         = 'step 1 .*: Outside is outside the window \(its centre is at \(4080, 60\), the window is \(1280, 720\)\)'
     'no_mouse.flow.json'        = 'step 1 .*: Nothing takes no mouse button \(its button_mask is 0\)'
     'paused.flow.json'          = 'step 2 .*: Play does not process while the tree is paused'
+    'force_word.flow.json'      = 'step 1 .*: force is true or false, not "yes"'
     'eaten.flow.json'           = 'step 2 .*: the click at .* did not press Play: a node handled the click before the button'
     'in_world.flow.json'        = 'step 1 .*: Screen/InWorld is in Screen, which no SubViewportContainer shows'
     'ignores_mouse.flow.json'   = 'step 1 .*: the click at .* did not press Ghost: its mouse_filter is Ignore'
