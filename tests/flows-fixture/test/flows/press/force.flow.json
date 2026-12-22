@@ -1,0 +1,16 @@
+{
+  "scene": "res://press.tscn",
+  "steps": [
+    {
+      "press": "PausePanel/Resume",
+      "force": true
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "pressed:Resume",
+        "equals": 1
+      }
+    }
+  ]
+}

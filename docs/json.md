@@ -155,7 +155,8 @@ an error (`Handle is not initialized.`) while a file was checked: `file` is the 
 `message` the error line; a file fails only on its own end marker or an error of its own. They have a warning with rule `exit-leak`
 when Godot reported objects leaked at exit (`5 ObjectDB instances were leaked at exit`, `1 RID of type "CanvasItem" was leaked`): the leak
 lines, with `file` the last flow or file that ran (any of them may have made the leak). When the runner fails on its exit code, its
-failure also carries those lines, so a failed runner always names a reason. A rule set to `error` in the project's `architecture.json` reports its findings as `failures` instead.
+failure also carries those lines, so a failed runner always names a reason. The `flows` runner's have rule `flow-no-condition` for a flow
+(`file`) with no `assert` or `wait_until` step, which passes whatever the game does. A rule set to `error` in the project's `architecture.json` reports its findings as `failures` instead.
 Any runner that starts Godot has a warning with rule `late-exit` (`file` and `line` `null`, `message` naming the cause) when its Godot
 did not exit within 10 s of its done line and the kit stopped it (#471): the line each prints once it has nothing
 left to do (`@@validate done N`, `@@flow done N`, `@@textsize done`, `@@layout done`, `@@placement done`, `@@glyphs done`, `@@mesh done`,

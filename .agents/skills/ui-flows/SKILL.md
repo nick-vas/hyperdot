@@ -35,7 +35,7 @@ Put files anywhere outside `addons/`, named `*.flow.json` (convention: `test/flo
 | Step | Does |
 |---|---|
 | `wait: N` | N physics frames; the runner draws one frame per physics frame, so an action sent before a wait is handled before the step after it |
-| `press: "path"` | emits `pressed` on a `BaseButton` |
+| `press: "path"`, `force` | clicks the middle of a `BaseButton` with the mouse; fails, with the reason, when a player could not press it (hidden, disabled, covered, out of the window, paused). `force: true` only emits `pressed` |
 | `action: "name"`, `hold`, `strength` | presses an Input Map action for `hold` frames (default 1), then releases |
 | `hold: "name"`, `strength` | presses an action and keeps it held while later steps run |
 | `release: "name"` | releases an action a `hold` step pressed |
@@ -46,15 +46,17 @@ Put files anywhere outside `addons/`, named `*.flow.json` (convention: `test/flo
 | `wait_until: {...}`, `timeout` | condition within `timeout` frames (default 300, at most 3600) |
 
 Condition: `node` (path from the scene root, `.` for the root, or absolute `/root/...`), `prop` and one of `equals`, `not_equals`,
-`gt`, `ge`, `lt`, `le`, `contains`; or `node` with `exists: true|false`. `seed` fixes the random generator so a flow is repeatable.
+`gt`, `ge`, `lt`, `le`, `contains`; or `node` with `exists: true|false`. A `prop` that does not exist fails the step, and so does
+`exists: false` when the parent is missing too (a mistyped path). `seed` fixes the random generator so a flow is repeatable.
 
 ## Writing one
 
 1. Write the flow **before** the UI code, run it, and watch it fail with a clear message (`godot-test-loop`).
 2. Assert on state, not pixels. Headless has no renderer and pixel checks are brittle.
 3. Prefer `wait_until` over a long `wait`: it is faster and does not break when timings change.
-4. Keep each flow to one behaviour. Name the file for it (`pause_menu_resumes.flow.json`).
-5. A text assertion compares exact characters. A label with `’`, `…`, `–`, a non-breaking space or `×` fails `equals` against
+4. End on an `assert` or `wait_until`: a flow with neither passes whatever the game does, and is a warning (`flow-no-condition`).
+5. Keep each flow to one behaviour. Name the file for it (`pause_menu_resumes.flow.json`).
+6. A text assertion compares exact characters. A label with `’`, `…`, `–`, a non-breaking space or `×` fails `equals` against
    the straight, three-dot or ordinary-space version, so write the expected string with the same characters (JSON takes
    `\u2019` and `\u00A0`), or use `contains` on the part that matters (`typography`, `punctuation.md`).
 
@@ -114,7 +116,8 @@ is at most 7; two notices for different regions are both visible a few frames af
 
 `tests-failed` with `runner: flows`; each failure's `name` is the flow file and `message` is `step N (<the step>): <reason>`, for
 example `step 2 (...): Hud.text is 3, expected equals 0`. `file` is the flow. Common reasons: `no node <path>` (typo, or built in
-`_ready` later - add a `wait`), `no input action <name>` (not in the Input Map), `condition not met after N frames`,
+`_ready` later - add a `wait`), `<button> is hidden (<parent> is not visible)`, `<button> did not take the click: <node> is over it` (a real
+fault for the player: fix the scene, do not reach for `force`), `<node> has no property <prop>`, `no input action <name>` (not in the Input Map), `condition not met after N frames`,
 `resize needs [width, height] in pixels, whole numbers from 1 to 16384`, `<action> is not held` (a `release` with no
 `hold`), `hold needs an input action name` (`hold: N` alone; frames go on an `action` step), and `the flow ended with
 <action> still held`.
@@ -128,7 +131,8 @@ flow before trusting its focus order, and check `doctor` for the add-on's licenc
 ## Limits
 
 - C# properties are readable (`prop: "Score"`); private ones are not. Expose what a flow needs as a public property or a method to `call`.
-- Keyboard and mouse events are not simulated, only Input Map actions and button presses. Define actions for what you want to drive.
+- Keyboard and mouse events are not simulated, only Input Map actions and clicks on buttons. Define actions for what you want to drive.
+  A click also does what a player's does: it moves the focus, and an `OptionButton` or `MenuButton` opens its popup.
 - Flows run the scene alone, not the whole game from the main menu, unless you pass that scene.
 - All flows of a run share one process. After each one the runner unpauses the tree, sets `Engine.time_scale` back to 1 and frees nodes the game added to the root window (a toast, a popup layer), and logs a note of what it found. An autoload keeps its own state between flows unless it resets itself: give it a method `hyperdot_reset_flow_state()` (a C# autoload writes `HyperdotResetFlowState()`: Godot calls a C# method by the name it is written with) that puts its state back to what a new game starts with (a run's relics, a saved entry) and the runner calls it on every autoload that has one, before the first flow and after each, so a flow's result does not depend on the order. It may return a String saying what it found dirty, which goes into the note. Without the method, put the state back in the flow that changed it (a `set` or `call` step), or the next flow starts from it.
 - Headless, `DisplayServer.WindowGetSize()` stays (0, 0) after a `resize`: read the size from the viewport

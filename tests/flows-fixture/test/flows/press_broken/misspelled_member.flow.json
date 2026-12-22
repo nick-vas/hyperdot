@@ -1,0 +1,12 @@
+{
+  "scene": "res://press.tscn",
+  "steps": [
+    {
+      "assert": {
+        "node": "Plain",
+        "prop": "position:z",
+        "not_equals": 0
+      }
+    }
+  ]
+}

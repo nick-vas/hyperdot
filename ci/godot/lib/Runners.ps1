@@ -143,6 +143,9 @@ function ConvertFrom-ValidateLog([string]$LogFile, [string]$Marker = 'validate',
             if ($status -ne 'ok') { $problems = @($status) + $problems }
             $cases += @{ Name = $current; Failure = ($problems -join "`n") }
             $current = $null
+        } elseif ($current -and $line.StartsWith("@@$Marker warn $current ")) {
+            # What the runner doubts about a case that may pass (flows.gd: a flow that checks nothing).
+            if ($null -ne $EngineErrors) { $EngineErrors.Add([ordered]@{ where = $current; text = $line.Substring("@@$Marker warn $current ".Length); rule = "$Marker-no-condition" }) }
         } elseif ($current) {
             $since += $line
             if ($line.StartsWith("@@$Marker error ")) { $buffer += $line.Substring("@@$Marker error ".Length) }
@@ -209,7 +212,7 @@ function Get-RunnerExitVerdict([int]$Code, [string]$LogFile, [string]$Marker, [o
 # findings.json as warnings (rule engine-internal-error; runnerResults[].warnings, and the pull request comment) with the file that was running.
 function Write-EngineErrorFindings($EngineErrors, [string]$Runner, [string]$ResultsDir) {
     if ($EngineErrors.Count -eq 0) { return }
-    # An entry may name its rule (exit-leak); the rest are engine-internal-error.
+    # An entry may name its rule (exit-leak, flow-no-condition); the rest are engine-internal-error.
     $findings = @($EngineErrors | ForEach-Object { [ordered]@{ rule = ($_.Contains('rule') ? $_['rule'] : 'engine-internal-error'); severity = 'warning'; file = $_.where; line = $null; message = $_.text } })
     ConvertTo-Json -InputObject $findings -Depth 4 | Set-Content -LiteralPath (Join-Path $ResultsDir 'findings.json') -Encoding utf8
     $internal = @($EngineErrors | Where-Object { -not $_.Contains('rule') })

@@ -1,0 +1,22 @@
+{
+  "scene": "res://press.tscn",
+  "steps": [
+    {
+      "call": ".",
+      "method": "open_window"
+    },
+    {
+      "wait": 2
+    },
+    {
+      "press": "Dialog/InWindow"
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "pressed:InWindow",
+        "equals": 1
+      }
+    }
+  ]
+}

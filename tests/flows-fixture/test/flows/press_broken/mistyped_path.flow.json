@@ -1,0 +1,11 @@
+{
+  "scene": "res://press.tscn",
+  "steps": [
+    {
+      "assert": {
+        "node": "PausePanl/Resume",
+        "exists": false
+      }
+    }
+  ]
+}

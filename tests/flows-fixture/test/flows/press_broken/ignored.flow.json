@@ -1,0 +1,15 @@
+{
+  "scene": "res://press.tscn",
+  "steps": [
+    {
+      "press": "Ignored"
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "health",
+        "equals": 5
+      }
+    }
+  ]
+}

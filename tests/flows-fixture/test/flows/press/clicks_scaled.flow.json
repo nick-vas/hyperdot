@@ -1,0 +1,81 @@
+{
+  "scene": "res://press.tscn",
+  "steps": [
+    {
+      "resize": [
+        1920,
+        1200
+      ]
+    },
+    {
+      "wait": 2
+    },
+    {
+      "press": "Plain"
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "pressed:Plain",
+        "equals": 1
+      }
+    },
+    {
+      "press": "WithLabel"
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "pressed:WithLabel",
+        "equals": 1
+      }
+    },
+    {
+      "press": "RightOnly"
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "pressed:RightOnly",
+        "equals": 1
+      }
+    },
+    {
+      "press": "Toggle"
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "pressed:Toggle",
+        "equals": 1
+      }
+    },
+    {
+      "assert": {
+        "node": "Toggle",
+        "prop": "button_pressed",
+        "equals": true
+      }
+    },
+    {
+      "press": "Hud/InLayer"
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "pressed:InLayer",
+        "equals": 1
+      }
+    },
+    {
+      "press": "Box/View/InBox"
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "pressed:InBox",
+        "equals": 1
+      }
+    }
+  ]
+}

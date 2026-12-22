@@ -1,0 +1,17 @@
+{
+  "scene": "res://press.tscn",
+  "steps": [
+    {
+      "set": ".",
+      "prop": "helth",
+      "value": 1
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "health",
+        "equals": 5
+      }
+    }
+  ]
+}

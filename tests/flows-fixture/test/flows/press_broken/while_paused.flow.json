@@ -1,0 +1,18 @@
+{
+  "scene": "res://press.tscn",
+  "steps": [
+    {
+      "press": "Pause"
+    },
+    {
+      "press": "Plain"
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "health",
+        "equals": 5
+      }
+    }
+  ]
+}

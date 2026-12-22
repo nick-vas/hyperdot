@@ -1,0 +1,21 @@
+{
+  "scene": "res://press.tscn",
+  "steps": [
+    {
+      "press": "Leave"
+    },
+    {
+      "assert": {
+        "node": ".",
+        "prop": "pressed:Leave",
+        "equals": 1
+      }
+    },
+    {
+      "assert": {
+        "node": "Leave",
+        "exists": false
+      }
+    }
+  ]
+}

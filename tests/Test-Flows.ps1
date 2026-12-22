@@ -4,7 +4,9 @@
 # the release afterwards), rotate during a loading screen, and check that the next flow starts at the project's window
 # size with nothing held. The broken flows fail with the reason each one gives: a bad size, an unknown or numeric hold,
 # a release of an action not held, an action step on a held action, a flow that ends with an action held, and a loading
-# screen that picks its layout before the rotation. A flow fails on its own end line or on an error of its own between its markers; the errors
+# screen that picks its layout before the rotation. The press step clicks as a player does (press.tscn): it reaches a button at any window size, on a
+# scaled CanvasLayer, in a SubViewportContainer and in an embedded Window, and fails on one that is hidden, disabled, covered or out of the window;
+# a misspelled property or path fails the step that names it, and a flow with no condition is a warning (#478). A flow fails on its own end line or on an error of its own between its markers; the errors
 # Godot's C# bindings log ("Handle is not initialized.") are warnings that name the flow that was running (fake logs, no Godot), and the flows
 # run with a throwaway user:// folder. Needs Godot (GODOT_BIN, or the kit installs it); -NoGodot runs the log checks only.
 param([switch]$NoGodot)
@@ -187,6 +189,35 @@ foreach ($file in $want.Keys) {
     Assert-True ($message -match $want[$file]) "$file fails with its reason: $message"
 }
 Assert-True ($broken.Cases.Count -eq $want.Count) "every broken flow ran: $($broken.Cases.Count) of $($want.Count)"
+
+# press clicks the middle of the button, so what a player cannot press fails with the reason (#478); before, it emitted `pressed` on any button.
+$press = Invoke-Flows 'flows/press/'
+Assert-True ($press.Ok -and $press.Cases.Count -eq 8) "press reaches buttons at three window sizes, on a scaled layer, in a sub-viewport and in a window: $(@($press.Cases | Where-Object Message | ForEach-Object { "$($_.Name): $($_.Message)" }) -join ' | ')"
+$unchecked = @($press.Warnings | Where-Object { $_.rule -eq 'flow-no-condition' })
+Assert-True ($unchecked.Count -eq 1 -and $unchecked[0].file -eq 'res://test/flows/press/no_condition.flow.json') "only the flow with no assert or wait_until is warned about: $(@($press.Warnings | ForEach-Object { "$($_.rule) $($_.file)" }) -join ' | ')"
+$pressBroken = Invoke-Flows 'flows/press_broken/'
+Assert-True (-not $pressBroken.Ok) 'the flows that press or read what is not there fail the run'
+$want = [ordered]@{
+    'hidden.flow.json'            = 'step 1 .*: PausePanel/Resume is hidden \(PausePanel is not visible\)'
+    'disabled.flow.json'          = 'step 1 .*: Disabled is disabled'
+    'covered.flow.json'           = 'step 1 .*: Covered did not take the click: Cover is over it'
+    'ignored.flow.json'           = 'step 1 .*: Ignored did not take the click: its mouse_filter is Ignore'
+    'offscreen.flow.json'         = 'step 1 .*: the middle of Offscreen is at .* outside the 1280 x 720 window'
+    'no_area.flow.json'           = 'step 1 .*: NoArea has no area to click'
+    'on_screen.flow.json'         = 'step 1 .*: Screen/OnScreen is in a SubViewport without a SubViewportContainer'
+    'while_paused.flow.json'      = 'step 2 .*: Plain did not take the click: the tree is paused'
+    'misspelled_prop.flow.json'   = 'step 1 .*: Press has no property helth'
+    'misspelled_member.flow.json' = 'step 1 .*: position has no member z'
+    'misspelled_key.flow.json'    = 'step 1 .*: stats has no property mp'
+    'null_owner.flow.json'        = 'step 1 .*: nothing is null, so it has no name'
+    'misspelled_set.flow.json'    = 'step 1 .*: Press has no property helth'
+    'mistyped_path.flow.json'     = 'step 1 .*: PausePanl/Resume is missing, and so is its parent PausePanl'
+}
+foreach ($file in $want.Keys) {
+    $message = Get-Message $pressBroken $file
+    Assert-True ($message -match $want[$file]) "$file fails with its reason: $message"
+}
+Assert-True ($pressBroken.Cases.Count -eq $want.Count) "every broken press flow ran: $($pressBroken.Cases.Count) of $($want.Count)"
 
 if ($failures.Count) { Write-Host "$($failures.Count) check(s) failed" -ForegroundColor Red; exit 1 }
 Write-Host 'flows rotate the window with an action held, start each flow at the project size, and name every bad step'

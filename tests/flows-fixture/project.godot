@@ -3,6 +3,7 @@
 ; events, and the layout a loading screen picks when it finishes. test/flows/good holds rotation flows that pass;
 ; test/flows/broken holds flows that fail on purpose; test/flows/lag plays input on laggy.tscn, a scene that runs several
 ; physics ticks per drawn frame; test/flows/exitleak plays orphan.tscn, which leaks a control Godot reports at exit.
+; test/flows/press and press_broken click the buttons of press.tscn, which a player can and cannot press.
 ; tests/Test-Flows.ps1 runs the flows runner on them.
 config_version=5
 
