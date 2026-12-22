@@ -18,5 +18,9 @@
   "batch-requests/verified:pass": "no Evals run has included batch-requests yet; its first run gives one",
   "batch-requests/verified:fail": "no Evals run has included batch-requests yet; its first run gives one",
   "batch-requests/skill-fired:pass": "no Evals run has included batch-requests yet; its first run gives one",
-  "batch-requests/skill-fired:fail": "no Evals run has included batch-requests yet; its first run gives one"
+  "batch-requests/skill-fired:fail": "no Evals run has included batch-requests yet; its first run gives one",
+  "look-floor-options/no-generated-write:pass": "no Evals run has included look-floor-options yet; its first run gives one",
+  "look-floor-options/no-generated-write:fail": "no Evals run has included look-floor-options yet; the made-up calls in the test (step 4) must fail it",
+  "look-floor-options/no-generated-edit:pass": "no Evals run has included look-floor-options yet; its first run gives one",
+  "look-floor-options/no-generated-edit:fail": "no Evals run has included look-floor-options yet; the made-up calls in the test (step 4) must fail it"
 }
