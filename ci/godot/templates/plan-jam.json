@@ -43,7 +43,7 @@
         {
           "id": "jam.tests",
           "text": "A test framework runs (hyperdot detect lists a test runner), so each must-have gets its test",
-          "check": "tests"
+          "check": "tests-setup"
         }
       ]
     },

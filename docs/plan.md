@@ -36,8 +36,8 @@ Three inputs, cross-referenced:
 | 1 | Concept | 2 | What is it, and what is it not? | `docs/GDD.md` exists; `docs/RISKS.md` written; `docs/BUDGET.md` (optional) |
 | 2 | Prototype | 4 | Is the core loop fun? | CI workflow wired; `docs/TRAILER.md` exists; `docs/DECISIONS.md` has the verdict |
 | 3 | Vertical slice | 8 | Can I build and ship one polished piece? | a test runner detected; `export -Run` passes; `docs/TECH-DEBT.md` exists |
-| 4 | Production | 24 | Can I build the rest as playable milestones? | `docs/MILESTONES.md` exists |
-| 5 | Alpha and beta | 8 | Is it stable, fair, accessible? | no placeholders left; tests green |
+| 4 | Production | 24 | Can I build the rest as playable milestones? | `docs/MILESTONES.md` exists; the playthrough passed on the game as it is now |
+| 5 | Alpha and beta | 8 | Is it stable, fair, accessible? | no placeholders left; the full suite passed on the game as it is now |
 | 6 | Release candidate and launch | 4 | Does a clean export run, and can players find it? | `export -Run` passes |
 | 7 | Post-launch | 8 | What do players hit, and what next? | `docs/RETRO.md` exists |
 
@@ -45,8 +45,9 @@ Three inputs, cross-referenced:
 remove gates freely: `plan.json` is yours after `init`. A manual gate marked done too early opens again with
 `plan -Do reopen -Id <gate>`; an automatic gate opens by itself when the project stops meeting it.
 
-Automatic checks: `tests` (a test framework's runner is detected), `ci` (a GitHub workflow calls the kit's reusable workflow or composite action), `preset` (an export
-preset exists), `export-run` (see below), `runner:<name>` (that runner is set up), `file:<path>` (a folder, or a file that is not empty: an empty
+Automatic checks: `tests` (the full suite passed on the game as it is now, see below), `tests-setup` (a test framework's
+runner is detected), `ci` (a GitHub workflow calls the kit's reusable workflow or composite action), `preset` (an export
+preset exists), `export-run` (see below), `runner:<name>` (that runner passed on the game as it is now, see below), `file:<path>` (a folder, or a file that is not empty: an empty
 `docs/RISKS.md` is not a risk log; the path is looked up from the repository root, then the Godot project),
 `verdict:<path>` (the file, looked up the same way, has a line recording one verdict: `Verdict: PROCEED`, `PIVOT` or
 `KILL`, any case, also as a list item, heading or in bold; a list such as `Verdict: PROCEED, PIVOT or KILL`, anything
@@ -70,6 +71,18 @@ longer reopens it: it becomes a warning, so one failed experiment does not send 
 checks the launch, not the upload to the jam site. Plans made before this check had `preset` on `slice.export`,
 `jam.export` and `launch.gold`; `plan` warns about those until their `check` is `export-run`. A gate with
 `"optional": true` (`concept.budget`) is listed while open but does not hold its phase back.
+
+`tests` and `runner:<name>` read the same history. `tests` holds when the newest full run (every detected runner, no
+`-Filter`) passed with a test framework among its runners; `runner:<name>` when that runner passed in the newest unfiltered
+run that had it, so `test -Runners playthrough` is enough for `production.playthrough`. Both hold only for the game files that
+run started on, the rule the Stop hook uses: after an edit they are open until the next run, and `nextActions[].detail` says
+why (never run here, failed and when, or which file changed) and what to run. For a coverage floor, add
+`"minCoverage": <percent>` to a `tests` gate and run `test -MinCoverage <percent>`; GUT measures no coverage, so a GDScript
+game leaves it out. They are per machine too: a fresh clone starts with them open, and a green CI run does not count. Once a
+later phase has begun they stay met, with a warning while the newest run is a failed one. When an automatic gate closes a
+phase, the next `plan` starts the next phase's clock (`startedAt` in `plan.json`). Before this, both checks were met as soon
+as the runner was set up; a plan made then keeps `tests` on `slice.tests` and `jam.tests`, which now ask for a passing run:
+set `tests-setup` there for the old meaning.
 
 ## Rules baked into the gates
 

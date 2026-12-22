@@ -115,7 +115,7 @@
         {
           "id": "slice.tests",
           "text": "A test framework is chosen and tests run in CI (hyperdot detect lists a test runner)",
-          "check": "tests"
+          "check": "tests-setup"
         },
         {
           "id": "slice.export",
@@ -188,7 +188,7 @@
         },
         {
           "id": "production.playthrough",
-          "text": "A bot reaches the ending on every CI run (the playthrough runner: playthrough.json lists the milestones), so no build ships that nobody finished",
+          "text": "A bot reaches the ending: the playthrough runner (playthrough.json lists the milestones) passed on the game as it is now, and every CI run repeats it, so no build ships that nobody finished",
           "check": "runner:playthrough"
         },
         {
@@ -256,7 +256,7 @@
         },
         {
           "id": "beta.tests",
-          "text": "Full suite green with a coverage floor you chose",
+          "text": "Full suite green on the game as it is now; in C#, with the coverage floor you chose (\"minCoverage\": <percent> on this gate)",
           "check": "tests"
         }
       ]

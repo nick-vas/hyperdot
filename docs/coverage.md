@@ -30,7 +30,7 @@ The values of `hyperdot.ps1`'s `-Command`, and the self-tests and workflow steps
 | `detect` | `Test-CommandFlags.ps1`, `Test-Detect.ps1`, `Test-ErrorCodes.ps1`, `Test-FixedFps.ps1`, `Test-Localization.ps1`, `Test-OldState.ps1`, `Test-Playthrough.ps1`, `Test-StopGate.ps1` and 4 more |
 | `doctor` | `Test-Addons.ps1`, `Test-Art.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-ErrorCodes.ps1`, `Test-EvalGraders.ps1` and 14 more |
 | `init` | `Test-ErrorCodes.ps1`, `Test-ErrorKeys.ps1`, `Test-InitializeGame.ps1`, `Test-OldState.ps1`, `Test-Plan.ps1`, `Test-Promo.ps1`, `Test-UpdatePins.ps1`, self-test.yml init: Agent efficiency and 2 more |
-| `plan` | `Test-Brief.ps1`, `Test-Calendar.ps1`, `Test-CommandFlags.ps1`, `Test-ErrorCodes.ps1`, `Test-Plan.ps1`, `Test-ProjectSync.ps1`, `Test-Promo.ps1`, self-test.yml lint: status reads the GDD and 1 more |
+| `plan` | `Test-Brief.ps1`, `Test-Calendar.ps1`, `Test-CommandFlags.ps1`, `Test-ErrorCodes.ps1`, `Test-Evidence.ps1`, `Test-Plan.ps1`, `Test-ProjectSync.ps1`, `Test-Promo.ps1` and 2 more |
 | `bench` | `Test-BenchAllocations.ps1`, `Test-BenchHotspots.ps1`, `Test-BenchRendering.ps1`, `Test-BenchSubjects.ps1`, `Test-BenchSweep.ps1`, `Test-ErrorCodes.ps1`, `Test-Foliage.ps1`, `Test-Geometry.ps1` and 6 more |
 | `shot` | `Test-Atmosphere.ps1`, `Test-BenchSubjects.ps1`, `Test-BenchSweep.ps1`, `Test-Capture.ps1`, `Test-ColorVision.ps1`, `Test-ErrorCodes.ps1`, `Test-Foliage.ps1`, `Test-GpuValidation.ps1` and 10 more |
 | `status` | `Test-Art.ps1`, `Test-AssetManifest.ps1`, `Test-Calendar.ps1`, `Test-CommandFlags.ps1`, `Test-ErrorKeys.ps1`, `Test-Evidence.ps1`, `Test-Flaky.ps1`, `Test-Gdd.ps1` and 6 more |
@@ -54,10 +54,10 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 
 | Code | Covered by |
 |---|---|
-| `build-failed` | `Test-ErrorCodes.ps1` |
+| `build-failed` | `Test-ErrorCodes.ps1`, `Test-Plan.ps1` |
 | `import-failed` | `Test-ErrorCodes.ps1` |
 | `engine-errors` | `Test-BenchSweep.ps1`, `Test-Capture.ps1`, `Test-CrashRetry.ps1` |
-| `tests-failed` | `Test-Deck.ps1`, `Test-ErrorKeys.ps1`, `Test-Evidence.ps1`, `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-Handoffs.ps1`, `Test-Layout.ps1`, `Test-Localization.ps1` and 8 more |
+| `tests-failed` | `Test-Deck.ps1`, `Test-ErrorKeys.ps1`, `Test-Evidence.ps1`, `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-Handoffs.ps1`, `Test-Layout.ps1`, `Test-Localization.ps1` and 9 more |
 | `invalid-quarantine` | `Test-Flaky.ps1` |
 | `coverage-below-minimum` | `Test-ErrorCodes.ps1` |
 | `no-coverage` | `Test-ErrorCodes.ps1` |
@@ -174,7 +174,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Measure.ps1` | 12/27 | `Test-GpuValidation.ps1`, `Test-PerformanceSkill.ps1`, `Test-SelectJobs.ps1`, `Test-ShotSize.ps1`, `Test-BenchSweep.ps1`, `Test-Deck.ps1`, `Test-ErrorCodes.ps1`, `Test-BenchHotspots.ps1` and 44 more |
 | `Palette.ps1` | 3/19 | `Test-Palette.ps1`, `Test-Art.ps1`, `Test-Atmosphere.ps1`, `Test-Look.ps1`, `Test-Plan.ps1`, `Test-ShotOverlays.ps1`, `Test-Capture.ps1`, `Test-ColorVision.ps1` and 4 more |
 | `Placement.ps1` | 2/2 | `Test-Placement.ps1` |
-| `Plan.ps1` | 37/42 | `Test-Plan.ps1`, `Test-Calendar.ps1`, `Test-Promo.ps1`, `Test-Art.ps1`, `Test-Sfx.ps1`, `Test-ProjectSync.ps1`, `Test-ErrorCodes.ps1`, `Test-AssetManifest.ps1` and 5 more |
+| `Plan.ps1` | 37/44 | `Test-Plan.ps1`, `Test-Calendar.ps1`, `Test-Promo.ps1`, `Test-Art.ps1`, `Test-Sfx.ps1`, `Test-ProjectSync.ps1`, `Test-ErrorCodes.ps1`, `Test-AssetManifest.ps1` and 5 more |
 | `Platforms.ps1` | 1/1 | `Test-Platforms.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-ErrorCodes.ps1`, `Test-Flaky.ps1` and 7 more |
 | `Playtest.ps1` | 8/14 | `Test-Playtest.ps1` |
 | `Playthrough.ps1` | 3/3 | `Test-Playthrough.ps1` |
@@ -187,7 +187,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Soak.ps1` | 6/14 | `Test-Soak.ps1` |
 | `SoundStyle.ps1` | 0/8 | **none** |
 | `SoundUsage.ps1` | 0/6 | **none** |
-| `Status.ps1` | 18/23 | `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-Brief.ps1`, `Test-ArchitectureFixtures.ps1`, `Test-Art.ps1`, `Test-Data.ps1`, `Test-Localization.ps1`, `Test-Telemetry.ps1` and 14 more |
+| `Status.ps1` | 18/24 | `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-Brief.ps1`, `Test-ArchitectureFixtures.ps1`, `Test-Art.ps1`, `Test-Data.ps1`, `Test-Evidence.ps1`, `Test-Localization.ps1` and 15 more |
 | `Steam.ps1` | 9/10 | `Test-Steam.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-ErrorCodes.ps1`, `Test-Flaky.ps1` and 6 more |
 | `Store.ps1` | 8/12 | `Test-Store.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-ErrorCodes.ps1`, `Test-Flaky.ps1` and 6 more |
 | `Telemetry.ps1` | 11/11 | `Test-Telemetry.ps1` |
@@ -195,7 +195,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Version.ps1` | 3/6 | `Test-GameVersion.ps1`, `Test-KitPaths.ps1` |
 | `Web.ps1` | 3/3 | `Test-InputHash.ps1`, `Test-SelectJobs.ps1`, `Test-ErrorCodes.ps1` |
 | `Workflow.ps1` | 3/3 | `Test-Workflow.ps1`, `Test-Art.ps1`, `Test-Plan.ps1`, `Test-Gdd.ps1` |
-| `WorkingTree.ps1` | 0/12 | `Test-Evidence.ps1`, `Test-FailureDelta.ps1`, `Test-StopGate.ps1`, `Test-TestDuration.ps1` |
+| `WorkingTree.ps1` | 0/15 | `Test-Evidence.ps1`, `Test-FailureDelta.ps1`, `Test-Plan.ps1`, `Test-StopGate.ps1`, `Test-TestDuration.ps1` |
 
 ## Tools
 

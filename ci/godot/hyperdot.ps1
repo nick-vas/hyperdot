@@ -581,7 +581,7 @@ function Invoke-Tests {
     foreach ($r in $runs) { $warned = @($r.Warnings | Where-Object { $_ }).Count; if ($warned) { $runnerWarnings[$r.Runner] = $warned } }
     Set-TestRunHistory $scope $failing @($runs | Where-Object { -not $_.Ok } | ForEach-Object Runner) -Extra ([ordered]@{
         retry = $Retry; runnerSeconds = $runnerSeconds; runnerWarnings = $runnerWarnings; flaky = @($flakyIds | Select-Object -First $script:FailureIdCap); quarantined = @($quarantinedIds | Select-Object -First $script:FailureIdCap)
-        skipped = @($skipped.Ids); skippedCount = $skipped.Count })
+        skipped = @($skipped.Ids); skippedCount = $skipped.Count; coverage = $percent })
     $deltaLine = Format-FailureDelta $delta
     if ($deltaLine) { Write-CiLog $deltaLine }
     Set-JsonField resultsDir $resultsDir

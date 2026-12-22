@@ -302,7 +302,7 @@ its own nothing is left out and the line is a plain full run), `failures` (up to
 An `export` line also records `run` (`true` with `-Run`), `presets` (the presets it was asked for) and `launched` (the
 ones whose build was launched and passed: `-Run` skips a preset this machine cannot launch); `plan`'s `export-run` gate
 reads them. Trimming the file keeps the newest `export` line with `run` true, wherever it is.
-A `test` line also records `retry`, `flaky`, `quarantined` and `skipped` (ids as in `failures`, up to 200 each), `skippedCount`, `runnerSeconds` (each runner's seconds, retries included; `telemetry` reads it) and `runnerWarnings` (each runner's warning count, for runners that warned; `status`'s `runner-warnings` rules read the newest run without `-Filter` that ran that runner). Lines only gain keys; a reader
+A `test` line also records `retry`, `flaky`, `quarantined` and `skipped` (ids as in `failures`, up to 200 each), `skippedCount`, `coverage` (line percent; `null` when it was not measured; `plan`'s `minCoverage` reads it), `runnerSeconds` (each runner's seconds, retries included; `telemetry` reads it) and `runnerWarnings` (each runner's warning count, for runners that warned; `status`'s `runner-warnings` rules read the newest run without `-Filter` that ran that runner). Lines only gain keys; a reader
 ignores the ones it does not know.
 Every `test` line also has `tree`, the git tree of the working folder when the run started (tracked and untracked files, what `.gitignore` leaves in; `null` outside git): what the run tested, so an edit made while it ran is a change since. The plugin's Stop hook lets a session finish when no game file differs from the tree of a passing `full` run, whatever the file times say, and `status` reads it the same way. Every line also has `commit` (the short hash checked out, for `test` when it started, without uncommitted changes; `null` outside git) and `errorKeys`:
 the distinct error keys of the run's log, passing or failing, in the order they first appear, up to 20. A key is one
@@ -738,7 +738,8 @@ help does not know, or a name given to another command, fails with `invalid-argu
 **plan**: `plan` (path), `currentPhase` (`id`, `name`, `goal`, `timeboxWeeks`, `elapsedWeeks`, `timeboxDays`, `elapsedDays`; a jam plan sizes phases in days, the other plan in weeks, and both are given), `nextActions[]`
 (`id`, `text`, `auto`, `check`, `optional`: an open optional gate does not hold the phase back; `detail`: for an
 `export-run` gate, which presets failed or were never launched here and the command to run; for a `verdict:` gate, the
-verdict found or what is missing (no file, no verdict line, or the line of a placeholder); else `null`; `tasks` and
+verdict found or what is missing (no file, no verdict line, or the line of a placeholder); for a `tests` or `runner:` gate, why it is
+open (no run here, a failed one and when, the file changed since, the coverage) and the command to run; else `null`; `tasks` and
 `openTasks`: the ids of the tasks linked to the gate and of those not in `done`, which hold the gate open), `phases[]` (`id`, `name`, `complete`, `gatesDone`, `gatesTotal`), `board`
 (tasks per column), `tasks[]` (`id`, `title`, `column`, `phase`, `gate` (the gate the task is evidence for, or `null`; #367), `milestone` (`M<n>` for a task `plan -Do milestones` made), `contentKind` (the kind of content of that milestone line), `addedAt`, `doneAt` (when it reached `done`; `null` elsewhere), `feature`, `itemId`, `boardColumn`), `projectBoard` (`<owner>/<number>` or `null`),
 `currentMilestone` (the milestone being built: the earliest by date in docs/MILESTONES.md with open tasks, as `id`,
