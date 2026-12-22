@@ -27,7 +27,7 @@ function Invoke-TreeGit([string]$Dir, [string[]]$GitArgs, [string]$IndexFile = '
     $null = $process.StandardError.ReadToEndAsync()
     if ($script:TreeTimeLeft) {
         # Its output is waited for within the time too: a child git left running (a hook, a file monitor) can hold it open.
-        $left = { [int][Math]::Max(1, [Math]::Min([int]::MaxValue, (& $script:TreeTimeLeft))) }
+        $left = { [int][Math]::Max(1, [Math]::Min([long][int]::MaxValue, [long](& $script:TreeTimeLeft))) }
         if (-not $process.WaitForExit((& $left)) -or -not $out.Wait((& $left))) {
             try { $process.Kill($true) } catch [System.InvalidOperationException] { Write-Verbose 'It exited meanwhile.' }
             # Briefly, so that it lets go of the index copy, which the caller deletes.
