@@ -183,8 +183,11 @@ subtitles under the subtitle minimum and, when integer scaling cuts the game off
 finds no visible text. Text under the recommended size is a warning (`text-below-recommended`), subtitles under theirs
 another (`subtitle-below-recommended`), in `runnerResults[].warnings`; its log is `textsize.log`.
 The `placement` runner has one case per level scene that `placement.json` names, failed with its findings, one per line
-(`<scene> <node path> (<x>, <y>, <z>) <rule>: <measured> (limit <limit>)`), and a case `run` when Godot fails or a
-limit names a script or constant that does not exist; the summary (counts per group with the change since the last
+(`<scene> <node path> (<x>, <y>, <z>) <rule>: <measured> (limit <limit>)`), and a case `run` when Godot fails, a
+limit names a script or constant that does not exist, or no level has a node in any group it checks. Levels without one, or
+`reach` or `zipline_max_angle` set for a group that is empty in every level, are a warning (`placement-nothing-checked`), and so are a
+navmesh that the navigation map missed until the check set it again (`placement-navmesh-lost`) and a `setup_done` method that
+takes arguments or returns no bool, which is not waited for (`placement-setup-unasked`), in `runnerResults[].warnings`; the summary (counts per group with the change since the last
 run, exemptions, wayfinding) is `placement/placement.txt` in the results folder.
 The `art` runner ([art-checks.md](art-checks.md)) has one case per rule (`palette`, `override`, `font`, `shape`, `icons`,
 `import`, `filter`, `source`, `wholeScale`, `environment`, `budget`, `density`, `scale`, `material`, `albedo`, `lineup`); its

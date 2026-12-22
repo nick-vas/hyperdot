@@ -5,6 +5,7 @@ extends SceneTree
 # It saves small chunk scenes (res://chunks/chunk_<x>_<z>.tscn, x -3 to 12, z -3 to 3, (5, 1) left out) and moves a target
 # over them, 32 m chunks, load_radius 1, unload_radius 2, one chunk added a frame:
 #   settle      the target at rest in chunk (0, 0): which chunks load, and over how many frames
+#               (setup_done: false at first and without a target, true once all are there)
 #   step        into chunk (1, 0): what loads and what stays
 #   border      back and forth across the border of chunks 1 and 2, 40 times: loads and frees after the first crossing
 #   flight      to chunk (10, 0) at 40 m/s: the most chunks loaded at once, what is loaded at the end, the gap left out
@@ -95,6 +96,7 @@ func _settle() -> Dictionary:
 	streamer.chunk_loaded.connect(func(_c: Vector2i, _n: Node) -> void: events.loaded += 1)
 	streamer.chunk_unloaded.connect(func(_c: Vector2i) -> void: events.unloaded += 1)
 	root.add_child(streamer)
+	var done := [streamer.setup_done()]
 	var first_frame := []
 	streamer.chunk_loaded.connect(func(c: Vector2i, _n: Node) -> void:
 		if first_frame.is_empty():
@@ -108,7 +110,11 @@ func _settle() -> Dictionary:
 		per_frame = maxi(per_frame, events.loaded - before)
 		if streamer.loaded.size() == 9 and streamer.waiting() == 0:
 			break
-	out["settle"] = {"loaded": _coords(streamer), "first": first_frame, "most_per_frame": per_frame}
+	done.append(streamer.setup_done())
+	streamer.target = null
+	done.append(streamer.setup_done())
+	streamer.target = target
+	out["settle"] = {"loaded": _coords(streamer), "first": first_frame, "most_per_frame": per_frame, "setup_done": done}
 
 	target.position = Vector3(48.0, 0.0, 16.0)
 	await _wait_settled(streamer)
