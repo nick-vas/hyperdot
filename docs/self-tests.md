@@ -79,7 +79,7 @@ Each runs as `pwsh tests/<script>`. "Godot" means the kit downloads or finds God
 | `Test-Deck.ps1` | `deck`, the Steam Deck check: every part runs, one verdict; `bench` on every scene, and a window of another size fails (`deck-fixture`, a 1080p UI at 1280x800) | Godot, display |
 | `Test-MonoAudio.ps1` | the mono option measured in the engine (`mono-fixture`) | Godot |
 | `Test-Capture.ps1` | the skill's capture mode (`capture-fixture`, C#) | Godot, display |
-| `Test-Credits.ps1` | `credits` (`credits-fixture`) | Godot |
+| `Test-Credits.ps1` | `credits` (`credits-fixture`); a hand-written file of the same name is kept (`credits-not-generated`), a generated one updated | Godot |
 | `Test-Sfx.ps1` | `sfx`'s sounds against values recorded from bfxr2, and its `assets.json` entry marked as a placeholder that `plan` reads | - |
 | `Test-Steam.ps1` | the Steam checks (`steam-fixture`, Steamworks files and calls that misname them) | - |
 | `Test-Store.ps1` | `doctor`'s store art, trailer, tag and privacy checks (generated images, ffmpeg videos) | ffmpeg |
@@ -147,7 +147,7 @@ Each runs as `pwsh tests/<script>`. "Godot" means the kit downloads or finds God
 | `Test-Detect.ps1` | the solution `detect` picks, in and out of git, past unrelated and empty solutions and scenes; the project file walk (`Find-ProjectFiles`): order by name, skipped folders (addons, bin, obj, dot folders, `.gdignore`), case-insensitive filter, brackets in names; `-Runners content` (detected runners without the game's tests, alone only, not marked as content when nothing was left out) | - |
 | `Test-InstallAddon.ps1` | replacing GUT in a path with brackets (a stand-in git) | - |
 | `Test-StopGate.ps1` | the Stop hook: only a full passing run (every detected runner) that started after the edit counts for code; every project in the folder, each on its own; C# code its solution has beside the game; links, submodules and ignored projects; tests that write game files; the time budget; pictures the verifier did not pass, NOT RUN included; deletions, commits, non-ASCII names, data files; a `-Runners content` run counts for scenes and resources that add no behaviour, never for embedded scripts, scripted resources, autoloads (by path or uid), changed connections, node scripts or method tracks (against the tested tree, whatever the diff settings, and with no full run on record), a file copied in with an old date, project.godot, binary or deleted scenes; a reply presenting pictures the verifier failed on a `shot` run (FAIL, FAILED, DO NOT SHOW, "Verdict: ...") is blocked once unless its first line starts with the verdict, including pictures from an earlier failed round and paths with spaces, `file://` or `res://`, while older pictures, earlier turns, replies without one and verdicts on tests pass | git |
-| `Test-ResultsDir.ps1` | `test` refusing a `-Results` folder inside the project it did not make | Godot; `-NoGodot` for the refusals |
+| `Test-ResultsDir.ps1` | `test` refusing a `-Results` folder with files that are not from a test run, inside the project or not, also when `build` made the folder | Godot; `-NoGodot` for the refusals |
 
 `tests/Get-KitCoverage.ps1 -From <folder>` reports what the self-tests reach when run with `HYPERDOT_COVERAGE` set to that
 folder; the `coverage` job of `self-test.yml` collects every job's records and fails below its floors.
