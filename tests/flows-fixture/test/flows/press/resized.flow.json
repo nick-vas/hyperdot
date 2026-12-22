@@ -1,0 +1,15 @@
+{
+  "name": "a press finds the button after the window changed shape",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "resize": [720, 1280] },
+    { "press": "Play" },
+    { "resize": [2560, 1000] },
+    { "press": "Tilted" },
+    { "press": "Box/View/Inner" },
+    { "set": "Dialog", "prop": "visible", "value": true },
+    { "wait": 1 },
+    { "press": "Dialog/Ok" },
+    { "assert": { "node": ".", "prop": "presses", "equals": 4 } }
+  ]
+}

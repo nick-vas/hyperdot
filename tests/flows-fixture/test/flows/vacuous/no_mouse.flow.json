@@ -1,0 +1,8 @@
+{
+  "name": "a button no mouse button presses",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "press": "Nothing" },
+    { "assert": { "node": ".", "prop": "visible", "equals": true } }
+  ]
+}

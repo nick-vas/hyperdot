@@ -1,0 +1,8 @@
+{
+  "name": "a uniform the shader does not have",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "set": ".", "prop": "material:shader_parameter/glowe", "value": 1 },
+    { "assert": { "node": ".", "prop": "visible", "equals": true } }
+  ]
+}

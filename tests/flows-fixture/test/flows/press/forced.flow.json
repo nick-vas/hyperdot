@@ -1,0 +1,10 @@
+{
+  "name": "force emits pressed whatever the state of the button",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "press": "Pause/Resume", "force": true },
+    { "press": "Buy", "force": true },
+    { "assert": { "node": ".", "prop": "presses", "equals": 2 } },
+    { "assert": { "node": ".", "prop": "downs", "equals": 0 } }
+  ]
+}

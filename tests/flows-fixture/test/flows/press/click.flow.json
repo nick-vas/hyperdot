@@ -1,0 +1,14 @@
+{
+  "name": "a press is a click: down, up, pressed and toggled each run once",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "press": "Play" },
+    { "assert": { "node": ".", "prop": "downs", "equals": 1 } },
+    { "assert": { "node": ".", "prop": "ups", "equals": 1 } },
+    { "assert": { "node": ".", "prop": "presses", "equals": 1 } },
+    { "press": "Mute" },
+    { "assert": { "node": ".", "prop": "toggles", "equals": 1 } },
+    { "assert": { "node": "Mute", "prop": "button_pressed", "equals": true } },
+    { "assert": { "node": ".", "prop": "presses", "equals": 2 } }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "name": "a button that stops with the paused tree",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "call": ".", "method": "pause" },
+    { "press": "Play" },
+    { "assert": { "node": ".", "prop": "visible", "equals": true } }
+  ]
+}
