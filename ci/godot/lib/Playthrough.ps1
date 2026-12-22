@@ -59,11 +59,16 @@ function Invoke-PlaythroughRunner($Info, [string]$ResultsDir, [string[]]$GameArg
     $log = Join-Path $ResultsDir 'playthrough.log'
     Start-LogGroup "Playthrough (up to $frames frames$(if ($gameArgs) { ', ' + ($gameArgs -join ' ') }))"
     $engine = @('--headless', '--path', $Info.ProjectDir, '--fixed-fps', '60', '--quit-after', "$frames")
-    $code = Invoke-Logged $env:GODOT_BIN ($engine + $(if ($gameArgs) { @('--') + $gameArgs })) $log
+    # Done at the ending (the last expected line; the game may quit by itself after it) or in the last frame (tools/run.gd): a
+    # game whose shutdown blocks is stopped a short grace after it (#471).
+    $ending = @($config['expect'] | Where-Object { "$_".Trim() })[-1]
+    $code = Invoke-Logged $env:GODOT_BIN ($engine + @(Get-RunWrapperArgs) + $(if ($gameArgs) { @('--') + $gameArgs })) $log `
+        -DoneLine "$($script:RunDoneLine)|(?-i:$([regex]::Escape("$ending")))" -Environment @{ HYPERDOT_RUN_FRAMES = $frames }
     Stop-LogGroup
     $cases = @(Test-PlaythroughLog @(Get-Content -LiteralPath $log) $config $frames)
     $errors = @(Get-GodotLogErrors $log)
-    $runFailure = if ($code -ne 0) { "Godot exited with $code" } elseif ($errors) { $errors -join "`n" } else { '' }
+    $lateExit = Get-LateExit $code 'the run' 'the log is judged'
+    $runFailure = if ($code -ne 0 -and -not $lateExit) { "Godot exited with $code" } elseif ($errors) { $errors -join "`n" } else { '' }
     $cases = @(@{ Name = 'run'; Failure = $runFailure }) + $cases
     Write-JUnitCases (Join-Path $ResultsDir 'playthrough.junit.xml') 'playthrough' $cases
     $failed = @($cases | Where-Object { $_.Failure })

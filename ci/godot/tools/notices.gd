@@ -12,4 +12,5 @@ func _init():
 	f.store_string(JSON.stringify(out, "  "))
 	f.close()
 	print("wrote ", path)
+	print("@@notices done")
 	quit()

@@ -36,8 +36,10 @@ function Invoke-PlacementRunner($Info, [string]$ResultsDir) {
     $check = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../templates/placement_check.gd')).Path -replace '\\', '/'
     $log = Join-Path $ResultsDir 'placement.log'
     Start-LogGroup 'Placement of objects in levels'
-    $code = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $Info.ProjectDir, '-s', $tool, '--', "--check=$check") $log
+    $code = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $Info.ProjectDir, '-s', $tool, '--', "--check=$check") $log -DoneLine '^@@placement done$'
     Stop-LogGroup
+    # After "@@placement done" Godot gets a short grace to exit; one stopped then is judged on what it printed, and a warning (#471).
+    if (Get-LateExit $code 'the last level' 'every level it checked is judged') { $code = 0 }
     $result = ConvertFrom-PlacementLog @(Get-Content -LiteralPath $log)
     $cases = @($result.Cases)
     $problems = @($result.Errors) + @(Get-GodotLogErrors $log)

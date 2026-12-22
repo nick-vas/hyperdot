@@ -72,8 +72,10 @@ function Invoke-LayoutRunner($Info, [string]$ResultsDir) {
     Start-LogGroup "Layout on $(@($config.profiles) -join ', ')"
     $code = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $Info.ProjectDir, '-s', $tool, '--',
         "--scenes=$($scenes -join ',')", "--profiles=$(@($config.profiles) -join ';')", "--min-dp=$($config.minTouchDp)",
-        "--min-css=$($config.minPointerPx)", "--min-control-dp=$($config.minControlDp)", "--checks=$(@($config.checks) -join ',')") $log
+        "--min-css=$($config.minPointerPx)", "--min-control-dp=$($config.minControlDp)", "--checks=$(@($config.checks) -join ',')") $log -DoneLine '^@@layout done$'
     Stop-LogGroup
+    # After "@@layout done" Godot gets a short grace to exit; one stopped then is judged on what it printed, and a warning (#471).
+    if (Get-LateExit $code 'the last profile' 'every scene it laid out is judged') { $code = 0 }
     $result = ConvertFrom-LayoutLog @(Get-Content -LiteralPath $log) $config
     $cases = @($result.Cases)
     $problems = @($result.Errors) + @(Get-GodotLogErrors $log)

@@ -82,6 +82,7 @@ func _initialize() -> void:
 				print("@@textsize %s|%s|%s|%d|%.2f|%.2f|%.2f|%s" % [res, path, scene.get_path_to(c), font_size, em, cap, xh, verdict])
 			scene.queue_free()
 			await process_frame
+	print("@@textsize done")
 	quit(0)
 
 

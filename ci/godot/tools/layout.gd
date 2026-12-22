@@ -75,6 +75,7 @@ func _run() -> void:
 		if setter != "":
 			safe_area.call(setter, 0, 0, 0, 0)
 		print("@@layout-checked %s %d" % [p.name, checked])
+	print("@@layout done")
 	quit(0)
 
 

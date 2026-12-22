@@ -252,8 +252,11 @@ function Invoke-Credits($Info, [string]$OutputDir) {
     $engineJson = Join-Path ([System.IO.Path]::GetTempPath()) "engine-notices-$([guid]::NewGuid().ToString('N').Substring(0, 8)).json"
     $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/notices.gd')).Path -replace '\\', '/'
     $log = [System.IO.Path]::GetTempFileName()
-    $code = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $Info.ProjectDir, '-s', $tool, '--', $engineJson) $log
-    if ($code -ne 0 -or -not (Test-Path -LiteralPath $engineJson)) {
+    # After "@@notices done" (the file is written) Godot gets a short grace to exit (#471).
+    $code = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $Info.ProjectDir, '-s', $tool, '--', $engineJson) $log -DoneLine '^@@notices done$'
+    $lateExit = Get-LateExit $code "the engine's notices" 'the notices are kept'
+    Set-JsonField lateExit $lateExit
+    if (($code -ne 0 -and -not $lateExit) -or -not (Test-Path -LiteralPath $engineJson)) {
         # Godot's MIT text must ship with the game: nothing is written, so an earlier complete THIRD-PARTY-NOTICES.txt survives.
         $tail = @(Get-Content -LiteralPath $log -Tail 5 | Where-Object { $_ }) -join ' | '
         Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue

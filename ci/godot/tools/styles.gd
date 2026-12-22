@@ -28,6 +28,7 @@ func _initialize() -> void:
 	var handle := FileAccess.open(list_file, FileAccess.READ)
 	if handle == null:
 		print("@@style error %s|cannot read the list" % list_file)
+		print("@@style done")
 		quit(1)
 		return
 	var paths := handle.get_as_text().split("\n", false)

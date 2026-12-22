@@ -61,7 +61,7 @@ Branch on `error.code`; `message` can change.
 | `bench-over-draw-calls` | `bench -MaxDrawCalls <n>`: the scene averaged more than n draw calls a frame (when `-BudgetMs` is also crossed, that code wins; the message names both) | `bench.drawCalls` |
 | `bench-over-load-time` | `bench -MaxLoadMs <n>`: the scene took more than n ms from `load()` to its first frame drawn (after `bench-over-budget` and `bench-over-draw-calls`) | `bench.loadMs`, `bench.loadBreakdownMs` |
 | `bench-over-allocations` | `bench -MaxAllocBytesPerFrame <n>`: a measured frame allocated more than n managed bytes on the main thread (`allocations.mainBytesPerFrame.max`; on every thread, `bytesPerFrame.max`, when the game does not register `hyperdot/allocated_bytes_main`; 0: any byte at all). The runtime's own threads (its background JIT compiler) can allocate a few KB in a frame of a scene that allocates nothing, so a count on every thread would fail a 0 limit at random; garbage a frame hands to worker threads is not judged, and `allocations.otherThreadsWarning` names it. The message gives how many frames allocated and the worst three, with the main thread's share, and points to the architecture runner's `per-frame-alloc` rule (after `bench-over-load-time`) | `bench.allocations` |
-| `bench-failed` | `bench` could not load the scene, Godot exited non-zero, no result was printed, or no frame was measured | `error.message` |
+| `bench-failed` | `bench` could not load the scene, Godot exited non-zero before printing its result, no result was printed, or no frame was measured (an exit after the result, either way, is `lateExit`, a warning) | `error.message` |
 | `bench-sweep-failed` | `bench -Sweep`: the run for one or more values (or rounds of `-Rounds`) could not be measured or did not meet `-Expect` (its own code: `bench-failed`, `engine-errors`, `gpu-validation-errors`, `bench-subject-missing`...); every value still ran, and a value over a limit is not a failure | `sweep.rows[]` (`ok`, `code`, `message`, `rounds[]`) |
 | `bench-subject-missing` | `bench -Expect <subject>=<count>[@<percent>]`: the run did not measure its subject: fewer than `count` members of the group were drawn (or the monitor read less; with `=sweep`, other than exactly the value) in more than the allowed share of samples, the group had no member, or the game never registered the monitor. Such a run adds no `bench.csv` row. Checked after the engine error check and before `bench-over-budget`, whose numbers are about a scene without the subject | `bench.subjects[]` |
 | `shot-failed` | `shot` could not load a scene or save an image, or Godot exited with an error or hit `HYPERDOT_TIMEOUT` before its last picture (an exit after it, either way, is `lateExit`, a warning) | `shots[]` (pictures that did work) |
@@ -85,8 +85,8 @@ Branch on `error.code`; `message` can change.
 | `no-palette` | `shot -MaxOffPalettePercent` or `-Palette`, or `palette`: the project has no `docs/STYLE.md`, or its `## Palette` table has no `#RRGGBB` colours; checked before Godot starts | `palette.problem` |
 | `no-display` | `bench` (without `-Headless`), `shot`, `audio -Mix` or `clip` on Linux with no display server; start a virtual one (`Xvfb :99 &`, `export DISPLAY=:99`), not `xvfb-run`, which mixes stderr into stdout and breaks `-Json` | - |
 | `no-ffmpeg` | `audio` and `clip` need ffmpeg on the `PATH` | - |
-| `clip-failed` | `clip`: Godot exited non-zero while recording (a scene that does not exist, a crash), or ffmpeg could not encode the recording | `error.message` |
-| `audio-failed` | `audio`: ffmpeg could not read a sound file, or Godot exited non-zero while recording the mix | `error.message` |
+| `clip-failed` | `clip`: Godot exited non-zero while recording (a scene that does not exist, a crash) before its last frame, or ffmpeg could not encode the recording (a Godot stopped after its last frame is `lateExit`, a warning) | `error.message` |
+| `audio-failed` | `audio`: ffmpeg could not read a sound file, or Godot could not start the scene or exited non-zero while recording the mix (a Godot stopped after it printed the mix is `lateExit`, a warning) | `error.message` |
 | `audio-silent` | `audio -Mix`: the recording is silent (nothing played) | `audio.mix` |
 | `audio-clipping` | `audio -Mix`: the mix's true peak is above -1 dBTP | `audio.mix` |
 | `audio-off-target` | `audio -Mix`: the mix's integrated loudness is more than 2 LU from `-TargetLufs` | `audio.mix` |
@@ -156,6 +156,14 @@ an error (`Handle is not initialized.`) while a file was checked: `file` is the 
 when Godot reported objects leaked at exit (`5 ObjectDB instances were leaked at exit`, `1 RID of type "CanvasItem" was leaked`): the leak
 lines, with `file` the last flow or file that ran (any of them may have made the leak). When the runner fails on its exit code, its
 failure also carries those lines, so a failed runner always names a reason. A rule set to `error` in the project's `architecture.json` reports its findings as `failures` instead.
+Any runner that starts Godot has a warning with rule `late-exit` (`file` and `line` `null`, `message` naming the cause) when its Godot
+did not exit within 10 s of its done line and the kit stopped it (#471): the line each prints once it has nothing
+left to do (`@@validate done N`, `@@flow done N`, `@@textsize done`, `@@layout done`, `@@placement done`, `@@glyphs done`, `@@mesh done`,
+`@@style done`, GUT's `Results saved to`, GoDotTest's `Test results:`, and for `smoke`, `juice` and `playthrough` the `@@run done` that
+`tools/run.gd` prints in the last frame, or the playthrough's last expected line). Everything was printed by then: the runner is judged on
+it, not failed on the exit code, and does not wait for the time limit. Something blocks the game's shutdown, such as a thread joined in
+`_exit_tree`: a player quitting waits for it too. The `dotnet` and `gdunit4` runners, and `export -Run` (a release build ignores `-s`),
+have no done line yet: such a game still holds them until `HYPERDOT_TIMEOUT`.
 The `juice` runner has one case named `run` (Godot's exit and engine errors) and one per rule and feedback, named
 `<event> -> <feedback> within <ms> ms`; its log is `juice.log` in the results folder. With `runs` in `juice.json`, each run
 has those cases with its name first (`boss: run`, `boss: hit -> flash within 100 ms`) and its own log, `juice-<name>.log`. The `playthrough` runner has `run` and one
@@ -471,10 +479,13 @@ it (Machado, Oliveira and Fernandes 2009, severity 1.0, in linear RGB), and for 
 each pixel a grey of the same relative luminance, so the same CIE L* (the value view of a picture). An unknown kind is `invalid-arguments`; a picture that
 could not be made is `shot-failed`.
 `lateExit` is `null` unless Godot ended badly after its last picture (`@@shot done`): still running 10 s later, when the kit
-stopped it with its children (something blocks the game's shutdown, such as a thread joined in `_exit_tree`), or exiting with
-an error code (a crash on the way out). It has `afterScene` (the scene of the last picture), `graceSec`, `stopped` (true when the kit
+stopped it with its children (something blocks the game's shutdown, such as a thread joined in `_exit_tree`), or crashing on
+the way out. It has `afterScene` (the scene of the last picture), `graceSec`, `stopped` (true when the kit
 stopped it), `exitCode` (Godot's own, `null` when stopped) and `message`. The pictures are kept and it is a warning, not
-`shot-failed` (#461). With `-Options` it is the first option's that ended badly.
+`shot-failed` (#461). With `-Options` it is the first option's that ended badly. `bench` (`@@bench`, its result; with `-Sweep` the first
+run's, with `run` naming it), `audio -Mix` (`@@mix done`), `clip` (`@@run done` in its last frame; in `promo`, the first clip's) and
+`credits` (`@@notices done`) have the same `lateExit`, without `afterScene`, for a Godot the kit stopped (a crash after the done line still fails them) (#471): what the run printed or recorded is kept (ffmpeg
+reads the recording Godot never closed), and it is a warning, not `bench-failed`, `audio-failed`, `clip-failed` or `engine-notices-failed`.
 Every shot also has `palette` when the project's `docs/STYLE.md` has a palette (every `#RRGGBB` in the table rows under
 `## Palette`): `onPalettePercent` (within `-PaletteTolerance`, CIEDE2000, of a palette colour), `blendPercent` (within it of
 a mix of two palette colours that are both on screen, in sRGB or linear light: anti-aliasing, filtering, translucency),

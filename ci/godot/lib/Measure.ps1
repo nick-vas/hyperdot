@@ -56,9 +56,14 @@ function Invoke-Bench {
     $stem = if ($RunName) { "bench.$RunName" } else { 'bench' }
     $log = Join-Path $ResultsDir "$stem.log"
     Start-LogGroup "Benchmark $(if ($Scene) { $Scene } else { 'main scene' }) for $Seconds s after $Warmup s warm-up"
-    $code = Invoke-Logged $env:GODOT_BIN (@($engine) + @('-s', $tool, '--') + @($user)) $log
+    # The result is one line, printed as the tool quits: Godot gets a short grace to exit after it, then it is stopped and the
+    # result kept (#471), so a game whose shutdown blocks costs a warning, not the time limit and the numbers.
+    $code = Invoke-Logged $env:GODOT_BIN (@($engine) + @('-s', $tool, '--') + @($user)) $log -DoneLine '^@@bench \{'
     Stop-LogGroup
-    if ($code -ne 0) { Stop-GodotCi "Godot exited with $code during the benchmark" 'bench-failed' }
+    $lateExit = Get-LateExit $code 'the benchmark' 'the result is kept'
+    if (-not $lateExit -and $code -ne 0) { Stop-GodotCi "Godot exited with $code during the benchmark" 'bench-failed' }
+    # A sweep runs this once per value and round: a later run that exited in time does not hide an earlier one's late exit.
+    if ($lateExit -or -not $script:JsonDoc.Contains('lateExit')) { Set-JsonField lateExit $(if ($lateExit) { [ordered]@{ run = $(if ($RunName) { $RunName }) } + $lateExit }) }
     $line = Get-Content -LiteralPath $log | Where-Object { $_ -match '^@@bench ' } | Select-Object -Last 1
     if (-not $line) { Stop-GodotCi "The benchmark printed no result; see $stem.log" 'bench-failed' }
     $result = ($line -replace '^@@bench ', '') | ConvertFrom-Json -AsHashtable
@@ -672,19 +677,15 @@ function Invoke-Shot {
     $code = Invoke-Logged $env:GODOT_BIN (@($engine) + @('-s', $tool, '--') + @($user)) $log -DoneLine '^@@shot done$'
     $run = $script:LastLoggedRun
     Stop-LogGroup
-    $lateExit = $null
     # Once the done line is out every picture is saved, so how Godot ended after it (stopped after the grace or at the time
     # limit, or a crash on the way out) costs a warning, not the pictures.
+    $lastScene = $null
     if ($code -ne 0 -and $run.DoneSeen) {
         $lastScene = @(foreach ($line in Get-Content -LiteralPath $log) { if ($line -match '^@@shot ok (?<scene>[^|]+)\|') { $Matches.scene } }) | Select-Object -Last 1
-        $after = if ($lastScene) { " (after $lastScene)" } else { '' }
-        $stopped = $code -eq 124
-        $lateExit = [ordered]@{ afterScene = $lastScene; graceSec = $run.GraceSec; stopped = $stopped; exitCode = $(if ($stopped) { $null } else { $code })
-            message = $(if ($stopped) {
-                    "Godot did not exit within $($run.GraceSec) s of its last picture$after and was stopped; the pictures are kept. Something blocks the game's shutdown, such as a thread joined in _exit_tree: a player quitting waits for it too"
-                } else { "Godot exited with $code after its last picture$after; the pictures are kept. The game fails on the way out: a player quitting hits it too" }) }
-        Write-CiLog "WARN: $($lateExit.message)"
-    } elseif ($code -ne 0) { Stop-GodotCi "Godot exited with $code while taking screenshots" 'shot-failed' }
+    }
+    $lateExit = Get-LateExit $code "its last picture$(if ($lastScene) { " (after $lastScene)" })" 'the pictures are kept' -CrashToo
+    if ($lateExit) { $lateExit = [ordered]@{ afterScene = $lastScene } + $lateExit }
+    elseif ($code -ne 0) { Stop-GodotCi "Godot exited with $code while taking screenshots" 'shot-failed' }
     # shot -Options runs this once per option: a later option that exited in time does not hide an earlier one's late exit.
     if ($lateExit -or -not $script:JsonDoc.Contains('lateExit')) { Set-JsonField lateExit $lateExit }
     $shots = @(); $problems = @(); $lookFiles = @{}; $backgrounds = @{}; $silhouettes = @{}; $subjectFrames = @{}

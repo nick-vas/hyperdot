@@ -40,12 +40,16 @@ function Invoke-Clip($Info, [string]$Scene, [double]$Seconds, [string]$Resolutio
     $log = Join-Path $OutputDir "$name.log"
     $frames = [int][math]::Ceiling($Seconds * $script:ClipFps)
     # OpenGL asks the least of a virtual display; Movie Maker renders every frame at the fixed rate, however long each takes.
+    # tools/run.gd starts the game as Godot does and marks its last frame: a game whose shutdown blocks is stopped a short
+    # grace after it, and ffmpeg reads the recording Godot never closed (#471).
     $engine = @('--path', $Info.ProjectDir) + $(if ($IsLinux) { @('--rendering-driver', 'opengl3') }) +
-        @('--write-movie', $movie, '--fixed-fps', "$($script:ClipFps)", '--quit-after', "$frames") + $(if ($Scene) { $Scene }) + $(if ($GameArgs) { @('--') + $GameArgs })
+        @('--write-movie', $movie, '--fixed-fps', "$($script:ClipFps)", '--quit-after', "$frames") + @(Get-RunWrapperArgs) + $(if ($Scene) { $Scene }) + $(if ($GameArgs) { @('--') + $GameArgs })
     Start-LogGroup "Record $(if ($Scene) { $Scene } else { 'the main scene' }) for $Seconds s"
-    $code = Invoke-Logged $env:GODOT_BIN $engine $log
+    $code = Invoke-Logged $env:GODOT_BIN $engine $log -DoneLine $script:RunDoneLine -Environment @{ HYPERDOT_RUN_FRAMES = $frames }
     Stop-LogGroup
-    if ($code -ne 0 -or -not (Test-Path -LiteralPath $movie)) { Stop-GodotCi "Godot exited with $code while recording; see $log" 'clip-failed' }
+    $lateExit = Get-LateExit $code 'the last frame' 'the clip is kept'
+    if ($lateExit -or -not $script:JsonDoc.Contains('lateExit')) { Set-JsonField lateExit $lateExit }
+    if ((-not $lateExit -and $code -ne 0) -or -not (Test-Path -LiteralPath $movie)) { Stop-GodotCi "Godot exited with $code while recording; see $log" 'clip-failed' }
 
     # ffmpeg's messages go to the clip's log too, so "see <log>" finds them.
     $toLog = { param($Line) Write-RunLog "$Line"; Add-Content -LiteralPath $log -Value "ffmpeg: $Line" }

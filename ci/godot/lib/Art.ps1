@@ -1554,7 +1554,9 @@ function Get-ArtMeshFindings([string]$ProjectDir, $Config, [string]$ResultsDir, 
     $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/meshes.gd')).Path -replace '\\', '/'
     $log = Join-Path $dir 'art-meshes.log'
     # A frame limit as a backstop: each model takes a frame or two, and a script error must not leave Godot running.
-    $code = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $ProjectDir, '--quit-after', "$([math]::Max(600, $paths.Count * 30))", '-s', $tool, '--', "--art-list=$list") $log
+    # After "@@mesh done" Godot gets a short grace to exit (#471).
+    $code = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $ProjectDir, '--quit-after', "$([math]::Max(600, $paths.Count * 30))", '-s', $tool, '--', "--art-list=$list") $log -DoneLine '^@@mesh done$'
+    $null = Get-LateExit $code 'the last model' 'the models it measured are kept'
     $measured = [ordered]@{}
     $failed = [ordered]@{}
     $inv = [cultureinfo]::InvariantCulture
@@ -1761,7 +1763,9 @@ function Invoke-ArtStyleTool([string]$ProjectDir, [string[]]$Scenes, [string]$Re
     Set-Content -LiteralPath $list -Value @($Scenes | ForEach-Object { "res://$_" }) -Encoding utf8
     $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/styles.gd')).Path -replace '\\', '/'
     $log = Join-Path $dir 'art-styles.log'
-    $code = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $ProjectDir, '--quit-after', "$([math]::Max(600, $Scenes.Count * 30))", '-s', $tool, '--', "--art-list=$list") $log
+    # After "@@style done" Godot gets a short grace to exit (#471).
+    $code = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $ProjectDir, '--quit-after', "$([math]::Max(600, $Scenes.Count * 30))", '-s', $tool, '--', "--art-list=$list") $log -DoneLine '^@@style done$'
+    $null = Get-LateExit $code 'the last scene' 'the shapes it measured are kept'
     $inv = [cultureinfo]::InvariantCulture
     $records = [System.Collections.Generic.List[object]]::new()
     $done = $false

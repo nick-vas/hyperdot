@@ -88,8 +88,10 @@ function Invoke-TextSizeRunner($Info, [string]$ResultsDir) {
     Start-LogGroup "Text size at $(@($config.resolutions) -join ', ')"
     $code = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $Info.ProjectDir, '-s', $tool, '--',
         "--scenes=$($scenes -join ',')", "--resolutions=$(@($config.resolutions) -join ',')", "--min=$($config.minPx)", "--want=$($config.wantPx)",
-        "--subtitle-group=$($config.subtitleGroup)", "--subtitle-min=$($config.subtitleMinPx)", "--subtitle-want=$($config.subtitleWantPx)") $log
+        "--subtitle-group=$($config.subtitleGroup)", "--subtitle-min=$($config.subtitleMinPx)", "--subtitle-want=$($config.subtitleWantPx)") $log -DoneLine '^@@textsize done$'
     Stop-LogGroup
+    # After "@@textsize done" Godot gets a short grace to exit; one stopped then is judged on what it printed, and a warning (#471).
+    if (Get-LateExit $code 'the last scene' 'every scene it measured is judged') { $code = 0 }
     $result = ConvertFrom-TextSizeLog @(Get-Content -LiteralPath $log) $config
     $cases = @($result.Cases)
     $errors = @(Get-GodotLogErrors $log)
