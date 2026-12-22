@@ -1,7 +1,8 @@
 #!/usr/bin/env pwsh
 # Self-test of `deck`, the Steam Deck check, on tests/deck-fixture (a 1080p UI scaled to 1280x800): good.tscn passes all
 # four parts; bad.tscn has a 12 px hint (8 px at 1280x800, under Valve's 9) and a button past the right edge, so textsize
-# and layout fail while shot still runs; a tight -BudgetMs fails bench; without a display, textsize and layout still run
+# and layout fail while shot still runs; a tight -BudgetMs fails bench; bench measures every scene given;
+# a window that is not 1280x800 fails; without a display, textsize and layout still run
 # and shot and bench fail with no-display. Every part runs, and one verdict (deck-failed) names the parts that failed.
 # Needs Godot and a display: on Linux start `Xvfb :99 &` and set DISPLAY=:99 (not xvfb-run, which breaks -Json).
 Set-StrictMode -Version 3.0
@@ -59,6 +60,39 @@ try {
     $d = Invoke-Deck @('-Scene', 'res://good.tscn', '-BudgetMs', '0.001')
     $bench = Get-Part $d 'bench'
     Assert-True ($d -and $d.error.code -eq 'deck-failed' -and $bench.code -eq 'bench-over-budget' -and (Get-Part $d 'textsize').ok) "a budget nobody meets fails only the bench part: $(Format-Parts $d)"
+
+    # Every scene is benchmarked, not only the first (often the menu), and a scene that fails does not hide the next (#472).
+    $d = Invoke-Deck @('-Scene', 'res://good.tscn,res://bad.tscn', '-BudgetMs', '1000')
+    $bench = Get-Part $d 'bench'
+    Assert-True ($bench -and $bench.ok -and @($bench.scenes).Count -eq 2 -and (@($bench.scenes.scene) -join ',') -eq 'res://good.tscn,res://bad.tscn' -and @($bench.scenes | Where-Object { $_.p99Ms -gt 0 -and (Test-Path -LiteralPath $_.result) }).Count -eq 2 -and $bench.p99Ms -eq ($bench.scenes.p99Ms | Measure-Object -Maximum).Maximum -and $d.bench.frameMs.p99 -eq $bench.p99Ms) "bench measures every scene, its numbers the slowest's: $($bench | ConvertTo-Json -Depth 4 -Compress)"
+
+    # A settings autoload that restores its own window size: neither the picture nor the benchmark is at the Deck's.
+    $kept = $fixture; $fixture = Join-Path $temp 'restores'
+    New-Item -ItemType Directory -Force $temp | Out-Null
+    Copy-Item -LiteralPath $kept -Destination $fixture -Recurse
+    Set-Content -LiteralPath (Join-Path $fixture 'settings.gd') -Value "extends Node`n`n`nfunc _ready() -> void:`n`tget_window().size = Vector2i(1000, 700)"
+    Add-Content -LiteralPath (Join-Path $fixture 'project.godot') -Value "`n[autoload]`n`nSettings=`"*res://settings.gd`""
+    $d = Invoke-Deck @('-Scene', 'res://good.tscn', '-BudgetMs', '1000')
+    $shot = Get-Part $d 'shot'; $bench = Get-Part $d 'bench'
+    Assert-True ($d.error.code -eq 'deck-failed' -and $shot.code -eq 'shot-size' -and $bench.code -eq 'bench-size' -and $bench.resolution -eq '1000x700') "a window that is not 1280x800 fails shot and bench: $(Format-Parts $d), $($bench.resolution)"
+    # A game that keeps its 16:9 picture with bars is fine on a Deck: the window has the size, the picture's is a warning.
+    Remove-Item -LiteralPath (Join-Path $fixture 'settings.gd')
+    (Get-Content -LiteralPath (Join-Path $kept 'project.godot') -Raw) -replace 'aspect="expand"', 'aspect="keep"' | Set-Content -LiteralPath (Join-Path $fixture 'project.godot') -NoNewline
+    $d = Invoke-Deck @('-Scene', 'res://good.tscn', '-BudgetMs', '1000')
+    Assert-True ((Get-Part $d 'shot').ok -and (Get-Part $d 'bench').ok) "bars from the stretch aspect do not fail it: $(Format-Parts $d)"
+    # So are bars from a content scale a scene sets, and a project that starts fullscreen gets a window of the Deck's size.
+    (Get-Content -LiteralPath (Join-Path $fixture 'project.godot') -Raw) -replace 'window/stretch/mode', "window/size/mode=3`nwindow/stretch/mode" | Set-Content -LiteralPath (Join-Path $fixture 'project.godot') -NoNewline
+    Set-Content -LiteralPath (Join-Path $fixture 'scaled.gd') -Value "extends Control`n`n`nfunc _ready() -> void:`n`tget_window().content_scale_size = Vector2i(1280, 720)"
+    Set-Content -LiteralPath (Join-Path $fixture 'scaled.tscn') -Value "[gd_scene format=3]`n`n[ext_resource type=`"Script`" path=`"res://scaled.gd`" id=`"1`"]`n`n[node name=`"Scaled`" type=`"Control`"]`nscript = ExtResource(`"1`")"
+    $d = Invoke-Deck @('-Scene', 'res://good.tscn,res://scaled.tscn', '-BudgetMs', '1000')
+    $bench = Get-Part $d 'bench'
+    Assert-True ((Get-Part $d 'shot').ok -and $bench.ok -and @($bench.scenes | Where-Object { $_.resolution -eq '1280x800' }).Count -eq 2) "a fullscreen project and a content scale do not either: $(Format-Parts $d)"
+    # A scene's engine errors stay its own when a later scene is clean.
+    Set-Content -LiteralPath (Join-Path $fixture 'scaled.gd') -Value "extends Control`n`n`nfunc _ready() -> void:`n`tpush_error(`"first scene broke`")"
+    $d = Invoke-Deck @('-Scene', 'res://scaled.tscn,res://good.tscn', '-BudgetMs', '1000')
+    $bench = Get-Part $d 'bench'
+    Assert-True ($bench.code -eq 'engine-errors' -and @($bench.scenes[0].engineErrors).Count -ge 1 -and @($bench.scenes[1].engineErrors).Count -eq 0 -and $bench.scenes[1].ok) "each scene keeps its own engine errors: $(Format-Parts $d)"
+    $fixture = $kept
 
     $d = Invoke-Deck @('-Resolution', '1920x1080')
     Assert-True ($d -and $d.error.code -eq 'invalid-arguments') "deck refuses another -Resolution: $(if ($d) { $d.error.code })"

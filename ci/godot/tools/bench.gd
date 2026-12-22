@@ -22,6 +22,9 @@
 # the render pipelines Godot compiled while loading, warming up and measuring (its PIPELINE_COMPILATIONS_* monitors). A
 # pipeline compiled during the measured run is first use (a hitch unless Godot's ubershader hid it: measuredHitches counts
 # the frames that were both), and each hitch says how many compiled in its frame.
+# "scenes" says which scenes the measured frames were in (#472): a boot autoload that sends a level to the title screen would
+# otherwise have the title's numbers filed under the level's name. "resolution" is a size the window had while measured: the
+# one asked for (--bench-size) only when it had it in every frame ("sizeMatches").
 extends SceneTree
 
 # Godot's pipeline compilation monitors (4.4 and later), by the name "pipelines" reports them under.
@@ -46,6 +49,9 @@ const ALLOCATED_MAIN := &"hyperdot/allocated_bytes_main"
 const MAX_ALLOCATING_FRAMES := 10
 
 var _options := {}
+# Which scene the game is in (stage.gd), and the measured frames and milliseconds of each scene by name ("" for none).
+var _stage: RefCounted
+var _scenes := {}
 # One entry per --bench-subject: name, expected (the count a sample must reach, or equal when exact), monitor (true for
 # "monitor:<name>"), and
 # the running tallies.
@@ -89,10 +95,15 @@ func _initialize() -> void:
 	var instantiated := Time.get_ticks_usec()
 	root.add_child(scene)
 	current_scene = scene
+	_stage = load((get_script() as Script).resource_path.get_base_dir().path_join("stage.gd")).new()
+	_stage.start(self, scene, scene.scene_file_path if scene.scene_file_path != "" else scene_path)
+	_note_scene()
 	# The scene's _ready runs on the next frame, not inside _initialize; custom monitors it registers exist only after that.
 	await process_frame
 	var first_frame := Time.get_ticks_usec()
 	var pipelines_loaded := _pipelines()
+	if not _headless() and _stage.use_window(root, _options_size()):
+		await process_frame
 
 	# Warm-up: first frames compile pipelines and fill caches, and would otherwise dominate the worst-case numbers. Their
 	# times are kept apart, in "warmup".
@@ -106,6 +117,7 @@ func _initialize() -> void:
 		warm_times.append((warm_now - warm_last) / 1000.0)
 		warm_stamps.append((warm_now - warm_start) / 1000000.0)
 		warm_last = warm_now
+		_note_scene()
 		# The copy of a Camera2D follows from the start, so its smoothing and drag have caught up when measuring begins.
 		if not _subjects.is_empty():
 			_sync_window_camera()
@@ -143,6 +155,11 @@ func _initialize() -> void:
 	var render_cpu := PackedFloat64Array()
 	var per_second := {"physics": PackedFloat64Array(), "navigation": PackedFloat64Array()}
 	var next_second := 1.0
+	# Headless there is no window to resize: --bench-size is the size counted against.
+	var asked_size := _options_size()
+	var check_size := asked_size != Vector2i.ZERO and not _headless()
+	var other_size := Vector2i.ZERO
+	var other_size_frames := 0
 	print("@@bench-measuring")
 	var start := Time.get_ticks_usec()
 	var last := start
@@ -167,6 +184,10 @@ func _initialize() -> void:
 				allocated_main_last = main_value
 			read_spent = Time.get_ticks_usec() - now
 		times.append((now - last) / 1000.0)
+		_note_scene(times[-1])
+		if check_size and root.size != asked_size:
+			other_size = root.size
+			other_size_frames += 1
 		stamps.append((now - start) / 1000000.0)
 		draw_calls.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 		primitives.append(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
@@ -248,8 +269,17 @@ func _initialize() -> void:
 		draw_total += d
 		draw_max = maxf(draw_max, d)
 
+	var scenes := []
+	for scene_name in _scenes:
+		scenes.append({"scene": scene_name if scene_name != "" else null, "frames": _scenes[scene_name].frames, "seconds": snappedf(_scenes[scene_name].ms / 1000.0, 0.01)})
+	var size := other_size if other_size != Vector2i.ZERO else root.size
+
 	_finish({
 		"scene": scene_path,
+		"askedScene": _stage.asked,
+		"scenes": scenes,
+		"sceneAtEnd": _stage.name if _stage.name != "" else null,
+		"sceneReplacedAt": snappedf(maxi(0, _stage.replaced_at - first_frame) / 1000000.0, 0.01) if _stage.replaced_at >= 0 else null,
 		"seconds": seconds,
 		"warmupSeconds": warmup,
 		"frames": count,
@@ -315,8 +345,25 @@ func _initialize() -> void:
 		"driver": RenderingServer.get_current_rendering_driver_name(),
 		"vsync": DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED if DisplayServer.get_name() != "headless" else false,
 		"maxFps": Engine.max_fps,
-		"resolution": "%dx%d" % [root.size.x, root.size.y],
+		"resolution": "%dx%d" % [size.x, size.y],
+		"sizeMatches": other_size == Vector2i.ZERO if check_size else null,
+		"otherSizeFrames": other_size_frames if check_size else null,
 	})
+
+
+# Which scene the game is in, counted for one measured frame of ms when that is given.
+func _note_scene(ms := -1.0) -> void:
+	var scene_name: String = _stage.look()
+	if ms >= 0.0:
+		if not _scenes.has(scene_name):
+			_scenes[scene_name] = {"frames": 0, "ms": 0.0}
+		_scenes[scene_name].frames += 1
+		_scenes[scene_name].ms += ms
+
+
+func _options_size() -> Vector2i:
+	var parts := str(_options.get("size", "")).split("x")
+	return Vector2i(int(parts[0]), int(parts[1])) if parts.size() == 2 else Vector2i.ZERO
 
 
 # --bench-subject=<n>:<name>: n is the count a sample must reach ("=<n>": be, and then a monitor's may be negative or a

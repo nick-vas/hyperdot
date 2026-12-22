@@ -256,6 +256,27 @@ if ($Mix) {
     # sfx/hit.wav peaks at about -0.5 dBFS, over the -1 dBTP limit.
     $d = Invoke-Kit @('audio', '-Mix', '-Seconds', '2', '-Scene', 'res://loud.tscn', '-Results', (Join-Path $game 'mix-clip'))
     if ($d.ok -or $d.error.code -ne 'audio-clipping') { $failures += "a mix peaking over -1 dBTP should fail as clipping: $($d | ConvertTo-Json -Depth 4 -Compress)" }
+    # Which scene the mix is of (#472): a title screen recorded without -Scene, and a level that sends the game to it.
+    $theme = '[ext_resource type="AudioStream" path="res://music/theme.wav" id="1"]'
+    $player = '[node name="Theme" type="AudioStreamPlayer" parent="."]' + "`nstream = ExtResource(`"1`")`nautoplay = true`n"
+    Set-Content -LiteralPath (Join-Path $game 'title.tscn') -Value "[gd_scene format=3]`n`n$theme`n`n[node name=`"Title`" type=`"Control`"]`n`n$player"
+    Set-Content -LiteralPath (Join-Path $game 'hop.gd') -Value "extends Node`n`n`nfunc _ready() -> void:`n`tget_tree().change_scene_to_file.call_deferred(`"res://title.tscn`")"
+    Set-Content -LiteralPath (Join-Path $game 'hop.tscn') -Value "[gd_scene format=3]`n`n[ext_resource type=`"Script`" path=`"res://hop.gd`" id=`"1`"]`n`n[node name=`"Hop`" type=`"Node`"]`nscript = ExtResource(`"1`")"
+    Set-Content -LiteralPath (Join-Path $game 'swap.gd') -Value "extends Node`n`n`nfunc _ready() -> void:`n`tget_tree().root.add_child.call_deferred((load(`"res://title.tscn`") as PackedScene).instantiate())`n`tqueue_free()"
+    Set-Content -LiteralPath (Join-Path $game 'swap.tscn') -Value "[gd_scene format=3]`n`n[ext_resource type=`"Script`" path=`"res://swap.gd`" id=`"1`"]`n`n[node name=`"Swap`" type=`"Node`"]`nscript = ExtResource(`"1`")"
+    $mixProject = Join-Path $game 'project.godot'; $mixProjectText = Get-Content -LiteralPath $mixProject -Raw
+    $mixProjectText -replace '(?m)^run/main_scene=.*$', 'run/main_scene="res://title.tscn"' | Set-Content -LiteralPath $mixProject -NoNewline
+    foreach ($case in @(@('mix-menu', @()), @('', @('-Scene', 'res://title.tscn')), @('mix-scene', @('-Scene', 'res://hop.tscn')))) {
+        $d = Invoke-Kit (@('audio', '-Mix', '-Seconds', '2', '-Results', (Join-Path $game "mix-where-$($case[0])")) + $case[1])
+        $rules = @(if ($d -and $d.PSObject.Properties['audio']) { $d.audio.warnings | Where-Object { $_.PSObject.Properties['rule'] -and $_.rule -in 'mix-menu', 'mix-scene' } | ForEach-Object rule }) -join ','
+        $where = @(if ($d -and $d.PSObject.Properties['audio']) { $d.audio.mix.scenes })
+        if ($rules -ne $case[0] -or -not $where.Count -or $where[-1].scene -ne 'res://title.tscn' -or -not $where[-1].ui -or $where[-1].seconds -lt 1.5) { $failures += "audio -Mix $($case[1] -join ' ') should warn with '$($case[0])', not '$rules': $($where | ConvertTo-Json -Depth 3 -Compress)" }
+    }
+    # A scene swapped by hand leaves no current_scene: that time is not the asked scene's.
+    $d = Invoke-Kit @('audio', '-Mix', '-Seconds', '2', '-Scene', 'res://swap.tscn', '-Results', (Join-Path $game 'mix-where-swap'))
+    $where = @(if ($d -and $d.PSObject.Properties['audio']) { $d.audio.mix.scenes })
+    if (-not $where.Count -or $null -ne $where[-1].scene -or $where[-1].seconds -lt 1.5 -or -not @($d.audio.warnings | Where-Object { $_.PSObject.Properties['rule'] -and $_.rule -eq 'mix-scene' }).Count) { $failures += "audio -Mix should warn with mix-scene when no scene is current: $($where | ConvertTo-Json -Depth 3 -Compress)" }
+    Set-Content -LiteralPath $mixProject -Value $mixProjectText -NoNewline
     # Each bus measured inside the mix (#356): dialogue only about 3 dB over the music is a finding; with the music player
     # 12 dB down it holds, and the buses stay at 0 dB.
     # The scene's script checks that it starts as Godot starts it (current_scene set before _ready; an error fails the run)

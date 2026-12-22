@@ -86,7 +86,8 @@ other SteamOS devices. Measured on Godot 4.7.2; sources: `${CLAUDE_PLUGIN_ROOT}/
 **One command for the Deck's checks.** `deck` runs, at 1280x800, the `textsize` runner, the `layout` runner on the
 `steam_deck` profile (anything off screen), `shot` and `bench` with a budget of 33.3 ms (30 fps) unless `-BudgetMs`
 says otherwise, and gives one verdict: `deck-failed`, with each part's own code in `deck.parts`. `-Scene` names the
-screens for all four (bench measures the first); `-Pseudo` and `-Locale` add shot's text checks.
+screens for all four, and `bench` measures each: name the busiest level, not only the menu. A game whose settings
+autoload restores another window size fails (`shot-size`, `bench-size`): skip that when `HYPERDOT_RUN` is `1`. `-Pseudo` and `-Locale` add shot's text checks.
 
 ```powershell
 pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 deck -Json -Quiet -Scene res://ui/menu.tscn,res://levels/Boss.tscn -GameArgs '--stress'
