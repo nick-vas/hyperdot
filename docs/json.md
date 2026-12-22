@@ -261,7 +261,8 @@ Each `runnerResults[].failures[]` item also has `new`: `true` when it is in `fai
 Molecule's test reports ([gdc/media-molecule-open-bug-count.md](gdc/media-molecule-open-bug-count.md)).
 
 A runner passes only when at least one test passed. One whose tests were all skipped (`pending()`, `[Ignore]`, `Skip =`) fails with
-the `reason` `every test was skipped (N), so nothing was tested`. `runnerResults[].skippedTests` names the first 20 skipped tests.
+the `reason` `every test was skipped (N), so nothing was tested`. Quarantined failures did run, so a runner with only those passes, but not one whose other tests were all skipped.
+`runnerResults[].skippedTests` names the first 20 skipped tests.
 
 `flaky[]` and `quarantined[]` list what passed without being clean, so a green run never hides them (both are empty
 arrays when there is nothing to list; `retry` is the `-Retry` value):

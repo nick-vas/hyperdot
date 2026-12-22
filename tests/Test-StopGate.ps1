@@ -176,6 +176,10 @@ try {
     $result = Invoke-Gate $pair
     Assert-Gate 'the second project changed' $result 'block' 'tools/editor/main\.gd.*-Project "[^"]*tools/editor"'
     if ($result.Reason -match 'game"') { $failures += "the unchanged project is not to be tested: $($result.Reason)" }
+    # One project that cannot be checked does not hide what the other needs, nor count it as told.
+    New-Item -ItemType Directory -Force (Join-Path $pair 'game/.godot/hyperdot-stop-gate') | Out-Null
+    foreach ($name in 'game', 'tools/editor') { Set-Script (Join-Path $pair "$name/main.gd") "extends Node3D`n" }
+    Assert-Gate 'a fault in the first project' (Invoke-Gate $pair) 'block' '(?s)tools/editor/main\.gd.*failed on [^\n]*game'
     # A project inside a project belongs to itself only.
     $outer = New-Game 'outer'
     Set-Script (Join-Path $outer 'sample/project.godot') "config_version=5`n"
@@ -212,13 +216,118 @@ try {
         $clock = [System.Diagnostics.Stopwatch]::StartNew()
         try { $result = Invoke-Gate $game -Session 'a' } finally { $env:PATH = $path; $env:HYPERDOT_STOP_GATE_SECONDS = $null }
         Assert-Gate 'git hangs' $result 'block' 'could not check in 2 s'
-        if ($clock.Elapsed.TotalSeconds -gt 20) { $failures += "a hung git held the hook for $([int]$clock.Elapsed.TotalSeconds) s" }
+        # A git that ends but leaves a child holding its output.
+        Set-Script (Join-Path $bin 'git') "#!/bin/sh`nsleep 60 &`necho x`n"
+        $env:HYPERDOT_STOP_GATE_SECONDS = '2'
+        $env:PATH = "${bin}:$path"
+        try { $result = Invoke-Gate $game -Session 'b' } finally { $env:PATH = $path; $env:HYPERDOT_STOP_GATE_SECONDS = $null }
+        Assert-Gate 'git leaves a child' $result 'block' 'could not check in 2 s'
+        if ($clock.Elapsed.TotalSeconds -gt 30) { $failures += "a hung git held the hook for $([int]$clock.Elapsed.TotalSeconds) s" }
     }
-    # A fault in the hook lets the turn end, and says it did not check.
+    # A fault in the hook lets the turn end, and says it did not check; a damaged history line is only skipped.
     $game = New-Game 'fault'
+    New-Item -ItemType Directory -Force (Join-Path $game '.godot/hyperdot-stop-gate') | Out-Null
+    Set-Script (Join-Path $game 'score.gd') "extends RefCounted`n"
+    Assert-Gate 'a state file it cannot read' (Invoke-Gate $game) 'allow' 'not checked'
+    Remove-Item -LiteralPath (Join-Path $game '.godot/hyperdot-stop-gate')
+    Set-Content -LiteralPath (Join-Path $game '.godot/hyperdot-history.jsonl') -Value '{"command":"test"}', '{"command":"test","ok":true,"time":"yesterday"}', '"test"', '{"test"'
+    Assert-Gate 'damaged history lines' (Invoke-Gate $game) 'block' 'score\.gd'
+
+    # Committed edits with no full run on record: against the widest passing run of an older kit (no `full`), whatever ran since.
+    $game = New-Game 'upgrade'
+    $old = { param($Names, $Time) [ordered]@{ time = $Time.ToUniversalTime().ToString('o'); command = 'test'; ok = $true; code = ''; seconds = 1
+        scope = [ordered]@{ runners = $Names; filter = '' }; commit = (Get-Commit $game); tree = (Get-WorkingTreeId $game) } | ConvertTo-Json -Compress -Depth 4 }
     New-Item -ItemType Directory -Force (Join-Path $game '.godot') | Out-Null
-    Set-Content -LiteralPath (Join-Path $game '.godot/hyperdot-history.jsonl') -Value '{"command":"test"}'
-    Assert-Gate 'a history line without its fields' (Invoke-Gate $game) 'allow' 'not checked'
+    Add-Content -LiteralPath (Join-Path $game '.godot/hyperdot-history.jsonl') -Value (& $old @('architecture', 'flows', 'gut', 'smoke', 'validate') $earlier)
+    Assert-Gate 'nothing changed since an older kit''s full run' (Invoke-Gate $game) 'allow'
+    Set-Script (Join-Path $game 'score.gd') "extends RefCounted`n"
+    & git -C $game -c user.name=ci -c user.email=ci@example.com commit -qam change
+    Add-Content -LiteralPath (Join-Path $game '.godot/hyperdot-history.jsonl') -Value (& $old @('gut') $earlier.AddMinutes(1))
+    Add-TestRun $game $later -Runners 'gut' -Filter 'test_combo'
+    Assert-Gate 'committed after an older kit''s full run, then -Filter' (Invoke-Gate $game) 'block' '^Game files changed and no passing full.*score\.gd.*had a -Filter'
+    # Never a full run: said once, not on every turn.
+    $game = New-Game 'never-full'
+    Set-Script (Join-Path $game 'score.gd') "extends RefCounted`n"
+    & git -C $game -c user.name=ci -c user.email=ci@example.com commit -qam change
+    Assert-Gate 'committed, no test ever ran' (Invoke-Gate $game) 'allow'
+    Add-TestRun $game $later -Runners 'gut' -Missing 'validate'
+    Assert-Gate 'committed, then only -Runners gut' (Invoke-Gate $game) 'block' 'no full test run is recorded'
+    Assert-Gate 'the same, next turn' (Invoke-Gate $game) 'allow'
+
+    # Tests that write a game file change it on every run: blocked for that once, then the turn ends with a message.
+    $game = New-Game 'writes'
+    foreach ($round in 1..3) {
+        $started = (Get-Date).AddSeconds(-2)
+        $tree = Get-WorkingTreeId $game
+        Set-Script (Join-Path $game 'save.json') "{ `"round`": $round }"
+        Add-TestRun $game (Get-Date).AddSeconds(1) -Started $started -Tree $tree
+        $result = Invoke-Gate $game -Again:($round -gt 1)
+        if ($round -eq 1) { Assert-Gate 'a run that writes a game file' $result 'block' 'save\.json changed while the newest run was going.*user://' }
+        else { Assert-Gate "a run that writes a game file, round $round" $result 'allow' 'changed again while the full test run.*save\.json' }
+    }
+
+    # Reached through a link, git's paths do not start with the project's.
+    if (-not $IsWindows) {
+        $game = New-Game 'linked'
+        Add-TestRun $game $earlier -Tree (Get-WorkingTreeId $game)
+        Set-Script (Join-Path $game 'score.gd') "extends RefCounted`n"
+        $link = Join-Path $temp 'link'
+        New-Item -ItemType SymbolicLink -Path $link -Target $game | Out-Null
+        Assert-Gate 'through a link' (Invoke-Gate $link) 'block' 'score\.gd'
+    }
+
+    # C# code beside the game that its solution builds; an unrelated folder of the repository is not.
+    $repo = Join-Path $temp 'solution'
+    foreach ($file in @(@('game/project.godot', "config_version=5`n"), @('game/Game.csproj', '<Project />'), @('src/Core/Core.csproj', '<Project />'),
+            @('src/Core/Run.cs', 'class Run { }'), @('Game.sln', 'Project("{A}") = "Game", "game\Game.csproj", "{B}"'), @('.gitignore', ".godot/`n"))) {
+        Set-Script (Join-Path $repo $file[0]) $file[1]
+    }
+    & git -C $repo init -q
+    & git -C $repo -c user.name=ci -c user.email=ci@example.com add -A
+    & git -C $repo -c user.name=ci -c user.email=ci@example.com commit -qm base
+    $game = Join-Path $repo 'game'
+    Add-TestRun $game $earlier -Tree (Get-WorkingTreeId $game)
+    Set-Script (Join-Path $repo 'src/Core/notes.json') '{}'
+    Set-Script (Join-Path $repo 'src/Core/obj/Made.cs') 'class Made { }'
+    Assert-Gate 'beside the game, not code' (Invoke-Gate $repo) 'allow'
+    Set-Script (Join-Path $repo 'src/Core/Run.cs') 'class Run { int a; }'
+    Assert-Gate 'C# code of the solution beside the game' (Invoke-Gate $repo) 'block' 'src/Core/Run\.cs'
+
+    # A project its repository ignores: git does not see it, file times do.
+    $repo = Join-Path $temp 'ignoring'
+    Set-Script (Join-Path $repo '.gitignore') "game/`n"
+    & git -C $repo init -q
+    & git -C $repo -c user.name=ci -c user.email=ci@example.com add -A
+    & git -C $repo -c user.name=ci -c user.email=ci@example.com commit -qm base
+    Set-Script (Join-Path $repo 'game/project.godot') "config_version=5`n"
+    Set-Script (Join-Path $repo 'game/main.gd') "extends Node`n"
+    Add-TestRun (Join-Path $repo 'game') $later
+    Assert-Gate 'an ignored project, tested' (Invoke-Gate $repo) 'allow'
+    Remove-Item -LiteralPath (Join-Path $repo 'game/.godot') -Recurse -Force
+    Add-TestRun (Join-Path $repo 'game') $earlier
+    Assert-Gate 'an ignored project, changed' (Invoke-Gate $repo) 'block' 'main\.gd'
+
+    # A submodule moved to another commit.
+    $game = New-Game 'submodule'
+    $module = New-Game 'module' -NoTests
+    Remove-Item -LiteralPath (Join-Path $module 'project.godot')
+    & git -C $module -c user.name=ci -c user.email=ci@example.com commit -qam plain
+    & git -C $module worktree add -q (Join-Path $game 'shared') 2>$null
+    Remove-Item -LiteralPath (Join-Path $game 'shared') -Recurse -Force
+    & git clone -q $module (Join-Path $game 'shared')
+    Add-TestRun $game $earlier -Tree (Get-WorkingTreeId $game)
+    Assert-Gate 'a submodule, unchanged' (Invoke-Gate $game) 'allow'
+    Set-Script (Join-Path $game 'shared/score.gd') "extends RefCounted`n"
+    & git -C (Join-Path $game 'shared') -c user.name=ci -c user.email=ci@example.com commit -qam change
+    Assert-Gate 'a submodule at another commit' (Invoke-Gate $game) 'block' 'shared'
+
+    # Another chat's worktree of the game, in a dot folder.
+    $game = New-Game 'worktree'
+    Add-Content -LiteralPath (Join-Path $game '.git/info/exclude') -Value '.claude/'
+    & git -C $game worktree add -q (Join-Path $game '.claude/worktrees/other')
+    Add-TestRun (Join-Path $game '.claude/worktrees/other') $earlier -Tree (Get-WorkingTreeId $game)
+    Set-Script (Join-Path $game '.claude/worktrees/other/score.gd') "extends RefCounted`n"
+    Assert-Gate 'another chat''s worktree' (Invoke-Gate $game) 'allow'
 
     # A game without tests of its own: only a run of every runner detection selects counts.
     $game = New-Game 'no-tests' -NoTests

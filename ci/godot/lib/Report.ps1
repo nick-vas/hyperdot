@@ -596,7 +596,8 @@ function Set-RunQuarantine($Run, [object[]]$Entries) {
             $Run.Failures = @($Run.Failures | Where-Object { $_.Name -cnotin $excusedNames })
             $Run.FailedNames = $kept.ToArray()
             $Run.Failed = [math]::Max(0, $Run.Failed - $excused.Count)
-            $Run.Ok = $kept.Count -eq 0 -and $Run.Total -gt 0 -and $Run.ExitCode -in 0, 1
+            # As in Write-TestSummary, tests that were all skipped show nothing; ones that are all quarantined did run.
+            $Run.Ok = $kept.Count -eq 0 -and $Run.Total -gt 0 -and ($Run.Passed -gt 0 -or $Run.Skipped -eq 0) -and $Run.ExitCode -in 0, 1
         }
     }
     $Run | Add-Member -Force -NotePropertyName Quarantined -NotePropertyValue $excused.ToArray()

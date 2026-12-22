@@ -276,8 +276,8 @@ function Get-LastRuns([object[]]$History) {
 function Get-LastFullTestRun([object[]]$History, [string[]]$Runners) {
     $last = $null
     foreach ($entry in $History) {
-        if ($entry -isnot [psobject] -or -not $entry.PSObject.Properties['command'] -or $entry.command -ne 'test') { continue }
-        $scope = $entry.PSObject.Properties['scope'] ? $entry.scope : $null
+        if (-not (Test-RunLine $entry)) { continue }
+        $scope = Get-RunField $entry 'scope'
         if ($scope) {
             if ($scope.PSObject.Properties['filter'] -and $scope.filter) { continue }
             $ran = @($scope.PSObject.Properties['runners'] ? $scope.runners : @())
@@ -300,25 +300,46 @@ function Get-FullTestEvidence($Run, $Info) {
     return [ordered]@{
         time = (Get-RunStart $Run).ToString('o'); ok = [bool]$Run.ok
         current = $(if ($null -eq $changed) { $null } else { $changed.Count -eq 0 })
-        changedFiles = @($changed | Where-Object { $_ } | Select-Object -First 10 | ForEach-Object { ConvertTo-ResPath $Info.ProjectDir $_ })
+        changedFiles = @($changed | Where-Object { $_ } | Select-Object -First 10 | ForEach-Object { (ConvertTo-ResPath $Info.ProjectDir $_) -replace '^res://(?=\.\./)', '' })
     }
+}
+
+# Whether a test id of the history ("<runner>|<name>") is of the test file $File, a path below $Root. GUT and the flows name
+# the file by its path in the project, C# runners the class, which may be called otherwise than its file; a runner that gives a
+# script's bare name (gdUnit4) is matched by that.
+function Test-IdOfFile([string]$Id, [string]$File, [string]$Root, [string]$ProjectDir) {
+    $name = ($Id -replace '^[^|]*\|', '') -replace '^res://', ''
+    $full = Join-Path $Root $File
+    if ($File -like '*.cs') {
+        $classes = if (Test-Path -LiteralPath $full -PathType Leaf) { @([regex]::Matches([System.IO.File]::ReadAllText($full), '(?m)^[^/"\r\n]*\b(?:class|struct|record)\s+(?<c>\w+)') | ForEach-Object { $_.Groups['c'].Value }) }
+            else { @([System.IO.Path]::GetFileNameWithoutExtension($File)) }
+        foreach ($class in $classes) { if ($name -cmatch "(?<!\w)$([regex]::Escape($class))(?!\w)") { return $true } }
+        return $false
+    }
+    $path = [System.IO.Path]::GetRelativePath($ProjectDir, $full) -replace '\\', '/'
+    if ($name.Contains('/')) { return $name -ceq $path -or $name.StartsWith("$path.", [StringComparison]::Ordinal) -or $name.StartsWith("${path}:", [StringComparison]::Ordinal) }
+    $leaf = (Split-Path $File -Leaf) -replace '\.(gd|flow\.json|json)$', ''
+    return $name -cmatch "(?<!\w)$([regex]::Escape($leaf))(?!\w)"
 }
 
 # Why a feature's tagged tests do not show that it works now, or $null when they do. A test that was skipped, quarantined or
 # passed only on a retry counts against every feature tagged in its file: a tag names a file and a line, not a test.
-function Get-UnprovenReason([object[]]$Tagged, $Run, $Evidence) {
+function Get-UnprovenReason([object[]]$Tagged, $Run, $Evidence, $Info) {
     if ($Tagged.Count -eq 0) { return 'no test is tagged with it' }
     if (-not $Run) { return 'no full test run is recorded' }
     if (-not $Run.ok) { return 'the last full test run failed' }
     if ($null -eq $Evidence.current) { return 'what changed since the last full test run could not be read' }
     if (-not $Evidence.current) { return "the game changed since the last full test run ($($Evidence.changedFiles[0]))" }
+    $root = $Info.Solution ? (Split-Path $Info.Solution) : $Info.ProjectDir   # what Find-FeatureTags' paths are relative to
     foreach ($kind in 'skipped', 'quarantined', 'flaky') {
-        foreach ($id in @(Get-RunField $Run $kind | Where-Object { $_ })) {
-            foreach ($tag in $Tagged) {
-                $name = (Split-Path $tag.file -Leaf) -replace '\.(gd|cs|flow\.json|json)$', ''
-                if ("$id" -cmatch "(?<!\w)$([regex]::Escape($name))(?!\w)") { return "a test in $($tag.file) is ${kind}: $("$id" -replace '^[^|]*\|', '')" }
+        $ids = @(Get-RunField $Run $kind | Where-Object { $_ })
+        foreach ($id in $ids) {
+            foreach ($file in @($Tagged | ForEach-Object { $_.file } | Select-Object -Unique)) {
+                if (Test-IdOfFile "$id" $file $root $Info.ProjectDir) { return "a test in $file is ${kind}: $("$id" -replace '^[^|]*\|', '')" }
             }
         }
+        $count = if ($kind -eq 'skipped') { Get-RunField $Run 'skippedCount' } else { $null }
+        if ($count -and $count -gt $ids.Count) { return "$count tests were skipped, and the history names only $($ids.Count) of them" }
     }
     return $null
 }
@@ -478,7 +499,7 @@ function Invoke-Status($Info) {
         $features = @(foreach ($f in $gdd.features) {
             $tagged = $tags.Contains($f.id) ? @($tags[$f.id] | Where-Object { -not $_.stub } | ForEach-Object { [ordered]@{ file = $_.file; line = $_.line } }) : @()
             $linked = @($tasks | Where-Object { $_.feature -eq $f.id })
-            $unproven = Get-UnprovenReason $tagged $lastFullTest $evidence
+            $unproven = Get-UnprovenReason $tagged $lastFullTest $evidence $Info
             $passing = $null -eq $unproven
             if ($plan -and $linked.Count -eq 0 -and $f.priority -ne "won't" -and -not $passing) { $warnings.Add("$($f.id) $($f.title) has no plan task") }
             if ($f.priority -eq 'must' -and $tagged.Count -eq 0) { $warnings.Add("$($f.id) $($f.title) is a must but no test is tagged GDD:$($f.id)") }

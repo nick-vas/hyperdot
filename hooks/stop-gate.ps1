@@ -84,6 +84,7 @@ function Get-TurnReplies([string]$Transcript) {
     $replies = [System.Collections.Generic.List[object]]::new()
     foreach ($line in $lines) {
         if (-not $line.Trim()) { continue }
+        Assert-TreeTime
         try { $entry = $line | ConvertFrom-Json -AsHashtable } catch { continue }
         if ($entry -isnot [System.Collections.IDictionary] -or $entry['isSidechain']) { continue }
         $message = $entry['message']
@@ -201,18 +202,24 @@ function Get-PictureBlock([string]$ProjectDir, [string]$Cwd, [object[]]$Replies)
 # .gdignore'd folders, else the game the working folder is inside (Claude working in its scripts/ folder), unless a
 # .gdignore'd folder on the way up says this is not the game's own code (the kit placed inside a game).
 function Find-GateProjects([string]$Cwd) {
-    $found = @(Get-ChildItem -LiteralPath $Cwd -Filter project.godot -Recurse -Depth 3 -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -notmatch '[\\/](addons|\.godot)[\\/]' } |
-        Where-Object {
-            $dir = $_.Directory
-            $ignored = $false
-            while ($dir -and $dir.FullName.Length -gt $Cwd.Length) {
-                if (Test-Path -LiteralPath (Join-Path $dir.FullName '.gdignore')) { $ignored = $true; break }
-                $dir = $dir.Parent
+    $found = [System.Collections.Generic.List[string]]::new()
+    $level = @($Cwd)
+    for ($depth = 0; $depth -le 3 -and $level.Count -gt 0; $depth++) {
+        $next = [System.Collections.Generic.List[string]]::new()
+        foreach ($folder in $level) {
+            # Out of time: what is found so far, shallowest first, is what gets checked.
+            if ($found.Count -gt 0 -and (& $script:TreeTimeLeft) -le 0) { return $found.ToArray() }
+            if (Test-Path -LiteralPath (Join-Path $folder 'project.godot') -PathType Leaf) { $found.Add($folder) }
+            foreach ($child in Get-ChildItem -LiteralPath $folder -Directory -Force -ErrorAction SilentlyContinue) {
+                # A dot folder is a tool's (.godot, .git, .claude/worktrees with another chat's copy of the game).
+                if ($child.Name.StartsWith('.') -or $child.Name -eq 'addons' -or $child.LinkType -or
+                    [System.IO.File]::Exists([System.IO.Path]::Join($child.FullName, '.gdignore'))) { continue }
+                $next.Add($child.FullName)
             }
-            -not $ignored
-        } | Sort-Object { $_.FullName.Length } | ForEach-Object DirectoryName)
-    if ($found.Count -gt 0) { return $found }
+        }
+        $level = $next.ToArray()
+    }
+    if ($found.Count -gt 0) { return $found.ToArray() }
     $dir = (Get-Item -LiteralPath $Cwd).Parent
     while ($dir) {
         if (Test-Path -LiteralPath (Join-Path $dir.FullName '.gdignore')) { break }
@@ -222,43 +229,80 @@ function Find-GateProjects([string]$Cwd) {
     return @()
 }
 
-# The reason to block for one project, or '' to let the turn through. $Main is the shallowest project.
+# What to do about one project: $null to let the turn through; else Reason, why to block, with the State file and Stamp that
+# record the block (written only once it is given), or Message, what to tell the user while the turn ends. $Main is the
+# shallowest project.
 function Get-TestBlock([string]$ProjectDir, [string]$Cwd, [bool]$StopAgain, [bool]$Main) {
     $history = Join-Path $ProjectDir '.godot/hyperdot-history.jsonl'
     # The history from before the Hyperdot rename, moved once (the kit does the same on its next run).
     $oldHistory = Join-Path $ProjectDir '.godot/godot-ci-history.jsonl'
     if (-not (Test-Path -LiteralPath $history) -and (Test-Path -LiteralPath $oldHistory)) { Move-Item -LiteralPath $oldHistory -Destination $history }
     $tests = @(if (Test-Path -LiteralPath $history) {
-        Get-Content -LiteralPath $history | Where-Object { $_.Contains('"test"') -and (Test-Json -Json $_ -ErrorAction SilentlyContinue) } | ConvertFrom-Json |
-            Where-Object { (Get-RunField $_ 'command') -eq 'test' }
+        foreach ($line in [System.IO.File]::ReadAllLines($history)) {
+            if (-not $line.Contains('"test"')) { continue }
+            Assert-TreeTime
+            try { $run = ConvertFrom-Json -InputObject $line } catch { continue }
+            if (Test-RunLine $run) { $run }
+        }
     })
     $full = @($tests | Where-Object { $_.ok -and (Test-FullRun $_) })
     $lastOk = @($full | Select-Object -Last 1)
     $lastRun = @($tests | Select-Object -Last 1)
     $current = Get-WorkingTreeId $ProjectDir
     # Outside git nothing says which files are new: a second project that no test ever ran on is left alone.
-    if (-not $current -and -not $Main -and $tests.Count -eq 0) { return '' }
+    if (-not $current -and -not $Main -and $tests.Count -eq 0) { return $null }
     # A tree that passed a full run is tested code: a checkout, a pull or a merge can bring back one from before the newest run.
-    if ($current -and @($full | Select-Object -Last 30 | Where-Object { "$(Get-RunField $_ 'tree')" -eq $current }).Count -gt 0) { return '' }
+    if ($current -and @($full | Select-Object -Last 30 | Where-Object { "$(Get-RunField $_ 'tree')" -eq $current }).Count -gt 0) { return $null }
+
+    $state = Join-Path $ProjectDir '.godot/hyperdot-stop-gate'
+    $given = @(if (Test-Path -LiteralPath $state) { Get-Content -LiteralPath $state })
+    $projectArg = if ($ProjectDir -ne $Cwd) { " -Project `"$($ProjectDir -replace '\\', '/')`"" } else { '' }
+    $command = "pwsh `"$script:Kit`" test -Json -Quiet$projectArg"
+    $noRun = 'say so and why instead of reporting the work as done.'
+    $format = {
+        param($Paths)
+        $names = @($Paths | Select-Object -First 5 | ForEach-Object {
+            $name = [System.IO.Path]::GetRelativePath($Cwd, $_) -replace '\\', '/'
+            if (Test-Path -LiteralPath $_) { $name } else { "$name (deleted)" }
+        })
+        return ($names -join ', ') + $(if ($Paths.Count -gt 5) { " and $($Paths.Count - 5) more" } else { '' })
+    }
 
     # What changed, by content, since the tree the last passing full run tested; since its commit when it has no tree (then file
-    # times say what it covered); without such a run, what is uncommitted or was committed since the last run of any kind.
-    # When git cannot say (no repository, no commit yet), every game file.
+    # times say what it covered). Without such a run: since the widest passing run from before the kit recorded which runs were
+    # full, else since the commit of the first run on record. When git cannot say (no repository, no commit yet), every game file.
     $testedTree = if ($lastOk.Count) { "$(Get-RunField $lastOk[0] 'tree')" } else { '' }
     $files = if ($testedTree) { Get-GameChanges $ProjectDir $testedTree $current } else { $null }
     $exact = $null -ne $files
     $base = if ($exact) { $testedTree } else { '' }
+    $older = @()
     if (-not $exact) {
-        $since = if ($lastRun.Count) { "$(Get-RunField @(@($lastOk) + $lastRun)[0] 'commit')" } else { '' }
-        foreach ($commit in @($since, 'HEAD') | Where-Object { $_ }) {
+        if ($lastOk.Count -eq 0) {
+            $older = @($tests | Where-Object {
+                $scope = Get-RunField $_ 'scope'
+                $_.ok -and -not (Get-RunField $_ 'started') -and (Get-RunField $scope 'runners') -and -not (Get-RunField $scope 'filter') -and -not (Get-RunField $scope 'content')
+            } | Sort-Object -Stable { @($_.scope.runners).Count } | Select-Object -Last 1)
+        }
+        $from = @(if ($lastOk.Count) { $lastOk[0] } elseif ($older.Count) { $older[0] } elseif ($tests.Count) { $tests[0] })
+        $since = @(if ($older.Count) { Get-RunField $older[0] 'tree' }; if ($from.Count) { Get-RunField $from[0] 'commit' }; 'HEAD')
+        foreach ($commit in $since | Where-Object { $_ }) {
             $files = Get-GameChanges $ProjectDir $commit $current
             if ($null -ne $files) { if ($lastOk.Count) { $base = $commit }; break }
         }
         if ($null -eq $files) { $files = @(Get-GameFiles $ProjectDir) }
     }
-    if ($files.Count -eq 0) { return '' }
-    $newest = (@($files | ForEach-Object { Get-ChangeTime $_ } | Where-Object { $_ }) | Measure-Object -Maximum).Maximum
-    if (-not $newest) { return '' }
+    if ($files.Count -eq 0) {
+        # Tests ran here, but never all of them, so nothing says what the committed changes broke. Said once.
+        if ($current -and $older.Count -eq 0 -and $tests.Count -gt 0 -and -not $StopAgain -and 'no-full-run' -notin $given -and
+            @($tests | Where-Object { Test-FullRun $_ }).Count -eq 0) {
+            return [pscustomobject]@{ State = $state; Stamp = 'no-full-run'; Message = ''
+                Reason = "Tests ran on this game, but no full test run is recorded, so its committed changes were never tested as a whole. Run $command (without -Filter or -Runners) and fix what fails before finishing. If the tests cannot run here, $noRun" }
+        }
+        return $null
+    }
+    $newest = $null
+    foreach ($file in $files) { $time = Get-ChangeTime $file; if ($time -and (-not $newest -or $time -gt $newest)) { $newest = $time } }
+    if (-not $newest) { return $null }
     # Whether a run tested the files as they are now: by its tree, else because it started after the newest change.
     $covers = {
         param($Run)
@@ -268,7 +312,7 @@ function Get-TestBlock([string]$ProjectDir, [string]$Cwd, [bool]$StopAgain, [boo
     }
     if (-not $exact -and $lastOk.Count -gt 0) {
         $start = Get-RunStart $lastOk[0]
-        if ($start -ge $newest) { return '' }
+        if ($start -ge $newest) { return $null }
         # Without a commit to compare with, file times pick the files it did not cover.
         if (-not $base) { $files = @($files | Where-Object { $time = Get-ChangeTime $_; -not $time -or $time -gt $start }) }
     }
@@ -288,42 +332,51 @@ function Get-TestBlock([string]$ProjectDir, [string]$Cwd, [bool]$StopAgain, [boo
     }
     if ($contentOnly) {
         $lastContent = @($tests | Where-Object { Test-ContentRun $_ } | Select-Object -Last 1)
-        if ($lastContent.Count -gt 0 -and (& $covers $lastContent[0])) { return '' }
+        if ($lastContent.Count -gt 0 -and (& $covers $lastContent[0])) { return $null }
     }
     # Tests ran on these files and failed: Claude has the result and must report it, not loop.
-    if ($StopAgain -and $lastRun.Count -gt 0 -and (& $covers $lastRun[0])) { return '' }
+    if ($StopAgain -and $lastRun.Count -gt 0 -and (& $covers $lastRun[0])) { return $null }
+
+    # Files that changed while the newest full run was going: an edit made meanwhile, or files the tests write into the game,
+    # which would change on every run. The first is told to run again; when that run leaves changes too, the turn ends.
+    $during = @()
+    if ($lastRun.Count -gt 0 -and (Test-FullRun $lastRun[0]) -and $newest -gt (Get-RunStart $lastRun[0]) -and $newest -le ([datetime]$lastRun[0].time).ToUniversalTime()) {
+        $during = @(Get-ChangesSinceRun $lastRun[0] $ProjectDir $current)
+    }
+    if ($during.Count -gt 0 -and $StopAgain -and 'during-run' -in $given) {
+        return [pscustomobject]@{ State = ''; Stamp = ''; Reason = ''
+            Message = "Game files changed again while the full test run was going, so the turn ends without a run that covers them: $(& $format $during). If the tests write them, have them write to user:// or add the files to .gitignore." }
+    }
 
     # Block each set of changes once.
-    $state = Join-Path $ProjectDir '.godot/hyperdot-stop-gate'
     $stamp = "$($newest.Ticks)"
-    if ((Test-Path -LiteralPath $state) -and (Get-Content -LiteralPath $state -Raw).Trim() -eq $stamp) { return '' }
-    New-Item -ItemType Directory -Force (Split-Path $state) | Out-Null
-    Set-Content -LiteralPath $state -Value $stamp -NoNewline
+    if ($stamp -in $given) { return $null }
+    $block = [pscustomobject]@{ State = $state; Stamp = $(if ($during.Count) { "$stamp`nduring-run" } else { $stamp }); Reason = ''; Message = '' }
 
-    $projectArg = if ($ProjectDir -ne $Cwd) { " -Project `"$($ProjectDir -replace '\\', '/')`"" } else { '' }
-    $shown = @($files | Select-Object -First 5 | ForEach-Object {
-        $name = [System.IO.Path]::GetRelativePath($Cwd, $_) -replace '\\', '/'
-        if (Test-Path -LiteralPath $_) { $name } else { "$name (deleted)" }
-    })
-    $more = if ($files.Count -gt 5) { " and $($files.Count - 5) more" } else { '' }
+    $shown = & $format $files
     $when = if ($lastOk.Count -gt 0) { "since the last passing full test run started ($((Get-RunStart $lastOk[0]).ToString('o')))" } else { 'and no passing full test run is recorded' }
     if ($contentOnly) {
-        return "Only levels, props or looks changed $when`: $($shown -join ', ')$more (no embedded or resource script, no autoload, no " +
+        $block.Reason = "Only levels, props or looks changed $when`: $shown (no embedded or resource script, no autoload, no " +
             "changed signal connection, node script or method track), so the checks without the game's own tests are enough: run pwsh `"$script:Kit`" test -Json -Quiet -Runners content$projectArg " +
-            "and fix what fails before finishing. If it cannot run here, say so and why instead of reporting the work as done."
+            "and fix what fails before finishing. If it cannot run here, $noRun"
+        return $block
     }
-    # Why the newest run did not count, when it was a passing one.
+    # Why the newest run did not count.
     $why = ''
-    if ($lastRun.Count -gt 0 -and $lastRun[0].ok -and -not (Test-FullRun $lastRun[0])) {
+    if ($during.Count -gt 0) {
+        $why = " $(& $format $during) changed while the newest run was going: if the tests write that, have them write to user:// or add it to .gitignore."
+    } elseif ($lastRun.Count -gt 0 -and $lastRun[0].ok -and -not (Test-FullRun $lastRun[0])) {
         $scope = Get-RunField $lastRun[0] 'scope'
         $missing = @(Get-RunField $scope 'missing' | Where-Object { $_ })
         $why = if (Get-RunField $scope 'filter') { ' The newest run had a -Filter, so it does not count.' }
             elseif ($missing.Count) { " The newest run left out $($missing -join ', '), so it does not count." }
+            elseif (-not (Get-RunField $lastRun[0] 'started')) { ' The newest run is from before the kit recorded which runs were full, so it does not count.' }
             else { ' The newest run was not a full one, so it does not count.' }
     }
-    return "Game files changed $when`: $($shown -join ', ')$more.$why Run pwsh `"$script:Kit`" test -Json -Quiet$projectArg (without -Filter " +
+    $block.Reason = "Game files changed $when`: $shown.$why Run $command (without -Filter " +
         "or -Runners, so with the game's tests and every other check; it tests the files as they are when it starts) and fix what fails before finishing. If the tests " +
-        "cannot run here, say so and why instead of reporting the work as done."
+        "cannot run here, $noRun"
+    return $block
 }
 
 function Write-Block([string]$Reason) { [ordered]@{ decision = 'block'; reason = $Reason } | ConvertTo-Json -Depth 10 -Compress }
@@ -346,6 +399,7 @@ try {
     # A folder with .gdignore is not a game (this kit's own repository has one at its root).
     if (Test-Path -LiteralPath (Join-Path $cwd '.gdignore')) { exit 0 }
     . (Join-Path $PSScriptRoot '../ci/godot/lib/WorkingTree.ps1')
+    $script:TreeCache = @{}
     $script:TreeTimeLeft = { [long]($budget * 1000) - $clock.ElapsedMilliseconds }
 
     $projects = @(Find-GateProjects $cwd)
@@ -364,11 +418,28 @@ try {
     } catch { $pictureBlock = '' }
     if ($pictureBlock) { Write-Block $pictureBlock; exit 0 }
 
-    $reasons = @(foreach ($project in $projects) {
-        $reason = Get-TestBlock $project $cwd ([bool]$hookInput['stop_hook_active']) ($project -eq $projects[0])
-        if ($reason) { $reason }
-    })
-    if ($reasons.Count -gt 0) { Write-Block ($reasons -join "`n`n") }
+    # Each project on its own: one that cannot be checked, or takes the rest of the time, does not hide what another needs.
+    $blocks = [System.Collections.Generic.List[object]]::new()
+    $notes = [System.Collections.Generic.List[string]]::new()
+    $late = $null
+    foreach ($project in $projects) {
+        try {
+            $result = Get-TestBlock $project $cwd ([bool]$hookInput['stop_hook_active']) ($project -eq $projects[0])
+            if ($result -and $result.Reason) { $blocks.Add($result) } elseif ($result) { $notes.Add($result.Message) }
+        } catch [System.TimeoutException] {
+            $late = $_.Exception
+            $notes.Add("There was no time left to check $($project -replace '\\', '/').")
+            break
+        } catch { $notes.Add("Hyperdot's Stop hook failed on $($project -replace '\\', '/'), so it was not checked: $($_.Exception.Message)") }
+    }
+    if ($blocks.Count -gt 0) {
+        foreach ($block in $blocks) {
+            New-Item -ItemType Directory -Force (Split-Path $block.State) | Out-Null
+            Set-Content -LiteralPath $block.State -Value $block.Stamp -NoNewline
+        }
+        Write-Block ((@($blocks | ForEach-Object Reason) + $notes) -join "`n`n")
+    } elseif ($late) { throw $late }
+    elseif ($notes.Count -gt 0) { Write-Unchecked ($notes -join "`n`n") }
     exit 0
 } catch [System.TimeoutException] {
     # Once per session, and never twice in a row: a broken or slow gate must not trap the session.

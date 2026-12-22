@@ -9,7 +9,7 @@ param([switch]$NoGodot)
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-foreach ($lib in 'Common', 'Report', 'WorkingTree') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
+foreach ($lib in 'Common', 'Report', 'WorkingTree', 'Status') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
 $kit = Join-Path $root 'ci/godot/hyperdot.ps1'
 $failures = [System.Collections.Generic.List[string]]::new()
 function Assert-True([bool]$Condition, [string]$What) {
@@ -48,6 +48,22 @@ try {
         '<UnitTestResult testName="Game.JumpTests.Jumps" outcome="NotExecuted" /></Results></TestRun>')
     $run = Write-TestSummary 'dotnet' $results 0
     Assert-True (-not $run.Ok -and $run.Reason -match 'every test was skipped' -and ($run.SkippedNames -join ',') -eq 'Game.JumpTests.Jumps') "all skipped (TRX) fails: $($run.Reason)"
+
+    $mixed = [pscustomobject]@{ Runner = 'gut'; Ok = $false; Total = 3; Passed = 0; Failed = 1; Skipped = 2; ExitCode = 1; Failures = @([pscustomobject]@{ Name = 'a'; Message = '' }); FailedNames = @('a') }
+    $mixed = Set-RunQuarantine $mixed @([pscustomobject]@{ Runner = 'gut'; Name = 'a'; Owner = 'sam'; Until = '2099-01-01'; Reason = ''; Expired = $false })
+    Assert-True (-not $mixed.Ok) 'one quarantined failure and the rest skipped: nothing passed, so it fails'
+
+    # --- Which test ids belong to a tagged file -----------------------------------------------------------------------
+    $src = Join-Path $temp 'ids'
+    New-Item -ItemType Directory -Force (Join-Path $src 'tests') | Out-Null
+    Set-Content -LiteralPath (Join-Path $src 'tests/PlayerTests.cs') "namespace Game.Tests;`n// GDD:F1, the class Player`npublic sealed class JumpSuite`n{`n}"
+    foreach ($case in @(
+            @('dotnet|Game.Tests.JumpSuite.Jumps', 'tests/PlayerTests.cs', $true), @('dotnet|Game.Tests.Player.Jumps', 'tests/PlayerTests.cs', $false),
+            @('gut|test/a/test_player.gd.test_x', 'game/test/a/test_player.gd', $true), @('gut|test/b/test_player.gd.test_x', 'game/test/a/test_player.gd', $false),
+            @('gut|test/play/test_x.gd.test_y', 'game/test/flows/play.flow.json', $false), @('flows|res://test/flows/play.flow.json', 'game/test/flows/play.flow.json', $true),
+            @('gdunit4|test_player.test_x', 'game/test/a/test_player.gd', $true))) {
+        Assert-True ((Test-IdOfFile $case[0] $case[1] $src (Join-Path $src 'game')) -eq $case[2]) "$($case[0]) of $($case[1]): $($case[2])"
+    }
 
     # --- status, on a history written by hand -------------------------------------------------------------------------
     Set-Text 'project.godot' "config_version=5`n`n[application]`n`nconfig/name=`"Evidence`"`nrun/main_scene=`"res://main.tscn`"`nconfig/features=PackedStringArray(`"4.8`")`n"
@@ -93,6 +109,9 @@ try {
         Add-Line $true @{ $kind = @('gut|test/test_jump_pad.gd.test_other') }
         Assert-Feature $true '^$' "a test of another file $kind"
     }
+
+    Add-Line $true @{ skipped = @('gut|test/other.gd.test_a'); skippedCount = 300 }
+    Assert-Feature $false '300 tests were skipped' 'more skipped tests than the history names'
 
     # --- The same through real runs -----------------------------------------------------------------------------------
     if (-not $NoGodot) {
