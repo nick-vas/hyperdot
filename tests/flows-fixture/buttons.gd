@@ -7,6 +7,7 @@ var ups := 0
 var presses := 0
 var toggles := 0
 var last := ""
+var bag := { "coins": 1 }
 ## True: a node that handles every mouse click in _input, before the interface sees it (a tutorial overlay, a drag camera).
 var eat_clicks := false
 
@@ -51,6 +52,29 @@ func _ready() -> void:
 	list.add_child(rows)
 	for i in 10:
 		_button("Row%d" % i, rows, Vector2.ZERO)
+	# A hidden menu whose container places its buttons only once it shows; Close frees the whole menu.
+	var menu := CenterContainer.new()
+	menu.name = "Menu"
+	menu.position = Vector2(500, 560)
+	menu.hide()
+	add_child(menu)
+	var column := VBoxContainer.new()
+	column.name = "Column"
+	menu.add_child(column)
+	_button("First", column, Vector2.ZERO)
+	_button("Close", column, Vector2.ZERO).pressed.connect(menu.queue_free)
+	# A button on a screen inside the game's world: a SubViewport that no container shows.
+	var screen := SubViewport.new()
+	screen.name = "Screen"
+	add_child(screen)
+	_button("InWorld", screen, Vector2.ZERO)
+	_button("Ghost", self, Vector2(400, 100)).mouse_filter = MOUSE_FILTER_IGNORE
+	# A material whose uniform nobody has set, and a dictionary, for the set steps.
+	var shader := Shader.new()
+	shader.code = "shader_type canvas_item;\nuniform float glow = 0.5;"
+	var shaded := ShaderMaterial.new()
+	shaded.shader = shader
+	material = shaded
 	# A button in a SubViewport, drawn at half size by its container.
 	var box := SubViewportContainer.new()
 	box.name = "Box"

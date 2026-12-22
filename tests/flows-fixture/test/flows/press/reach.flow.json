@@ -9,7 +9,6 @@
     { "press": "Context" },
     { "assert": { "node": ".", "prop": "last", "equals": "Context" } },
     { "set": "List", "prop": "scroll_vertical", "value": 1000 },
-    { "wait": 1 },
     { "press": "List/Rows/Row9" },
     { "assert": { "node": ".", "prop": "last", "equals": "Row9" } },
     { "press": "Box/View/Inner" },

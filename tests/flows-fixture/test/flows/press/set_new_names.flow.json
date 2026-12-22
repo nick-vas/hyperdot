@@ -1,0 +1,12 @@
+{
+  "name": "a set step may make a dictionary key and a metadata entry, and reach a uniform nobody set",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "set": ".", "prop": "bag:gems", "value": 3 },
+    { "assert": { "node": ".", "prop": "bag:gems", "equals": 3 } },
+    { "set": ".", "prop": "metadata/seen", "value": 1 },
+    { "assert": { "node": ".", "prop": "metadata/seen", "equals": 1 } },
+    { "set": ".", "prop": "material:shader_parameter/glow", "value": 0.25 },
+    { "assert": { "node": ".", "prop": "material:shader_parameter/glow", "equals": 0.25 } }
+  ]
+}

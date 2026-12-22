@@ -48,7 +48,8 @@ Put files anywhere outside `addons/`, named `*.flow.json` (convention: `test/flo
 Condition: `node` (path from the scene root, `.` for the root, or absolute `/root/...`), `prop` and one of `equals`, `not_equals`,
 `gt`, `ge`, `lt`, `le`, `contains`; or `node` with `exists: true|false`. `seed` fixes the random generator so a flow is repeatable.
 
-A name that is not there fails: a `prop` the node lacks (`set` too), and `exists: false` when the path's parent is missing as well.
+A name that is not there fails: a `prop` the node lacks (`set` too), and `exists: false` when the
+path's parent is missing as well, unless an earlier step found the node (a button freed with its menu).
 A flow with no `assert` or `wait_until` is a warning (`flow-without-check`).
 
 ## Writing one
@@ -120,7 +121,7 @@ is at most 7; two notices for different regions are both visible a few frames af
 `tests-failed` with `runner: flows`; each failure's `name` is the flow file and `message` is `step N (<the step>): <reason>`, for
 example `step 2 (...): Hud.text is 3, expected equals 0`. `file` is the flow. Common reasons: `no node <path>` (typo, or built in
 `_ready` later - add a `wait`), `no input action <name>` (not in the Input Map), `condition not met after N frames`,
-`<button> is hidden (<parent> is not visible)`, `<button> is disabled`, `the click at (x, y) did not press <button>: <what took it>`,
+`<button> is hidden (<parent> is not visible)`, `<button> is disabled`, `<button> is scrolled or clipped out of <list>`, `the click at (x, y) did not press <button>: <what took it>`,
 `<node> has no property <prop>`, `resize needs [width, height] in pixels, whole numbers from 1 to 16384`, `<action> is not held` (a `release` with no
 `hold`), `hold needs an input action name` (`hold: N` alone; frames go on an `action` step), and `the flow ended with
 <action> still held`.

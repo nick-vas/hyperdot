@@ -14,6 +14,8 @@ const SIZE_HINT := "resize needs [width, height] in pixels, whole numbers from 1
 
 var _failure := ""
 var _scene: Node
+# The node paths this flow has found so far: "exists": false on one of them is no typo, even when its parent went too.
+var _found := {}
 # Actions pressed by a hold step and not yet released, in the order they were held.
 var _held: Array[String] = []
 # The children of the root window when the first flow starts (the autoloads): whatever a flow adds there later is its own.
@@ -80,6 +82,7 @@ func _run_flow(path: String) -> void:
 	# Headless Godot opens a 64x64 window; start each flow at the size the game opens at, and undo the last flow's resize.
 	root.size = _project_size()
 	_held.clear()
+	_found.clear()
 	_scene = packed.instantiate()
 	root.add_child(_scene)
 	current_scene = _scene
@@ -232,10 +235,14 @@ func _step(step: Dictionary) -> String:
 		var target := _node(str(step["set"]))
 		if target == null:
 			return "no node %s" % step["set"]
-		var unknown := _missing_property(target, str(step.get("prop", "")), str(step["set"]))
+		if str(step.get("prop", "")) == "":
+			return "set needs a prop"
+		if not step.has("value"):
+			return "set needs a value"
+		var unknown := _missing_property(target, str(step["prop"]), str(step["set"]), true)
 		if unknown != "":
 			return unknown
-		target.set_indexed(NodePath(str(step.get("prop", ""))), step.get("value"))
+		target.set_indexed(NodePath(str(step["prop"])), step["value"])
 		return ""
 	if step.has("call"):
 		var callee := _node(str(step["call"]))
@@ -264,6 +271,10 @@ func _step(step: Dictionary) -> String:
 # button emitted pressed; else says why the click did not press it.
 func _click(button: BaseButton, path: String) -> String:
 	const FORCE := "(\"force\": true emits pressed anyway)"
+	# A step before this one may have shown a menu or scrolled a list: containers place their children at the end of the frame.
+	await process_frame
+	if not is_instance_valid(button):
+		return "%s was freed before the click" % path
 	if not button.is_visible_in_tree():
 		return "%s is hidden%s, so a player cannot press it %s" % [path, _hidden_by(button), FORCE]
 	if button.disabled:
@@ -277,6 +288,15 @@ func _click(button: BaseButton, path: String) -> String:
 		return "%s takes no mouse button (its button_mask is %d) %s" % [path, button.button_mask, FORCE]
 	if not button.can_process():
 		return "%s does not process%s, so a player cannot press it %s" % [path, " while the tree is paused" if paused else "", FORCE]
+	var view := button.get_viewport()
+	while view != root:
+		if view is SubViewport and not view.get_parent() is SubViewportContainer:
+			return "%s is in %s, which no SubViewportContainer shows, so the mouse does not reach it %s" % [path, _name_of(view), FORCE]
+		view = view.get_parent().get_viewport()
+	var clip := _clipped_by(button)
+	if clip != null:
+		return "%s is scrolled or clipped out of %s, so a player cannot press it: scroll there first (for a ScrollContainer, a set step on scroll_vertical) %s" % [
+			path, _name_of(clip), FORCE]
 	# The centre in the window's pixels: through the canvas, any SubViewport or dialog it is in, and the window's stretch.
 	# (Control.get_screen_transform leaves the root window's stretch out, seen on 4.8.0; the viewport's has it.)
 	var to_window := root.get_final_transform() * root.get_screen_transform().affine_inverse() * button.get_viewport().get_screen_transform()
@@ -287,8 +307,7 @@ func _click(button: BaseButton, path: String) -> String:
 	var pressed := [false]
 	var note := func() -> void: pressed[0] = true
 	button.pressed.connect(note)
-	# The events are flushed at once instead of at the next drawn frame: the button cannot move before the click lands, and the
-	# step after this one reads the game as many frames later as it did when press emitted the signal.
+	# The events are flushed at once instead of at the next drawn frame, so the button cannot move before the click lands.
 	var motion := InputEventMouseMotion.new()
 	motion.position = at
 	motion.global_position = at
@@ -312,16 +331,25 @@ func _click(button: BaseButton, path: String) -> String:
 	return "the click at %s did not press %s: %s %s" % [Vector2i(at), path, why, FORCE]
 
 
-# Why a click at the button's centre may miss it, asked while the mouse is there: it is scrolled out of a list, something else is
-# under the mouse, or a node handles the click before the interface does.
-func _why_missed(button: BaseButton) -> String:
+# The parent that cuts off the button's centre (a ScrollContainer scrolled elsewhere, a panel that clips), or null.
+func _clipped_by(button: BaseButton) -> Control:
 	var centre := button.get_global_transform_with_canvas() * (button.size / 2.0)
 	var node: Node = button.get_parent()
 	while node != null and not node is Viewport:
 		var box := node as Control
 		if box != null and box.clip_contents and not Rect2(Vector2.ZERO, box.size).has_point(box.get_global_transform_with_canvas().affine_inverse() * centre):
-			return "it is scrolled or clipped out of %s (scroll there first, for a ScrollContainer with a set step on scroll_vertical)" % _name_of(box)
+			return box
 		node = node.get_parent()
+	return null
+
+
+# Why a click at the button's centre may miss it, asked while the mouse is there: the button ignores the mouse, something else is
+# under the mouse, or a node handles the click before the interface does.
+func _why_missed(button: BaseButton) -> String:
+	if button.mouse_filter == Control.MOUSE_FILTER_IGNORE:
+		return "its mouse_filter is Ignore"
+	if button is TextureButton and (button as TextureButton).texture_click_mask != null and button.get_viewport().gui_get_hovered_control() != button:
+		return "its texture_click_mask may leave its centre out, or something is in front of it"
 	var over := button.get_viewport().gui_get_hovered_control()
 	if over == null:
 		over = root.gui_get_hovered_control()
@@ -335,6 +363,9 @@ func _why_missed(button: BaseButton) -> String:
 
 # The node's path from the scene as a flow writes it, the root's own name for the scene itself, an absolute path outside it.
 func _name_of(node: Node) -> String:
+	# A press that changed the scene freed the flow's own.
+	if not is_instance_valid(_scene):
+		return str(node.get_path())
 	if node == _scene:
 		return "the scene's root %s" % node.name
 	return str(_scene.get_path_to(node)) if _scene.is_ancestor_of(node) else str(node.get_path())
@@ -352,8 +383,8 @@ func _hidden_by(button: Node) -> String:
 
 # "" when the node has the property and every member after it (a:b), else what is missing. get_indexed gives null and set_indexed
 # does nothing for a name that is not there, both without an error, so a misspelled one would pass not_equals. "in" also finds the
-# C# members that are not exported, which get_property_list leaves out.
-func _missing_property(node: Node, prop: String, path: String) -> String:
+# C# members that are not exported, which get_property_list leaves out. A set step (to_set) may make a Dictionary key or a metadata entry.
+func _missing_property(node: Node, prop: String, path: String, to_set := false) -> String:
 	var names := NodePath(prop).get_as_property_path()
 	var value: Variant = node
 	var walked := ""
@@ -364,10 +395,16 @@ func _missing_property(node: Node, prop: String, path: String) -> String:
 		if typeof(value) == TYPE_OBJECT and is_instance_valid(value):
 			found = name in (value as Object)
 			next = (value as Object).get(name) if found else null
+			# A uniform nobody set yet is not among the material's properties.
+			if not found and value is ShaderMaterial and (value as ShaderMaterial).shader != null:
+				found = (value as ShaderMaterial).shader.get_shader_uniform_list().any(
+					func(uniform: Dictionary) -> bool: return name == "shader_parameter/" + str(uniform["name"]))
 		else:
 			# A Vector2's x, a Color's r or a Dictionary's key: these have no null members but a Dictionary's.
 			next = node.get_indexed(NodePath(walked + ":" + name))
 			found = next != null or (typeof(value) == TYPE_DICTIONARY and (value as Dictionary).has(name))
+		if not found and to_set and i == names.get_subname_count() - 1:
+			found = typeof(value) == TYPE_DICTIONARY or (typeof(value) == TYPE_OBJECT and name.begins_with("metadata/"))
 		if not found:
 			return "%s has no property %s%s" % [path, prop, "" if walked == "" else " (%s is %s)" % [walked, value]]
 		value = next
@@ -410,11 +447,16 @@ func _project_size() -> Vector2i:
 
 
 func _node(path: String) -> Node:
+	var node: Node = null
 	if path == "" or path == ".":
-		return _scene
-	if path.begins_with("/"):
-		return root.get_node_or_null(path)
-	return _scene.get_node_or_null(path)
+		node = _scene
+	elif path.begins_with("/"):
+		node = root.get_node_or_null(path)
+	else:
+		node = _scene.get_node_or_null(path)
+	if node != null:
+		_found[path] = true
+	return node
 
 
 # Condition: { node, [prop], equals | not_equals | gt | ge | lt | le | contains | exists }
@@ -425,8 +467,9 @@ func _check(cond: Variant) -> String:
 	if cond.has("exists"):
 		var found := node != null
 		var parent := str(cond.get("node", ".")).get_base_dir()
-		if not found and not bool(cond["exists"]) and _node(parent) == null:
-			return "node %s is missing, and so is its parent %s: is the path right?" % [cond.get("node", "."), parent]
+		if not found and not bool(cond["exists"]) and not _found.has(str(cond.get("node", "."))) and _node(parent) == null:
+			return "node %s is missing, and so is its parent %s: is the path right? (a node an earlier step found may go with its parent)" % [
+				cond.get("node", "."), parent]
 		return "" if found == bool(cond["exists"]) else "node %s %s" % [cond.get("node", "."), "is missing" if not found else "exists"]
 	if node == null:
 		return "no node %s" % cond.get("node", ".")

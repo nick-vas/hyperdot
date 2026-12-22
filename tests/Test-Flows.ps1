@@ -192,7 +192,7 @@ Assert-True ($broken.Cases.Count -eq $want.Count) "every broken flow ran: $($bro
 # A press is the click a player makes (#478): it runs button_down, button_up and the toggle, and finds the button under an icon, turned, in a
 # list, a SubViewport, a layer and a dialog, also after the window changed shape. "force" only emits pressed.
 $press = Invoke-Flows 'flows/press/'
-Assert-True ($press.Ok -and $press.Cases.Count -eq 4) "a press clicks the button as a player would: $(@($press.Cases | Where-Object Message | ForEach-Object { "$($_.Name): $($_.Message)" }) -join ' | ')"
+Assert-True ($press.Ok -and $press.Cases.Count -eq 6) "a press clicks the button as a player would: $(@($press.Cases | Where-Object Message | ForEach-Object { "$($_.Name): $($_.Message)" }) -join ' | ')"
 Assert-True (@($press.Warnings | Where-Object { $_.rule -eq 'flow-without-check' }).Count -eq 0) 'a flow that asserts has no flow-without-check warning'
 
 # Flows that passed without doing what they say until #478: each fails at the step, with why.
@@ -205,11 +205,16 @@ $want = [ordered]@{
     'disabled.flow.json'        = "step 1 .*: Buy is disabled, so a player cannot press it$force"
     'covered.flow.json'         = "step 1 .*: the click at \(120, 420\) did not press Covered: Fade is in front of it and takes the click"
     'under_dialog.flow.json'    = 'step 2 .*: the click at .* did not press Play: no control is under the mouse there \(a dialog window in front'
-    'scrolled.flow.json'        = 'step 1 .*: the click at .* did not press List/Rows/Row9: it is scrolled or clipped out of List '
+    'scrolled.flow.json'        = 'step 1 .*: List/Rows/Row9 is scrolled or clipped out of List, so a player cannot press it: scroll there first'
     'outside.flow.json'         = 'step 1 .*: Outside is outside the window \(its centre is at \(4080, 60\), the window is \(1280, 720\)\)'
     'no_mouse.flow.json'        = 'step 1 .*: Nothing takes no mouse button \(its button_mask is 0\)'
     'paused.flow.json'          = 'step 2 .*: Play does not process while the tree is paused'
     'eaten.flow.json'           = 'step 2 .*: the click at .* did not press Play: a node handled the click before the button'
+    'in_world.flow.json'        = 'step 1 .*: Screen/InWorld is in Screen, which no SubViewportContainer shows'
+    'ignores_mouse.flow.json'   = 'step 1 .*: the click at .* did not press Ghost: its mouse_filter is Ignore'
+    'set_without_prop.flow.json' = 'step 1 .*: set needs a prop'
+    'set_without_value.flow.json' = 'step 1 .*: set needs a value'
+    'misspelled_uniform.flow.json' = 'step 1 .*: \. has no property material:shader_parameter/glowe'
     'misspelled.flow.json'      = 'step 1 .*: \. has no property pressses'
     'misspelled_sub.flow.json'  = 'step 1 .*: \. has no property size:w \(size is \(1280\.0, 720\.0\)\)'
     'misspelled_set.flow.json'  = 'step 1 .*: \. has no property eat_click'

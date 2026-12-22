@@ -1,0 +1,8 @@
+{
+  "name": "a set step with no value",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "set": ".", "prop": "eat_clicks" },
+    { "assert": { "node": ".", "prop": "visible", "equals": true } }
+  ]
+}

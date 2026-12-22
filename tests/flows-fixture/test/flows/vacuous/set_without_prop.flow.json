@@ -1,0 +1,8 @@
+{
+  "name": "a set step with its prop misspelled",
+  "scene": "res://buttons.tscn",
+  "steps": [
+    { "set": ".", "porp": "eat_clicks", "value": true },
+    { "assert": { "node": ".", "prop": "visible", "equals": true } }
+  ]
+}
