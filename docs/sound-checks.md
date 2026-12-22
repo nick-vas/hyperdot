@@ -73,7 +73,7 @@ Paths may start with `res://` or not. `doctor` and `audio` report what they cann
 
 `plan.json`'s `beta.audiolock` gate (manual, next to `beta.artlock`): once it is done, the warnings `audio` still reports
 fail the run with `audio-style`, and so do STYLE.md cells and sound.json keys it cannot read (each turns its check off,
-so leaving it would lock nothing). `repeat-no-randomizer` and `loop-not-marked` stay warnings: a game may pick its takes
+so leaving it would lock nothing). `mix-menu` and `mix-scene` (which scene the mix was recorded in) stay warnings too. `repeat-no-randomizer` and `loop-not-marked` stay warnings: a game may pick its takes
 or restart a track in code the static scan cannot see. Before the lock, all of it is warnings. With a plan, sound.json's
 `strict` is ignored. From the lock on, sound changes are mix fixes.
 

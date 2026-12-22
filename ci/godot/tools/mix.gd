@@ -11,6 +11,7 @@
 #   @@mix window <ms>
 #   @@mix bus <name>|<volume dB at the end, or "gone">|<send>|<effects>|<receives sends: 1 or 0>|<dB in the mix per window>|<own fader dB per window>
 #   @@mix player <node path>|<class>|<bus>|<stream class>|<stream path>|<files under it, comma-separated>
+#   @@mix scene <path, or node name>|<asked for: 1 or 0>|<its root is a Control: 1 or 0>|<frames>    in the order they came
 #   @@mix done
 # Not in _finalize: Godot calls it only after every node has left the tree, and a game whose shutdown blocks (a thread joined
 # in _exit_tree) never gets there; the kit stops such a Godot a short grace after "@@mix done" and keeps the mix (#471).
@@ -28,6 +29,8 @@ var _frame := 0
 var _total := -1             # frames to measure (HYPERDOT_MIX_FRAMES); -1: until Godot quits, reported in _finalize
 var _reported := false
 var _players := {}
+var _asked := ""
+var _scenes := {}            # scene file (or node name) -> [root is a Control, frames]
 
 
 func _initialize() -> void:
@@ -56,6 +59,7 @@ func _initialize() -> void:
 		print("@@mix done")
 		quit(1)
 		return
+	_asked = packed.resource_path
 	change_scene_to_packed(packed)
 
 
@@ -137,10 +141,21 @@ func _process(_delta: float) -> bool:
 		return false
 	_attach()
 	_drain(_frame / _window_frames)
+	_note_scene()
 	_frame += 1
 	if _frame % 3 == 0:
 		_note_players(root)
 	return false
+
+
+# Which scene played (#472): the main scene is often a menu, and a scene can send the game to another one.
+func _note_scene() -> void:
+	if not is_instance_valid(current_scene):
+		return
+	var key := current_scene.scene_file_path if current_scene.scene_file_path != "" else str(current_scene.name)
+	if not _scenes.has(key):
+		_scenes[key] = [current_scene is Control, 0]
+	_scenes[key][1] += 1
 
 
 func _note_players(node: Node) -> void:
@@ -205,6 +220,8 @@ func _report() -> void:
 		if bus > 0:
 			receivers[str(AudioServer.get_bus_send(bus))] = true
 	print("@@mix window %d" % _window_ms)
+	for key in _scenes:
+		print("@@mix scene %s|%d|%d|%d" % [str(key).uri_encode(), 1 if key == _asked else 0, 1 if _scenes[key][0] else 0, _scenes[key][1]])
 	for name in _power:
 		var bus := AudioServer.get_bus_index(name)
 		var levels := PackedStringArray()

@@ -4,8 +4,8 @@
 #   textsize  the textsize runner with its resolutions forced to 1280x800 (textsize.json's sizes still apply)
 #   layout    the layout runner on the steam_deck profile, off-screen check only
 #   shot      shot at 1280x800 (with -Locale/-Pseudo: their text checks too), to look at
-#   bench     bench at 1280x800 on the first -Scene (default the main scene), with -BudgetMs, default 33.3 (30 fps)
-# -Scene names the scenes for all four (bench measures the first); without it, textsize and layout take their JSON's
+#   bench     bench at 1280x800 on each -Scene (default the main scene), with -BudgetMs, default 33.3 (30 fps)
+# -Scene names the scenes for all four; without it, textsize and layout take their JSON's
 # scenes or the main scene, and shot and bench the main scene. Every part runs even when an earlier one failed; the verdict fails (deck-failed) when any did, and deck.parts[] says
 # which, with each part's own code. bench measures this machine at the Deck's resolution, not a Deck's speed.
 
@@ -41,7 +41,7 @@ function Get-ProjectMaxFps([string]$ProjectDir) {
 }
 
 # Runs one part with stops caught: returns { part, ok, code, message } plus what the part adds ($Body returns a dictionary
-# of extra fields, or nothing; an "ok" of false among them fails the part as tests-failed).
+# of extra fields, or nothing; an "ok" of false among them fails the part, as tests-failed unless it gives a code).
 function Invoke-DeckPart([string]$Name, [scriptblock]$Body) {
     $entry = [ordered]@{ part = $Name; ok = $true; code = $null; message = $null }
     Start-LogGroup "Steam Deck: $Name"
@@ -49,7 +49,7 @@ function Invoke-DeckPart([string]$Name, [scriptblock]$Body) {
     try {
         $extra = & $Body
         if ($extra -is [System.Collections.IDictionary]) { foreach ($key in @($extra.Keys)) { $entry[$key] = $extra[$key] } }
-        if (-not $entry.ok) { $entry.code = 'tests-failed' }
+        if (-not $entry.ok -and -not $entry.code) { $entry.code = 'tests-failed' }
     } catch {
         $entry.ok = $false
         $entry.code = if ($_.Exception.Data.Contains('HyperdotCode')) { $_.Exception.Data['HyperdotCode'] } else { 'unexpected-error' }
@@ -95,17 +95,53 @@ function Invoke-Deck {
     $parts.Add((Invoke-DeckPart 'shot' {
         $dir = Join-Path $ResultsDir 'screenshots'
         Invoke-Shot -Info $Info -Scene $scenes -Frames $Frames -Resolution $script:DeckResolution -GameArgs $GameArgs -Locale $Locale -Pseudo:$Pseudo `
-            -GpuValidation:$GpuValidation -OutputDir $dir
+            -GpuValidation:$GpuValidation -OutputDir $dir -RequireWindow
         [ordered]@{ folder = $dir }
     }))
+    # Every scene given, not only the first, which may be the menu (#472). One after another, each to its end: a slow or failing
+    # scene does not hide the next. The part's numbers are the slowest scene's, its code the first failure's.
     $parts.Add((Invoke-DeckPart 'bench' {
-        Invoke-Bench -Info $Info -Scene $(if ($scenes) { $scenes[0] } else { '' }) -Seconds $Seconds -Warmup $Warmup -Resolution $script:DeckResolution `
-            -BudgetMs $budget -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -Label 'steam deck' -GameArgs $GameArgs -GpuValidation:$GpuValidation `
-            -ResultsDir (Join-Path $ResultsDir 'bench') -MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
-        $result = Get-Content -LiteralPath (Join-Path $ResultsDir 'bench/bench.json') -Raw | ConvertFrom-Json
-        [ordered]@{ p99Ms = $result.frameMs.p99; fpsAvg = $result.fps.avg
-            allocMaxBytes = $(if ($result.allocations) { $result.allocations.bytesPerFrame.max } else { $null })
-            allocMainMaxBytes = $(if ($result.allocations -and $null -ne $result.allocations.mainBytesPerFrame) { $result.allocations.mainBytesPerFrame.max } else { $null }) }
+        $rows = [System.Collections.Generic.List[object]]::new()
+        $slowest = $null
+        $benchDir = Join-Path $ResultsDir 'bench'
+        foreach ($name in $(if ($scenes) { $scenes } else { @('') })) {
+            $runName = if ($scenes.Count -gt 1) { "$($rows.Count + 1)-$(ConvertTo-SafeName ([System.IO.Path]::GetFileNameWithoutExtension($name)))" } else { '' }
+            $file = Join-Path $benchDir "bench$(if ($runName) { ".$runName" }).json"
+            Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+            $row = [ordered]@{ scene = $name; ok = $true; code = $null; message = $null; p99Ms = $null; fpsAvg = $null; resolution = $null
+                allocMaxBytes = $null; allocMainMaxBytes = $null; warning = $null; result = $null }
+            try {
+                Invoke-Bench -Info $Info -Scene $name -Seconds $Seconds -Warmup $Warmup -Resolution $script:DeckResolution `
+                    -BudgetMs $budget -MaxDrawCalls $MaxDrawCalls -MaxLoadMs $MaxLoadMs -Label 'steam deck' -GameArgs $GameArgs -GpuValidation:$GpuValidation `
+                    -ResultsDir $benchDir -MaxAllocBytesPerFrame $MaxAllocBytesPerFrame -RunName $runName
+            } catch {
+                $row.ok = $false
+                $row.code = if ($_.Exception.Data.Contains('HyperdotCode')) { $_.Exception.Data['HyperdotCode'] } else { 'unexpected-error' }
+                $row.message = $_.Exception.Message
+            }
+            if (Test-Path -LiteralPath $file) {
+                $result = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable
+                $row.result = $file; $row.scene = $result.scene; $row.p99Ms = $result.frameMs.p99; $row.fpsAvg = $result.fps.avg
+                $row.resolution = $result.resolution; $row.warning = $result.sceneWarning
+                if ($result.allocations) {
+                    $row.allocMaxBytes = $result.allocations.bytesPerFrame.max
+                    if ($null -ne $result.allocations.mainBytesPerFrame) { $row.allocMainMaxBytes = $result.allocations.mainBytesPerFrame.max }
+                }
+                if (-not $slowest -or $row.p99Ms -gt $slowest.row.p99Ms) { $slowest = @{ row = $row; bench = $result } }
+            }
+            $rows.Add($row)
+        }
+        if ($slowest) { Set-JsonField bench $slowest.bench }
+        $bad = @($rows | Where-Object { -not $_.ok })
+        $numbers = if ($slowest) { $slowest.row } else { $rows[0] }
+        $part = [ordered]@{ ok = $bad.Count -eq 0 }
+        foreach ($key in 'p99Ms', 'fpsAvg', 'resolution', 'allocMaxBytes', 'allocMainMaxBytes') { $part[$key] = $numbers[$key] }
+        $part.scenes = $rows.ToArray()
+        if ($bad) {
+            $part.code = $bad[0].code
+            $part.message = @($bad | ForEach-Object { "$(if ($rows.Count -gt 1) { "$($_.scene): " })$($_.message)" }) -join '; '
+        }
+        $part
     }))
     $failed = @($parts | Where-Object { -not $_.ok })
     # Not a part and never a failure: how the project's frame cap paces on the Deck's two displays.
@@ -117,5 +153,6 @@ function Invoke-Deck {
     if ($failed.Count -gt 0) {
         Stop-GodotCi "Steam Deck check failed: $(@($failed | ForEach-Object { "$($_.part) ($($_.code))" }) -join ', ') (see deck.parts)" 'deck-failed'
     }
-    Write-CiLog "Steam Deck check passed at $($script:DeckResolution): text size, layout, screenshots, and p99 within $budget ms"
+    $benched = @(@($parts | Where-Object { $_.part -eq 'bench' })[0].scenes)
+    Write-CiLog "Steam Deck check passed at $($script:DeckResolution): text size, layout, screenshots, and p99 within $budget ms in $(@($benched | ForEach-Object { "$($_.scene) ($($_.p99Ms) ms)" }) -join ', ')"
 }
