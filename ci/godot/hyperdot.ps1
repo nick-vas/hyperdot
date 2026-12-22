@@ -762,6 +762,7 @@ function Invoke-ExportPresets {
             $entry.web = Get-WebBuildSize $dir
             Write-CiLog "Web build: $($entry.web.rawMb) MB, $($entry.web.gzipMb) MB gzipped"
         }
+        if ($Run) { $entry.run = [ordered]@{ launched = $false; reason = 'it was launched and did not pass, or the launch could not start: see error' } }
         $exports += $entry
         Set-JsonField exports $exports
         if ($Run -and $presetInfo.Platform -eq 'Web') {
@@ -769,7 +770,18 @@ function Invoke-ExportPresets {
             Test-WebExport $name $presetInfo $dir $(if ($DebugBuild) { $file })
         }
         elseif ($Run) { Test-ExportedBuild $name $presetInfo.Platform $file $entry }
+        if ($Run -and $script:HistoryExtra.launched.Contains($name)) { $entry.run.launched = $true; $entry.run.reason = $null }
     }
+    # -Run asks whether the builds start: a skipped launch must not read as a passed one.
+    $skipped = @($exports | Where-Object { $Run -and -not $_.run.launched })
+    if ($skipped.Count -eq 0) { return }
+    $named = @($skipped | ForEach-Object { "'$($_.preset)' ($($_.platform))" }) -join ', '
+    if ($skipped.Count -eq $exports.Count) {
+        Stop-GodotCi "-Run launched none of the exported builds: this machine cannot run $named. The exports are done, but nothing shows that they start: run export -Run on a machine of their platform (a Windows or Linux runner in CI), or leave out -Run" 'export-run-skipped'
+    }
+    $message = "Exported but not launched, as this machine cannot run them: $named. Run export -Run on a machine of their platform"
+    Set-JsonField warnings @($message)
+    Write-CiLog "WARNING: $message"
 }
 
 # Opens a web export in real browsers. Release builds skip script errors silently (a call on null just does nothing),
@@ -807,7 +819,8 @@ function Test-WebExport([string]$Name, $Preset, [string]$ReleaseDir, [string]$De
 # with a window instead, since a headless run draws nothing, and its validation is reported in the export's entry.
 function Test-ExportedBuild([string]$Name, [string]$Platform, [string]$File, $Entry) {
     if (-not (Test-CanRunPlatform $Platform)) {
-        Write-CiLog "Can't launch the '$Name' build ($Platform) on this machine; skipped. Run export -Run on a matching OS."
+        $Entry.run.reason = "$Platform builds cannot be launched on $(if ($IsWindows) { 'Windows' } elseif ($IsLinux) { 'Linux' } else { 'macOS' })"
+        Write-CiLog "The '$Name' build was not launched: $($Entry.run.reason)"
         return
     }
     if (-not $IsWindows) { Invoke-Checked chmod @('+x', $File) }

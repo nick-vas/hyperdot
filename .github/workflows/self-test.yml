@@ -1281,6 +1281,9 @@ jobs:
       - name: export -Json breaks the build size down by folder and kind of file, from the pack in or next to the executable
         shell: pwsh
         run: ./tests/Test-BuildSize.ps1
+      - name: export -Run fails when it launched nothing, and names what it did not launch
+        shell: pwsh
+        run: ./tests/Test-ExportRun.ps1
       # Here because the export templates are already installed; Vulkan is Mesa's lavapipe under Xvfb.
       - name: -GpuValidation catches a Vulkan misuse in bench, shot and export -Run, and refuses runs it cannot validate
         shell: pwsh

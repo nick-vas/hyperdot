@@ -232,6 +232,8 @@ function Invoke-Playtest {
     $builds = [System.Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
     $invalid = [System.Collections.Generic.List[object]]::new()
     $invalidCount = 0; $duplicates = 0; $other = 0; $counted = 0
+    $reasons = [System.Collections.Generic.Dictionary[string, int]]::new([StringComparer]::Ordinal)      # why events did not fit
+    $otherNames = [System.Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
     # Level ids are labels: Hub and hub are two levels.
     $levels = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
     foreach ($entry in $read.Batches) {
@@ -241,11 +243,17 @@ function Invoke-Playtest {
         if ($batch['build'] -is [string]) { [void]$builds.Add($batch['build']) }
         foreach ($e in @($batch['events'])) {
             $name = if ($e -is [System.Collections.IDictionary]) { $e['event'] } else { $null }
-            if (-not $name -or -not $schema['events'].Contains($name)) { $other++; continue }
+            if (-not $name -or -not $schema['events'].Contains($name)) {
+                $other++
+                if ($name -is [string] -and $otherNames.Count -lt 20) { [void]$otherNames.Add($name) }
+                continue
+            }
             $definition = $schema['events'][$name]
             $problem = if ($e['v'] -ne $definition['v']) { "version $($e['v']); this report reads version $($definition['v'])" } else { Get-PlaytestEventProblem $definition $e['fields'] }
             if ($problem) {
                 $invalidCount++
+                $reason = "${name}: $problem"
+                $reasons[$reason] = 1 + $(if ($reasons.ContainsKey($reason)) { $reasons[$reason] } else { 0 })
                 if ($invalid.Count -lt 20) { $invalid.Add([ordered]@{ file = $entry.File; session = $session; event = $name; seq = $e['seq']; reason = $problem }) }
                 continue
             }
@@ -287,7 +295,24 @@ function Invoke-Playtest {
         }
     }
     foreach ($s in $read.Skipped) { Write-CiLog "Skipped $($s.file): $($s.reason)" }
-    if ($invalidCount) { Write-CiLog "$invalidCount playtest event(s) did not fit $schemaName and were left out (playtest.invalid)" }
+    $common = @($reasons.GetEnumerator() | Sort-Object -Property @{ Expression = 'Value'; Descending = $true }, Key | Select-Object -First 1)
+    $why = if ($common.Count) { "most often $($common[0].Key) ($($common[0].Value) of $invalidCount)" } else { '' }
+    # Nothing counted is not a playtest without stalls or deaths: the report would show empty levels and pass.
+    if ($counted -eq 0) {
+        Set-JsonField playtest ([ordered]@{ sessionsDir = $SessionsDir; files = $read.Files; batches = $read.Batches.Count; sessions = $sessions.Count; builds = @($builds); events = 0
+            otherEvents = $other; invalidEvents = $invalidCount; invalid = @($invalid); skipped = @($read.Skipped) })
+        $found = @(
+            if ($invalidCount) { "$invalidCount did not fit $schemaName, $why" }
+            if ($other) { "$other are not in it$(if ($otherNames.Count) { " ($(@($otherNames | Select-Object -First 5) -join ', '))" }): pass the game's own schema with -Schema" }
+        )
+        Stop-GodotCi "None of the events in $SessionsDir could be counted, so there is no report: $(if ($found.Count) { $found -join '; ' } else { "its $($read.Batches.Count) batch(es) hold no events" })" 'no-playtest-events'
+    }
+    $warnings = [System.Collections.Generic.List[string]]::new()
+    if ($invalidCount) {
+        $share = if ($invalidCount -gt $counted) { ', more than half: the figures describe only the rest' } else { '' }
+        $warnings.Add("$invalidCount of $($invalidCount + $counted) playtest events did not fit $schemaName and were left out$share; $why")
+        Write-CiLog "WARNING: $($warnings[0]) (playtest.invalid)"
+    }
 
     Import-HeatmapType
     $ResultsDir = [System.IO.Path]::GetFullPath($ResultsDir)
@@ -404,7 +429,7 @@ function Invoke-Playtest {
     $report = [ordered]@{
         sessionsDir = $SessionsDir; resultsDir = $ResultsDir; files = $read.Files; batches = $read.Batches.Count
         sessions = $sessions.Count; builds = @($builds); events = $counted; otherEvents = $other; duplicates = $duplicates
-        invalidEvents = $invalidCount; invalid = @($invalid); skipped = @($read.Skipped); unknownLevels = $unknown
+        invalidEvents = $invalidCount; invalid = @($invalid); skipped = @($read.Skipped); warnings = @($warnings); unknownLevels = $unknown
         levels = @($levelResults); heatmaps = @($maps)
     }
     if ($SchemaFile) {
@@ -513,6 +538,7 @@ function Write-PlaytestSummary($Report) {
     $lines.Add("# Playtest report")
     $lines.Add('')
     $lines.Add("$($Report.sessions) session(s), build(s) $(if ($Report.builds.Count) { $Report.builds -join ', ' } else { '-' }); $($Report.events) playtest events, $($Report.invalidEvents) invalid, $($Report.duplicates) duplicate(s).")
+    foreach ($warning in $Report.warnings) { $lines.Add(''); $lines.Add("**Warning:** $warning.") }
     $lines.Add('')
     $lines.Add('| Level | Sessions | Level time median (s) | Finished / quit / failed | Deaths (median per session, max) | Stalls (sessions, median s, max s) | Revisits | Solved but stayed | Hints |')
     $lines.Add('|---|---|---|---|---|---|---|---|---|')

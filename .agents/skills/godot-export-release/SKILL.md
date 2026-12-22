@@ -13,8 +13,10 @@ preset to `build/<preset>/`, and with `-Run` launches the result for `-Frames` f
 it. Launching catches what the editor hides: missing assets, trimmed code, test-only dependencies. Sources:
 `${CLAUDE_PLUGIN_ROOT}/docs/profiling-and-builds.md`.
 
-Result: `exports[]` with `preset`, `platform`, `file`. Failures: `export-failed`, `no-presets`, `preset-not-found`,
-`engine-errors`.
+Result: `exports[]` with `preset`, `platform`, `file` and `run` (`launched`, `reason`). Failures: `export-failed`,
+`no-presets`, `preset-not-found`, `engine-errors`, `export-run-skipped` (exported, but this machine can launch none of the
+builds, such as a Windows build in a Linux session). A build that was not launched is not checked: say so, and launch it on
+its own system or in CI.
 
 Never trust Godot's exit code alone: a C# project with no `.sln` exports with exit code 0 ("completed with warnings")
 and a game with no C# in it. `export` fails on the error in the log and on a desktop build with no `data_*` folder

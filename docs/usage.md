@@ -181,7 +181,8 @@ missing assets, code trimmed from the build, and release-only bugs. On a non-tag
 the zips but doesn't publish them (a dry run).
 
 Locally: `pwsh ci/godot/hyperdot.ps1 export -Preset Windows -Run` exports to `build/` and launches the
-`.exe`.
+`.exe`. A machine launches only its own system's desktop builds (and Web builds, in a browser): `-Run` with none of those
+fails with `export-run-skipped`, and names the others in `warnings` when some were launched.
 
 ### 8. Coverage report and a minimum
 
