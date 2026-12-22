@@ -40,7 +40,7 @@ try {
     $all = 'res://flows/options.flow.json,flows/gym.flow.json,res://flows/resized.flow.json'
     $out = Join-Path $temp 'out'
     $r = Invoke-Kit shot @('-Flow', $all, '-Output', $out, '-Resolution', '640x360')
-    Assert-True ($r.ok -and @($r.shots).Count -eq 4) "three flows, four pictures: $($r.error | ConvertTo-Json -Compress) $(@($r.shots | ForEach-Object { Split-Path $_.file -Leaf }) -join ', ')"
+    Assert-True ($r.ok -and @($r.shots).Count -eq 4) "three flows, four pictures: $($r.error | ConvertTo-Json -Depth 5 -Compress) $(@($r.shots | ForEach-Object { Split-Path $_.file -Leaf }) -join ', ')"
     if ($r.ok) {
         $panel = Get-Shot $r 'panel'
         Assert-True ((Split-Path $panel.file -Leaf) -eq 'panel.png' -and $panel.flow -eq 'res://flows/options.flow.json' -and $panel.scene -eq 'res://menu.tscn') "the picture has its step's name, and says its flow and scene: $($panel.file) $($panel.flow) $($panel.scene)"
@@ -48,7 +48,7 @@ try {
         Assert-True ($panel.PSObject.Properties['foreground'] -and $panel.foreground.foregroundPixels -gt 30000) 'the panel is measured as foreground, like any shot'
         Assert-True ((Get-Centre (Get-Shot $r 'level')) -eq '00ff00' -and (Get-Shot $r 'level').scene -eq 'res://level.tscn') 'a level the gym launched is pictured under its own scene'
         $portrait = Get-Shot $r 'portrait'
-        Assert-True ($portrait.window.atPicture -eq '360x640' -and $portrait.sizeCause.scene -like 'res://flows/resized.flow.json*' -and (Get-Shot $r 'level').sizeMatches) "a resize step changes that flow's picture only, and is named as the cause: $($portrait.window | ConvertTo-Json -Compress)"
+        Assert-True ($portrait.window.atPicture -eq '360x640' -and $portrait.sizeCause.scene -like 'res://flows/resized.flow.json*' -and (Get-Shot $r 'level').sizeMatches) "a resize step changes that flow's picture only, and is named as the cause: $($portrait.window | ConvertTo-Json -Depth 5 -Compress)"
     }
     # The same pictures again, with a baseline: the flow starts as it did, without what the first run saved in user:// (a black menu).
     $r = Invoke-Kit shot @('-Flow', 'res://flows/options.flow.json', '-Output', (Join-Path $temp 'again'), '-Resolution', '640x360', '-Baseline', $out, '-MaxChangedPercent', '0', '-HideGroup', 'hud')
@@ -85,7 +85,7 @@ try {
     $results = Join-Path $temp 'results'
     $r = Invoke-Kit test @('-Runners', 'flows', '-Results', $results)
     $log = Get-Content -LiteralPath (Join-Path $results 'flows/flows.log') -Raw
-    Assert-True ($r.ok -and $log -match 'options\.flow\.json took no picture for its shot steps \(menu, panel\)') "the flows runner passes a flow with shot steps, and says they took no picture: $($r.error | ConvertTo-Json -Compress)"
+    Assert-True ($r.ok -and $log -match 'options\.flow\.json took no picture for its shot steps \(menu, panel\)') "the flows runner passes a flow with shot steps, and says they took no picture: $($r.error | ConvertTo-Json -Depth 5 -Compress)"
     Assert-True ($log -match 'gym\.flow\.json left Level in the root window \(freed\)' -and $log -notmatch 'options\.flow\.json [^\r\n]*left Level') 'the level a flow changed to is freed after that flow, not left to the next'
 }
 finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
