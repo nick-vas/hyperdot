@@ -239,13 +239,15 @@ baseline). A filtered run is therefore never compared with a full one, and never
 ```json
 "failureDelta": { "comparedWith": "2026-10-21T09:00:00.0000000Z",
   "new": [ { "runner": "gut", "name": "test/test_score.gd.test_x" } ],
-  "stillFailing": [ { "runner": "gut", "name": "test/test_score.gd.test_y", "streak": 3 } ], "fixed": [], "truncated": false,
+  "stillFailing": [ { "runner": "gut", "name": "test/test_score.gd.test_y", "streak": 3 } ], "fixed": [], "newlySkipped": [], "truncated": false,
   "longestStreak": 3 }
 ```
 - `comparedWith`: the time (UTC) of the run compared with, or `null` when there is none (the first run, or the first with
   this scope). Then `new`, `stillFailing` and `fixed` are `null` too: nothing is called new without a baseline.
 - `new`: failing now, not then. `stillFailing`: failing in both. `fixed`: failing then, not now. Items are `runner` and
   `name` (the test's name as in `failures[]`; the message is left out because it can hold numbers that change).
+- `newlySkipped`: skipped now, not then (`null` when the earlier run did not record its skips, or either list was cut at 200).
+  A test that failed then and is skipped now is here, not in `fixed`.
 - A runner that failed without naming a failing test (it crashed, timed out or found no tests) counts as one failure
   named `(runner)`.
 - `stillFailing[].streak`: how many `test` runs of the same scope in a row, this one included, the failure was in (2 when
@@ -259,6 +261,10 @@ Each `runnerResults[].failures[]` item also has `new`: `true` when it is in `fai
 `stillFailing`, `null` without a baseline (or beyond a cut). The console shows the same as one line, e.g. `Since the run of
 <time> with the same runners and filter: 1 new (gut: test_x), 2 still failing, 0 fixed`. The idea comes from Media
 Molecule's test reports ([gdc/media-molecule-open-bug-count.md](gdc/media-molecule-open-bug-count.md)).
+
+A runner passes only when at least one test passed. One whose tests were all skipped (`pending()`, `[Ignore]`, `Skip =`) fails with
+the `reason` `every test was skipped (N), so nothing was tested`. Quarantined failures did run, so a runner with only those passes, but not one whose other tests were all skipped.
+`runnerResults[].skippedTests` names the first 20 skipped tests.
 
 `flaky[]` and `quarantined[]` list what passed without being clean, so a green run never hides them (both are empty
 arrays when there is nothing to list; `retry` is the `-Retry` value):
@@ -287,17 +293,18 @@ arrays when there is nothing to list; `retry` is the `-Retry` value):
   ([gdc/sea-of-thieves-automated-testing.md](gdc/sea-of-thieves-automated-testing.md)).
 
 Each `build`, `test`, `export`, `bench`, `shot`, `audio`, `soak`, `credits`, `deck`, `doctor` and `calendar` run also appends one line to `.godot/hyperdot-history.jsonl` in the
-project: `time` (UTC), `command`, `ok`, `code`, `seconds`, and `failedRunners` for `test`. A `test` run that reached its
-runners also records `scope` (`runners`, sorted, `filter`, `""` without `-Filter`, and `content`, `true` only for a
+project: `time` (UTC, the end), `started` (UTC), `command`, `ok`, `code`, `seconds`, and `failedRunners` for `test`. A `test` run that reached its
+runners also records `scope` (`runners`, sorted, `filter`, `""` without `-Filter`, `full`, `true` only when every runner detection selects ran without
+`-Filter`, `missing`, the detected runners an explicit `-Runners` left out, and `content`, `true` only for a
 `-Runners content` run that left one of the game's own test runners out, which the Stop hook reads; in a game without tests of
 its own nothing is left out and the line is a plain full run), `failures` (up to 200 ids
 `<runner>|<test name>`, in ordinal order) and `failuresTruncated`; the next run of the same scope compares itself with them.
 An `export` line also records `run` (`true` with `-Run`), `presets` (the presets it was asked for) and `launched` (the
 ones whose build was launched and passed: `-Run` skips a preset this machine cannot launch); `plan`'s `export-run` gate
 reads them. Trimming the file keeps the newest `export` line with `run` true, wherever it is.
-A `test` line also records `retry`, `flaky` and `quarantined` (ids as in `failures`, up to 200 each), `runnerSeconds` (each runner's seconds, retries included; `telemetry` reads it) and `runnerWarnings` (each runner's warning count, for runners that warned; `status`'s `runner-warnings` rules read the newest run without `-Filter` that ran that runner). Lines only gain keys; a reader
+A `test` line also records `retry`, `flaky`, `quarantined` and `skipped` (ids as in `failures`, up to 200 each), `skippedCount`, `runnerSeconds` (each runner's seconds, retries included; `telemetry` reads it) and `runnerWarnings` (each runner's warning count, for runners that warned; `status`'s `runner-warnings` rules read the newest run without `-Filter` that ran that runner). Lines only gain keys; a reader
 ignores the ones it does not know.
-Every `test` line also has `tree`, the git tree of the working folder at the end of the run (tracked and untracked files, what `.gitignore` leaves in; `null` outside git): the plugin's Stop hook lets a session finish when the tree in front of it is one that passed a full run, whatever its file times say. Every line also has `commit` (the short hash checked out, without uncommitted changes; `null` outside git) and `errorKeys`:
+Every `test` line also has `tree`, the git tree of the working folder when the run started (tracked and untracked files, what `.gitignore` leaves in; `null` outside git): what the run tested, so an edit made while it ran is a change since. The plugin's Stop hook lets a session finish when no game file differs from the tree of a passing `full` run, whatever the file times say, and `status` reads it the same way. Every line also has `commit` (the short hash checked out, for `test` when it started, without uncommitted changes; `null` outside git) and `errorKeys`:
 the distinct error keys of the run's log, passing or failing, in the order they first appear, up to 20. A key is one
 Godot error line (`ERROR:`, `SCRIPT ERROR:`, ... as for `engine-errors`, known noise left out) with what changes between
 runs taken out: numbers become `N` (line numbers, sizes, object ids, `@Node2D@23`), hex addresses `X`; `res://` and
@@ -754,7 +761,8 @@ missing); a gate with `"contentCounts": true` is held while must content is shor
 reporting: one line in `.godot/hyperdot-handoffs.jsonl` (`time`, `subagent`, `checked`, `verdict`, `commit`; each text on
 one line, `checked` up to 500 characters, `verdict` up to 300), the newest 200 kept. It returns `handoff` (the line) and
 `handoffsKept`. A name that is not lowercase letters, digits and hyphens, a missing `-Checked` or `-Verdict`, or these flags
-on another command fail with `invalid-arguments`, before anything is written. `.godot/` is never committed (`init` puts it
+on another command fail with `invalid-arguments`, before anything is written; so does a `godot-verifier` verdict that does not
+start with `PASS`, `FAIL`, `SHOW`, `DO NOT SHOW` or `NOT RUN` (the kit could not run), as the Stop hook reads it. `.godot/` is never committed (`init` puts it
 in `.gitignore`).
 
 **status** (read-only; it never fails on what it finds):
@@ -772,7 +780,8 @@ in `.gitignore`).
   `stubs[]` (the same in `*.stub.json` files, flows or a `playthrough.json` not written yet, which no runner plays). A
   confirmed GDD (not a draft) warns about steps with neither; a `GDD:S<n>` tag for a step the GDD lacks also warns.
 - `features[]`: `id` (F1...), `title`, `priority`, `fun[]` (the valid kinds of fun on its `Fun:` line; empty for `Fun: none`), `doneWhen[]`, `taggedTests[]` (`file`, `line` of each `GDD:F<n>` tag in
-  tests, flows, code and `playthrough.json`; stubs do not count), `tasks[]` (`id`, `column`), `testedAndPassing` (tagged tests exist and the latest full test run passed: every runner of the project, no `-Filter`).
+  tests, flows, code and `playthrough.json`; stubs do not count), `tasks[]` (`id`, `column`), `testedAndPassing` (tagged tests exist, the latest full test run passed (every runner of the project, no `-Filter`), no game file changed since it started, and no test in a file with the tag was skipped, quarantined or flaky in it) and `notPassingBecause` (which of these fails, or `null`).
+- `lastFullTest`: that run: `time` (when it started), `ok`, `current` (`false` when game files changed since, `null` when that could not be read in time) and `changedFiles[]` (the first 10); `null` without one. A build-only run (`-Runners none`) is not one.
 - `content[]`: the GDD's Content table as `plan -Do size` gives `kinds[]` (#370).
 - `plan`: `path`, `board`, `currentPhase`, `openGates[]` (`id`, `text`, `auto`, `openTasks`: the linked tasks that hold it, #367), `wipLimit`, `columns`, `tasks[]` as for `plan`, `currentMilestone` and `unplanned[]` as for `plan`; `null` without a plan, or with one `plan` would refuse as `invalid-plan` (a warning says why).
 - `partial`: `null`, or, when `-TimeoutSec` (default 120) ran out before everything was read, `{ reason: "timeout", timeoutSec, skipped[], note }`: `skipped[]` holds `step` (`git activity`, `git repository`, `feature tags`, `project inventory`, `project files`, ...) and `waitingOn` (the git subcommand, the folder it was reading, or the time limit) of each step that was cut short or skipped; its fields in the result are `null` or empty. The same field is on `plan`'s result.

@@ -1,6 +1,6 @@
 # Test results: JUnit/TRX parsing, job summaries, failure annotations and JUnit writing.
 
-function New-TestTotals { [pscustomobject]@{ Total = 0; Passed = 0; Failed = 0; Skipped = 0; Failures = [System.Collections.Generic.List[object]]::new() } }
+function New-TestTotals { [pscustomobject]@{ Total = 0; Passed = 0; Failed = 0; Skipped = 0; Failures = [System.Collections.Generic.List[object]]::new(); SkippedNames = [System.Collections.Generic.List[string]]::new() } }
 
 function Add-Failure($Totals, [string]$Name, [string]$Message, [string]$Details) {
     $Totals.Failed++
@@ -17,6 +17,7 @@ function Read-JUnit([string]$Path, $Totals) {
             Add-Failure $Totals $name $problem.GetAttribute('message') $problem.InnerText
         } elseif ($case.SelectSingleNode('skipped') -or $case.GetAttribute('status') -in 'pending', 'skipped') {
             $Totals.Skipped++
+            $Totals.SkippedNames.Add((@($case.GetAttribute('classname'), $case.GetAttribute('name')) | Where-Object { $_ }) -join '.')
         } else {
             $Totals.Passed++
         }
@@ -40,7 +41,7 @@ function Read-Trx([string]$Path, $Totals, [bool]$Filtered = $false) {
                     $stack = $result.SelectSingleNode('t:Output/t:ErrorInfo/t:StackTrace', $ns)
                     Add-Failure $Totals $result.GetAttribute('testName') ($message ? $message.InnerText : $_) ($stack ? $stack.InnerText : '')
                 }
-                default { $Totals.Skipped++ }
+                default { $Totals.Skipped++; $Totals.SkippedNames.Add($result.GetAttribute('testName')) }
             }
         }
     }
@@ -72,8 +73,8 @@ function Write-Annotation([string]$Runner, $Failure) {
     Write-Console "::error $($props -join ',')::$(Escape $message)"
 }
 
-# Summarises one runner's results and returns them; .Ok is true when tests ran and none failed. A run
-# that reports no tests at all fails, so a misconfigured runner can't pass silently.
+# Summarises one runner's results and returns them; .Ok is true when a test passed and none failed. A run that reports no
+# tests at all fails, so a misconfigured runner can't pass silently, and so does one whose tests were all skipped (#485).
 function Write-TestSummary([string]$Runner, [string]$ResultsDir, [int]$ExitCode, [bool]$Filtered = $false) {
     $totals = New-TestTotals
     # Matched below the results folder only: a parent folder named coverage must not hide every result.
@@ -88,7 +89,7 @@ function Write-TestSummary([string]$Runner, [string]$ResultsDir, [int]$ExitCode,
             Write-CiLog "Could not parse $($file.FullName): $_"
         }
     }
-    $ok = $ExitCode -eq 0 -and $totals.Failed -eq 0 -and $totals.Total -gt 0
+    $ok = $ExitCode -eq 0 -and $totals.Failed -eq 0 -and $totals.Passed -gt 0
     Write-CiLog "${Runner}: $($totals.Passed) passed, $($totals.Failed) failed, $($totals.Skipped) skipped"
     if ($totals.Total -eq 0) { Write-CiLog "$Runner reported no test results (exit code $ExitCode)" }
     elseif ($ExitCode -ne 0) { Write-CiLog "$Runner exited with code $ExitCode" }
@@ -117,6 +118,8 @@ function Write-TestSummary([string]$Runner, [string]$ResultsDir, [int]$ExitCode,
     $reason = if ($totals.Total -eq 0) {
         $locked = if ($Runner -in 'dotnet', 'gdunit4') { Get-LockedFileProblem $logLines }
         "reported no test results (exit code $ExitCode)" + $(if ($locked) { "; $locked" } elseif ($Runner -in 'dotnet', 'gdunit4') { '; gdUnit4Net finds no test in a static class' })
+    } elseif ($totals.Passed -eq 0 -and $totals.Failed -eq 0) {
+        "every test was skipped ($($totals.Skipped)), so nothing was tested$(if ($ExitCode -ne 0) { " (exit code $ExitCode)" })"
     } elseif ($ExitCode -ne 0 -and $totals.Failed -eq 0) { "exited with code $ExitCode and recorded no failing test" } else { $null }
     return [pscustomobject]@{
         Reason = $reason
@@ -125,6 +128,7 @@ function Write-TestSummary([string]$Runner, [string]$ResultsDir, [int]$ExitCode,
         Failures = @($totals.Failures | Select-Object -First 10 | ForEach-Object { Resolve-FailureDetail $_ $logLines })
         # Every failing test's name, for comparing with the previous run (Get-FailureIds); Failures keeps the first 10 only.
         FailedNames = @($totals.Failures | ForEach-Object Name)
+        SkippedNames = @($totals.SkippedNames | Where-Object { $_ })
     }
 }
 
@@ -380,9 +384,15 @@ function Write-RunSummary([string]$ResultsDir, $Info, [object[]]$Results, $Cover
 $script:FailureIdCap = 200
 
 # -Content marks a `-Runners content` run (every detected runner but the game's tests); only such a line carries `content`.
-function Get-TestScope([string[]]$Runners, [string]$Filter, [switch]$Content) {
+# $Detected is every runner detection selects (not known for a -Filter run): with all of them the scope is `full`, which the
+# Stop hook and status ask for (Test-FullRun); without, `missing` names what an explicit -Runners left out.
+function Get-TestScope([string[]]$Runners, [string]$Filter, [switch]$Content, [string[]]$Detected = @()) {
     $scope = [ordered]@{ runners = @($Runners | Where-Object { $_ } | Sort-Object -Unique); filter = $(if ($Filter) { $Filter } else { '' }) }
     if ($Content) { $scope.content = $true }
+    elseif (-not $Filter -and $Detected.Count -gt 0) {
+        $missing = @($Detected | Where-Object { $_ -notin $Runners })
+        if ($missing.Count -eq 0) { $scope.full = $true } else { $scope.missing = $missing }
+    }
     return $scope
 }
 
@@ -390,6 +400,13 @@ function Test-SameScope($Recorded, $Scope) {
     if (-not $Recorded -or -not $Recorded.PSObject.Properties['runners'] -or -not $Recorded.PSObject.Properties['filter']) { return $false }
     $recordedFilter = if ($Recorded.filter) { [string]$Recorded.filter } else { '' }
     return (@($Recorded.runners | Sort-Object -Unique) -join ',') -ceq (@($Scope.runners) -join ',') -and $recordedFilter -ceq $Scope.filter
+}
+
+# The skipped tests of a run as ids, sorted and cut like Get-FailureIds's.
+function Get-SkippedIds([object[]]$Runs, [int]$Cap = $script:FailureIdCap) {
+    $ids = [string[]]@(foreach ($run in $Runs) { foreach ($name in $run.SkippedNames) { "$($run.Runner)|$name" } })
+    [Array]::Sort($ids, [StringComparer]::Ordinal)
+    return [pscustomobject]@{ Ids = @($ids | Select-Object -First $Cap -Unique); Count = $ids.Count }
 }
 
 # The failing tests of a run as ids in ordinal order, cut at $script:FailureIdCap so a history line stays small however much
@@ -443,8 +460,10 @@ function Get-FailureStreak([string]$Id, [object[]]$Scoped) {
 # Compares this run's failure ids with the newest earlier test run of the same scope in $History. Without one,
 # comparedWith and the three lists are null: nothing claims to be new without a baseline. When either side was cut at
 # the cap, an id past the other side's cut is in neither list, because whether it failed there is unknown. $Excused are ids
-# that failed this run but do not count (flaky: passed on a retry; quarantined): they are not "fixed".
-function Get-FailureDelta([string[]]$Ids, [bool]$Truncated, $Scope, [object[]]$History, [string[]]$Excused = @()) {
+# that failed this run but do not count (flaky: passed on a retry; quarantined): they are not "fixed". $Skipped are the ids
+# skipped now: not "fixed" either, and newlySkipped when the earlier run did not skip them (null when it did not record its
+# skips, or either list was cut).
+function Get-FailureDelta([string[]]$Ids, [bool]$Truncated, $Scope, [object[]]$History, [string[]]$Excused = @(), [string[]]$Skipped = @()) {
     # The earlier test runs of this scope, newest first (the scan of the history runs from its end).
     $scoped = @(for ($i = $History.Count - 1; $i -ge 0; $i--) {
         $entry = $History[$i]
@@ -453,7 +472,7 @@ function Get-FailureDelta([string[]]$Ids, [bool]$Truncated, $Scope, [object[]]$H
         if (Test-SameScope $entry.scope $Scope) { $entry }
     })
     $previous = if ($scoped.Count -gt 0) { $scoped[0] } else { $null }
-    if (-not $previous) { return [ordered]@{ comparedWith = $null; new = $null; stillFailing = $null; fixed = $null; truncated = $Truncated; longestStreak = $null } }
+    if (-not $previous) { return [ordered]@{ comparedWith = $null; new = $null; stillFailing = $null; fixed = $null; newlySkipped = $null; truncated = $Truncated; longestStreak = $null } }
 
     $now = [string[]]@($Ids | Where-Object { $_ })
     $before = [string[]]@($previous.failures | Where-Object { $_ } | ForEach-Object { [string]$_ })
@@ -461,7 +480,7 @@ function Get-FailureDelta([string[]]$Ids, [bool]$Truncated, $Scope, [object[]]$H
     [Array]::Sort($before, [StringComparer]::Ordinal)
     $beforeCut = [bool]($previous.PSObject.Properties['failuresTruncated'] -and $previous.failuresTruncated)
     $nowSet = [System.Collections.Generic.HashSet[string]]::new($now, [StringComparer]::Ordinal)
-    foreach ($id in $Excused | Where-Object { $_ }) { [void]$nowSet.Add($id) }
+    foreach ($id in @($Excused) + @($Skipped) | Where-Object { $_ }) { [void]$nowSet.Add($id) }
     $beforeSet = [System.Collections.Generic.HashSet[string]]::new($before, [StringComparer]::Ordinal)
     $known = {
         param([string]$Id, [bool]$Cut, [string[]]$List)
@@ -471,12 +490,15 @@ function Get-FailureDelta([string[]]$Ids, [bool]$Truncated, $Scope, [object[]]$H
     $splitStreak = { param([string]$Id, [int]$Streak) $item = & $split $Id; $item['streak'] = $Streak; $item }
     $streaks = @{}
     foreach ($id in $now) { if ($beforeSet.Contains($id)) { $streaks[$id] = Get-FailureStreak $id $scoped } }
+    $skippedBefore = $previous.PSObject.Properties['skipped'] ? [string[]]@($previous.skipped | Where-Object { $_ }) : $null
+    $skipsKnown = $null -ne $skippedBefore -and $skippedBefore.Count -lt $script:FailureIdCap -and @($Skipped).Count -lt $script:FailureIdCap
     $time = $previous.PSObject.Properties['time'] ? $previous.time : $null
     return [ordered]@{
         comparedWith = $(if ($time -is [datetime]) { $time.ToUniversalTime().ToString('o') } else { [string]$time })
         new = @(foreach ($id in $now) { if (-not $beforeSet.Contains($id) -and (& $known $id $beforeCut $before)) { & $split $id } })
         stillFailing = @(foreach ($id in $now) { if ($beforeSet.Contains($id)) { & $splitStreak $id $streaks[$id] } })
         fixed = @(foreach ($id in $before) { if (-not $nowSet.Contains($id) -and (& $known $id $Truncated $now)) { & $split $id } })
+        newlySkipped = $(if ($skipsKnown) { , @(foreach ($id in $Skipped | Where-Object { $_ }) { if ($id -cnotin $skippedBefore) { & $split $id } }) } else { $null })
         truncated = ($Truncated -or $beforeCut)
         longestStreak = $(if ($streaks.Count -gt 0) { [int]($streaks.Values | Measure-Object -Maximum).Maximum } else { $(if ($now.Count -gt 0) { 1 } else { 0 }) })
     }
@@ -497,7 +519,9 @@ function Format-FailureDelta($Delta) {
     $names = @($Delta.new | Select-Object -First 3 | ForEach-Object { "$($_.runner): $($_.name)" })
     $more = if ($Delta.new.Count -gt 3) { ", and $($Delta.new.Count - 3) more" } else { '' }
     $newText = if ($names) { "$($Delta.new.Count) new ($($names -join '; ')$more)" } else { '0 new' }
-    return "Since the run of $($Delta.comparedWith) with the same runners and filter: $newText, $($Delta.stillFailing.Count) still failing, $($Delta.fixed.Count) fixed"
+    $skips = @($Delta.newlySkipped | Where-Object { $_ })
+    $skipText = if ($skips.Count) { ", $($skips.Count) newly skipped ($(@($skips | Select-Object -First 3 | ForEach-Object { "$($_.runner): $($_.name)" }) -join '; ')$(if ($skips.Count -gt 3) { ", and $($skips.Count - 3) more" }))" } else { '' }
+    return "Since the run of $($Delta.comparedWith) with the same runners and filter: $newText, $($Delta.stillFailing.Count) still failing, $($Delta.fixed.Count) fixed$skipText"
 }
 
 # Flaky and quarantined tests, after Rare's build system for Sea of Thieves (docs/gdc/sea-of-thieves-automated-testing.md):
@@ -572,7 +596,8 @@ function Set-RunQuarantine($Run, [object[]]$Entries) {
             $Run.Failures = @($Run.Failures | Where-Object { $_.Name -cnotin $excusedNames })
             $Run.FailedNames = $kept.ToArray()
             $Run.Failed = [math]::Max(0, $Run.Failed - $excused.Count)
-            $Run.Ok = $kept.Count -eq 0 -and $Run.Total -gt 0 -and $Run.ExitCode -in 0, 1
+            # As in Write-TestSummary, tests that were all skipped show nothing; ones that are all quarantined did run.
+            $Run.Ok = $kept.Count -eq 0 -and $Run.Total -gt 0 -and ($Run.Passed -gt 0 -or $Run.Skipped -eq 0) -and $Run.ExitCode -in 0, 1
         }
     }
     $Run | Add-Member -Force -NotePropertyName Quarantined -NotePropertyValue $excused.ToArray()
