@@ -1,9 +1,10 @@
 #!/usr/bin/env pwsh
 # Stops a nightly Self-test run that another run of the same commit already covers. GitHub starts scheduled runs hours
-# late (the 02:23 UTC run has started as late as 11:48), so a nightly run often lands just after a merge and repeats its
-# push run. Run by the `changes` job on the schedule event only.
+# late (the 02:23 UTC run has started as late as 11:48), so one can land just after a run of the same commit started by hand,
+# or after the nightly run before it. Run by the `changes` job on the schedule event only.
 #
-# Covered: another Self-test run of this commit, not a pull request's, created in the last -Hours (12), that is queued, in
+# Covered: another Self-test run of this commit that checks every pair of the staged programme, nightly or started by hand (a
+# push checks a sample of them, a pull request what it changes: Select-Jobs.ps1), created in the last -Hours (12), that is queued, in
 # progress or green. A nightly run with no such run goes ahead in full: a commit that nothing has run for a day still gets
 # its nightly check (what ages with the date, as the calendar snapshots did), and so does one whose last run failed.
 #
@@ -28,7 +29,7 @@ if (-not $RunsJson) {
 $since = $Now.ToUniversalTime().AddHours(-$Hours)
 $runs = @(($RunsJson | ConvertFrom-Json -DateKind Utc).workflow_runs)
 $covering = @($runs | Where-Object {
-        $_.id -ne $RunId -and $_.head_sha -eq $Sha -and $_.event -in 'push', 'schedule', 'workflow_dispatch' -and
+        $_.id -ne $RunId -and $_.head_sha -eq $Sha -and $_.event -in 'schedule', 'workflow_dispatch' -and
         ([datetime]$_.created_at).ToUniversalTime() -ge $since -and ($_.status -ne 'completed' -or $_.conclusion -eq 'success')
     } | Sort-Object { [datetime]$_.created_at } | Select-Object -First 1)
 if (-not $covering.Count) { return }

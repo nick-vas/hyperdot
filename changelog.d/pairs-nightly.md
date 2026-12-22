@@ -1,0 +1,1 @@
+Changed: a merge to `main` checks a sample of the staged programme's 20 game pairs and the games that changed since the last green run; all 20 run every night and while a release is pending. The nightly run no longer cancels itself because a merge tested its commit (#520).
