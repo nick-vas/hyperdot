@@ -114,7 +114,7 @@ function Get-PromoTrailers([string]$Message, [string]$Sha, [string]$Source) {
     $visible = [regex]::Replace($visible, '(?ms)^\s*(`{3,}|~{3,}).*?(^\s*\1\s*$|\z)', '')
     $lines = @($visible -split '\r?\n')
     $priority = 'normal'; $visual = $false; $badPriority = $null
-    $scene = $null; $gameArgs = @(); $seconds = $script:PromoClipSeconds; $badArgs = $false; $problems = [System.Collections.Generic.List[string]]::new()
+    $scene = $null; $gameArgs = @(); $seconds = $script:PromoClipSeconds; $skip = 0; $badArgs = $false; $problems = [System.Collections.Generic.List[string]]::new()
     foreach ($line in $lines) {
         if ($line -match '^\s*Marketing-Priority:\s*(?<p>\S.*?)\s*$') {
             $value = $Matches.p.ToLowerInvariant()
@@ -133,6 +133,10 @@ function Get-PromoTrailers([string]$Message, [string]$Sha, [string]$Source) {
             $n = 0; $value = $Matches.n
             if ([int]::TryParse($value, [System.Globalization.NumberStyles]::None, [cultureinfo]::InvariantCulture, [ref]$n) -and $n -ge 1 -and $n -le 30) { $seconds = $n }
             else { $problems.Add("Marketing-Seconds '$value' is not a whole number of seconds from 1 to 30; $($script:PromoClipSeconds) s") }
+        } elseif ($line -match '^\s*Marketing-Skip:\s*(?<n>\S.*?)\s*$') {
+            $n = 0; $value = $Matches.n
+            if ([int]::TryParse($value, [System.Globalization.NumberStyles]::None, [cultureinfo]::InvariantCulture, [ref]$n) -and $n -le 30) { $skip = $n }
+            else { $problems.Add("Marketing-Skip '$value' is not a whole number of seconds from 0 to 30; the clip starts with the scene") }
         }
     }
     if ($badArgs) { $scene = $null }
@@ -146,7 +150,7 @@ function Get-PromoTrailers([string]$Message, [string]$Sha, [string]$Source) {
                     $text = $text.Substring(0, $script:PromoMaxTextLength - 1).TrimEnd() + [char]0x2026
                 }
                 [ordered]@{ text = $text; priority = $priority; visual = ($visual -or [bool]$scene); sha = $Sha; source = $Source; badPriority = $badPriority
-                    scene = $scene; gameArgs = $gameArgs; seconds = $seconds; problems = @($lineProblems) }
+                    scene = $scene; gameArgs = $gameArgs; seconds = $seconds; skip = $skip; problems = @($lineProblems) }
             }
         })
 }
@@ -553,10 +557,10 @@ function Invoke-Promo($Info, [bool]$DryRun, [bool]$GitHubOutput = $false, [datet
     $clipKeys = [System.Collections.Generic.HashSet[string]]::new()
     # One recording per scene, flags and length: the Marketing lines of one message share its Marketing-Scene.
     $result['clips'] = @(foreach ($item in @(Get-PromoSortedItems $shipped | Where-Object { $_.scene })) {
-            if (-not $clipKeys.Add("$($item.scene)|$(@($item.gameArgs) -join ' ')|$($item.seconds)")) { continue }
+            if (-not $clipKeys.Add("$($item.scene)|$(@($item.gameArgs) -join ' ')|$($item.seconds)|$($item.skip)")) { continue }
             $index++
             [ordered]@{ name = (Get-ClipName "$number-$index-$($item.text.Substring(0, [Math]::Min(40, $item.text.Length)))" ''); text = $item.text
-                scene = $item.scene; gameArgs = @($item.gameArgs); seconds = $item.seconds; sha = $item.sha }
+                scene = $item.scene; gameArgs = @($item.gameArgs); seconds = $item.seconds; skip = $item.skip; sha = $item.sha }
         })
     $upcoming = @(if ($settings.calendar) { Get-PromoUpcoming $Info $release $stage $Today $warnings })
     $result['upcoming'] = $upcoming
@@ -677,9 +681,16 @@ function Invoke-PromoClips($Info, [string]$Issue, [string]$Dir, [bool]$DryRun) {
         if (Test-Path -LiteralPath $file) { try { $data = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -Depth 5 } catch { $data = $null } }
         $text = Protect-PromoMentions "$($clip.text)"
         if ($data) {
-            $recorded.Add([ordered]@{ name = $clip.name; text = $clip.text; mp4 = "$($clip.name)/$(Split-Path $data.mp4 -Leaf)"; gif = "$($clip.name)/$(Split-Path $data.gif -Leaf)"; seconds = $data.seconds })
+            $notes = @(if ($data.PSObject.Properties['warnings']) { $data.warnings })
+            $recorded.Add([ordered]@{ name = $clip.name; text = $clip.text; mp4 = "$($clip.name)/$(Split-Path $data.mp4 -Leaf)"; gif = "$($clip.name)/$(Split-Path $data.gif -Leaf)"; seconds = $data.seconds; warnings = $notes })
             $size = if ($data.width) { ", $($data.width)x$($data.height)" } else { '' }
             $lines.Add("- $text`: ``$($clip.name)/$(Split-Path $data.mp4 -Leaf)`` ($($data.seconds) s$size, $([math]::Round($data.mp4Bytes / 1MB, 1)) MB) and a GIF")
+            # What is wrong with the footage (another renderer, a black start), so nobody posts it unseen.
+            foreach ($warning in $notes) {
+                # In the brief's terms (the trailer, not the flag), as plain text on one line.
+                $plain = (("$warning" -replace '\s+', ' ') -replace '-Skip (\d+)', 'Marketing-Skip: $1') -replace '([\[\]<>`*_#|])', '\$1'
+                $lines.Add("  - Check it: $(Protect-PromoMentions $plain)")
+            }
         } else {
             $failed.Add([ordered]@{ name = $clip.name; text = $clip.text; scene = $clip.scene })
             $lines.Add("- $text`: not recorded$(if ($clip.scene) { " (``$($clip.scene)``)" }); the clip job's log says why")

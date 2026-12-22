@@ -127,7 +127,7 @@ function New-PromoWorkflow($Info) {
 #   Marketing: Meteor storms can now rain down on your base
 #   Marketing-Priority: high          (optional: high, normal or low)
 #   Marketing-Visual: yes             (optional: worth a clip)
-#   Marketing-Scene: res://levels/storm.tscn   (optional: with clips below, a first clip of it; Marketing-Args, Marketing-Seconds)
+#   Marketing-Scene: res://levels/storm.tscn   (optional: with clips below, a first clip of it; Marketing-Args, Marketing-Seconds, Marketing-Skip)
 # Settings: docs/promo.json. Without clips it never runs Godot: about a minute of Actions time a week. https://github.com/nick-vas/hyperdot
 name: Marketing brief
 

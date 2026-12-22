@@ -100,11 +100,12 @@ pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 shot -Scene res://ui/Menu.tscn 
 
 Each scene is taken again in each language (`Menu.de.png`), and `-Pseudo` adds a pass that is accented, 40% longer and
 bracketed: `[_Ĥéłłô_]`. Text with no brackets on screen was never translated (a hard-coded string); a missing `]` was cut
-off. After each picture the visible labels and buttons are checked, and any problem fails the run with `shot-text`:
+off. After each picture the visible text is checked (labels, buttons, rich text, fields, lists, tabs), and any problem fails
+the run with `shot-text`:
 
 | `problem` | Meaning | Fix |
 |---|---|---|
-| `cut off` | A clipped or trimmed label or button is narrower than its text, or a wrapped label shows fewer lines | Let containers size it, wrap it, or give it room; German and Finnish run about 30% longer |
+| `cut off` | A clipped or trimmed label or button is narrower than its text, a wrapped label shows fewer lines, or rich text without a scroll bar is higher than its box | Let containers size it, wrap it, or give it room; German and Finnish run about 30% longer |
 | `off screen` | Part of the text is outside the window | Anchor it inside a container |
 | `missing glyphs` | None of the control's fonts has these characters | Add a fallback font (below) |
 
@@ -124,7 +125,8 @@ and Arabic from its own fonts and a player's may not. Look at the pictures too (
   every font of a `.tres` theme, with fallbacks: `ja: res://fonts/latin.tres (default font) has no 始 U+59CB, 開 U+958B
   (in 'TITLE')`. Fix: a fallback font with those characters. Characters only a `SystemFont` could draw are a
   `system-font` warning. A font that never draws translated text (digits only) goes in `l10n.json`:
-  `{ "glyphIgnoreFonts": ["res://fonts/digits.tres"] }`. Fonts set on one node are left to `shot -Locale`.
+  `{ "glyphIgnoreFonts": ["res://fonts/digits.tres"] }`. Fonts set on one node (`LabelSettings`, overrides, BBCode)
+  are left to `shot -Locale`, on the screens you give it.
 - Thai, CJK, Khmer and other scripts break lines with dictionary data: export with
   `internationalization/locale/include_text_server_data = true` (about 4 MB).
 - Chinese is two locales, translated apart and named by script: `zh_CN` and `zh_TW` (or `zh_Hans`, `zh_Hant`). Godot

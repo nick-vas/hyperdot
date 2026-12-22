@@ -56,4 +56,4 @@ glyph check (`missing glyphs`) was measured on 2026-10-22 with the standard 4.7.
 - Whether a `FontVariation` with no `base_font` draws the default font's letters on screen, where `has_char` says it has
   none of them (only `has_char` was measured).
 - Fonts set on one node (`theme_override_fonts`, `LabelSettings.font`) are not in the glyph check, which cannot tell what
-  text such a node shows; `shot -Locale` checks them on screen.
+  text such a node shows; `shot -Locale` checks them on screen, rich text styles and BBCode fonts included (rich text filled by code is held to all the label's fonts).

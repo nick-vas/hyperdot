@@ -110,6 +110,7 @@ jobs:
         run: |
           foreach ($clip in @($env:CLIPS | ConvertFrom-Json)) {
             $arguments = @('clip', '-Scene', $clip.scene, '-Seconds', "$($clip.seconds)", '-Label', $clip.name, '-Output', "clips/$($clip.name)")
+            if ($clip.skip) { $arguments += @('-Skip', "$($clip.skip)") }
             if ($env:PROJECT) { $arguments += @('-Project', $env:PROJECT) }
             if (@($clip.gameArgs).Count) { $arguments += @('-GameArgs', (@($clip.gameArgs) -join ',')) }
             # One clip that fails is a line in the comment, not a failed job.
