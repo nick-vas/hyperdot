@@ -16,7 +16,8 @@ function Assert-True([bool]$Condition, [string]$Name) {
 $table = Read-WorkflowTable
 $now = [datetime]'2026-10-20T12:00:00Z'
 function New-File([string]$Name, [string]$Time) {
-    return [pscustomobject]@{ Name = $Name; LastWriteTimeUtc = [datetime]$Time }
+    # [datetime]'...Z' is local time; a real file's LastWriteTimeUtc is UTC.
+    return [pscustomobject]@{ Name = $Name; LastWriteTimeUtc = ([datetime]$Time).ToUniversalTime() }
 }
 function New-Run([bool]$Ok, [string]$Time) { return [pscustomobject]@{ ok = $Ok; time = [datetime]$Time } }
 function Get-Names($Suggested) { return @($Suggested | ForEach-Object { $_.command }) }
