@@ -1,0 +1,6 @@
+{
+  "scene": "res://values.tscn",
+  "steps": [
+    { "assert": { "prop": "pos", "not_equals": "(3, 4)" } }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "scene": "res://values.tscn",
+  "steps": [
+    { "assert": { "prop": "big", "equals": 1000005 } }
+  ]
+}

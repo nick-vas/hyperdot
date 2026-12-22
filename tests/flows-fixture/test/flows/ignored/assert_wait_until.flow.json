@@ -1,0 +1,7 @@
+{
+  "name": "the wait_until beside an assert",
+  "scene": "res://values.tscn",
+  "steps": [
+    { "assert": { "node": ".", "prop": "score", "equals": 3 }, "wait_until": { "node": ".", "prop": "score", "equals": 999 }, "timeout": 5 }
+  ]
+}

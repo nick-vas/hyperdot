@@ -1,0 +1,7 @@
+{
+  "name": "the assert beside a press",
+  "scene": "res://values.tscn",
+  "steps": [
+    { "press": "Add", "assert": { "node": ".", "prop": "score", "equals": 999 } }
+  ]
+}
