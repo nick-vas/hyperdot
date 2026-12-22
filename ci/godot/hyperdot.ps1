@@ -547,7 +547,7 @@ function Assert-SafeToClear([string]$Dir) {
     if (Test-ForeignFolder $full) {
         $items = @(Get-ClearableItems $full)
         Stop-GodotCi ("-Results $Dir would delete $($items.Count) item(s) in a folder that is not known as a test run's results ($(@($items | Select-Object -First 3 | ForEach-Object Name) -join ', '));" +
-            " point it at a dedicated folder such as test-results") 'unsafe-results-dir'
+            " point it at a dedicated folder such as test-results, or empty this one") 'unsafe-results-dir'
     }
 }
 
@@ -562,9 +562,9 @@ function Invoke-Tests {
     foreach ($q in $quarantine.Entries | Where-Object Expired) {
         Write-CiLog "The quarantine of $($q.Runner) $($q.Name) ended on $($q.Until) (owner $($q.Owner)): it counts again. Fix the test or delete it, then remove the entry"
     }
-    # Everything but the log this run is writing.
+    # Everything but the log this run is writing and a .gdignore, which keeps Godot out of the folder.
     if (Test-Path -LiteralPath $resultsDir) {
-        Get-ChildItem -LiteralPath $resultsDir -Force | Where-Object { $_.Name -ne 'hyperdot.log' } | Remove-Item -Recurse -Force
+        Get-ChildItem -LiteralPath $resultsDir -Force | Where-Object { $_.Name -notin 'hyperdot.log', '.gdignore' } | Remove-Item -Recurse -Force
     }
     $runnerSeconds = [ordered]@{}   # per runner, retries included: telemetry's slowest runners
     $runs = @(foreach ($runner in $info.Runners) {

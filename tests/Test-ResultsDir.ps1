@@ -56,7 +56,7 @@ try {
         if ($left -ne $expected) { $failures += "a refused -Results changed the folder '$name': it held $expected, now $left" }
     }
 
-    # Another command's run log does not make a folder the kit's. shot fails here for want of a scene, after opening its log;
+    # Another command's run log does not make a folder the kit's. shot fails here (no such scene, or no display) after opening its log;
     # twice, because the second log replaces the first. In a new folder the same log leaves it free for test.
     $logged = Join-Path $work 'documents'
     $shared = Join-Path $work 'shared'
@@ -86,9 +86,10 @@ try {
             }
             $empty = Join-Path $place.Dir 'empty'
             New-Item -ItemType Directory -Force $empty | Out-Null
-            foreach ($clutter in '.gdignore', '.DS_Store') { [System.IO.File]::WriteAllText((Join-Path $empty $clutter), '') }
+            foreach ($clutter in '.gdignore', '.DS_Store', 'Thumbs.db', 'desktop.ini') { [System.IO.File]::WriteAllText((Join-Path $empty $clutter), '') }
             $d = Invoke-KitTest $empty
-            if (-not $d.ok) { $failures += "a folder with nothing but .gdignore and .DS_Store $($place.Name) the project should be accepted: $($d.error | ConvertTo-Json -Depth 10 -Compress)" }
+            if (-not $d.ok) { $failures += "a folder with nothing but .gdignore and system files $($place.Name) the project should be accepted: $($d.error | ConvertTo-Json -Depth 10 -Compress)" }
+            if (-not (Test-Path -LiteralPath (Join-Path $empty '.gdignore'))) { $failures += "test deleted the .gdignore of a results folder $($place.Name) the project" }
         }
     }
 } finally {

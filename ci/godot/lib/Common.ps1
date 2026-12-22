@@ -81,7 +81,7 @@ $script:RunLogPath = $null
 # log alone would make the folder look like the kit's, and the next test -Results there would wipe it (#525).
 $script:RunLogForeignNote = '[hyperdot] This folder held files the kit did not make before this log: test -Results does not clear it'
 
-# What test -Results would delete that somebody may miss: not the run log, a .gdignore (Add-OutputGdignore writes one) or the
+# What test -Results would delete that somebody may miss: not the run log or a .gdignore, which it keeps, nor the
 # files Windows and macOS leave in a folder by themselves.
 function Get-ClearableItems([string]$Dir) {
     if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return @() }
