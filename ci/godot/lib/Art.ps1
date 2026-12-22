@@ -37,6 +37,11 @@ $script:ArtRules = [ordered]@{
     'icons'    = 'An icon (art.json classes with "icons": true) used in a scene, Theme or script but not in the Icons table of docs/STYLE.md, one icon listed under two meanings, one meaning in two rows, or a listed icon or region that does not exist (look)'
     'lineup'   = 'A character or prop scene (art.json classes with "lineup": true) not instanced in the lineup scene, so it was never judged beside the others (look)'
 }
+# The rules each "checks" name of art.json turns off (override goes with colours, fonts and shapes together).
+$script:ArtCheckRules = [ordered]@{
+    colours = @('palette'); fonts = @('font'); shapes = @('shape'); icons = @('icons'); imports = @('import', 'filter'); environment = @('environment')
+    budgets = @('budget', 'density', 'scale'); sources = @('source', 'wholeScale'); materials = @('material'); albedo = @('albedo'); lineup = @('lineup')
+}
 $script:ArtGradingSections = '^(Environment|CameraAttributes(Practical|Physical)?|ShaderMaterial|WorldEnvironment|Camera3D|CanvasModulate|(Directional|Omni|Spot|Area)Light3D|(Directional|Point)Light2D|LightmapGI|VoxelGI|ReflectionProbe|Sky|(Physical|Panorama|Procedural)SkyMaterial|FogVolume|FogMaterial)$'
 $script:ArtScanExclude = '^(tests?|addons)/|/(tests?)/'
 # BaseMaterial3D's texture slots (Godot 4.8) and the flag that must be on for each to be drawn ($null: always drawn).
@@ -487,17 +492,43 @@ function Find-ArtColourSource($Inventory, [string]$Hex, [double]$Tolerance) {
     return @($found | Select-Object -First 10)
 }
 
-# The checks: findings (rule, file, line, message) and notes (what could not be checked, and why).
+# Of the last Get-ArtFindings (#480): why each rule that judged nothing did not run, and what stopped one before it was done
+# (Godot crashed, or ran out of frames), by rule. The runner reports the first as skipped cases and the second as failed ones.
+$script:ArtSkips = [ordered]@{}
+$script:ArtStops = [ordered]@{}
+# Every file the material and albedo rules could not read, whole (the notes name the first 20 of each): art-unread.json.
+$script:ArtUnread = [ordered]@{ materials = @(); pixels = @() }
+function Format-ArtPaths([string[]]$Paths) { return (@($Paths | Select-Object -First 20 | ForEach-Object { "res://$_" }) -join ', ') + $(if ($Paths.Count -gt 20) { " and $($Paths.Count - 20) more (all in art-unread.json)" } else { '' }) }
+function Add-ArtSkip([string[]]$Rules, [string]$Why) { foreach ($rule in $Rules) { if (-not $script:ArtSkips.Contains($rule)) { $script:ArtSkips[$rule] = $Why } } }
+
+# The game's files that can hold a material the material and albedo checks do not read: models, whose materials the importer
+# makes, and scenes and resources that are not text or have another extension.
+function Get-ArtUnreadMaterialFiles([string]$ProjectDir) {
+    $extensions = [System.Collections.Generic.HashSet[string]]::new([string[]]@('.glb', '.gltf', '.blend', '.fbx', '.dae', '.obj', '.scn', '.res', '.material'), [StringComparer]::OrdinalIgnoreCase)
+    return @(foreach ($file in @(Find-ProjectFiles -Root $ProjectDir -Filter '*')) {
+            if (-not $extensions.Contains($file.Extension)) { continue }
+            $path = [System.IO.Path]::GetRelativePath($ProjectDir, $file.FullName) -replace '\\', '/'
+            if ($path -notmatch $script:ArtScanExclude) { $path }
+        })
+}
+
+# The checks: findings (rule, file, line, message), notes (what could not be checked, and why), and by rule what did not run
+# (Skips) and what stopped before it was done (Stops).
 function Get-ArtFindings($Info, $Config, [string]$ResultsDir = '') {
     $projectDir = $Info.ProjectDir
     $findings = [System.Collections.Generic.List[object]]::new()
     $notes = [System.Collections.Generic.List[string]]::new()
+    $script:ArtSkips = [ordered]@{}
+    $script:ArtStops = [ordered]@{}
+    $script:ArtUnread = [ordered]@{ materials = @(); pixels = @() }
     $add = {
         param([string]$Rule, [string]$File, [int]$Line, [string]$Message)
         if ($Config.exceptions.Contains($Rule) -and (Test-ArtPathMatch $File @($Config.exceptions[$Rule]))) { return }
         $findings.Add([pscustomobject]@{ Rule = $Rule; File = "res://$File"; Line = $Line; Message = $Message })
     }
     $checkOn = { param([string]$Name) -not ($Config.checks.Contains($Name) -and $Config.checks[$Name] -eq $false) }
+    foreach ($check in $script:ArtCheckRules.Keys) { if (-not (& $checkOn $check)) { Add-ArtSkip $script:ArtCheckRules[$check] "turned off in art.json (""checks"": { ""$check"": false })" } }
+    if (@('colours', 'fonts', 'shapes' | Where-Object { & $checkOn $_ }).Count -eq 0) { Add-ArtSkip 'override' 'turned off in art.json with the checks colours, fonts and shapes' }
     $styleGuide = Get-StyleGuidePath $Info
     $projectGodot = Get-Content -LiteralPath (Join-Path $projectDir 'project.godot') -Raw
     $files = Read-ArtResourceFiles $projectDir
@@ -521,6 +552,7 @@ function Get-ArtFindings($Info, $Config, [string]$ResultsDir = '') {
         $flat = Read-StylePalette $styleGuide
         if ($flat.problem) {
             $notes.Add("No palette check: $($flat.problem)")
+            Add-ArtSkip 'palette' $flat.problem
         } else {
             Import-PaletteCheck
             $users = Get-ArtResourceUsers $files (Resolve-ArtSettingPath $projectGodot 'theme/custom' $uids)
@@ -571,10 +603,11 @@ function Get-ArtFindings($Info, $Config, [string]$ResultsDir = '') {
                 }
             }
         }
-        if (-not $styleGuide) { $notes.Add('No font check: there is no docs/STYLE.md') }
-        elseif ($typeRows.Count -eq 0) { $notes.Add('No font check: docs/STYLE.md has no Type table (Role | Font | Weight | Size at 1080p | Line spacing | Use)') }
-        elseif (-not $typeRows[0].Contains('Font')) { $notes.Add('No font check: the Type table in docs/STYLE.md has no Font column') }
-        elseif ($fonts.Count -eq 0) { $notes.Add('No font check: the Type table in docs/STYLE.md names no font file (res://...) yet') }
+        $noFonts = if (-not $styleGuide) { 'there is no docs/STYLE.md' }
+            elseif ($typeRows.Count -eq 0) { 'docs/STYLE.md has no Type table (Role | Font | Weight | Size at 1080p | Line spacing | Use)' }
+            elseif (-not $typeRows[0].Contains('Font')) { 'the Type table in docs/STYLE.md has no Font column' }
+            elseif ($fonts.Count -eq 0) { 'the Type table in docs/STYLE.md names no font file (res://...) yet' }
+        if ($noFonts) { $notes.Add("No font check: $noFonts"); Add-ArtSkip 'font' $noFonts }
         else {
             $listed = @($fonts | Sort-Object | ForEach-Object { "res://$_" }) -join ', '
             foreach ($file in $files) {
@@ -599,7 +632,9 @@ function Get-ArtFindings($Info, $Config, [string]$ResultsDir = '') {
     if (& $checkOn 'sources') { foreach ($f in @(Get-ArtSourceFindings $projectDir $Config $files $styleGuide)) { & $add $f.Rule $f.File $f.Line $f.Message } }
     $stats = New-ArtTextureStats $projectDir $notes
     if ((& $checkOn 'materials') -or (& $checkOn 'albedo')) {
-        foreach ($f in @(Get-ArtMaterialFindings $projectDir $Config $files (& $checkOn 'materials') (& $checkOn 'albedo') $notes $stats)) { & $add $f.Rule $f.File $f.Line $f.Message }
+        $unread = @(Get-ArtUnreadMaterialFiles $projectDir)
+        $script:ArtUnread['materials'] = $unread
+        if ($unread.Count) { $notes.Add("Materials not read in $($unread.Count) file(s), so the material and albedo rules did not judge them (they read .tscn and .tres): $(Format-ArtPaths $unread)") }        foreach ($f in @(Get-ArtMaterialFindings $projectDir $Config $files (& $checkOn 'materials') (& $checkOn 'albedo') $notes $stats)) { & $add $f.Rule $f.File $f.Line $f.Message }
     }
     # The inventory informs; it judges nothing, so nothing in it may end the run.
     $textures = $null
@@ -610,6 +645,7 @@ function Get-ArtFindings($Info, $Config, [string]$ResultsDir = '') {
     Save-ArtTextureStats $stats
 
     $lineupClasses = @($Config.classes.Keys | Where-Object { $Config.classes[$_].Contains('lineup') -and $Config.classes[$_]['lineup'] -eq $true })
+    if ($lineupClasses.Count -eq 0) { Add-ArtSkip 'lineup' 'no class in art.json has "lineup": true' }
     if ((& $checkOn 'lineup') -and $lineupClasses.Count) {
         if (-not $Config.lineup) {
             $findings.Add([pscustomobject]@{ Rule = 'lineup'; File = 'art.json'; Line = 0; Message = "classes $($lineupClasses -join ', ') are marked for the lineup, but art.json names no lineup scene (""lineup"")" })
@@ -637,12 +673,13 @@ function Get-ArtFindings($Info, $Config, [string]$ResultsDir = '') {
                     }
                 }
             }
+            if ($members.Count -eq 0) { Add-ArtSkip 'lineup' 'no scene or model is in a class with "lineup": true' }
             foreach ($path in $members.Keys) {
                 if (-not $inLineup.Contains($path)) { & $add 'lineup' $path 0 "is in the class $($members[$path]) but not instanced in the lineup scene res://$($Config.lineup)" }
             }
         }
     }
-    return [pscustomobject]@{ Findings = @($findings); Notes = @($notes); Inventory = @(Get-ArtColourInventory $files); Textures = $textures }
+    return [pscustomobject]@{ Findings = @($findings); Notes = @($notes); Inventory = @(Get-ArtColourInventory $files); Textures = $textures; Skips = $script:ArtSkips; Stops = $script:ArtStops; Unread = $script:ArtUnread }
 }
 
 # The images a node's texture property reaches: an image itself, or through a resource file or a sub_resource (a SpriteFrames,
@@ -714,7 +751,8 @@ function Get-ArtFilterSources($Context, $File, [string]$NodePath, [int]$Depth) {
 function Get-ArtImportFindings([string]$ProjectDir, $Config, $Files, [string]$ProjectGodot) {
     $found = [System.Collections.Generic.List[object]]::new()
     $classes = @($Config.classes.Keys | Where-Object { $null -ne (Get-ArtImportRules $Config $_) })
-    if ($classes.Count -eq 0) { return @() }
+    if ($classes.Count -eq 0) { Add-ArtSkip 'import', 'filter' 'no class in art.json has "import" rules'; return @() }
+    if (@($classes | Where-Object { (Get-ArtImportRules $Config $_).Contains('filter') }).Count -eq 0) { Add-ArtSkip 'filter' 'no class in art.json has a "filter" rule in "import"' }
     # One walk of the project for every image format Godot imports as a texture.
     $extensions = [System.Collections.Generic.HashSet[string]]::new([string[]]@('.png', '.webp', '.jpg', '.jpeg', '.svg', '.tga', '.bmp'), [StringComparer]::OrdinalIgnoreCase)
     $images = @(foreach ($file in @(Find-ProjectFiles -Root $ProjectDir -Filter '*')) {
@@ -723,15 +761,19 @@ function Get-ArtImportFindings([string]$ProjectDir, $Config, $Files, [string]$Pr
         if ($path -notmatch $script:ArtScanExclude) { $path }
     })
     $classOf = @{}
+    $ruled = $false; $filtered = $false
     foreach ($class in $classes) {
         $rules = Get-ArtImportRules $Config $class
         $regex = [regex]::new((ConvertTo-AssetPathRegex $Config.classes[$class].glob), 'IgnoreCase')
         $mine = @($images | Where-Object { $regex.IsMatch($_) -and -not $classOf.ContainsKey($_) })
         foreach ($image in $mine) { $classOf[$image] = $class }
+        if ($mine.Count) { $ruled = $true; if ($rules.Contains('filter')) { $filtered = $true } }
         foreach ($p in (Get-TextureImportProblems $ProjectDir $mine $rules)) {
             $found.Add([pscustomobject]@{ Rule = 'import'; File = $p.file; Line = 0; Message = "class $class`: $($p.message) (re-import with the class's settings, or set them in an import preset)" })
         }
     }
+    if (-not $ruled -and $Config.style -ne 'pixel') { Add-ArtSkip 'import' 'no image is in a class with "import" rules' }
+    if (-not $filtered) { Add-ArtSkip 'filter' 'no image is in a class with a "filter" rule in "import"' }
     # Filtering is not an import setting in Godot 4: each node that draws a texture of a class with a filter rule, with the
     # filter it inherits (Get-ArtFilterSources).
     $byPath = @{}
@@ -793,7 +835,9 @@ function Get-ArtMaterialFindings([string]$ProjectDir, $Config, $Files, [bool]$Ma
     $inv = [cultureinfo]::InvariantCulture
     $add = { param([string]$Rule, [string]$File, [int]$Line, [string]$Message) $found.Add([pscustomobject]@{ Rule = $Rule; File = $File; Line = $Line; Message = $Message }) }
     $all = @(foreach ($file in $Files) { if ($file.Path -notmatch $script:ArtScanExclude) { foreach ($m in $file.Materials) { [pscustomobject]@{ File = $file; Section = $m } } } })
-    if ($all.Count -eq 0) { return @() }
+    if ($all.Count -eq 0) { Add-ArtSkip 'material', 'albedo' 'no .tscn or .tres of the game has a StandardMaterial3D or ORMMaterial3D (materials in models and binary files are not read)'; return @() }
+    $notPng = [System.Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
+    $judged = 0
     $imageExt = '(?i)\.(png|webp|jpe?g|svg|tga|bmp|exr|hdr|ktx|dds)$'
     $classRegex = @(foreach ($class in $Config.classes.Keys) { [pscustomobject]@{ Class = $class; Regex = [regex]::new((ConvertTo-AssetPathRegex $Config.classes[$class].glob), 'IgnoreCase') } })
     $classOf = { param([string]$Path) foreach ($c in $classRegex) { if ($c.Regex.IsMatch($Path)) { return $c.Class } }; return $null }
@@ -808,7 +852,7 @@ function Get-ArtMaterialFindings([string]$ProjectDir, $Config, $Files, [bool]$Ma
     }
     $number = { param($Prop, [double]$Default) if ($null -eq $Prop) { $Default } else { $v = 0.0; if ([double]::TryParse($Prop.Value, [System.Globalization.NumberStyles]::Float, $inv, [ref]$v)) { $v } else { $Default } } }
     $isTrue = { param($Props, [string]$Name) $Props.Contains($Name) -and $Props[$Name].Value -eq 'true' }
-    $statsOf = { param([string]$Path, [double[]]$Tint, [bool]$Normal) Get-ArtTextureStats $Stats $Path $Tint $Normal }
+    $statsOf = { param([string]$Path, [double[]]$Tint, [bool]$Normal) if ($Path -notmatch '(?i)\.png$') { [void]$notPng.Add($Path) }; Get-ArtTextureStats $Stats $Path $Tint $Normal }
     $toLinear = { param([double]$c) $c = [math]::Min(1.0, [math]::Max(0.0, $c)); if ($c -le 0.04045) { $c / 12.92 } else { [math]::Pow(($c + 0.055) / 1.055, 2.4) } }
     $toSrgb255 = { param([double]$c) $c = [math]::Min(1.0, [math]::Max(0.0, $c)); [int][math]::Round(255 * $(if ($c -le 0.0031308) { $c * 12.92 } else { 1.055 * [math]::Pow($c, 1 / 2.4) - 0.055 })) }
     $importDone = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -903,12 +947,16 @@ function Get-ArtMaterialFindings([string]$ProjectDir, $Config, $Files, [bool]$Ma
             $luma = & $toSrgb255 (0.2126 * $tint[0] + 0.7152 * $tint[1] + 0.0722 * $tint[2])
             $source = "albedo_color $($props['albedo_color'].Value)"; $line = $props['albedo_color'].Line
         } else { continue }
+        $judged++
         if ($metal -and $luma -lt 160) {
             & $add 'albedo' $file.Path $line "$what is a metal (metallic >= 0.5) with an albedo of sRGB luminance $luma ($source): real metals reflect 160 (silicon) to 253 (silver); a dark metal is a darker reflection, not a darker albedo"
         } elseif (-not $metal -and ($luma -lt 30 -or $luma -gt 240)) {
             & $add 'albedo' $file.Path $line "$what has an albedo of sRGB luminance $luma ($source): real opaque surfaces run from about 39 (charcoal) to 239 (whiteboard), so it $(if ($luma -lt 30) { 'goes black and loses its shading' } else { 'glows under bright light and clips' }); keep it within 30-240"
         }
     }
+    if ($Albedo -and $judged -eq 0) { Add-ArtSkip 'albedo' 'no material has an albedo this rule can judge (a colour, or a PNG texture, on an opaque lit surface)' }
+    $script:ArtUnread['pixels'] = @($notPng)
+    if ($notPng.Count) { $Notes.Add("Pixels not read in $($notPng.Count) texture(s) that are not PNG, so their albedo and what kind of map they are were not judged: $(Format-ArtPaths @($notPng))") }
     return @($found)
 }
 
@@ -1200,7 +1248,8 @@ function Get-ArtSourceFindings([string]$ProjectDir, $Config, $Files, [string]$St
     }
     $classes = @($Config.classes.Keys | Where-Object {
         ($Config.classes[$_].Contains('palette') -and $Config.classes[$_]['palette'] -ne $false) -or $Config.classes[$_].Contains('grid') })
-    if ($classes.Count -eq 0) { return @($found) }
+    if (-not $pixel) { Add-ArtSkip 'wholeScale' 'art.json does not say "style": "pixel"' }
+    if ($classes.Count -eq 0) { Add-ArtSkip 'source' 'no class in art.json has a "palette" or a "grid"'; return @($found) }
     $rows = Read-StylePaletteRows $StyleGuide
     $all = @((Read-StylePalette $StyleGuide).colours)
     $pngs = @(foreach ($file in @(Find-ProjectFiles -Root $ProjectDir -Filter '*.png')) {
@@ -1269,6 +1318,7 @@ function Get-ArtSourceFindings([string]$ProjectDir, $Config, $Files, [string]$St
             if ($pixel -and [int]$result['translucent'] -gt 0) { & $add "has $($result['translucent']) semi-transparent pixel(s) in a pixel-art style (stray soft edges)" }
         }
     }
+    if ($done.Count -eq 0) { Add-ArtSkip 'source' 'no PNG is in a class with a "palette" or a "grid"' }
     # Only the images checked now are kept, so a deleted or renamed file leaves the cache.
     try {
         New-Item -ItemType Directory -Force (Split-Path $cacheFile) | Out-Null
@@ -1511,7 +1561,12 @@ function Get-ArtSceneNodes($ByPath, $File, [int]$Depth) {
 # shot's look (#342) sees those.
 function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$StyleGuide, [scriptblock]$GroupOf, $Notes) {
     $grading = Read-StyleGrading $StyleGuide
-    if (@($grading.rows).Count -eq 0) { return @() }
+    if (@($grading.rows).Count -eq 0) {
+        $why = if (-not $StyleGuide) { 'there is no docs/STYLE.md' } elseif (@($grading.problems).Count) { "no Grading row of docs/STYLE.md can be read: $(@($grading.problems) -join '; ')" } else { 'docs/STYLE.md has no Grading rows' }
+        $Notes.Add("No grading check: $why")
+        Add-ArtSkip 'environment' $why
+        return @()
+    }
     $rows = Read-StylePaletteRows $StyleGuide
     $styleName = if ($StyleGuide) { [System.IO.Path]::GetRelativePath($ProjectDir, $StyleGuide) -replace '\\', '/' } else { 'docs/STYLE.md' }
     $byPath = @{}
@@ -1760,6 +1815,11 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
 # (the test command sets Godot up); without it, a note. Measurements go to art-meshes.json in $ResultsDir.
 function Get-ArtMeshFindings([string]$ProjectDir, $Config, [string]$ResultsDir, $Notes) {
     $classes = @($Config.classes.Keys | Where-Object { $c = $Config.classes[$_]; $c.Contains('maxTriangles') -or $c.Contains('texelDensity') -or $c.Contains('height') })
+    $meshRules = [ordered]@{ budget = 'maxTriangles'; density = 'texelDensity'; scale = 'height' }
+    foreach ($rule in $meshRules.Keys) {
+        if ($rule -eq 'scale' -and $Config.reference) { continue }
+        if (@($classes | Where-Object { $Config.classes[$_].Contains($meshRules[$rule]) }).Count -eq 0) { Add-ArtSkip $rule "no class in art.json has ""$($meshRules[$rule])""" }
+    }
     if ($classes.Count -eq 0 -and -not $Config.reference) { return @() }
     $extensions = [System.Collections.Generic.HashSet[string]]::new([string[]]@('.tscn', '.scn', '.glb', '.gltf', '.blend', '.fbx', '.obj'), [StringComparer]::OrdinalIgnoreCase)
     $members = [ordered]@{}
@@ -1776,8 +1836,16 @@ function Get-ArtMeshFindings([string]$ProjectDir, $Config, [string]$ResultsDir, 
         if (Test-Path -LiteralPath (Join-Path $ProjectDir $Config.reference.scene)) { $reference = $Config.reference.scene; if ($reference -notin $paths) { $paths += $reference } }
         else { $found.Add([pscustomobject]@{ Rule = 'scale'; File = 'art.json'; Line = 0; Message = "the reference object res://$($Config.reference.scene) does not exist, so heights are judged unscaled" }) }
     }
+    foreach ($rule in $meshRules.Keys) {
+        if ($rule -eq 'scale' -and $reference) { continue }
+        if (@($members.Values | Where-Object { $Config.classes[$_].Contains($meshRules[$rule]) }).Count -eq 0) { Add-ArtSkip $rule "no scene or model is in a class with ""$($meshRules[$rule])""" }
+    }
     if ($paths.Count -eq 0) { return @($found) }
-    if (-not $env:GODOT_BIN -or -not (Test-Path -LiteralPath $env:GODOT_BIN)) { $Notes.Add('No 3D measurement: Godot is not set up here (the test command sets it up)'); return @($found) }
+    if (-not $env:GODOT_BIN -or -not (Test-Path -LiteralPath $env:GODOT_BIN)) {
+        $Notes.Add('No 3D measurement: Godot is not set up here (the test command sets it up)')
+        Add-ArtSkip @($meshRules.Keys) 'Godot is not set up here (the test command sets it up)'
+        return @($found)
+    }
     $dir = if ($ResultsDir) { $ResultsDir } else { [System.IO.Path]::GetTempPath() }
     $list = Join-Path $dir 'art-meshes.txt'
     Set-Content -LiteralPath $list -Value @($paths | ForEach-Object { "res://$_" }) -Encoding utf8
@@ -1790,7 +1858,9 @@ function Get-ArtMeshFindings([string]$ProjectDir, $Config, [string]$ResultsDir, 
     $measured = [ordered]@{}
     $failed = [ordered]@{}
     $inv = [cultureinfo]::InvariantCulture
+    $done = $false
     foreach ($line in @(Get-Content -LiteralPath $log)) {
+        if ($line -eq '@@mesh done') { $done = $true; continue }
         if ($line -match '^@@mesh error (?<p>res://[^|]+)\|(?<why>.+)$') {
             $failed[(ConvertTo-ArtPath $Matches.p)] = $Matches.why
         } elseif ($line -match '^@@mesh (?<p>res://[^|]+)\|(?<t>\d+)\|(?<m>\d+)\|(?<h>[-\d.]+)\|(?<dmin>[-\d.]+)\|(?<dmax>[-\d.]+)$') {
@@ -1798,17 +1868,26 @@ function Get-ArtMeshFindings([string]$ProjectDir, $Config, [string]$ResultsDir, 
                 densityMin = [double]::Parse($Matches.dmin, $inv); densityMax = [double]::Parse($Matches.dmax, $inv) }
         }
     }
+    # A run that ended early judged only some of the models: every rule it measures for fails, before the art lock too (#480).
+    if (-not $done) {
+        $why = "Godot stopped after measuring $($measured.Count) of $($paths.Count) model(s) (exit $code; see $log)"
+        $Notes.Add("3D measurement: $why")
+        foreach ($rule in $meshRules.Keys) { if (-not $script:ArtSkips.Contains($rule)) { $script:ArtStops[$rule] = $why } }
+    }
     # Each model is measured, or says why not: the rule it was listed for (a class with only a height rule gets scale).
     $ruleOf = {
         param([string]$Path)
-        if ($Path -eq $reference -and -not $members.Contains($Path)) { return 'scale' }
+        if ($Path -eq $reference -and -not $members.Contains($Path)) { return @('scale') }
         $rules = $Config.classes[$members[$Path]]
-        if ($rules.Contains('maxTriangles')) { 'budget' } elseif ($rules.Contains('texelDensity')) { 'density' } else { 'scale' }
+        foreach ($rule in $meshRules.Keys) { if ($rules.Contains($meshRules[$rule])) { $rule } }
     }
     foreach ($path in $paths) {
         if ($measured.Contains($path)) { continue }
         $why = if ($failed.Contains($path)) { $failed[$path] } else { "Godot ended before it (exit $code; see $log)" }
-        $found.Add([pscustomobject]@{ Rule = (& $ruleOf $path); File = $path; Line = 0; Message = "could not be measured: $why" })
+        foreach ($rule in @(& $ruleOf $path)) { $found.Add([pscustomobject]@{ Rule = $rule; File = $path; Line = 0; Message = "could not be measured: $why" }) }
+    }
+    if ($done -and @($members.Keys | Where-Object { $measured.Contains($_) -and $Config.classes[$members[$_]].Contains('texelDensity') -and $measured[$_].densityMin -ge 0 }).Count -eq 0) {
+        Add-ArtSkip 'density' 'no model of a class with "texelDensity" has a texture to measure'
     }
     $factor = 1.0
     if ($reference) {
@@ -2010,7 +2089,11 @@ function Invoke-ArtStyleTool([string]$ProjectDir, [string[]]$Scenes, [string]$Re
             Values = [pscustomobject]@{ Kind = $f[4]; Radius = (& $numbers $f[6]); Border = (& $numbers $f[7]); Shadow = [double]::Parse($f[8], $inv)
                 AA = $f[9] -eq '1'; Skewed = $f[10] -eq '1'; Texture = $(if ($f[11]) { ConvertTo-ArtPath $f[11] } else { '' }) } })
     }
-    if (-not $done) { $Notes.Add("Shapes: Godot stopped before measuring every scene (exit $code; see $log)") }
+    if (-not $done) {
+        $why = "Godot stopped before measuring every scene (exit $code; see $log)"
+        $Notes.Add("Shapes: $why")
+        $script:ArtStops['shape'] = $why
+    }
     return , $records
 }
 
@@ -2018,11 +2101,14 @@ function Invoke-ArtStyleTool([string]$ProjectDir, [string[]]$Scenes, [string]$Re
 # Control of a UI scene, against the most specific Shapes row for every way it is used.
 function Get-ArtShapeFindings([string]$ProjectDir, $Files, [string]$StyleGuide, [string]$StyleName, [string]$ResultsDir, $Notes) {
     $found = [System.Collections.Generic.List[object]]::new()
-    if (-not $StyleGuide) { return @() }
+    if (-not $StyleGuide) { $Notes.Add('No shape check: there is no docs/STYLE.md'); Add-ArtSkip 'shape' 'there is no docs/STYLE.md'; return @() }
     $read = Read-ArtShapeRows $StyleGuide
     foreach ($p in $read.Problems) { $found.Add([pscustomobject]@{ Rule = 'shape'; File = $StyleName; Line = $p.Line; Message = $p.Message }) }
     if ($read.Rows.Count -eq 0) {
-        if ($read.Problems.Count -eq 0) { $Notes.Add('No shape check: docs/STYLE.md has no Shapes rows (Style | Box | Corner radius | Border | Shadow | Anti-aliasing | Textures | Why)') }
+        if ($read.Problems.Count -eq 0) {
+            $Notes.Add('No shape check: docs/STYLE.md has no Shapes rows (Style | Box | Corner radius | Border | Shadow | Anti-aliasing | Textures | Why)')
+            Add-ArtSkip 'shape' 'docs/STYLE.md has no Shapes rows'
+        }
         return @($found)
     }
     $byPath = @{}
@@ -2080,6 +2166,7 @@ function Get-ArtShapeFindings([string]$ProjectDir, $Files, [string]$StyleGuide, 
     }
     # Boxes of Godot's default theme or of code are reported once per scene, class, row and problem, whichever styles.
     $merged = [ordered]@{}
+    $boxesJudged = $false
     foreach ($key in $boxes.Keys) {
         $box = $boxes[$key]
         $uses = if ($box.Uses.Count) { @($box.Uses) } else { @([pscustomobject]@{ Types = @(); Name = ''; Label = '' }) }
@@ -2087,6 +2174,7 @@ function Get-ArtShapeFindings([string]$ProjectDir, $Files, [string]$StyleGuide, 
         foreach ($use in $uses) {
             $row = Select-ArtShapeRow $read.Rows $use
             if ($null -eq $row) { continue }
+            $boxesJudged = $true
             if (-not $byRow.Contains("$($row.Line)")) { $byRow["$($row.Line)"] = [pscustomobject]@{ Row = $row; Labels = [System.Collections.Generic.List[string]]::new() } }
             if ($use.Label) { $byRow["$($row.Line)"].Labels.Add($use.Label) }
         }
@@ -2108,6 +2196,7 @@ function Get-ArtShapeFindings([string]$ProjectDir, $Files, [string]$StyleGuide, 
             $merged[$mergeKey].Scenes.UnionWith($box.Scenes)
         }
     }
+    if (-not $boxesJudged) { Add-ArtSkip 'shape' 'no StyleBox of the game was measured that a Shapes row covers' }
     foreach ($m in $merged.Values) {
         # Button/hover, pressed, disabled: the styles of one class after its name.
         $parts = [ordered]@{}
@@ -2150,11 +2239,12 @@ function Format-ArtIconKey([string]$Key) {
 # script uses must be in it, once.
 function Get-ArtIconFindings([string]$ProjectDir, $Config, $Files, [string]$StyleGuide, [string]$StyleName, $Notes) {
     $found = [System.Collections.Generic.List[object]]::new()
-    if (-not $StyleGuide) { return @() }
+    if (-not $StyleGuide) { $Notes.Add('No icon check: there is no docs/STYLE.md'); Add-ArtSkip 'icons' 'there is no docs/STYLE.md'; return @() }
     $rows = Read-StyleTable $StyleGuide 'Icons'
     $iconColumn = if ($rows.Count) { foreach ($n in 'Icon', 'Icons', 'File', 'Files') { if ($rows[0].Contains($n)) { $n; break } } } else { $null }
     if ($rows.Count -eq 0 -or -not $rows[0].Contains('Meaning') -or -not $iconColumn) {
         $Notes.Add('No icon check: docs/STYLE.md has no Icons rows (Meaning | Icon | Use)')
+        Add-ArtSkip 'icons' 'docs/STYLE.md has no Icons rows (Meaning | Icon | Use)'
         return @()
     }
     $byPath = @{}
@@ -2295,8 +2385,10 @@ function Invoke-ArtRunner($Info, [string]$ResultsDir) {
     $findings = @($result.Findings)
     $cases = @(foreach ($rule in $script:ArtRules.Keys) {
         $hits = @($findings | Where-Object Rule -eq $rule)
-        $failure = if ($strictness.Strict -and $hits.Count) { (@($hits | ForEach-Object { "$($_.File)$(if ($_.Line) { ":$($_.Line)" }) $($_.Message)" }) -join "`n") } else { '' }
-        @{ Name = $rule; Failure = $failure }
+        # A rule that did not run is skipped with why, not passed; one that Godot stopped in the middle of fails, strict or not (#480).
+        $stopped = if ($result.Stops.Contains($rule)) { "$($result.Stops[$rule])`n" } else { '' }
+        $failure = $stopped + $(if ($strictness.Strict -and $hits.Count) { (@($hits | ForEach-Object { "$($_.File)$(if ($_.Line) { ":$($_.Line)" }) $($_.Message)" }) -join "`n") } else { '' })
+        @{ Name = $rule; Failure = $failure.Trim(); Skipped = $(if ($hits.Count -eq 0 -and $result.Skips.Contains($rule)) { $result.Skips[$rule] } else { '' }) }
     })
     Write-JUnitCases (Join-Path $ResultsDir 'art.junit.xml') 'art' $cases
     ConvertTo-Json -InputObject @($findings | ForEach-Object { [ordered]@{ rule = $_.Rule; severity = $severity; file = $_.File; line = $_.Line; message = $_.Message } }) -Depth 4 |
@@ -2307,7 +2399,10 @@ function Invoke-ArtRunner($Info, [string]$ResultsDir) {
         ConvertTo-Json -InputObject $result.Textures -Depth 6 | Set-Content -LiteralPath (Join-Path $ResultsDir 'art-textures.json') -Encoding utf8
         Write-CiLog "art: $(@($result.Textures.textures).Count) texture(s) and $(@($result.Textures.materials).Count) material(s) in art-textures.json"
     }
-    foreach ($note in @($result.Notes) + @($strictness.Note | Where-Object { $_ })) { Write-CiLog "art: $note" }
+    $notes = @($result.Notes) + @($strictness.Note | Where-Object { $_ })
+    ConvertTo-Json -InputObject $notes -Depth 2 | Set-Content -LiteralPath (Join-Path $ResultsDir 'art-notes.json') -Encoding utf8
+    ConvertTo-Json -InputObject $result.Unread -Depth 3 | Set-Content -LiteralPath (Join-Path $ResultsDir 'art-unread.json') -Encoding utf8
+    foreach ($note in $notes) { Write-CiLog "art: $note" }
     foreach ($f in $findings | Select-Object -First 20) {
         Write-CiLog "art $severity [$($f.Rule)] $($f.File)$(if ($f.Line) { ":$($f.Line)" }) $($f.Message)"
     }

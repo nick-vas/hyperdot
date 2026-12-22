@@ -190,7 +190,11 @@ navmesh that the navigation map missed until the check set it again (`placement-
 takes arguments or returns no bool, which is not waited for (`placement-setup-unasked`), in `runnerResults[].warnings`; the summary (counts per group with the change since the last
 run, exemptions, wayfinding) is `placement/placement.txt` in the results folder.
 The `art` runner ([art-checks.md](art-checks.md)) has one case per rule (`palette`, `override`, `font`, `shape`, `icons`,
-`import`, `filter`, `source`, `wholeScale`, `environment`, `budget`, `density`, `scale`, `material`, `albedo`, `lineup`); its
+`import`, `filter`, `source`, `wholeScale`, `environment`, `budget`, `density`, `scale`, `material`, `albedo`, `lineup`);
+a rule that did not run (no table in docs/STYLE.md, no class that asks for it, turned off, nothing to judge) is a skipped case with why, and one
+whose Godot run stopped before measuring everything fails, before the art lock too. `runnerResults[].notes` says what was not checked: the skipped
+tables, the files the material and albedo rules cannot read (models, binary resources) and the textures that are not PNG
+(up to 20 of each; all are in `art/art-unread.json`: `materials[]`, `pixels[]`). When every rule is skipped, as with all checks turned off in `art.json`, the runner fails: it tested nothing. Its
 findings are `runnerResults[].warnings` until the art lock (the plan's `beta.artlock` gate done, or without a plan
 `"strict": true` in `art.json`), and from then on they fail their case. `runnerResults[].inventory` lists every colour the
 scenes and resources set (`hex`, `count`, `setIn[]`: up to 20 `res://file:line`), most used first; the same is

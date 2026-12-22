@@ -119,5 +119,6 @@ Effects and post-processing are `godot-shaders-vfx`.
 ## 7. Prove it
 
 1. `pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 test -Runners art`: no `material` or `albedo` finding (exceptions
-   in `art.json` name the file and why).
+   in `art.json` name the file and why). A skipped case checked nothing. The check reads materials in `.tscn` and `.tres` and
+   the pixels of PNGs: `runnerResults[].notes` names the models, binary files and JPG or WebP textures it did not read, so look at those with `shot`.
 2. `shot` of the surface under the game's key light and at a distance: no shimmer, metals bright, nothing pure black.

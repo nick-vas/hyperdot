@@ -313,7 +313,8 @@ STYLE.md, which turns on the checks the tables allow, and `doctor` says once whe
   a `metallic` above 0 (with 0 the texture cannot make it metal, so it is judged as a non-metal), and an
   `albedo_color` left at Godot's default. A stylised game whose albedos are a choice turns it off with
   `"checks": { "albedo": false }`. Only PNGs are decoded (`Palette.cs`, at most 65,536 pixels each on a grid), cached in
-  `.godot/hyperdot-material-cache.json`. Not read: ShaderMaterials, materials inside `.glb`/`.gltf` files, and whether a
+  `.godot/hyperdot-material-cache.json`. Not read: ShaderMaterials, materials inside models and
+  binary files, pixels of JPG and WebP textures (a note names them, and `art/art-unread.json` lists them all), and whether a
   normal map is OpenGL or DirectX (green up or down), which only looking at it lit tells. The `materials` skill has the
   values and the fixes.
 - **The texture inventory** (#459). Not a check: what the project already has, for `look`'s options for one asset and
