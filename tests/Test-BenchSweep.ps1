@@ -4,7 +4,8 @@
 # over -BudgetMs marked rather than failed, a run that prints an engine error failing the sweep (bench-sweep-failed) after
 # the other values ran, and -Sweep refused when malformed or given to another command. -Rounds runs the sweep again in
 # reverse order, reports medians and each value's p99 range, and says whether a value differs from the first by more than
-# its rounds vary; -Rounds outside 1-20 or without -Sweep is refused. Headless (CPU timings), so it needs
+# its rounds vary; a sweep that no =sweep expectation covers warns (sweep.flagCheck), and a monitor covers values that are
+# no counts: their place in the list, or a fraction or negative number as it is; -Rounds outside 1-20 or without -Sweep is refused. Headless (CPU timings), so it needs
 # Godot (GODOT_BIN, or the kit installs it) but no display.
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
@@ -91,6 +92,20 @@ try {
         Assert-True ($d -and $d.error.code -eq 'bench-sweep-failed' -and $rows.Count -eq 2) "a sweep whose runs all fail fails: $(if ($d) { $d.error | ConvertTo-Json -Depth 10 -Compress })"
         Assert-True (@($rows | Where-Object { $_.ok -or $null -ne $_.p99Ms -or $null -ne $_.result }).Count -eq 0) "failed rows carry no numbers from the earlier sweep: $($rows | ConvertTo-Json -Depth 5 -Compress)"
     }
+
+    # Whether the game read the flag (#482). It reads no --nothing: the sweep is clean, so it must say nothing was checked.
+    $d = Invoke-Sweep (Join-Path $temp 'unread') @('-Sweep', 'nothing=1,2')
+    $check = if ($d -and $d.PSObject.Properties['sweep']) { $d.sweep.flagCheck } else { $null }
+    Assert-True ($d.ok -and $check -and @($check.checkedBy).Count -eq 0 -and $check.warning -match '--nothing' -and $check.warning -match '<group>=sweep') "a sweep nothing checks warns: $($check | ConvertTo-Json -Compress)"
+    $d = Invoke-Sweep (Join-Path $temp 'tier') @('-Sweep', 'tier=low,medium,high', '-Expect', 'monitor:fixture/tier=sweep')
+    $check = if ($d -and $d.PSObject.Properties['sweep']) { $d.sweep.flagCheck } else { $null }
+    Assert-True ($d.ok -and $check -and $null -eq $check.warning -and $check.mapping -eq 'index' -and (@($check.checkedBy) -join ',') -eq 'monitor:fixture/tier') "words are expected as their place in the list: $(if ($d.ok) { $check | ConvertTo-Json -Compress } else { $d.error.message })"
+    # The game reads --tier, not --quality: its monitor stays at 0, which only the first value expects.
+    $d = Invoke-Sweep (Join-Path $temp 'ignored') @('-Sweep', 'quality=low,medium,high', '-Expect', 'monitor:fixture/tier=sweep')
+    $rows = if ($d -and $d.PSObject.Properties['sweep']) { @($d.sweep.rows) } else { @() }
+    Assert-True ($d.error.code -eq 'bench-sweep-failed' -and $rows.Count -eq 3 -and $rows[0].ok -and $rows[1].code -eq 'bench-subject-missing' -and $rows[2].code -eq 'bench-subject-missing') "a game that ignores a flag of words fails: $($d.error.message)"
+    $d = Invoke-Sweep (Join-Path $temp 'scale') @('-Sweep', 'scale=-1.5,0.1,2', '-Expect', 'monitor:fixture/scale=sweep')
+    Assert-True ($d.ok -and $d.sweep.flagCheck.mapping -eq 'value') "fractions and negative numbers are expected as they are: $(if (-not $d.ok) { $d.error.message })"
 
     # Refused before any setup.
     foreach ($bad in @('cost', 'cost=', '=1,2', 'cost=1,1', 'bench-seconds=1,2')) {

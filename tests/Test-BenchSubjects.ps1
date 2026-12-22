@@ -95,10 +95,10 @@ try {
         Assert-True ($d -and (Get-Code $d) -eq 'invalid-arguments') "-Expect '$bad' is refused: $(Show-Error $d)"
     }
     $d = Invoke-SubjectBench 'res://subjects.tscn' @('-Sweep', 'wigs=one,two', '-Expect', 'wig=sweep')
-    Assert-True ($d -and (Get-Code $d) -eq 'invalid-arguments' -and (Get-Message $d) -match 'whole numbers') "-Expect =sweep needs whole-number values: $(Show-Error $d)"
+    Assert-True ($d -and (Get-Code $d) -eq 'invalid-arguments' -and (Get-Message $d) -match 'whole numbers') "-Expect <group>=sweep needs whole-number values: $(Show-Error $d)"
     $out = pwsh -NoProfile -NonInteractive -File $kit shot -Json -Project $fixture -Expect 'wig=2' 2>$null
     $d = if ($out) { $out | ConvertFrom-Json } else { $null }
-    Assert-True ($d -and (Get-Code $d) -eq 'invalid-arguments' -and (Get-Message $d) -match 'for bench') "-Expect on shot is refused: $(Show-Error $d)"
+    Assert-True ($d -and (Get-Code $d) -eq 'invalid-arguments' -and (Get-Message $d) -match 'is for bench') "a node group on shot -Expect is refused: $(Show-Error $d)"
 } finally {
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
 }

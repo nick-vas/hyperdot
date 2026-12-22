@@ -4,7 +4,8 @@
 # a ramp (Dark, Mid, Light) and two UI colours, one of them a near-black outside the ramp. Checks that three shades of the
 # ramp pass and make one side-by-side sheet; that two shades a glance cannot tell apart, a near-black outside the ramp, a
 # subject too small to judge, no subject at all and a colour off the palette each fail with their own code and no sheet;
-# that two scenes compare the same way; and that the flags that do not go with -Options are refused.
+# that two scenes compare the same way; that -Expect tells a flag the game never read (shot-expect-unmet, #482), with and
+# without -Options; and that the flags that do not go with -Options are refused.
 # Needs Godot (GODOT_BIN, or the kit installs it) and a display (Xvfb :99, DISPLAY=:99).
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
@@ -98,6 +99,24 @@ try {
     $scenes = Invoke-Options 'scenes' @('-Options', 'scenes', '-Scene', 'res://floor.tscn,res://floor_light.tscn')
     Assert-True ($scenes.ok -eq $true -and $null -eq $scenes.options.name -and @($scenes.options.rows).Count -eq 2) 'two scenes pass as options'
     Assert-True ($scenes.options.sheet -and (Test-Path -LiteralPath $scenes.options.sheet)) 'the scenes sheet is written'
+
+    # -Expect (#482): the monitor floor/option reads the option's place in the list, 1 (mid) when the game was given none.
+    $read = Invoke-Options 'read' @('-Options', 'floor=dark,mid,light', '-Expect', 'monitor:floor/option=option')
+    Assert-True ($read.ok -eq $true -and @($read.shots | Where-Object { @($_.expect).Count -eq 1 -and $_.expect[0].ok }).Count -eq 3) "options the game read pass ($(if (-not $read.ok) { $read.error.message }))"
+    $unread = Invoke-Options 'unread' @('-Options', 'wall=a,b', '-Expect', 'monitor:floor/option=option')
+    Assert-True ($unread.ok -eq $false -and $unread.error.code -eq 'shot-expect-unmet') "a flag the game does not read fails ($($unread.error.code))"
+    Assert-True ($unread.error.message -match 'did not act on --wall') "and is named as the likely cause of options that look alike ($($unread.error.message))"
+    Assert-True ((Get-Codes (Get-Row $unread 'a')) -contains 'shot-expect-unmet' -and (Get-Codes (Get-Row $unread 'b')) -contains 'shot-options-alike') 'the rows say which picture was not what it says, and that the two are alike'
+    Assert-True ($alike.error.message -match '=option would tell') 'options that look alike with no -Expect say how to check the flag'
+    $one = Invoke-Options 'expect' @('-Scene', 'res://floor.tscn,res://floor_light.tscn', '-GameArgs', '--floor=light', '-Expect', 'monitor:floor/option=2')
+    Assert-True ($one.ok -eq $true -and @($one.shots | Where-Object { $_.expect[0].read -eq 2 }).Count -eq 2) "without -Options every picture is checked ($(if (-not $one.ok) { $one.error.message }))"
+    $wrong = Invoke-Options 'wrong' @('-GameArgs', '--flor=light', '-Expect', 'monitor:floor/option=2,monitor:floor/none=1')
+    Assert-True ($wrong.ok -eq $false -and $wrong.error.code -eq 'shot-expect-unmet' -and $wrong.error.message -match 'read 1, not 2' -and $wrong.error.message -match 'floor/none is not registered') "a misspelt flag and a missing monitor are named ($($wrong.error.message))"
+    Assert-True (@($wrong.shots).Count -eq 1 -and $wrong.shots[0].expect[1].registered -eq $false -and $null -eq $wrong.shots[0].expect[1].read) 'the picture is still reported, with what each monitor read'
+    foreach ($bad in 'floor=2', 'monitor:floor/option', 'monitor:floor/option=light', 'monitor:floor/option=sweep', 'monitor:floor/option=option', 'monitor:a=1,monitor:a=2') {
+        $d = Invoke-Options 'bad' @('-Expect', $bad)
+        Assert-True ($d.ok -eq $false -and $d.error.code -eq 'invalid-arguments') "-Expect $bad is refused ($($d.error.message))"
+    }
 
     # Refusals.
     $one = Invoke-Options 'one' @('-Options', 'floor=mid')

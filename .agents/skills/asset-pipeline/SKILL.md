@@ -97,7 +97,7 @@ tool or the editor and commit it. Check the result with `bench`: `drawCalls` bef
 - Hand-made LOD0, LOD1, LOD2 of one mesh: sibling meshes with `VisibilityRangeBegin` and `VisibilityRangeEnd` set end
   to end; the margin is hysteresis, or the cross-fade band with `VisibilityRangeFadeMode` on.
 - Measure: `bench` reports `primitives`; run it with the camera near and far (`-GameArgs '--camera=far'`), or sweep the
-  threshold (`-Sweep lod=0,1,8`).
+  threshold (`-Sweep lod=0,1,8`, with `-Expect monitor:view/lod_threshold=sweep`: geometry.md section 5).
 
 ### Far away and many: HLOD, impostors, scattering, kits, culling
 

@@ -82,7 +82,7 @@ try {
 
     # The LOD recipe: the field at three thresholds.
     $results = Join-Path $game 'bench'
-    $bench = pwsh -NoProfile -NonInteractive -File $kit bench -Json -Quiet -Project $game -Results $results -Scene res://lod_field.tscn -Warmup 1 -Seconds 3 -Sweep lod=0,1,8 2>$null
+    $bench = pwsh -NoProfile -NonInteractive -File $kit bench -Json -Quiet -Project $game -Results $results -Scene res://lod_field.tscn -Warmup 1 -Seconds 3 -Sweep lod=0,1,8 -Expect monitor:view/lod_threshold=sweep 2>$null
     $b = if ($bench) { $bench | ConvertFrom-Json } else { $null }
     Assert-True ($b -and $b.ok -and @($b.sweep.rows).Count -eq 3) "bench -Sweep lod=0,1,8 ran$(if ($b -and -not $b.ok) { ': ' + $b.error.message })"
     if ($b -and $b.ok) {

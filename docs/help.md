@@ -94,7 +94,8 @@ bench-results/bench.csv under -Label. -Sweep runs once per value with --<name>=<
 value (sweep.rows); a value over a budget is marked, not failed. -Rounds N repeats the sweep in alternating order and
 says whether each value differs from the first by more than its rounds vary (vsFirst.withinNoise; 4 rounds or more for
 a verdict). -Expect <group>=<n> (or monitor:<name>=<n>) fails with bench-subject-missing when fewer than n were drawn in
-95% of samples; =sweep expects exactly each run's value. A C# game that registers hyperdot/allocated_bytes gets
+95% of samples; =sweep expects exactly each run's value (a monitor reads words such as low,high as 0, 1), and a
+-Sweep without one warns that nothing shows the game read the flag (sweep.flagCheck). A C# game that registers hyperdot/allocated_bytes gets
 bench.allocations (bytes per frame, frames allocating); -MaxAllocBytesPerFrame 0 fails with bench-over-allocations
 when any frame allocates on the main thread. Every run splits the frame by system (systemsMs), reports the warm-up and
 the shader pipelines compiled in the measured run (first-use hitches); -GpuProfile adds each render pass's GPU time.
@@ -109,6 +110,8 @@ Needs a display. The `hud` group is hidden before each picture (`-HideGroup <gro
 A project whose stretch aspect is `keep` (the default) renders at its base size with bars, whatever the window: `-Resolution 2560x1080` then returns a 1920x1080 picture and `shot` says so (a warning, naming the stretch setting); set the aspect to `expand` to judge a wide or 4:3 layout, and add `-RequireResolution` to fail with `shot-size` when a picture is not the size asked for (`/look` does); a game that sets its own window size (a settings autoload restoring a saved resolution) is named as the cause instead, with the scenes the size carried into, and `-ForceResolution` puts the size back before each picture; `doctor` warns when docs/STYLE.md lists resolutions of another shape than the base size under aspect `keep`. `-NameBySize` puts each picture's own size in its name (`main.1920x1080.png`), so the pictures of one scene at several sizes sit side by side; a `-Baseline` without the size in its names is still found. Several game flags go in one comma-joined argument: `-GameArgs "--stage=x,--seed=1"`; separate tokens give `invalid-arguments`.
 
 `-Options floor=current,a,b` shoots the scene once per value with `--floor=<value>` added to its game flags (`-Options scenes` takes each `-Scene` as one option) and checks the versions of the asset in the `hyperdot_subject` group against each other: on the palette, inside its group's ramp in docs/STYLE.md, big enough to judge, and not alike (`-MinOptionDifference`, `-RampTolerance`, `-MinSubjectPercent`). Only when every option passes does it write one labelled sheet of them side by side (`options.sheet`); `/look` uses it for options.
+
+`-Expect monitor:<name>=<number>` checks that the game acted on a flag: a Performance monitor it registers must read that number as each picture is taken (`-GameArgs '--seed=7' -Expect monitor:procgen/seed=7`; `=option` with `-Options`), else `shot-expect-unmet`.
 
 With `-Baseline`, each shot's `compare.bands` counts pixels at full resolution by how far they moved. `shot-tolerances.json` in the baseline folder gives each picture (or renderer, or device) its own allowance with a reason; with it, a picture no rule covers may have no pixel 3 or more off, and one over its allowance fails with `shot-changed` (docs/shot-tolerances.md).
 

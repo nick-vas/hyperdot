@@ -56,7 +56,9 @@ before any picture. `ok: false` means an option failed; `options.rows[]` says wh
 
 - `shot-off-palette`: over 5% of the whole picture, not only the subject, off the `docs/STYLE.md` palette.
 - `shot-options-out-of-range`: the subject's median L* is outside its group's ramp, plus or minus 10 (`options.ramps[]`).
-- `shot-options-alike`: under 3% of the subject differs from another option's; the two are one option.
+- `shot-options-alike`: under 3% of the subject differs from another option's; the two are one option, or the game never
+  read the flag. `-Expect monitor:<name>=option` tells which: a Performance monitor the game registers that reads the
+  option applied by its place in the list (0 for `current`), or `shot-expect-unmet`.
 - `shot-subject-small` or `shot-subject-missing`: the subject is under 5% of the frame, or nothing is in `hyperdot_subject`.
 - Gameplay still reads: with `hyperdot_foreground` set, `shots[].foreground` must not warn `readsByHueAlone`; add
   `-ColorVision achroma` to see it by lightness alone.

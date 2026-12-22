@@ -121,7 +121,7 @@ try {
 
     # The grass field: triangles and draw calls by blade count.
     $results = Join-Path $game 'bench'
-    $bench = pwsh -NoProfile -NonInteractive -File $kit bench -Json -Quiet -Project $game -Results $results -Scene res://grass_field.tscn -Warmup 1 -Seconds 3 -Sweep count=10000,40000,160000 2>$null
+    $bench = pwsh -NoProfile -NonInteractive -File $kit bench -Json -Quiet -Project $game -Results $results -Scene res://grass_field.tscn -Warmup 1 -Seconds 3 -Sweep count=10000,40000,160000 -Expect monitor:foliage/blades=sweep 2>$null
     $bj = if ($bench) { $bench | ConvertFrom-Json } else { $null }
     Assert-True ($bj -and $bj.ok -and @($bj.sweep.rows).Count -eq 3) "bench -Sweep count=10000,40000,160000 ran$(if ($bj -and -not $bj.ok) { ': ' + $bj.error.message })"
     if ($bj -and $bj.ok) {

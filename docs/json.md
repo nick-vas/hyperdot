@@ -77,6 +77,7 @@ Branch on `error.code`; `message` can change.
 | `no-browser` | `export -Run` of a Web preset: Node.js, the playwright package or the browser is missing | `webRuns[].errors` |
 | `shot-changed` | `shot -Baseline -MaxChangedPercent <n>`: a picture differs from its baseline by more than n% of pixels, or changed size. With `shot-tolerances.json` in the `-Baseline` folder, a picture has more pixels in a band than its rule allows (or, with no rule, any pixel 3 or more off, or `-MaxChangedPercent` when given); the message names the picture, the band and the rule's `reason` ([shot-tolerances.md](shot-tolerances.md)) | `shots[].compare.tolerance` |
 | `shot-size` | `shot -Resolution <WxH> -RequireResolution`: a picture is not that size; the message names the cause of each (a scene that set the window or content scale, the size carried over from it, the window at startup, or the stretch aspect keep rendering at the base size) | `shots[].requested`, `shots[].sizeMatches`, `shots[].sizeCause`, `shots[].window` |
+| `shot-expect-unmet` | `shot -Expect monitor:<name>=<number>` (or `=option` with `-Options`): as a picture was taken, the game's Performance monitor read another number, or was never registered: the game did not act on its flag, and the picture is of something else. Checked after the pictures' size and before what they show | `shots[].expect[]` |
 | `shot-text` | `shot -Locale`/`-Pseudo` found text that is cut off, off screen or missing glyphs | `shots[].text` |
 | `shot-off-palette` | `shot -MaxOffPalettePercent <n>`: more than n% of a picture is in colours off the palette in `docs/STYLE.md` (with `-Options`, 5% by default when the guide has a palette) | `shots[].palette` |
 | `shot-subject-missing` | `shot -Options`: an option's picture has nothing drawn by the `hyperdot_subject` group | `options.rows[].subject` |
@@ -420,7 +421,8 @@ it, unless a count pushes a frame past it, which `costMs` shows). The same objec
 rewritten once with them added.
 
 **sweep** (`bench -Sweep <name>=<v1,v2,...>`, in place of `bench`): `name`, `values[]`, `rounds` (`-Rounds`, 1 by default), `budgetMs`, `maxDrawCalls`,
-`maxLoadMs`, `maxAllocBytesPerFrame`, and `rows[]`, one per value in the order given, each run with `--<name>=<value>` after `-GameArgs`: `value`,
+`maxLoadMs`, `maxAllocBytesPerFrame`, `flagCheck` (whether the runs prove the game read the flag: `checkedBy[]`, the `-Expect` subjects given `=sweep`; `mapping`,
+`value` when they must read the value itself, `index` when a value is no number and they must read its place in the list from 0, `null` with none; `warning`, `null` when there is one), and `rows[]`, one per value in the order given, each run with `--<name>=<value>` after `-GameArgs`: `value`,
 `label` (`-Label` and `<name>=<value>`, as in `bench.csv`), `ok` (the run was measured), `withinLimits` (and under
 `-BudgetMs`, `-MaxDrawCalls`, `-MaxLoadMs` and `-MaxAllocBytesPerFrame`), `code` and `message` (the run's own stop, e.g. `bench-over-budget`; `null`
 when it passed), `p50Ms`, `p99Ms`, `maxMs`, `fpsAvg`, `low1`, `drawCallsAvg`, `loadMs`, `allocMaxBytes` (`allocations.bytesPerFrame.max`; `null` for a run with no result or no
@@ -570,7 +572,8 @@ path), `ok` (`false` when `problems[]` has any), `code` and `message` (its run's
 (`<name>.options.png` under `-Output`, every option side by side and labelled; `null` unless every option passes, and a
 sheet from an earlier run is deleted first). A group without a ramp, and two options whose pictures differ in size (not
 compared), are warnings in the log, not failures. With several failures, the error is the first option run's
-own code, then `shot-subject-missing`, `shot-subject-small`, `shot-options-out-of-range` and `shot-options-alike`.
+own code (`shot-expect-unmet` among them), then `shot-subject-missing`, `shot-subject-small`, `shot-options-out-of-range` and `shot-options-alike`.
+With `-Expect`, every shot has `expect[]`: `monitor`, `expected`, `read` (`null` when it gave no number), `registered` and `ok`.
 Every shot also has `look` ([art-checks.md](art-checks.md) section 7): `file` (`<name>.look.json`, the values in effect
 when the picture was taken: the Environment that won, from the camera, a WorldEnvironment or, for a 3D view, the project
 default; the camera attributes; the visible lights, a DirectionalLight3D also with `elevation` and `azimuth` in degrees

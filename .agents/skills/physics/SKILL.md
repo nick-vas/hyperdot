@@ -102,7 +102,8 @@ Jolt to under half of GodotPhysics at 1,600):
   landed and lay on the floor). Convex shapes are made once per mesh and size. A scale on the whole object goes to the
   pieces' meshes and shapes, never their bodies (the physics server puts a scaled body back to scale 1): cells of a box
   scaled 2 came out 1 m and rested at 0.5 m.
-- Its cost: `bench -Sweep debris=100,400,1600` on `tests/physics/debris_field.tscn` (a steady rain of pieces living
+- Its cost: `bench -Sweep debris=100,400,1600`, with `-Expect monitor:debris/capacity=sweep` (the pool's own size, so a
+  run that ignored the flag fails), on `tests/physics/debris_field.tscn` (a steady rain of pieces living
   2 s), on the kit's machine with software rendering: frames of 12.6 ms at 100 pieces with either engine, and at
   1,600 82 ms under GodotPhysics against 43 ms under Jolt. Run the sweep on the game's own scene and keep the cap where
   p99 fits.
@@ -145,7 +146,7 @@ are skipped), `max_decals` 32 and `max_voices` 8 (the oldest is reused); 0 turns
 
 ## 8. Prove it
 
-- `bench -Sweep <your flag>=...` over the bodies the game spawns at its worst (debris, ragdolls, projectiles), under the
+- `bench -Sweep <your flag>=... -Expect monitor:<name>=sweep` (a monitor that reads what was spawned) over the bodies the game spawns at its worst (debris, ragdolls, projectiles), under the
   engine the game ships with; read `systemsMs.physicsTick` and the frame p99.
 - A test that drops, drives or shatters with `--fixed-fps 60` and checks where things end up, as
   `tests/physics/physics.gd` does; run it under both engines if the setting may change.

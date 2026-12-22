@@ -319,13 +319,15 @@ func _initialize() -> void:
 	})
 
 
-# --bench-subject=<n>:<name>: n is the count a sample must reach; the name may hold ":" (monitor:game/hair).
+# --bench-subject=<n>:<name>: n is the count a sample must reach ("=<n>": be, and then a monitor's may be negative or a
+# fraction, a swept value); the name may hold ":" (monitor:game/hair).
 func _add_subject(value: String) -> void:
 	var colon := value.find(":")
 	var name := value.substr(colon + 1)
 	var count := value.left(colon)
+	var expected := float(count.trim_prefix("="))
 	_subjects.append({
-		"name": name, "expected": int(count.trim_prefix("=")), "exact": count.begins_with("="), "monitor": name.begins_with("monitor:"),
+		"name": name, "expected": int(expected) if expected == floorf(expected) else expected, "exact": count.begins_with("="), "monitor": name.begins_with("monitor:"),
 		"samples": 0, "met": 0, "total": 0.0, "lo": INF, "hi": -INF, "members_lo": INF, "members_hi": -INF, "registered": false,
 	})
 
@@ -350,8 +352,14 @@ func _count_subjects() -> void:
 		subject.total += count
 		subject.lo = minf(subject.lo, count)
 		subject.hi = maxf(subject.hi, count)
-		if count == subject.expected if subject.exact else count >= subject.expected:
+		if _is_number(count, subject.expected) if subject.exact else count >= subject.expected:
 			subject.met += 1
+
+
+# Whether a monitor or count read the number expected: exactly for a whole number; a fraction as near as a 32-bit float
+# holds it (a property such as a viewport's mesh_lod_threshold gives 0.1 back as 0.10000000149).
+func _is_number(read: float, expected: float) -> bool:
+	return read == expected or (expected != floorf(expected) and is_equal_approx(read, expected))
 
 
 func _subject_results() -> Array:

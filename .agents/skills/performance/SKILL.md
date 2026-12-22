@@ -34,7 +34,9 @@ for the `godot-verifier` subagent, which returns the numbers without the logs. `
   measured. Put its nodes in a group (the hair, not the character) and pass `-Expect hair=16`: fewer than 16 drawn in 95%
   of samples fails the run (`bench-subject-missing`, `bench.subjects[]`), and so does an empty group. A count only the
   game knows (strands after LOD) goes in a custom monitor: `-Expect monitor:hair/strands=4000`. In a sweep,
-  `-Expect hair=sweep` expects exactly each run's value, so a game that ignores `--hair` fails.
+  `-Expect hair=sweep` expects exactly each run's value, so a game that ignores `--hair` fails. For values that are not
+  counts (`quality=low,high`) a monitor reads the value's place in the list (0, 1): `-Expect monitor:view/quality=sweep`.
+  Report what the scene applied, not the flag's text. `sweep.flagCheck.warning` says that a sweep checked nothing.
 - **A/B with rounds, not one run each.** `bench -Sweep hair=0,16 -Rounds 5 -Expect hair=sweep` runs both values five
   times, every other round in reverse order, and gives each value's median. Claim a cost only when
   `sweep.rows[].vsFirst.withinNoise` is `false`; `true` means the rounds overlap, `null` too few rounds to tell.

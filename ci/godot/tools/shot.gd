@@ -17,6 +17,9 @@
 # for their silhouettes (<name>.silhouette-*.png, which `shot` turns into <name>.silhouette.png).
 # With --shot-wait=<seconds> it waits that long in real time after the frames, and with --shot-hide=<group,...> it hides
 # those groups' nodes before the picture (prints "@@shot hidden <group>|<still hidden at the picture>|<shown again by the game>" after it).
+# With --shot-expect=<number>:<monitor> (one per -Expect), each picture is followed by what that Performance monitor of the
+# game read as it was taken, so a flag the game never read cannot pass for a result (#482):
+# "@@shot expect <expected>|<read, or - when it is no number>|<registered 0/1>|<met 0/1>|<monitor>".
 # After each picture it prints "@@shot window <window before>|<window at the picture>|<content scale before>|<at the picture>";
 # with --shot-force-size=<WxH> it puts back that window size and the project's content scale before each scene, after its first frame
 # and just before the picture.
@@ -55,6 +58,8 @@ void fragment() {
 """
 
 var _options := {}
+# --shot-expect: [monitor name, number it must read] for each.
+var _expect := []
 # Pictures still to take; at 0 "@@shot done" is printed (_count_down).
 var _left := 0
 # The window size and content scale size when shot.gd started (after autoloads had their first frame), and what
@@ -67,7 +72,11 @@ var _force_scale := Vector2i.ZERO
 
 func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--shot-") and arg.contains("="):
+		if arg.begins_with("--shot-expect="):
+			var expectation := arg.trim_prefix("--shot-expect=")
+			var colon := expectation.find(":")
+			_expect.append([expectation.substr(colon + 1), float(expectation.left(colon))])
+		elif arg.begins_with("--shot-") and arg.contains("="):
 			_options[arg.get_slice("=", 0).trim_prefix("--shot-")] = arg.get_slice("=", 1)
 	if DisplayServer.get_name() == "headless":
 		print("@@shot error headless: there is no image without a display")
@@ -153,6 +162,7 @@ func _initialize() -> void:
 					print("@@shot ok %s|%s|%d|%d|%s" % [scene_path, file, image.get_width(), image.get_height(), pass_name])
 					# The sizes before the scene and at the picture, so shot can tell which scene changed them (#463).
 					print("@@shot window %s|%s|%s|%s" % [_size_text(size_before), _size_text(root.size), _size_text(scale_before), _size_text(root.content_scale_size)])
+					_print_expected()
 					# What was still hidden when the picture was drawn: a game that shows a node again every frame wins.
 					for group in hidden:
 						var again := 0
@@ -198,6 +208,20 @@ func _count_down() -> void:
 	_left -= 1
 	if _left == 0:
 		print("@@shot done")
+
+
+# What each --shot-expect monitor reads now. A whole number must match exactly, a fraction as near as a 32-bit float holds
+# it, as bench.gd does.
+func _print_expected() -> void:
+	for expectation in _expect:
+		var monitor: String = expectation[0]
+		var expected: float = expectation[1]
+		var registered := Performance.has_custom_monitor(StringName(monitor))
+		var value: Variant = Performance.get_custom_monitor(StringName(monitor)) if registered else null
+		var is_number := value is int or value is float or value is bool
+		var read := float(value) if is_number else 0.0
+		var met := is_number and (read == expected or (expected != floorf(expected) and is_equal_approx(read, expected)))
+		print("@@shot expect %s|%s|%d|%d|%s" % [str(expected), str(read) if is_number else "-", int(registered), int(met), monitor])
 
 
 func _size_text(size: Vector2i) -> String:

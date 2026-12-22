@@ -70,7 +70,7 @@ try {
     Assert-True ($made.Count -eq 1 -and $made[0] -match '^CHUNKS 39 (?<bytes>\d+)$' -and [int]$Matches.bytes -gt 500000) "make_chunks.gd saved 39 heavy chunks ($($made -join ''))"
     & $godot --path $game --import --headless *> $null
     $results = Join-Path $game 'bench'
-    $bench = pwsh -NoProfile -NonInteractive -File $kit bench -Json -Quiet -Project $game -Results $results -Scene res://flight.tscn -Headless -Warmup 1 -Seconds 6 -Sweep streaming=threaded,sync 2>$null
+    $bench = pwsh -NoProfile -NonInteractive -File $kit bench -Json -Quiet -Project $game -Results $results -Scene res://flight.tscn -Headless -Warmup 1 -Seconds 6 -Sweep streaming=threaded,sync -Expect monitor:world/streaming=sweep 2>$null
     $b = if ($bench) { $bench | ConvertFrom-Json } else { $null }
     Assert-True ($b -and $b.ok -and @($b.sweep.rows).Count -eq 2) "bench -Sweep streaming=threaded,sync ran$(if ($b -and -not $b.ok) { ': ' + $b.error.message })"
     if ($b -and $b.ok) {
