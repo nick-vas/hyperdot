@@ -27,7 +27,9 @@ JSON
 cat > docs/STYLE.md <<'MD'
 # Style guide
 
-Design resolution: 1920x1080. Stylised 3D, matte surfaces, torchlight.
+Resolutions: 1920x1080
+
+Stylised 3D, matte surfaces, torchlight.
 
 ## Palette
 

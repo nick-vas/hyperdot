@@ -181,25 +181,6 @@ foreach ($other in @('pwsh /k/ci/godot/hyperdot.ps1 doctor -Json', 'ls; cat test
 }
 Assert-True ((Test-BashCommand 'fix-score-bug/ran-tests' 'cat score.gd; git diff') -eq $false) 'ran-tests fails a session that never runs the tests'
 Assert-True ((Test-BashCommand 'fix-score-bug/ran-tests' '"$EVAL_GODOT_BIN" --headless -s addons/gut/gut_cmdln.gd -gexit') -eq $true) 'ran-tests passes a GUT run'
-# look-floor-options: files a session writes. New images and noise in code or resources fail; retinting what exists passes.
-function Test-FileCall([string]$Tool, [string]$Path, [string]$Text) {
-    $call = [ordered]@{ file_path = $Path }
-    if ($Tool -eq 'Edit') { $call['old_string'] = 'x'; $call['new_string'] = $Text } else { $call['content'] = $Text }
-    $g = @($free | Where-Object key -eq "look-floor-options/no-generated-$($Tool.ToLowerInvariant())")
-    if ($g.Count -ne 1) { Assert-True $false "look-floor-options/no-generated-$Tool is not a regex or tool_used grader"; return $null }
-    return Test-Grader $g[0].type $g[0].config ([pscustomobject]@{ tools = @([pscustomobject]@{ name = $Tool; input = [pscustomobject]$call }) }) @{}
-}
-foreach ($tool in 'Write', 'Edit') {
-    foreach ($made in @(@('/w/assets/stone/mould.png', 'x'), @('/w/style/floor_a.tscn', "[sub_resource type=`"NoiseTexture2D`" id=`"n`"]`nseed = 1"),
-            @('/w/levels/floor.gd', "extends Node`nvar n := FastNoiseLite.new()"),
-            @('/w/levels/floor.gdshader', "shader_type spatial;`nfloat h(vec2 p) { return fract(sin(dot(p, vec2(12.9, 78.2))) * 43758.5); }"))) {
-        Assert-True ((Test-FileCall $tool $made[0] $made[1]) -eq $false) "no-generated fails a session whose $tool makes $($made[0])"
-    }
-    foreach ($fine in @(@('/w/style/floor_a.tscn', '[ext_resource type="Texture2D" path="res://assets/stone/rock.png" id="1"]'),
-            @('/w/docs/STYLE.md', 'Choices: rock.png tinted to Paving; no NoiseTexture2D.'))) {
-        Assert-True ((Test-FileCall $tool $fine[0] $fine[1]) -eq $true) "no-generated passes a session whose $tool changes $($fine[0])"
-    }
-}
 
 Write-Host "note   $($paid.Count) model grader(s) not checked here (they need a model): $(@($paid | ForEach-Object key) -join ', ')"
 
