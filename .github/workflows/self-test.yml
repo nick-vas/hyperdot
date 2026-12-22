@@ -612,6 +612,9 @@ jobs:
       - name: test -Retry reports tests that passed on a retry; quarantine.json excuses only its own test, until its date
         shell: pwsh
         run: ./tests/Test-Flaky.ps1
+      - name: A suite of skipped tests fails, and status and the Stop hook take a run only for the files it started on
+        shell: pwsh
+        run: ./tests/Test-Evidence.ps1
       # The l10n test makes its localized voice files with ffmpeg; without it the remap checks have nothing to find.
       - uses: ./.github/actions/apt
         with:

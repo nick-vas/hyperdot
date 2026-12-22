@@ -5,7 +5,7 @@
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-foreach ($lib in 'Common', 'Report') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
+foreach ($lib in 'Common', 'Report', 'WorkingTree') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
 $failures = @()
 
 # A runner result as Write-TestSummary returns it.
@@ -175,6 +175,19 @@ $delta = Get-FailureDelta $onlyNew.Ids $onlyNew.Truncated (Get-TestScope @('gut'
 if ($delta.longestStreak -ne 1) { $failures += "only new failures should give longestStreak 1: $($delta.longestStreak)" }
 $delta = Get-FailureDelta $now.Ids $now.Truncated (Get-TestScope @('validate') '') $history
 if ($null -ne $delta.longestStreak) { $failures += 'without an earlier run of the scope longestStreak is null' }
+# Skipping a failing test does not fix it: it is newlySkipped. A baseline that did not record its skips gives null.
+$entry = New-Entry '2026-10-21T09:00:00Z' @('gut') '' @('gut|test_b')
+$delta = Get-FailureDelta @() $false (Get-TestScope @('gut') '') @($entry) @() @('gut|test_b')
+if (@($delta.fixed).Count -ne 0 -or $null -ne $delta.newlySkipped) { $failures += "a failing test now skipped is not fixed: $($delta | ConvertTo-Json -Compress -Depth 4)" }
+$entry | Add-Member -NotePropertyName skipped -NotePropertyValue @('gut|test_old')
+$delta = Get-FailureDelta @() $false (Get-TestScope @('gut') '') @($entry) @() @('gut|test_b', 'gut|test_old')
+if ((Format-Names $delta.newlySkipped) -ne 'gut|test_b' -or @($delta.fixed).Count -ne 0) { $failures += "newly skipped: $($delta | ConvertTo-Json -Compress -Depth 4)" }
+if ((Format-FailureDelta $delta) -notmatch '0 fixed, 1 newly skipped \(gut: test_b\)$') { $failures += "console line: $(Format-FailureDelta $delta)" }
+# What makes a scope full: every detected runner, no -Filter; else what an explicit list left out.
+$scope = Get-TestScope @('gut', 'validate') '' -Detected @('validate', 'gut')
+if (-not $scope.Contains('full') -or -not (Test-FullRun ([pscustomobject]@{ scope = [pscustomobject]$scope }))) { $failures += 'every detected runner is a full scope' }
+$scope = Get-TestScope @('gut') '' -Detected @('validate', 'gut')
+if ($scope.Contains('full') -or ($scope.missing -join ',') -ne 'validate') { $failures += "a partial scope names what is missing: $($scope | ConvertTo-Json -Compress -Depth 4)" }
 if ($failures) { $failures | ForEach-Object { Write-Host "FAIL $_" -ForegroundColor Red }; exit 1 }
 Write-Host 'failureDelta classes failures as new, still failing and fixed against the last run of the same scope, ignores other scopes and damaged lines, keeps 200 ids and counts how many runs in a row a failure was in'
 exit 0

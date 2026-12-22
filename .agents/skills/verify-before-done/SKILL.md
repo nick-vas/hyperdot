@@ -14,18 +14,20 @@ NO "DONE", "FIXED" OR "PASSING" WITHOUT A FRESH test -Json THAT SHOWS ok: true
 
 Evidence before claims. If you have not run it in this message, you cannot say it passes. Violating the letter of this rule
 is violating its spirit. With the kit's plugin enabled, a Stop hook backs it up: once for each set of changes, it stops you from ending
-your turn while Godot files changed since the last full passing `test` run, and tells you to run the tests. If the tests ran
+your turn while Godot files changed since the last full passing `test` run started, and tells you to run the tests. If the tests ran
 and failed, or you stop again, it lets the turn end, so report the result, or say why the tests could not run. The hook checks only that tests passed after
 the last edit; it says nothing about whether the design or the code is good.
 
 ## The gate
 
-1. **Run** the full suite, not the one test you were iterating on: `pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 test -Json -Quiet`.
+1. **Run** the full suite, not the one test you were iterating on: `pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 test -Json -Quiet`,
+   without `-Filter` or `-Runners`. Do not edit the game while it runs: it tests the files as they were when it started.
    When only `.tscn`/`.tres` files changed and none changes a script or its wiring (an embedded or resource script, an
    autoload, a signal connection, a node's script, a method track), `test -Json -Quiet -Runners content` is enough: every
    check but the game's own tests. The Stop hook says when it is not.
 2. **Read** `ok`, `error.code` and every `runnerResults[]` entry. `ok: false` is not done, whatever else is true.
-3. **Check what ran.** `detect -Json` lists `runners`; the runner that covers your change must be in `runnerResults` with `total > 0`.
+3. **Check what ran.** `detect -Json` lists `runners`; the runner that covers your change must be in `runnerResults` with `passed > 0`.
+   Name every skipped test (`skippedTests`, `failureDelta.newlySkipped`) in your report: a skipped test checked nothing.
    A UI or scene change needs `validate` and `flows`/`smoke`, not only unit tests.
 4. **Check the release path** when you touched csproj, `project.godot`, export presets or autoloads:
    `doctor -Json` has no `FAIL`, and `export -Json -Quiet -Run` passes for each shipped preset (the `godot-verifier` subagent can run it).
@@ -52,7 +54,8 @@ the last edit; it says nothing about whether the design or the code is good.
 | "Quarantine it and move on" | Only the user decides that, with an owner and an end date in `quarantine.json`. Report `quarantined[]` too. |
 | "No time to run everything" | The kit is the time saver. A wrong "done" costs a round trip. |
 | "The last run was green" | That was before your change. Fresh evidence only. |
-| "Zero tests ran, so nothing failed" | Zero tests fails by design. The framework is not wired; see `godot-test-loop`. |
+| "Zero tests ran, so nothing failed" | Zero tests fails by design, and so does a suite with every test skipped. The framework is not wired; see `godot-test-loop`. |
+| "I will mark it pending for now" | A skipped test proves nothing, and `status` stops calling its feature tested. Fix it, or ask the user. |
 | "I'll lower the coverage floor / ignore that engine error" | That moves the goalposts. Fix the cause, or ask the user. |
 
 ## Red flags - stop

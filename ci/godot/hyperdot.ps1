@@ -567,16 +567,21 @@ function Invoke-Tests {
     $junitDir = Export-JUnitReports $resultsDir @($runs | ForEach-Object Runner)
     if ($junitDir) { Set-JsonField junitDir $junitDir }
     # Which failures this run added, kept or fixed, against the last run with the same runners and -Filter.
-    $scope = Get-TestScope $info.Runners $Filter -Content:$info.ContentRun
+    # Whether this was a full run: an explicit -Runners list is compared with what detection selects.
+    $detected = @(if ($info.AllRunners) { $info.Runners } elseif (-not $Filter -and -not $info.ContentRun) {
+        Get-DetectedRunners $info.ProjectDir (Get-Content -LiteralPath (Join-Path $info.ProjectDir 'project.godot') -Raw) $info.Solution })
+    $scope = Get-TestScope $info.Runners $Filter -Content:$info.ContentRun -Detected $detected
+    $skipped = Get-SkippedIds $runs
     $failing = Get-FailureIds $runs
     $flakyIds = @(foreach ($r in $runs) { foreach ($f in $r.Flaky) { "$($r.Runner)|$($f.Name)" } })
     $quarantinedIds = @(foreach ($r in $runs) { foreach ($q in $r.Quarantined) { "$($r.Runner)|$($q.Name)" } })
-    $delta = Get-FailureDelta $failing.Ids $failing.Truncated $scope @(Read-RunHistory $info.ProjectDir) @($flakyIds + $quarantinedIds)
+    $delta = Get-FailureDelta $failing.Ids $failing.Truncated $scope @(Read-RunHistory $info.ProjectDir) @($flakyIds + $quarantinedIds) $skipped.Ids
     # Each runner's warning count, for the runner-warnings rules of workflow.json (the art runner's send status to /look).
     $runnerWarnings = [ordered]@{}
     foreach ($r in $runs) { $warned = @($r.Warnings | Where-Object { $_ }).Count; if ($warned) { $runnerWarnings[$r.Runner] = $warned } }
     Set-TestRunHistory $scope $failing @($runs | Where-Object { -not $_.Ok } | ForEach-Object Runner) -Extra ([ordered]@{
-        retry = $Retry; runnerSeconds = $runnerSeconds; runnerWarnings = $runnerWarnings; flaky = @($flakyIds | Select-Object -First $script:FailureIdCap); quarantined = @($quarantinedIds | Select-Object -First $script:FailureIdCap) })
+        retry = $Retry; runnerSeconds = $runnerSeconds; runnerWarnings = $runnerWarnings; flaky = @($flakyIds | Select-Object -First $script:FailureIdCap); quarantined = @($quarantinedIds | Select-Object -First $script:FailureIdCap)
+        skipped = @($skipped.Ids); skippedCount = $skipped.Count })
     $deltaLine = Format-FailureDelta $delta
     if ($deltaLine) { Write-CiLog $deltaLine }
     Set-JsonField resultsDir $resultsDir
@@ -589,7 +594,7 @@ function Invoke-Tests {
     Set-JsonField runnerResults @(foreach ($result in $runs) {
         $entry = [ordered]@{ runner = $result.Runner; ok = $result.Ok; total = $result.Total; passed = $result.Passed; failed = $result.Failed
             reason = $(if ($result.PSObject.Properties['Reason']) { $result.Reason } else { $null })
-            skipped = $result.Skipped; failures = @(foreach ($f in $result.Failures) {
+            skipped = $result.Skipped; skippedTests = @($result.SkippedNames | Select-Object -First 20); failures = @(foreach ($f in $result.Failures) {
                 [ordered]@{ name = $f.Name; message = $f.Message; file = $f.File; line = $f.Line; details = $f.Details; new = (Get-FailureNewFlag $delta $result.Runner $f.Name) } })
             warnings = @($result.Warnings | Where-Object { $_ } | ForEach-Object { [ordered]@{ rule = $_.rule; file = $_.file; line = $_.line; message = $_.message } })
             attempts = $result.Attempts

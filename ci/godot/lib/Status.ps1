@@ -271,7 +271,8 @@ function Get-LastRuns([object[]]$History) {
 }
 
 # The newest test run that ran every runner of the project without -Filter: a passing run of one runner or of a few
-# tests says nothing about features tagged elsewhere. A run that stopped before its runners (no scope) counts, as a failure.
+# tests says nothing about features tagged elsewhere. A run that failed before its runners (no scope) counts, as a failure;
+# one that passed without any (`-Runners none`, a build) says nothing.
 function Get-LastFullTestRun([object[]]$History, [string[]]$Runners) {
     $last = $null
     foreach ($entry in $History) {
@@ -280,11 +281,46 @@ function Get-LastFullTestRun([object[]]$History, [string[]]$Runners) {
         if ($scope) {
             if ($scope.PSObject.Properties['filter'] -and $scope.filter) { continue }
             $ran = @($scope.PSObject.Properties['runners'] ? $scope.runners : @())
-            if (@($Runners | Where-Object { $_ -notin $ran }).Count -gt 0) { continue }
-        }
+            if (-not (Test-FullRun $entry) -and @($Runners | Where-Object { $_ -notin $ran }).Count -gt 0) { continue }
+        } elseif ($entry.ok) { continue }
         $last = $entry
     }
     return $last
+}
+
+# What the last full test run says about the game as it is now, for status: time, ok, current ($false when game files changed
+# since it started, $null when that could not be read) and changedFiles (the first 10).
+function Get-FullTestEvidence($Run, $Info) {
+    if (-not $Run) { return $null }
+    $changed = $null
+    $script:TreeTimeLeft = { $left = Get-DeadlineLeftMs; $null -eq $left ? [long]::MaxValue : $left }
+    try { $changed = Get-ChangesSinceRun $Run $Info.ProjectDir (Get-WorkingTreeId $Info.ProjectDir) }
+    catch [System.TimeoutException] { Add-PartialStep 'changes since the last full test run' 'the working tree' }
+    finally { $script:TreeTimeLeft = $null }
+    return [ordered]@{
+        time = (Get-RunStart $Run).ToString('o'); ok = [bool]$Run.ok
+        current = $(if ($null -eq $changed) { $null } else { $changed.Count -eq 0 })
+        changedFiles = @($changed | Where-Object { $_ } | Select-Object -First 10 | ForEach-Object { ConvertTo-ResPath $Info.ProjectDir $_ })
+    }
+}
+
+# Why a feature's tagged tests do not show that it works now, or $null when they do. A test that was skipped, quarantined or
+# passed only on a retry counts against every feature tagged in its file: a tag names a file and a line, not a test.
+function Get-UnprovenReason([object[]]$Tagged, $Run, $Evidence) {
+    if ($Tagged.Count -eq 0) { return 'no test is tagged with it' }
+    if (-not $Run) { return 'no full test run is recorded' }
+    if (-not $Run.ok) { return 'the last full test run failed' }
+    if ($null -eq $Evidence.current) { return 'what changed since the last full test run could not be read' }
+    if (-not $Evidence.current) { return "the game changed since the last full test run ($($Evidence.changedFiles[0]))" }
+    foreach ($kind in 'skipped', 'quarantined', 'flaky') {
+        foreach ($id in @(Get-RunField $Run $kind | Where-Object { $_ })) {
+            foreach ($tag in $Tagged) {
+                $name = (Split-Path $tag.file -Leaf) -replace '\.(gd|cs|flow\.json|json)$', ''
+                if ("$id" -cmatch "(?<!\w)$([regex]::Escape($name))(?!\w)") { return "a test in $($tag.file) is ${kind}: $("$id" -replace '^[^|]*\|', '')" }
+            }
+        }
+    }
+    return $null
 }
 
 # History times are UTC ISO strings, which ConvertFrom-Json turns into dates; print them back the same way.
@@ -370,6 +406,10 @@ function Add-Handoff([string]$ProjectDir, [string]$Subagent, [string]$Checked, [
     }
     $what = & $clean $Checked 500
     $answer = & $clean $Verdict 300
+    # The Stop hook reads the verifier's verdict: a wording it cannot place would let pictures nobody passed through.
+    if ($Subagent -eq 'godot-verifier' -and $answer -and $answer -notmatch '^(PASS|FAIL|SHOW|DO NOT SHOW|NOT RUN)\b') {
+        Stop-GodotCi "-Verdict of godot-verifier starts with PASS, FAIL, SHOW, DO NOT SHOW or NOT RUN (the kit could not run); got '$answer'" 'invalid-arguments'
+    }
     if (-not $what -or -not $answer) { Stop-GodotCi 'status -Handoff needs -Checked (what was checked) and -Verdict (the answer, such as PASS or FAIL)' 'invalid-arguments' }
     $entry = [ordered]@{
         time = (Get-Date).ToUniversalTime().ToString('o'); subagent = $Subagent; checked = $what; verdict = $answer
@@ -395,6 +435,7 @@ function Invoke-Status($Info) {
     $runs = Get-LastRuns $history
     $lastTest = $runs.Contains('test') ? $runs['test'] : $null
     $lastFullTest = Get-LastFullTestRun $history @($Info.Runners)
+    $evidence = Get-FullTestEvidence $lastFullTest $Info
 
     $plan = $null; $tasks = @(); $planDoc = $null
     $planPath = Get-PlanPath $Info
@@ -437,13 +478,15 @@ function Invoke-Status($Info) {
         $features = @(foreach ($f in $gdd.features) {
             $tagged = $tags.Contains($f.id) ? @($tags[$f.id] | Where-Object { -not $_.stub } | ForEach-Object { [ordered]@{ file = $_.file; line = $_.line } }) : @()
             $linked = @($tasks | Where-Object { $_.feature -eq $f.id })
-            $passing = $tagged.Count -gt 0 -and $lastFullTest -and $lastFullTest.ok
+            $unproven = Get-UnprovenReason $tagged $lastFullTest $evidence
+            $passing = $null -eq $unproven
             if ($plan -and $linked.Count -eq 0 -and $f.priority -ne "won't" -and -not $passing) { $warnings.Add("$($f.id) $($f.title) has no plan task") }
             if ($f.priority -eq 'must' -and $tagged.Count -eq 0) { $warnings.Add("$($f.id) $($f.title) is a must but no test is tagged GDD:$($f.id)") }
             [ordered]@{ id = $f.id; title = $f.title; priority = $f.priority; fun = @($f.fun); doneWhen = $f.doneWhen
                 taggedTests = $tagged; tasks = @($linked | ForEach-Object { [ordered]@{ id = $_.id; column = $_.column } })
-                # Evidence only: tagged tests exist and the latest full test run passed. Whether that proves the feature is /game's call.
-                testedAndPassing = [bool]$passing }
+                # Evidence only: tagged tests exist, and the latest full test run passed on the game as it is now, with none of them
+                # skipped, quarantined or flaky. Whether that proves the feature is /game's call.
+                testedAndPassing = [bool]$passing; notPassingBecause = $unproven }
         })
         foreach ($id in $tags.Keys | Where-Object { $_ -like 'F*' -and $_ -notin $ids }) { $warnings.Add("GDD:$id is tagged in tests but not in the GDD") }
         # The first session, step by step: which steps a flow, test or playthrough.json plays, and which only have a stub.
@@ -530,6 +573,7 @@ function Invoke-Status($Info) {
     $look = Get-LookSetup $Info
     Set-JsonField look $look
     Set-JsonField runs $runs
+    Set-JsonField lastFullTest $evidence
     Set-JsonField flakyTests $flaky
     Set-JsonField testDuration $duration
     Set-JsonField recurringErrors @($recurring | Select-Object -First 10)
