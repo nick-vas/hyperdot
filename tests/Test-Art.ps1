@@ -487,15 +487,59 @@ try {
     Assert-True ($null -eq (Get-ArtFindings ([pscustomobject]@{ ProjectDir = $stock }) (Read-ArtConfig $stock).Config).Textures) 'checks.textures false leaves the inventory out'
     # Past the time budget, images not cached yet are listed unmeasured, with a note; the cache keeps what was measured.
     Set-Content -LiteralPath (Join-Path $stock 'art.json') -Value '{ "checks": { "materials": false, "albedo": false } }'
-    Assert-True (@($stockResult.Textures.textures | Where-Object { -not $_.measured }).Count -eq 0) 'textures: within the budget every image is measured'
+    Assert-True (@($stockResult.Textures.textures | Where-Object { $_.pending }).Count -eq 0) 'textures: within the budget no image is left for later'
     New-TestPng (Join-Path $stock 'tex/slab.png') 8 8 2 (& $solid 107 102 97)
     $script:ArtTextureBudgetSeconds = 0
     try { $late = Get-ArtFindings ([pscustomobject]@{ ProjectDir = $stock }) (Read-ArtConfig $stock).Config } finally { $script:ArtTextureBudgetSeconds = 10 }
     $lateTex = @{}; foreach ($t in @($late.Textures.textures)) { $lateTex[$t.path] = $t }
-    Assert-True (-not $lateTex['res://tex/slab.png'].measured -and $null -eq $lateTex['res://tex/slab.png'].luma -and $lateTex['res://tex/stone.png'].measured -and $lateTex['res://tex/stone.png'].luma -eq $stone.luma) "textures: past the budget a new image waits and a cached one is still read ($($lateTex['res://tex/slab.png'] | ConvertTo-Json -Depth 4 -Compress))"
-    Assert-True (@($late.Notes | Where-Object { $_ -match '^art-textures\.json: 1 of 6 image\(s\) not measured yet' }).Count -eq 1) "textures: a note says how many wait ($($late.Notes -join ' | '))"
+    Assert-True ($lateTex['res://tex/slab.png'].pending -and -not $lateTex['res://tex/slab.png'].measured -and $null -eq $lateTex['res://tex/slab.png'].luma -and $lateTex['res://tex/stone.png'].measured -and $lateTex['res://tex/stone.png'].luma -eq $stone.luma) "textures: past the budget a new image waits and a cached one is still read ($($lateTex['res://tex/slab.png'] | ConvertTo-Json -Depth 4 -Compress))"
+    Assert-True (@($late.Notes | Where-Object { $_ -match '^art-textures\.json: 1 of 6 image\(s\) and 0 of 3 material\(s\) not measured yet' }).Count -eq 1) "textures: a note says how many wait ($($late.Notes -join ' | '))"
     $next = Get-ArtFindings ([pscustomobject]@{ ProjectDir = $stock }) (Read-ArtConfig $stock).Config
     Assert-True (@($next.Textures.textures | Where-Object { $_.path -eq 'res://tex/slab.png' -and $_.measured -and $_.nearest.name -eq 'Slab' }).Count -eq 1) 'textures: the next run measures it'
+    # Files that hold no usable answer, or that break a reader, cost their own entry and never the run.
+    $odd = Join-Path $temp 'odd'
+    foreach ($dir in 'tex', 'docs/reference', 'addons/pack') { New-Item -ItemType Directory -Force (Join-Path $odd $dir) | Out-Null }
+    Set-Content -LiteralPath (Join-Path $odd 'project.godot') -Value 'config_version=5'
+    Set-Content -LiteralPath (Join-Path $odd 'docs/STYLE.md') -Value @('## Palette', '', '| Role | Colour |', '|---|---|', '| ground | #5C5957 |')
+    New-TestPng (Join-Path $odd 'tex/button_normal.png') 8 8 2 (& $solid 120 120 120)
+    New-TestPng (Join-Path $odd 'tex/glass.png') 8 4 6 @(for ($y = 0; $y -lt 4; $y++) { , [byte[]]@(for ($x = 0; $x -lt 8; $x++) { 90, 90, 90, 40 }) })
+    New-TestPng (Join-Path $odd 'tex/laced.png') 8 8 2 (& $solid 120 120 120) $null $null 1
+    New-TestPng (Join-Path $odd 'docs/reference/photo.png') 8 8 2 (& $solid 120 120 120)
+    $resource = { param([string]$Name, [string[]]$Lines) Set-Content -LiteralPath (Join-Path $odd $Name) -Value (@('[gd_resource type="StandardMaterial3D" format=3]', '') + $Lines) }
+    & $resource 'slab.material' @('[resource]', 'albedo_color = Color(0.36078432, 0.34901962, 0.34117648, 1)')
+    & $resource 'noise.tres' @('[sub_resource type="NoiseTexture2D" id="N"]', '', '[resource]', 'albedo_color = Color(0.36, 0.35, 0.34, 1)', 'albedo_texture = SubResource("N")')
+    & $resource 'addons/pack/typo.tres' @('[resource]', 'albedo_color = Color(1e, 0.5, 0.5, 1)')
+    [System.IO.File]::WriteAllBytes((Join-Path $odd 'packed.material'), [byte[]](0x52, 0x53, 0x52, 0x43, 0, 0, 0, 0))
+    Set-Content -LiteralPath (Join-Path $odd 'rock.glb') -Value 'glTF'
+    if (-not $IsWindows) { $null = New-Item -ItemType SymbolicLink -Path (Join-Path $odd 'addons/pack/gone.tres') -Target (Join-Path $odd 'nowhere.tres') -Force }
+    $oddResult = Get-ArtFindings ([pscustomobject]@{ ProjectDir = $odd }) (Read-ArtConfig $odd).Config
+    Assert-True ($null -ne $oddResult.Textures) "textures: a file that cannot be read does not lose the inventory ($($oddResult.Notes -join ' | '))"
+    $tex = @{}; foreach ($t in @($oddResult.Textures.textures)) { $tex[$t.path] = $t }
+    $mat = @{}; foreach ($m in @($oddResult.Textures.materials)) { $mat[$m.path] = $m }
+    if (-not $IsWindows) { Assert-True (@($oddResult.Notes | Where-Object { $_ -match '^res://addons/pack/gone\.tres cannot be read' }).Count -eq 1) 'textures: a dangling link in a pack is a note' }
+    Assert-True (-not $tex.ContainsKey('res://docs/reference/photo.png')) 'textures: a reference picture under docs/ is not the game''s'
+    Assert-True (-not $tex['res://tex/button_normal.png'].normalMap -and $tex['res://tex/button_normal.png'].nearest.hex -eq '#5C5957') 'textures: a button''s normal state is not a normal map'
+    Assert-True ($tex['res://tex/glass.png'].width -eq 8 -and $tex['res://tex/glass.png'].height -eq 4 -and -not $tex['res://tex/glass.png'].measured -and -not $tex['res://tex/glass.png'].pending) 'textures: an image with no opaque pixel has its size, and nothing measured'
+    Assert-True (-not $tex['res://tex/laced.png'].measured -and -not $tex['res://tex/laced.png'].pending) 'textures: an image that cannot be decoded is neither measured nor pending'
+    Assert-True ($mat['res://slab.material'].mean -eq '#5C5957') 'materials: a .material file written as text'
+    Assert-True ($mat['res://noise.tres'].albedoColor -eq '#5C5957' -and $null -eq $mat['res://noise.tres'].luma -and $null -eq $mat['res://noise.tres'].nearest -and -not $mat['res://noise.tres'].measured) 'materials: with a texture that is not a file, the tint alone is not what the surface shows'
+    Assert-True (@($oddResult.Notes | Where-Object { $_ -match '^res://addons/pack/typo\.tres cannot be read' }).Count -eq 1) "textures: a pack resource that cannot be parsed is a note ($($oddResult.Notes -join ' | '))"
+    Assert-True ((@($oddResult.Textures.unread) -join ',') -eq 'res://packed.material,res://rock.glb') "textures: binary resources and models are named as unread ($(@($oddResult.Textures.unread) -join ', '))"
+    # Changing a material's colour leaves no entry behind for the old one.
+    & $resource 'tinted.tres' @('[ext_resource type="Texture2D" path="res://tex/button_normal.png" id="1"]', '', '[resource]', 'albedo_color = Color(0.5, 0.5, 0.5, 1)', 'albedo_texture = ExtResource("1")')
+    foreach ($tint in '0.5', '0.6', '0.7') {
+        Set-Content -LiteralPath (Join-Path $odd 'tinted.tres') -Value ((Get-Content -LiteralPath (Join-Path $odd 'tinted.tres') -Raw) -replace 'Color\([\d.]+,', { "Color($tint," })
+        $null = Get-ArtFindings ([pscustomobject]@{ ProjectDir = $odd }) (Read-ArtConfig $odd).Config
+    }
+    $entries = @((Get-Content -LiteralPath (Join-Path $odd '.godot/hyperdot-material-cache.json') -Raw | ConvertFrom-Json -AsHashtable)['files'].Keys | Where-Object { $_ -like 'tex/button_normal.png|*' })
+    Assert-True ($entries.Count -eq 2) "textures: the cache keeps an image's own entry and its current tint ($($entries -join ', '))"
+    # A failure in the inventory itself is a note.
+    $realInventory = ${function:Get-ArtTextureInventory}
+    try {
+        function Get-ArtTextureInventory { throw 'broken on purpose' }
+        $broken = Get-ArtFindings ([pscustomobject]@{ ProjectDir = $odd }) (Read-ArtConfig $odd).Config
+    } finally { Set-Item -LiteralPath function:Get-ArtTextureInventory -Value $realInventory }
+    Assert-True ($null -eq $broken.Textures -and @($broken.Notes | Where-Object { $_ -match '^art-textures\.json was not written: broken on purpose' }).Count -eq 1) 'textures: a failure in the inventory is a note, and the checks still report'
 
     # Lighting (#407): the sun's elevation and azimuth from its transform, a GI node's enum, the sky's material through the
     # Environment, and the project's light units, against Grading rows; the elevation differing between levels.
@@ -654,7 +698,7 @@ try {
     Assert-True (@($junit.SelectNodes('//failure')).Count -eq 0 -and $saved.Count -eq 10 -and @($saved | Where-Object severity -ne 'warning').Count -eq 0) "before the art lock: 10 warnings, no failed case (got $($saved.Count))"
     Assert-True ((Test-Path -LiteralPath (Join-Path $results 'art-inventory.json')) -and @(Get-Content -LiteralPath (Join-Path $results 'art-inventory.json') -Raw | ConvertFrom-Json).Count -eq $inventory.Count) 'the runner writes art-inventory.json'
     $texturesFile = Join-Path $results 'art-textures.json'
-    Assert-True ((Test-Path -LiteralPath $texturesFile) -and (Get-Content -LiteralPath $texturesFile -Raw | ConvertFrom-Json).PSObject.Properties.Name -join ',' -eq 'textures,materials') 'the runner writes art-textures.json'
+    Assert-True ((Test-Path -LiteralPath $texturesFile) -and (Get-Content -LiteralPath $texturesFile -Raw | ConvertFrom-Json).PSObject.Properties.Name -join ',' -eq 'textures,materials,unread') 'the runner writes art-textures.json'
     Set-Content -LiteralPath (Join-Path $project 'art.json') -Value ((Get-Content -LiteralPath (Join-Path $project 'art.json') -Raw) -replace '^\{', '{ "strict": true,')
     $null = Invoke-ArtRunner $info $results
     [xml]$junit = Get-Content -LiteralPath (Join-Path $results 'art.junit.xml') -Raw

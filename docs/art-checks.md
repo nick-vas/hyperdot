@@ -317,20 +317,26 @@ STYLE.md, which turns on the checks the tables allow, and `doctor` says once whe
   normal map is OpenGL or DirectX (green up or down), which only looking at it lit tells. The `materials` skill has the
   values and the fixes.
 - **The texture inventory** (#459). Not a check: what the project already has, for `look`'s options for one asset and
-  `asset-pipeline` to start from before anything new is made. `art/art-textures.json` in the results folder holds
-  `textures` (every image: `path`, `measured`, `width` and `height` for a PNG, `luma`, the median sRGB luminance 0-255,
-  `mean`, the mean colour, `normalMap`, `nearest`, the palette colour closest to the mean with its `name`, `groups` and
-  CIEDE2000 `deltaE`, none for a normal map, `usedBy[]`, each `material` and `slot` using it, and `licence`, the first
-  `assets.json` entry that matches: `licence`, `source`, `author`, `entry`) and `materials` (every StandardMaterial3D and
-  ORMMaterial3D: `path`, `res://file::id` for one inside a scene, `type`, `line`, `measured`, `albedoTexture`,
-  `albedoColor`, and `luma`, `mean` and `nearest` of what the surface shows, the albedo texture times `albedo_color`, with
-  the albedo texture's `licence`). Only PNGs are measured; other images are listed with `null` measurements. It shares
-  the material check's cache. A run decodes images it has not cached for at most 10 s, images that materials use first;
-  the rest are listed with `measured: false` and a note, and each later run goes on (200 noisy 1024x1024 PNGs: 9.8 s cold,
-  0.65 s warm). `"checks": { "textures": false }` leaves the file out.
+  `asset-pipeline` to start from before anything new is made. `art/art-textures.json` in the results folder holds:
+  - `textures`, every image: `path`, `width` and `height` (PNG), `luma` (the median sRGB luminance, 0-255), `mean` (the
+    mean colour), `normalMap` (by the slots that use it; without a use, by its name and pixels), `nearest` (the palette
+    colour closest to the mean, with its `name`, `groups` and CIEDE2000 `deltaE`; none for a normal map), `usedBy[]` (each
+    `material` and `slot`) and `licence` (the first `assets.json` entry that matches: `licence`, `source`, `author`,
+    `entry`).
+  - `materials`, every StandardMaterial3D and ORMMaterial3D written as text in a `.tscn`, `.tres` or `.material`: `path`
+    (`res://file::id` for one inside a scene), `type`, `line`, `albedoTexture`, `albedoColor`, the `licence` of its albedo
+    texture, and `luma`, `mean` and `nearest` of the albedo texture times `albedo_color` (`null` when the texture is not an
+    image file, such as a NoiseTexture2D).
+  - `unread`, files that may hold more materials but are not text: binary `.material`, `.res` and `.scn` files and models.
+
+  `measured` says whether `luma` and `mean` are known. Only PNGs are measured; other formats, an image that cannot be
+  decoded and one with no opaque pixel have `null`. `pending: true` means a later run will measure it: a run decodes images
+  it has not cached for at most about 10 s, those materials use first, and a note says how many wait. The cache is the
+  material check's (200 noisy 1024x1024 PNGs: 9.8 s cold, 0.65 s warm). A file that cannot be read is a note, never a failed
+  run. `"checks": { "textures": false }` leaves the file out.
 - **Add-ons and tests.** Every scan skips `addons/` and `tests/`, as the `architecture` runner does: GUT ships its own Themes,
-  full of colours that are not the game's. The texture inventory skips `tests/` and the add-ons with a `plugin.cfg`, and
-  lists an asset pack unpacked under `addons/`.
+  full of colours that are not the game's. The texture inventory skips `tests/`, `docs/` (reference pictures are not
+  the game's to use) and the add-ons with a `plugin.cfg`; it lists an asset pack unpacked under `addons/`, its scenes aside.
 - **The renderer.** Without Vulkan (a cloud session, most CI runners) Godot falls back to Compatibility, which `shot` reports
   as `renderer.fallbackFromVulkan`. A grade judged there may not be what Forward+ or Mobile shows. Every grading check warns
   when its pictures came from a fallback, and a grading decision is made on pictures from the game's own renderer.

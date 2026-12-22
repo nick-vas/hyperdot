@@ -14,13 +14,14 @@ Palette table; say so.
 ## 2. What exists first
 
 List the project's textures and materials of that kind before making anything. `test -Runners art` writes
-`test-results/art/art-textures.json`: every image (asset packs under `addons/` included) and every StandardMaterial3D or
-ORMMaterial3D, with its size, median luminance (`luma`, 0-255) and mean colour, the nearest palette colour and its groups,
-the materials using each image, and its `assets.json` licence. Pick the ones whose name or folder fits (stone, cobble,
-slab, moss, floor) and whose `nearest.groups` holds the area's group or whose `luma` is near the ramp's; one with
-`measured: false` was not decoded yet, and running the art runner again measures it. (`runnerResults[].inventory` lists
-colours, not textures.) Build the options from them: retint to the ramp, rescale, blend two, overlay a detail texture, or
-add decals. Shades come from the group's ramp, never from a guess.
+`test-results/art/art-textures.json`: the images (asset packs under `addons/` included) and the materials written as text,
+with their size, median luminance (`luma`, 0-255) and mean colour, the nearest palette colour and its groups, the materials
+using each image, and its `assets.json` licence. Pick by name and folder (stone, cobble, slab, moss, floor), then prefer
+those whose `nearest.groups` holds the area's group or whose `luma` is near the ramp's. `pending: true` is measured by
+the next run. `unread[]` names binary resources and models, whose materials it cannot list: check those by name too.
+Without a shell, search the files by name (`*.png`, `*.jpg`, `*.webp`, `*.tres`, `*.material`). Build the options from
+what fits: retint to the ramp, rescale, blend two, overlay a detail texture, or add decals. Shades come from the group's
+ramp, never from a guess.
 
 - Something of that kind exists: a new or generated texture (noise, code, a new image) needs the user's yes first, with the
   reason each existing one does not fit.
