@@ -2,7 +2,8 @@
 # Self-test of test's -Results guard (unsafe-results-dir): the folder is wiped before each run, so the kit refuses the
 # project, the current folder and their parents, and a non-empty folder it did not make, inside the project (-Results test
 # would delete the game's tests) or outside it (#525); it accepts, in both places, a new or empty folder and one holding its
-# own earlier results, known by its run log or its summary.json (another tool's summary.json does not count). The refusals
+# own earlier results, known by its run log or its summary.json (another tool's summary.json does not count, nor does the log
+# another command wrote among files that were there first). The refusals
 # come before any setup; the accepted runs use the architecture runner on a copy of examples/gdscript and need Godot
 # (GODOT_BIN, or the kit installs it); -NoGodot runs only the refusals.
 param([switch]$NoGodot)
@@ -55,7 +56,22 @@ try {
         if ($left -ne $expected) { $failures += "a refused -Results changed the folder '$name': it held $expected, now $left" }
     }
 
+    # Another command's run log does not make a folder the kit's. shot fails here for want of a scene, after opening its log;
+    # twice, because the second log replaces the first. In a new folder the same log leaves it free for test.
+    $logged = Join-Path $work 'documents'
+    $shared = Join-Path $work 'shared'
+    foreach ($dir in $logged, $logged, $shared) {
+        $null = & pwsh -NoProfile -NonInteractive -File $kit shot -Project $project -Scene res://missing.tscn -Output $dir -Json 2>$null
+        if (-not (Test-Path -LiteralPath (Join-Path $dir 'hyperdot.log'))) { $failures += "shot wrote no run log into $dir, so the log cases check nothing" }
+    }
+    $d = Invoke-KitTest $logged
+    if ($d.ok -or $d.error.code -ne 'unsafe-results-dir') { $failures += "a folder of documents that shot wrote its log into should be refused, got $($d | ConvertTo-Json -Depth 3 -Compress)" }
+    if (-not (Test-Path -LiteralPath (Join-Path $logged 'thesis.txt'))) { $failures += 'test deleted a document beside another command''s run log' }
+
     if (-not $NoGodot) {
+        Set-Content -LiteralPath (Join-Path $shared 'export.txt') -Value 'from another command'
+        $d = Invoke-KitTest $shared
+        if (-not $d.ok) { $failures += "a folder another command of the kit made should be accepted: $($d.error | ConvertTo-Json -Depth 10 -Compress)" }
         foreach ($place in @{ Name = 'inside'; Dir = $project }, @{ Name = 'outside'; Dir = $work }) {
             $results = Join-Path $place.Dir 'test-results'
             $d = Invoke-KitTest $results

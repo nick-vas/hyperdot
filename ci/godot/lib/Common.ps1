@@ -77,11 +77,27 @@ $script:QuietMode = $false
 $script:RunLogWriter = $null
 $script:RunLogPath = $null
 
+# The first line of a run log written into a folder that already held somebody else's files (build -Results ~/Documents). The
+# log alone would make the folder look like the kit's, and the next test -Results there would wipe it (#525).
+$script:RunLogForeignNote = '[hyperdot] This folder held files the kit did not make before this log: test -Results does not clear it'
+
+# Whether a folder holds files that are not a run's results: anything beside the run log, with neither a run log free of the
+# note above nor a summary.json of the kit's.
+function Test-ForeignFolder([string]$Dir) {
+    if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return $false }
+    if (@(Get-ChildItem -LiteralPath $Dir -Force | Where-Object Name -ne 'hyperdot.log').Count -eq 0) { return $false }
+    $log = Join-Path $Dir 'hyperdot.log'
+    if (Test-Path -LiteralPath $log) { return (@(Get-Content -LiteralPath $log -TotalCount 1) -join '') -eq $script:RunLogForeignNote }
+    return -not (Test-KitSummary (Join-Path $Dir 'summary.json'))
+}
+
 function Start-RunLog([string]$Path) {
+    $foreign = Test-ForeignFolder (Split-Path $Path)
     New-Item -ItemType Directory -Force (Split-Path $Path) | Out-Null
     $script:RunLogWriter = [System.IO.StreamWriter]::new($Path, $false, [System.Text.UTF8Encoding]::new($false))
     $script:RunLogWriter.AutoFlush = $true
     $script:RunLogPath = $Path
+    if ($foreign) { $script:RunLogWriter.WriteLine($script:RunLogForeignNote) }
 }
 
 function Write-RunLog([string]$Text, [switch]$NoNewline) {

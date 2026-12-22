@@ -533,7 +533,8 @@ function Invoke-Build {
 
 # -Results is wiped before each run, so refuse folders whose loss would hurt: the current folder, the
 # project, anything containing either, or a drive root; and anywhere, a folder with files in it that the kit did not make (no
-# run log or summary of its own), such as -Results test, which would delete the game's tests, or a folder of documents (#525).
+# run log or summary of its own, or a log that says the files were there first), such as -Results test, which would delete the
+# game's tests, or a folder of documents (#525).
 function Assert-SafeToClear([string]$Dir) {
     $norm = { param($p) ([System.IO.Path]::GetFullPath($p).TrimEnd('\', '/') -replace '\\', '/') + '/' }
     $target = & $norm $Dir
@@ -543,12 +544,10 @@ function Assert-SafeToClear([string]$Dir) {
         }
     }
     $full = [System.IO.Path]::GetFullPath($Dir)
-    if (Test-Path -LiteralPath $full -PathType Container) {
-        $items = @(Get-ChildItem -LiteralPath $full -Force)
-        if ($items.Count -gt 0 -and -not (Test-Path -LiteralPath (Join-Path $full 'hyperdot.log')) -and -not (Test-KitSummary (Join-Path $full 'summary.json'))) {
-            Stop-GodotCi ("-Results $Dir would delete $($items.Count) item(s) that the kit did not make ($(@($items | Select-Object -First 3 | ForEach-Object Name) -join ', '));" +
-                " point it at a dedicated folder such as test-results") 'unsafe-results-dir'
-        }
+    if (Test-ForeignFolder $full) {
+        $items = @(Get-ChildItem -LiteralPath $full -Force | Where-Object Name -ne 'hyperdot.log')
+        Stop-GodotCi ("-Results $Dir would delete $($items.Count) item(s) in a folder that is not known as a test run's results ($(@($items | Select-Object -First 3 | ForEach-Object Name) -join ', '));" +
+            " point it at a dedicated folder such as test-results") 'unsafe-results-dir'
     }
 }
 
