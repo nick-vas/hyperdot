@@ -110,8 +110,8 @@ Assert-True ($names.Count -eq 4 -and 'racing/gdscript' -in $names) "a game and t
 $names = @(Get-PairNames (Get-Selection -Files 'benchmark/games/idle/shared.json'))
 Assert-True ($names.Count -eq 2 -and 'idle/csharp' -in $names -and 'idle/gdscript' -in $names) "a genre's file outside both languages runs both its pairs ($($names -join ', '))"
 
-# Everything: dispatch, push to main, schedule, no base, and a base that cannot be fetched.
-foreach ($trigger in 'workflow_dispatch', 'push', 'schedule') {
+# Everything: dispatch, schedule, no base, and a base that cannot be fetched.
+foreach ($trigger in 'workflow_dispatch', 'schedule') {
     $s = Get-Selection -EventName $trigger -Files 'README.md'
     Assert-True ($s.full -and @(Get-PairNames $s).Count -eq $written.Count) "$trigger runs every pair"
 }
@@ -119,6 +119,35 @@ $s = Get-Selection -Base ('0' * 40) -Files 'README.md'
 Assert-True ($s.full -and @(Get-PairNames $s).Count -eq $written.Count) 'an all-zero base (a new branch) runs every pair'
 $s = Get-Selection -Base '' -Files 'README.md'
 Assert-True ($s.full) 'no base runs every pair'
+
+# A push to main: every job, the sample and the changed games; every pair for a release and without a base.
+$s = Get-Selection -EventName push -Files 'README.md'
+$names = @(Get-PairNames $s)
+Assert-True ($s.full -and $s.all -and $names.Count -eq 3 -and 'platformer/csharp' -in $names -and 'arena/gdscript' -in $names) "a push runs every job and the sample of three ($($names -join ', '))"
+$names = @(Get-PairNames (Get-Selection -EventName push -Files 'benchmark/games/racing/csharp/Game.cs', 'benchmark/games/arena/gdscript/main.gd'))
+Assert-True ($names.Count -eq 4 -and 'racing/csharp' -in $names) "a push adds the pair whose game changed ($($names -join ', '))"
+$names = @(Get-PairNames (Get-Selection -EventName push -Files 'README.md', 'changelog.d/x.md', 'docs/CHANGELOG.md'))
+Assert-True ($names.Count -eq 3) "a changelog fragment is no release ($($names -join ', '))"
+$s = Get-Selection -EventName push -Files 'CHANGELOG.md', 'README.md'
+Assert-True ($s.full -and @(Get-PairNames $s).Count -eq $written.Count) 'a push that changes CHANGELOG.md, a release, runs every pair'
+foreach ($none in '', ('0' * 40)) {
+    $s = Get-Selection -EventName push -Base $none -Files 'README.md'
+    Assert-True ($s.full -and @(Get-PairNames $s).Count -eq $written.Count) "a push with no commit to compare with ('$none') runs every pair"
+}
+
+# What a push is compared with: the newest commit of main with a green run (Get-PushBase.ps1, on made-up runs of commit new).
+$pushBase = Join-Path $root '.github/scripts/Get-PushBase.ps1'
+function Get-Base([object[]]$Runs) {
+    $json = ConvertTo-Json -Depth 5 @{ workflow_runs = @($Runs | ForEach-Object { @{ head_sha = $_[0]; event = $_[1]; head_branch = $_[2]; conclusion = $_[3]; created_at = $_[4] } }) }
+    return "$(& $pushBase -Repository 'o/r' -Sha 'new' -RunsJson $json)"
+}
+$runs = @(@('older', 'push', 'main', 'success', '2026-12-07T08:00:00Z'), @('green', 'push', 'main', 'success', '2026-12-07T09:00:00Z'),
+    @('stopped', 'push', 'main', 'cancelled', '2026-12-07T10:00:00Z'), @('red', 'push', 'main', 'failure', '2026-12-07T10:30:00Z'),
+    @('fork', 'pull_request', 'main', 'success', '2026-12-07T11:00:00Z'), @('side', 'workflow_dispatch', 'feature/x', 'success', '2026-12-07T11:10:00Z'),
+    @('new', 'schedule', 'main', 'success', '2026-12-07T11:20:00Z'))
+Assert-True ((Get-Base $runs) -eq 'green') "a push is compared with the newest green commit of main, not a cancelled, red or pull request's run ($(Get-Base $runs))"
+Assert-True ((Get-Base ($runs + , @('night', 'schedule', 'main', 'success', '2026-12-07T09:30:00Z'))) -eq 'night') 'a green nightly run counts too'
+Assert-True ((Get-Base @(, $runs[2])) -eq '') 'with no green run there is no commit to compare with'
 
 # Through git: the files come from the diff against the base; a base git cannot fetch means everything. A repository of
 # its own whose origin is itself, so nothing leaves this machine.
@@ -140,6 +169,8 @@ try {
     Assert-True ($names.Count -eq 1 -and $names[0] -eq 'arena/gdscript') "git diff against the base finds the changed game ($($names -join ', '))"
     $s = Get-Selection -Base ('b' * 40) -Where $temp -NoFiles
     Assert-True ($s.full) 'a base git cannot fetch runs every pair'
+    $s = Get-Selection -EventName push -Base ('b' * 40) -Where $temp -NoFiles
+    Assert-True ($s.full -and @(Get-PairNames $s).Count -eq 2) 'nor does a push with such a base skip a pair'
 
     # A rename out of a gated path lists the old path too (no rename detection), and git's quoting of a non-ASCII name
     # does not hide the file.

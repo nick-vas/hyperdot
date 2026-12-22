@@ -3,9 +3,9 @@
 # to the rules below. Outputs, for every job that can be skipped, `<job>=true|false`, plus `pairs` (the staged programme's
 # genre and language pairs to check, as JSON), `full` and `all`.
 #
-# Everything runs (every job, every written pair, the steps kept for the nightly run) when the event is workflow_dispatch,
-# a push to main or the nightly schedule, and when the base commit cannot be fetched or compared: rather skip nothing than
-# a check. On a pull request, from the files it changes against its base:
+# Everything runs (every job, every written pair, the steps kept for the nightly run) when the event is workflow_dispatch
+# or the nightly schedule, and when the base commit cannot be fetched or compared: rather skip nothing than
+# a check. A push to main runs every job, but of the pairs only the sample and the changed ones (below). On a pull request, from the files it changes against its base:
 #   lint        always: it holds every test that needs no Godot, and the tests that read the docs.
 #   plan        always: the plan's self-test (tests/Test-Plan.ps1), out of lint for its length.
 #   docs only   (docs/ except docs/json.md, Markdown outside the skills, subagents and templates, site/, the licence files)
@@ -20,7 +20,9 @@
 # genre outside both language folders that is not prose); a change to the check's own code (benchmark/templates/,
 # GameProgramme.ps1, game-programme.json, tests/Test-GameProgramme.ps1, this script) runs a sample of three pairs:
 # platformer in C# (it caught a git race on release-stage games), arena in GDScript (it caught an ENet race) and cards in
-# GDScript, a third genre. The nightly run checks every pair.
+# GDScript, a third genre. A push to main runs the sample and the pairs whose game changed since the last commit of main with
+# a green run (Get-PushBase.ps1). The nightly run checks every pair, and so does a push that changes CHANGELOG.md: the
+# merge of the release pull request, so nothing is released without them.
 #
 # -Files stands in for the changed files (the tests give them; the workflow lets git list them against -Base).
 # -Json prints the result; otherwise it is appended to $GITHUB_OUTPUT, with a ::notice::.
@@ -144,10 +146,12 @@ $spec = Get-Content -Raw -LiteralPath (Join-Path $Root 'benchmark/game-programme
 $written = @(foreach ($g in $spec.programme.genres) { foreach ($l in $g.languages) {
     if (Test-Path -LiteralPath (Join-Path $Root "benchmark/games/$($g.id)/$l")) { [ordered]@{ genre = $g.id; language = $l } } } })
 
-# Everything, unless this is a pull request whose changed files could be listed.
-$full = $EventName -ne 'pull_request' -or -not $Base -or $Base -match '^0+$'
+# Every pair, unless this is a pull request or a push whose changed files could be listed; every job, unless it is such a
+# pull request.
+$push = $EventName -eq 'push'
+$allPairs = $EventName -notin 'pull_request', 'push' -or -not $Base -or $Base -match '^0+$'
 $changed = @()
-if (-not $full) {
+if (-not $allPairs) {
     if ($PSBoundParameters.ContainsKey('Files')) {
         # (-File hands a comma list over as one string.)
         $changed = @($Files | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
@@ -156,9 +160,12 @@ if (-not $full) {
         # -z: a non-ASCII name is listed as it is, not quoted. --no-renames: a file moved out of a gated path lists its old path.
         $listed = (& git -C $Root diff --name-only --no-renames -z $Base HEAD 2>$null) -join ''
         # Not fetched (a force push, a deleted base): check everything rather than skip.
-        if ($LASTEXITCODE -ne 0) { $full = $true } else { $changed = @($listed.Split([char]0, [System.StringSplitOptions]::RemoveEmptyEntries)) }
+        if ($LASTEXITCODE -ne 0) { $allPairs = $true } else { $changed = @($listed.Split([char]0, [System.StringSplitOptions]::RemoveEmptyEntries)) }
     }
 }
+
+$full = $push -or $allPairs
+if ($push -and 'CHANGELOG.md' -cin $changed) { $allPairs = $true }   # a release
 
 $run = [ordered]@{}
 foreach ($job in $gated) { $run[$job] = $full }
@@ -166,13 +173,13 @@ if (-not $full) {
     $code = @($changed | Where-Object { -not (Test-Documentation $_) })
     foreach ($file in $code) { foreach ($job in @(Get-FileJobs $file)) { $run[$job] = $true } }
 }
-$sampled = -not $full -and @($changed | Where-Object { $_ -match $pairsCode }).Count -gt 0
+$sampled = -not $allPairs -and ($push -or @($changed | Where-Object { $_ -match $pairsCode }).Count -gt 0)
 $pairs = @(foreach ($p in $written) {
     # A pair changed when its language's folder did, or a file of the genre outside both languages that is not prose (its
     # DESIGN.md is read by people, not by the check).
     $mine = "^benchmark/games/$($p.genre)/($($p.language)/|(?!gdscript/|csharp/).*(?<!\.md)$)"
     $inSample = $sampled -and @($sample | Where-Object { $_.genre -eq $p.genre -and $_.language -eq $p.language }).Count -gt 0
-    if ($full -or $inSample -or @($changed | Where-Object { $_ -match $mine }).Count -gt 0) { $p } })
+    if ($allPairs -or $inSample -or @($changed | Where-Object { $_ -match $mine }).Count -gt 0) { $p } })
 
 $result = [ordered]@{ full = $full }
 foreach ($job in $gated) { $result[$job] = $run[$job] }
@@ -187,5 +194,7 @@ if ($env:GITHUB_OUTPUT) {
     }
 }
 $skipped = @($gated | Where-Object { -not $run[$_] })
-$why = if ($full) { 'everything: this is not a pull request, or its base could not be compared' } elseif ($sampled) { 'a sample of the staged programme, as only its own code changed' } else { 'what the changed files exercise' }
+$why = if ($full -and $allPairs) { 'everything: a nightly run, a release, a run started by hand, or a base that could not be compared' }
+    elseif ($full) { 'a push to main: every job, and of the staged programme a sample and the games that changed' }
+    elseif ($sampled) { 'a sample of the staged programme, as only its own code changed' } else { 'what the changed files exercise' }
 Write-Host "::notice::Self-test runs $($gated.Count - $skipped.Count) of $($gated.Count) skippable jobs ($why)$(if ($skipped) { "; skipped: $($skipped -join ', ')" }) and $($pairs.Count) of $($written.Count) staged-programme pairs"
