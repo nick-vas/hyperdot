@@ -192,6 +192,10 @@ try {
     Set-History @((New-Run 1))
     $r = & $afterRun (& $new ([pscustomobject]@{ id = 'launch.x'; text = 't'; check = 'runner:flows' }))
     Assert-True ($r.wrote -eq $true -and (& $clock $r.plan 'launch')) 'a passing run starts a next phase that itself waits for a run'
+    $r = & $afterRun (& $new ([pscustomobject]@{ id = 'launch.x'; text = 't'; check = 'runner:flows' })) -Recorded
+    Assert-True ($r.wrote -eq $true -and (& $clock $r.plan 'launch')) 'and so does plan, for a run from before'
+    $r = & $afterRun (& $new @([pscustomobject]@{ id = 'launch.x'; text = 't'; check = 'runner:flows' }, [pscustomobject]@{ id = 'launch.y'; text = 't'; done = $true })) -Recorded
+    Assert-True ($r.wrote -eq $false) 'but not one that was finished but for a run'
     $far = & $new $go
     $far.phases = @($far.phases[0], $far.phases[1], [pscustomobject]@{ id = 'polish'; name = 'Polish'; goal = 'g'; gates = @([pscustomobject]@{ id = 'polish.x'; text = 't'; done = $true }) }, $far.phases[2])
     $r = & $afterRun $far -Recorded

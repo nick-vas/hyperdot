@@ -577,7 +577,7 @@ function Start-PlanPhaseClock($Plan, $Info, [string]$Before = '', [switch]$After
     if ($index -lt $from) { return $false }
     if (-not $AfterRun) {
         $required = @($state.current.gates | Where-Object { -not $_.optional })
-        $waitsForRuns = @($required | Where-Object { -not $_.done -and -not $_.fromRun }).Count -eq 0
+        $waitsForRuns = @($required | Where-Object { -not $_.done -and (-not $_.fromRun -or @($_.openTasks).Count) }).Count -eq 0
         $onlyRuns = @($required | Where-Object { -not $_.fromRun }).Count -eq 0
         if ($waitsForRuns -and -not ($index -gt $from -and $onlyRuns)) { return $false }
     }
@@ -616,7 +616,7 @@ function Start-PlanPhaseAfterRun($Info, [switch]$Recorded) {
             if ($state.phases[$i].startedAt) { break }
         }
         if (@($open | ForEach-Object { $_.gates } | Where-Object { $_.done -and $_.fromRun }).Count -eq 0) { return $false }
-        if (-not (Start-PlanPhaseClock $plan $Info -AfterRun:(-not $Recorded))) { return $false }
+        if (-not (Start-PlanPhaseClock $plan $Info "$($state.phases[$index - 1].id)" -AfterRun:(-not $Recorded))) { return $false }
         Save-Plan $plan $path
         Write-PlanMarkdown $plan (Get-PlanState $plan $Info) (Join-Path (Split-Path $path) 'PLAN.md')
         Write-CiLog "Plan: every gate of '$($state.phases[$index - 1].name)' is met, so '$($state.current.name)' begins (startedAt in $path)"
@@ -1104,7 +1104,7 @@ function Sync-PlanProject([string]$Path, [string]$Dir, $Info, [string]$Board) {
     $warnings = [System.Collections.Generic.List[string]]::new()
     $madeProject = $false
     if ($null -eq $ref.number) {
-        $title = "$($plan.game) plan".Trim()
+        $title = $plan.PSObject.Properties['game'] -and $plan.game ? "$($plan.game) plan" : 'Game plan'
         $made = Invoke-GhProjectJson @('project', 'create', '--owner', $ref.owner, '--title', $title)
         $ref.number = [int]$made.number
         $madeProject = $true
