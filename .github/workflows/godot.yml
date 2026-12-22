@@ -54,7 +54,7 @@ on:
         type: string
         default: ""
       run-exports:
-        description: Launch each exported build on a runner of its own OS (Windows builds on windows-latest) and fail on errors
+        description: Launch each exported build on a runner of its own OS (Windows builds on windows-latest) and fail on errors; macOS, Android and iOS builds are exported but not launched, with a warning
         type: boolean
         default: false
       release:
@@ -175,7 +175,7 @@ on:
         type: string
         default: ""
       run-exports:
-        description: Launch each exported build on a runner of its own OS (Windows builds on windows-latest) and fail on errors
+        description: Launch each exported build on a runner of its own OS (Windows builds on windows-latest) and fail on errors; macOS, Android and iOS builds are exported but not launched, with a warning
         type: boolean
         default: false
       release:

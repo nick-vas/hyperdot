@@ -190,6 +190,15 @@ function Test-CanRunPlatform([string]$Platform) {
     return ($IsWindows -and $Platform -eq 'Windows Desktop') -or ($IsLinux -and $Platform -match '^Linux')
 }
 
+# Why export -Run does not launch a build of this platform here, and what to do.
+function Get-NoLaunchReason([string]$Platform) {
+    if ($Platform -eq 'Windows Desktop' -or $Platform -match '^Linux') {
+        $system = if ($Platform -eq 'Windows Desktop') { 'Windows' } else { 'Linux' }
+        return "a $Platform build starts only on ${system}: run export -Run there"
+    }
+    return "the kit launches no $Platform builds: start it by hand"
+}
+
 # The runners that run the game's own tests; the others check that it loads and holds together.
 $script:GameTestRunners = @('dotnet', 'gdunit4', 'godottest', 'gut')
 

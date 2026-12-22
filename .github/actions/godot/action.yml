@@ -32,7 +32,7 @@ inputs:
     description: "export: one preset name (default - every preset)"
     default: ""
   run-exports:
-    description: "export: also launch the exported build when this runner's OS can run it, and fail on errors"
+    description: "export: also launch the exported build when this runner can run it (Windows on Windows, Linux on Linux, Web in a browser; macOS, Android and iOS builds are never launched), and fail on errors; a build it cannot launch is only exported, with a warning"
     default: "false"
   game-version:
     description: "export: the game's version, e.g. the tag v1.2.3 (its numbers become config/version for the export, all of it the C# InformationalVersion, and Android presets get version/code), or auto: from the nearest v* tag and the commits since (check out with fetch-depth: 0)"
@@ -56,6 +56,9 @@ outputs:
   presets:
     description: JSON array of the project's export presets
     value: ${{ steps.detect.outputs.presets }}
+  launchable-presets:
+    description: The export presets whose build export -Run can launch on this runner, as a JSON array
+    value: ${{ steps.detect.outputs.launchable-presets }}
   preset-platforms:
     description: JSON object mapping each preset to its platform
     value: ${{ steps.detect.outputs.preset-platforms }}
@@ -221,6 +224,8 @@ runs:
         MIN_COVERAGE: ${{ inputs.min-coverage }}
         PRESET: ${{ inputs.preset }}
         RUN_EXPORTS: ${{ inputs.run-exports }}
+        PRESETS: ${{ steps.detect.outputs.presets }}
+        LAUNCHABLE: ${{ steps.detect.outputs.launchable-presets }}
         GAME_VERSION: ${{ inputs.game-version }}
       run: |
         $results = Join-Path $env:RUNNER_TEMP 'godot-test-results'
@@ -250,7 +255,14 @@ runs:
         if ($env:COMMAND -eq 'export') {
           $params.Output = $output
           if ($env:PRESET) { $params.Preset = $env:PRESET }
-          if ($env:RUN_EXPORTS -eq 'true') { $params.Run = $true }
+          if ($env:RUN_EXPORTS -eq 'true') {
+            # export -Run fails when it can launch nothing (an Android, iOS or macOS preset, or another system's build):
+            # those are only exported here, and the annotation says that nothing launched them.
+            $launchable = @(if ($env:LAUNCHABLE) { $env:LAUNCHABLE | ConvertFrom-Json })
+            $selected = @(if ($env:PRESET) { $env:PRESET -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } } elseif ($env:PRESETS) { $env:PRESETS | ConvertFrom-Json })
+            if (@($selected | Where-Object { $_ -cin $launchable }).Count) { $params.Run = $true }
+            else { Write-Host "::warning::run-exports: no build of $($selected -join ', ') can be launched on this runner, so it is exported but not checked by a launch" }
+          }
           if ($env:GAME_VERSION) { $params.GameVersion = $env:GAME_VERSION }
           # export writes version and android-version-code to this step's outputs.
           $params.GitHubOutput = $true

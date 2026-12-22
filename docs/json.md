@@ -670,7 +670,7 @@ until the real sounds are in and the flag is removed (#353). An unknown
 
 **playtest**: `playtest` with `sessionsDir`, `resultsDir`, `files` (`.json` and `.jsonl` files read), `batches`, `sessions`
 (distinct session ids), `builds[]`, `events` (playtest events counted), `otherEvents` (events that are not playtest events,
-such as `run_end`, ignored), `duplicates` (the same session and `seq` seen again: a batch sent twice), `invalidEvents` and
+such as `run_end`, ignored), `duplicates` (the same session and `seq` seen again, among the counted or among the invalid events: a batch sent twice), `invalidEvents` and
 `invalid[]` (up to 20: `file`, `session`, `event`, `seq`, `reason`: an event that does not fit
 `ci/godot/templates/playtest-events.json`, or the `-Schema` file, left out), `skipped[]` (`file`, `reason`: a file or `.jsonl` line that is not JSON
 or not a batch; a `.jsonl` line that is one event with its `session` is a batch of one), `warnings[]` (when events did not fit: how many of how many, and the most common reason), `unknownLevels[]` (levels with events that `playtest.json` does not list, when it lists any), `levels[]`

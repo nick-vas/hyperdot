@@ -268,6 +268,20 @@ try {
     $most = & $counts 'most' @((& $time 1 1), (& $time 2 2), (& $time 3 2))
     Assert-Equal "$($most.ok) $($most.playtest.warnings[0] -match '^2 of 3 .*more than half')" 'True True' 'mostly bad events: the warning says so'
     if ((Get-Content -LiteralPath $most.playtest.summary -Raw) -notmatch '\*\*Warning:\*\* 2 of 3') { $failures.Add('playtest.md should carry the warning') }
+    $high = @(foreach ($n in 1..4) { $x = & $time $n 1; $x.fields.seconds = -1.5 * $n; $x })
+    $range = & $counts 'range' @((& $time 9 1), (& $time 10 2), $high[0], $high[1], $high[2], $high[3])
+    Assert-Equal "$($range.playtest.warnings[0] -match 'most often level_time: seconds does not fit number .*\(4 of 5\)')" 'True' 'the most common reason, whatever the values'
+    # The same batch in two files: the bad event counts once, so one of two is not more than half.
+    $twice = Join-Path $work 'events-twice'
+    New-Item -ItemType Directory -Force $twice | Out-Null
+    $batch = ConvertTo-Json -InputObject ([ordered]@{ session = 's1'; events = @((& $time 1 1), (& $time 2 2)) }) -Depth 6
+    foreach ($file in 'a.json', 'b.json') { Set-Content -LiteralPath (Join-Path $twice $file) -Value $batch }
+    $sent = Invoke-PlaytestCommand $fixture @('-Results', (Join-Path $work 'out-twice'), '-Sessions', $twice)
+    Assert-Equal "$($sent.playtest.events) $($sent.playtest.invalidEvents) $($sent.playtest.duplicates) $($sent.playtest.warnings[0] -match '^1 of 2 ') $($sent.playtest.warnings[0] -match 'more than half')" '1 1 2 True False' 'a batch with a bad event sent twice'
+    Set-Content -LiteralPath (Join-Path $twice 'a.json') -Value '{"session":"s1","events":null}'
+    Remove-Item -LiteralPath (Join-Path $twice 'b.json')
+    $null1 = Invoke-PlaytestCommand $fixture @('-Results', (Join-Path $work 'out-null'), '-Sessions', $twice)
+    Assert-Equal "$($null1.error.code) $($null1.error.message -match 'hold no events')" 'no-playtest-events True' 'events: null'
     $good = & $counts 'good' @((& $time 1 1), [ordered]@{ event = 'run_end'; v = 1; seq = 2; t = 2; fields = [ordered]@{} })
     Assert-Equal "$($good.ok) $(@($good.playtest.warnings).Count) $($good.playtest.otherEvents)" 'True 0 1' 'a game''s other events are no warning'
     $config['levels']['cave'].Remove('bounds')

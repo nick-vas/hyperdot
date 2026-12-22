@@ -177,7 +177,8 @@ jobs:
 ```
 Tests run first. Then each preset is exported, launched headless on a runner of its own OS, and zipped
 as `<game>-<tag>-<preset>.zip` into a GitHub Release. Launching the export catches what the editor hides:
-missing assets, code trimmed from the build, and release-only bugs. On a non-tag run, `release: true` builds
+missing assets, code trimmed from the build, and release-only bugs. macOS, Android and iOS builds are exported but never
+launched; the job's warning says so. On a non-tag run, `release: true` builds
 the zips but doesn't publish them (a dry run).
 
 Locally: `pwsh ci/godot/hyperdot.ps1 export -Preset Windows -Run` exports to `build/` and launches the

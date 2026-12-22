@@ -228,6 +228,7 @@ function Invoke-Playtest {
     }
 
     $seen = [System.Collections.Generic.HashSet[string]]::new()
+    $seenInvalid = [System.Collections.Generic.HashSet[string]]::new()
     $sessions = [System.Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
     $builds = [System.Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
     $invalid = [System.Collections.Generic.List[object]]::new()
@@ -241,7 +242,7 @@ function Invoke-Playtest {
         $session = $batch['session']
         [void]$sessions.Add($session)
         if ($batch['build'] -is [string]) { [void]$builds.Add($batch['build']) }
-        foreach ($e in @($batch['events'])) {
+        foreach ($e in @($batch['events'] | Where-Object { $null -ne $_ })) {
             $name = if ($e -is [System.Collections.IDictionary]) { $e['event'] } else { $null }
             if (-not $name -or -not $schema['events'].Contains($name)) {
                 $other++
@@ -251,8 +252,11 @@ function Invoke-Playtest {
             $definition = $schema['events'][$name]
             $problem = if ($e['v'] -ne $definition['v']) { "version $($e['v']); this report reads version $($definition['v'])" } else { Get-PlaytestEventProblem $definition $e['fields'] }
             if ($problem) {
+                # Sent twice counts once here too, apart from the valid ones: a bad event must not hide a good one of its seq.
+                if ($null -ne $e['seq'] -and -not $seenInvalid.Add("$session|$($e['seq'])")) { $duplicates++; continue }
                 $invalidCount++
-                $reason = "${name}: $problem"
+                # Counted without the value, which differs from event to event; invalid[] has it.
+                $reason = "${name}: $($problem -replace '(?s)^(\S+) = .* does not fit ', '$1 does not fit ')"
                 $reasons[$reason] = 1 + $(if ($reasons.ContainsKey($reason)) { $reasons[$reason] } else { 0 })
                 if ($invalid.Count -lt 20) { $invalid.Add([ordered]@{ file = $entry.File; session = $session; event = $name; seq = $e['seq']; reason = $problem }) }
                 continue
