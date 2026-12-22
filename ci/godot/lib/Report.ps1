@@ -331,6 +331,16 @@ function Merge-Coverage([string]$ResultsDir) {
     return $percent
 }
 
+# Whether a file is a summary.json that Write-RunSummary wrote: other tools use that name too, and test wipes the folder of
+# one it takes for its own.
+function Test-KitSummary([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    try { $summary = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable } catch { return $false }
+    if ($summary -isnot [System.Collections.IDictionary]) { return $false }
+    foreach ($key in 'godotVersion', 'runners', 'minCoverage') { if (-not $summary.Contains($key)) { return $false } }
+    return $true
+}
+
 # summary.json (machine-readable, used for coverage baselines) and summary.md (used for PR comments).
 function Write-RunSummary([string]$ResultsDir, $Info, [object[]]$Results, $Coverage, [double]$MinCoverage) {
     $ok = @($Results | Where-Object { -not $_.Ok }).Count -eq 0

@@ -1,0 +1,1 @@
+Fixed: `test -Results` emptied any folder outside the project without asking: it now refuses a non-empty folder the kit did not make wherever it is (`unsafe-results-dir`), and no longer takes another tool's `summary.json` for its own (#525).

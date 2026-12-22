@@ -628,7 +628,7 @@ jobs:
       - name: Error keys group a run's Godot errors across runs, and status lists the recurring ones
         shell: pwsh
         run: ./tests/Test-ErrorKeys.ps1
-      - name: test refuses a -Results folder inside the project that the kit did not make
+      - name: test refuses a -Results folder with files the kit did not make
         shell: pwsh
         run: ./tests/Test-ResultsDir.ps1
       - name: Agent efficiency (-Quiet, failure details, run history, Stop hook, init -Agents / -CopySkills)
