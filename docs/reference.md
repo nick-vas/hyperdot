@@ -374,17 +374,19 @@ leaves fonts out). `tests/l10n-fixture` has one of each; see [localization.md](l
 
 **`textsize.json`** (optional, in the Godot project folder) turns on the `textsize` runner, which measures every visible text
 on the listed scenes (the main scene by default) at each resolution (1280x800 by default, the Steam Deck), headless: the stretch
-scale comes from the project settings and the letters' height from the font each control draws with: `LabelSettings` before the
+scale comes from the window's scale settings, a UI scale the game applies at start included, and the letters' height from the font each control draws with: `LabelSettings` before the
 theme, and the smallest size where BBCode sets several. A font size under `minPx` (9) fails; capitals under
 `minPx` or a size under `wantPx` (12) are warnings. Integer scaling with a base bigger than the window fails (drawn 1:1, cut off).
 Subtitles are text in the `subtitleGroup` node group (`subtitles`), or inside a node in it, hidden or not; their sizes are
 given at 1080p and scaled with each window's height: a font size under `subtitleMinPx` (28) fails, under `subtitleWantPx` (46)
 warns (`subtitle-below-recommended`). The numbers come from two GDC talks ([docs/gdc/subtitles-are-changing.md](gdc/subtitles-are-changing.md)).
+The game's autoloads (a HUD, a pause menu, a subtitle box) are checked with
+the scenes, unless `autoloads` is `false`. A listed screen that starts hidden fails, since nothing of it was checked: list a scene that shows it.
 `-Runners textsize` runs it without the file, with the defaults.
 
 ```json
 { "scenes": ["res://ui/menu.tscn", "res://ui/hud.tscn"], "resolutions": ["1280x800", "1280x720"], "minPx": 9, "wantPx": 12,
-  "subtitleGroup": "subtitles", "subtitleMinPx": 28, "subtitleWantPx": 46 }
+  "subtitleGroup": "subtitles", "subtitleMinPx": 28, "subtitleWantPx": 46, "autoloads": true }
 ```
 
 **`layout.json`** (optional, in the Godot project folder) turns on the `layout` runner, which lays out the listed scenes (the main
@@ -394,11 +396,13 @@ and 66 px bottom), `phone_landscape`, `tablet` (2048x1536 at 264 dpi), `ultrawid
 pointer targets, since the Deck is played with its controls and trackpads), or
 `name:WIDTHxHEIGHT@DPI[:touch][:insets=L,T,R,B]`. If the game has a `SafeArea` autoload with `set_insets`/`SetInsets(left, top, right,
 bottom)`, each profile's insets are passed to it first, so the game's own safe-area handling is measured. `checks` limits what is
-reported. `-Runners layout` runs it without the file, with the defaults.
+reported. The game's autoloads (a HUD, a pause menu, a subtitle box) are checked with
+the scenes, unless `autoloads` is `false`. A listed screen that starts hidden fails, since nothing of it was checked: list a scene that shows it.
+`-Runners layout` runs it without the file, with the defaults.
 
 ```json
 { "scenes": ["res://ui/menu.tscn"], "profiles": ["phone_portrait", "tablet", "foldable:1812x2176@374:touch:insets=0,96,0,48"],
-  "minTouchDp": 48, "minPointerPx": 24, "checks": ["off-screen", "unsafe-area", "small-target"] }
+  "minTouchDp": 48, "minPointerPx": 24, "checks": ["off-screen", "unsafe-area", "small-target"], "autoloads": true }
 ```
 
 **`data.json`** (optional, in the Godot project folder) turns on the `data` runner, which checks the game's data tables without

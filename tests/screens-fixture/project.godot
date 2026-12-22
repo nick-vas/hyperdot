@@ -1,0 +1,22 @@
+; Screens textsize and layout could pass without seeing them (#477, tests/Test-UnseenScreens.ps1): pause.tscn's root starts
+; hidden, level.tscn is a level whose only text is a hidden prompt, empty.tscn has none; Hud is an autoload with a subtitle and a
+; button off screen, Console a hidden one, and Settings applies a saved UI scale of 0.5.
+config_version=5
+
+[application]
+
+config/name="screens-fixture"
+run/main_scene="res://menu.tscn"
+config/features=PackedStringArray("4.8")
+
+[autoload]
+
+Settings="*res://settings.gd"
+Hud="*res://hud.tscn"
+Console="*res://console.tscn"
+
+[display]
+
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+window/stretch/mode="canvas_items"

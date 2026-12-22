@@ -1,0 +1,9 @@
+[gd_scene format=3]
+
+[node name="Console" type="CanvasLayer"]
+visible = false
+
+[node name="Line" type="Label" parent="."]
+offset_right = 400.0
+offset_bottom = 80.0
+text = "> help"

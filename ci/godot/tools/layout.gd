@@ -8,8 +8,9 @@
 # Profiles are separated by ";". A profile is a built-in name or name:WIDTHxHEIGHT@DPI[:touch][:insets=LEFT,TOP,RIGHT,BOTTOM].
 # If the game has a SafeArea autoload with set_insets(left, top, right, bottom) (SetInsets in C#), the profile's insets are
 # passed to it first, so the game's own safe-area handling is what gets measured (a fake notch).
+# The game's autoloads are checked with every scene, as "autoload <name>" (--autoloads=0 leaves them out).
 # Prints "@@layout <profile>|<scene>|<node path>|<kind>|<detail>" per problem, "@@layout-checked <profile> <count>" per
-# profile and "@@layout-error <scene>|<message>" when a scene cannot be loaded. Exits 0; the runner judges.
+# profile, "@@layout-seen <profile>|<scene>|<checked>|<hidden>|<1: the scene is UI from its root>" per scene and "@@layout-error <scene>|<message>" when a scene cannot be loaded. Exits 0; the runner judges.
 extends SceneTree
 
 const BUILTIN := {
@@ -69,7 +70,9 @@ func _run() -> void:
 			# Containers sort on the next frame; two frames let nested containers settle.
 			await process_frame
 			await process_frame
-			checked += _check(p, scene_path, scene, safe_win, min_dp, min_css, min_control_dp, checks)
+			checked += _check(p, scene_path, scene, _is_screen(scene), safe_win, min_dp, min_css, min_control_dp, checks)
+			for autoload in _autoloads():
+				checked += _check(p, "autoload %s" % autoload.name, autoload, false, safe_win, min_dp, min_css, min_control_dp, checks)
 			scene.queue_free()
 			await process_frame
 		if setter != "":
@@ -103,11 +106,12 @@ func _profile(text: String) -> Dictionary:
 	return out
 
 
-func _check(p: Dictionary, scene_path: String, scene: Node, safe_win: Rect2, min_dp: float, min_css: float,
+func _check(p: Dictionary, scene_path: String, scene: Node, screen: bool, safe_win: Rect2, min_dp: float, min_css: float,
 		min_control_dp: float, checks: PackedStringArray) -> int:
 	var win := Rect2(Vector2.ZERO, Vector2(p.size))
 	var to_window := root.get_final_transform()   # canvas (stretched) coordinates -> window pixels
 	var checked := 0
+	var hidden := 0
 	var stack: Array[Node] = [scene]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
@@ -121,7 +125,10 @@ func _check(p: Dictionary, scene_path: String, scene: Node, safe_win: Rect2, min
 		var b := n as TouchScreenButton
 		if b != null:
 			# A Node2D, not a Control. Touch-only buttons are neither drawn nor pressed without a touchscreen.
-			if not b.is_visible_in_tree() or (not p.touch and b.visibility_mode == TouchScreenButton.VISIBILITY_TOUCHSCREEN_ONLY):
+			if not b.is_visible_in_tree():
+				hidden += 1
+				continue
+			if (not p.touch and b.visibility_mode == TouchScreenButton.VISIBILITY_TOUCHSCREEN_ONLY):
 				continue
 			var area := _touch_area(b)
 			if not area.has_area():
@@ -129,12 +136,17 @@ func _check(p: Dictionary, scene_path: String, scene: Node, safe_win: Rect2, min
 			rect = to_window * (b.get_global_transform_with_canvas() * area)
 		else:
 			var c := n as Control
-			if c == null or not c.is_visible_in_tree() or c.size.x <= 0 or c.size.y <= 0:
+			if c == null:
 				continue
 			thumb = c.is_in_group("touch_control")
 			interactive = thumb or _is_interactive(c)
 			var has_text := (c is Label or c is RichTextLabel) and str(c.get("text")).strip_edges() != ""
 			if not interactive and not has_text:
+				continue
+			if not c.is_visible_in_tree():
+				hidden += 1
+				continue
+			if c.size.x <= 0 or c.size.y <= 0:
 				continue
 			rect = to_window * (c.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, c.size))
 		checked += 1
@@ -162,7 +174,23 @@ func _check(p: Dictionary, scene_path: String, scene: Node, safe_win: Rect2, min
 			var control_dp: float = side * 160.0 / float(p.dpi)
 			if control_dp < min_control_dp:
 				_report(p.name, scene_path, where, "small-control", "%.0f dp (%.1f mm, %.0f px), under %.0f dp" % [control_dp, side / p.dpi * 25.4, side, min_control_dp])
+	print("@@layout-seen %s|%s|%d|%d|%d" % [p.name, scene_path, checked, hidden, 1 if screen else 0])
 	return checked
+
+
+# The game's autoloads in the tree: a HUD, a pause menu or a subtitle box is often one, outside every scene (#477).
+func _autoloads() -> Array[Node]:
+	var nodes: Array[Node] = []
+	if str(_opt.get("autoloads", "1")) == "1":
+		for child in root.get_children():
+			if ProjectSettings.has_setting("autoload/" + str(child.name)):
+				nodes.append(child)
+	return nodes
+
+
+# Whether a scene is a screen, UI from its root, rather than a level that may have some.
+static func _is_screen(scene: Node) -> bool:
+	return scene is Control or scene is CanvasLayer
 
 
 # The part of a TouchScreenButton that takes touches, in its own coordinates. As Godot 4.7 hit-tests it: the shape, moved

@@ -108,7 +108,7 @@ Godot 4.7 and 4.8 talk to screen readers through AccessKit; its own controls rep
 - Subtitles for all voiced dialogue, the opening cinematic included, on at first start or offered before the first line
   (1.2.2, XAG 104). Size: design to 46 px at 1080p, never under 28 px, and offer a size setting. Put subtitle labels (or
   their container) in the `subtitles` node group: the `textsize` runner fails them under 28 px and warns under 46 px,
-  scaled to each resolution's height.
+  scaled to each resolution's height, in the scenes of `textsize.json` and in autoloads.
 - Subtitle layout: bottom centre, in one place, inside a 5% safe margin; at most two lines of 38 characters (BBC; XAG 104
   allows 40), broken where the sense breaks; one sentence per subtitle; on screen long enough for 180 words a minute.
   Several at once: a new one enters at the bottom and pushes the oldest off the top, never a fixed row per speaker.

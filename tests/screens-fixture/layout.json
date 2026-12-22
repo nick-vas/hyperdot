@@ -1,0 +1,1 @@
+{ "scenes": ["res://menu.tscn", "res://pause.tscn", "res://level.tscn", "res://empty.tscn"], "profiles": ["desktop:1920x1080@96", "ultrawide"], "checks": ["off-screen"] }
