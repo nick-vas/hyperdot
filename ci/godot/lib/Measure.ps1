@@ -697,10 +697,69 @@ $script:MinForegroundLightness = 10
 # at 1920x1080.
 $script:MinSilhouettePercent = 0.03
 
+# A path with every link in it resolved, folder by folder (ResolveLinkTarget looks at the last part only).
+function Get-RealPath([string]$Path) {
+    $full = [System.IO.Path]::GetFullPath($Path)
+    $real = [System.IO.Path]::GetPathRoot($full)
+    foreach ($part in @($full.Substring($real.Length) -split '[\\/]' | Where-Object { $_ })) {
+        $real = Join-Path $real $part
+        $item = if (Test-Path -LiteralPath $real -PathType Container) { [System.IO.DirectoryInfo]::new($real) } else { [System.IO.FileInfo]::new($real) }
+        $target = if ($item.Exists) { $item.ResolveLinkTarget($true) } else { $null }
+        if ($target) { $real = [System.IO.Path]::TrimEndingDirectorySeparator($target.FullName) }
+    }
+    return $real
+}
+
+# shot -Flow (#464): the flows to play, checked before setup and build: each a *.flow.json of the project (res://, or a path from here
+# or from the project) with at least one "shot" step, no picture name used twice (the second would replace the first). Returns
+# for each its res:// path and picture names. Stops with invalid-arguments.
+function Resolve-ShotFlows($Info, [string[]]$Flow, [switch]$ForceResolution, [switch]$RequireResolution) {
+    $project = [System.IO.Path]::TrimEndingDirectorySeparator([System.IO.Path]::GetFullPath($Info.ProjectDir))
+    $compare = if ($IsWindows -or $IsMacOS) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $realProject = Get-RealPath $project
+    $names = @{}   # case-insensitive, as file names are on Windows and macOS
+    $paths = @(foreach ($given in @($Flow | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+        $tries = @(if ($given.StartsWith('res://')) { Join-Path $project $given.Substring(6) }
+            elseif ([System.IO.Path]::IsPathRooted($given)) { $given }
+            else { (Join-Path (Get-Location -PSProvider FileSystem).ProviderPath $given), (Join-Path $project $given) })
+        $files = @($tries | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | ForEach-Object { [System.IO.Path]::GetFullPath($_) })
+        if (-not $files.Count) { Stop-GodotCi "-Flow ${given}: no such file (a *.flow.json of the project, such as res://test/flows/options.flow.json)" 'invalid-arguments' }
+        # Inside the project, by the path given or with links resolved (a linked project folder, macOS's /tmp).
+        $inside = @(foreach ($file in $files) {
+            foreach ($pair in @($file, $project), @((Get-RealPath $file), $realProject)) {
+                if ($pair[0].StartsWith($pair[1] + [System.IO.Path]::DirectorySeparatorChar, $compare)) { $pair[0].Substring($pair[1].Length + 1); break }
+            }
+        })
+        if (-not $inside.Count) { Stop-GodotCi "-Flow ${given} is not in the project $project" 'invalid-arguments' }
+        $file = Join-Path $project $inside[0]
+        if (-not $file.EndsWith('.flow.json')) { Stop-GodotCi "-Flow ${given} is not a *.flow.json file" 'invalid-arguments' }
+        $res = 'res://' + ($inside[0] -replace '\\', '/')
+        if ($res -match '[=|]') { Stop-GodotCi "-Flow ${given}: a path with '=' or '|' cannot be passed to Godot; rename it" 'invalid-arguments' }
+        try { $flowData = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable -Depth 32 } catch { Stop-GodotCi "-Flow ${given} is not valid JSON: $($_.Exception.Message)" 'invalid-arguments' }
+        $steps = @(if ($flowData -is [System.Collections.IDictionary] -and $flowData.Contains('steps')) { $flowData['steps'] }) | Where-Object { $_ -is [System.Collections.IDictionary] }
+        $shotSteps = @($steps | Where-Object { $_.Contains('shot') })
+        if (-not $shotSteps.Count) { Stop-GodotCi "-Flow ${given} has no shot step: add { ""shot"": ""<name>"" } where the picture is wanted" 'invalid-arguments' }
+        foreach ($step in $shotSteps) {
+            $name = $step['shot']
+            if ($name -isnot [string] -or $name -notmatch '^[A-Za-z0-9_-]+$') { Stop-GodotCi "-Flow ${given}: a shot step needs a name for its picture (letters, digits, _ and -), not '$name'" 'invalid-arguments' }
+            if ($step.Count -gt 1) { Stop-GodotCi "-Flow ${given}: the shot step '$name' has something else in it ($(@($step.Keys | Where-Object { $_ -ne 'shot' }) -join ', ')); give that a step of its own" 'invalid-arguments' }
+            if ($names.ContainsKey($name)) { Stop-GodotCi "-Flow ${given}: the picture name '$name' is used twice (first in $($names[$name])); the second would replace the first" 'invalid-arguments' }
+            $names[$name] = $res
+        }
+        if (($ForceResolution -or $RequireResolution) -and @($steps | Where-Object { $_.Contains('resize') }).Count) {
+            $flag, $why = if ($ForceResolution) { '-ForceResolution', 'would undo before each picture' } else { '-RequireResolution', 'would fail for' }
+            Stop-GodotCi "-Flow ${given} has a resize step, which $flag $why`: use one of the two" 'invalid-arguments'
+        }
+        [pscustomobject]@{ Path = $res; Names = @($shotSteps | ForEach-Object { $_['shot'] }) }
+    })
+    if (-not $paths.Count) { Stop-GodotCi '-Flow needs a flow file, such as res://test/flows/options.flow.json' 'invalid-arguments' }
+    return $paths
+}
+
 function Invoke-Shot {
     param($Info, [string[]]$Scene, [int]$Frames, [string]$Resolution, [string]$OutputDir, [string[]]$GameArgs, [string]$Baseline, [string[]]$Locale, [switch]$Pseudo,
         [string[]]$ColorVision, [double]$MaxChangedPercent = -1, [double]$MaxOffPalettePercent = -1, [double]$PaletteTolerance = -1, [switch]$GpuValidation, [switch]$RequireResolution, [switch]$NameBySize, [string]$Palette,
-        [string]$Subject, [string[]]$HideGroup = @(), [double]$Wait = 0, [switch]$ForceResolution, [switch]$RequireWindow, [object[]]$Expect = @())
+        [string]$Subject, [string[]]$HideGroup = @(), [double]$Wait = 0, [switch]$ForceResolution, [switch]$RequireWindow, [object[]]$Flow = @(), [object[]]$Expect = @())
     # What this run saw, for shot -Options (Invoke-ShotOptions): its shots, also when a check below stops it.
     $script:ShotRunShots = @()
     if ($RequireResolution -and -not $Resolution) { Stop-GodotCi '-RequireResolution checks the pictures against -Resolution: give the size, e.g. -Resolution 2560x1080' 'invalid-arguments' }
@@ -776,12 +835,15 @@ function Invoke-Shot {
     # -Expect (#482): what the game's monitors must read at each picture.
     $user = @(foreach ($e in $Expect) { "--shot-expect=$($e.Value.ToString([cultureinfo]::InvariantCulture)):$($e.Monitor)" }) + @($user)
     if ($RequireWindow) { $user = @("--shot-window=$Resolution") + @($user) }
+    # -Flow (#464): the flows are played instead of scenes loaded, with a picture at each of their shot steps.
+    if ($Flow) { $user = @("--shot-flow=$(@($Flow.Path) -join ',')") + @($user) }
     if ($Wait -gt 0) { $user = @("--shot-wait=$($Wait.ToString([cultureinfo]::InvariantCulture))") + @($user) }
 
     $log = Join-Path $dir 'shot.log'
-    Start-LogGroup "Screenshots after $Frames frames$(if ($Resolution) { " at $Resolution" })"
+    Start-LogGroup "Screenshots $(if ($Flow) { "from $(@($Flow.Path) -join ', ')" } else { "after $Frames frames" })$(if ($Resolution) { " at $Resolution" })"
     # After "@@shot done" every picture is saved: Godot gets a short grace to exit, then it is stopped and the pictures are kept (#461).
-    $code = Invoke-Logged $env:GODOT_BIN (@($engine) + @('-s', $tool, '--') + @($user)) $log -DoneLine '^@@shot done$'
+    $shoot = { Invoke-Logged $env:GODOT_BIN (@($engine) + @('-s', $tool, '--') + @($user)) $log -DoneLine '^@@shot done$' }
+    $code = if ($Flow) { Invoke-WithFreshUserFolder $shoot } else { & $shoot }
     $run = $script:LastLoggedRun
     Stop-LogGroup
     # Once the done line is out every picture is saved, so how Godot ended after it (stopped after the grace or at the time
@@ -795,12 +857,18 @@ function Invoke-Shot {
     elseif ($code -ne 0) { Stop-GodotCi "Godot exited with $code while taking screenshots" 'shot-failed' }
     # shot -Options runs this once per option: a later option that exited in time does not hide an earlier one's late exit.
     if ($lateExit -or -not $script:JsonDoc.Contains('lateExit')) { Set-JsonField lateExit $lateExit }
+    $flowFailures = @()
     $shots = @(); $problems = @(); $lookFiles = @{}; $backgrounds = @{}; $silhouettes = @{}; $subjectFrames = @{}
     foreach ($line in Get-Content -LiteralPath $log) {
         if ($line -match '^@@shot ok (?<scene>[^|]+)\|(?<file>[^|]+)\|(?<w>\d+)\|(?<h>\d+)\|(?<locale>[^|]*)$') {
             $shots += [ordered]@{ scene = $Matches.scene; file = [System.IO.Path]::GetFullPath($Matches.file); width = [int]$Matches.w; height = [int]$Matches.h
                 locale = $Matches.locale ? $Matches.locale : $null; text = @() }
             if ($hide) { $shots[-1]['hidden'] = [ordered]@{} }
+        } elseif ($line -match '^@@shot flow (?<flow>[^|]+)\|(?<name>.+)$' -and $shots) {
+            # Printed right after its picture: the flow and the shot step that took it.
+            $shots[-1]['flow'] = $Matches.flow; $shots[-1]['name'] = $Matches.name
+        } elseif ($line -match '^@@shot flow-failed (?<flow>[^|]+)\|(?<why>.+)$') {
+            $flowFailures += "$($Matches.flow): $($Matches.why)"
         } elseif ($line -match '^@@shot window (?<wb>\d+x\d+)\|(?<wa>\d+x\d+)\|(?<sb>\d+x\d+)\|(?<sa>\d+x\d+)$' -and $shots) {
             # Printed right after its picture: the window and content scale sizes before the scene and at the picture (#463).
             $shots[-1]['window'] = [ordered]@{ before = $Matches.wb; atPicture = $Matches.wa; contentScaleBefore = $Matches.sb; contentScaleAtPicture = $Matches.sa }
@@ -1048,6 +1116,25 @@ function Invoke-Shot {
     # The pictures are reported first; then GPU validation, whose errors fail the run before any picture check does.
     $validation = if ($GpuValidation) { Get-GpuValidation @(Get-Content -LiteralPath $log) } else { $null }
     if ($validation) { Set-JsonField gpuValidation $validation.Report; Assert-GpuValidation $validation.Report 'The screenshot run' }
+    # A game that quits in the middle of a flow exits like one that finished: the flows after it were not played either.
+    if ($Flow -and -not $flowFailures) {
+        $begun = @(foreach ($line in Get-Content -LiteralPath $log) { if ($line -match '^@@flow begin (?<flow>.+)$') { $Matches.flow } })
+        if (-not $run.DoneSeen) { $flowFailures += "$(if ($begun) { $begun[-1] } else { $Flow[0].Path }): the game quit before the end of the flow" }
+        $flowFailures += @(foreach ($f in $Flow) {
+            foreach ($locale in @($null) + $locales) {
+                $gone = @($f.Names | Where-Object { $name = $_; -not @($shots | Where-Object { $_['flow'] -eq $f.Path -and $_['name'] -ceq $name -and $_.locale -eq $locale }).Count })
+                if ($gone) { "$($f.Path): no picture $($gone -join ', ')$(if ($locale) { " in $locale" })" }
+            }
+        })
+    }
+    # A flow that stopped before its end: the state its next picture shows was never reached, so there is no such picture.
+    if ($flowFailures) {
+        $flowFailures = @($flowFailures | Select-Object -Unique)
+        # An error the game printed is often why the step failed.
+        $printed = @(Get-GodotErrorDetails @(Get-Content -LiteralPath $log) | Where-Object { $_.Text -notin @(if ($validation) { $validation.Lines }) })
+        if ($printed) { Set-EngineErrors $printed; $flowFailures += "Godot reported $($printed.Count) error(s) during the run, first: $($printed[0].Text)" }
+        Stop-GodotCi "$($flowFailures -join '; '). $(if ($shots) { "The $($shots.Count) picture(s) taken before that are kept" } else { 'No picture was taken' })$(if ($problems) { " ($($problems -join '; '))" })" 'shot-flow-failed'
+    }
     if ($RequireResolution -and $sizeOff) {
         Stop-GodotCi "-RequireResolution: not $($Resolution): $($sizeCauses -join '; '). To fix it, $sizeAdvice" 'shot-size'
     }
@@ -1332,7 +1419,7 @@ function Set-ShotSizeCause([object[]]$Shots, [string]$Resolution, [string]$Stret
         if ($shot.Contains('sizeMatches') -and -not $shot.sizeMatches) {
             $name = Split-Path $shot.file -Leaf
             $cause = if ($changed) {
-                [ordered]@{ kind = 'scene'; scene = $shot.scene; what = $changed.what; from = $changed.from; to = $changed.to }
+                [ordered]@{ kind = 'scene'; scene = $(if ($shot.Contains('flow')) { "$($shot.flow) (a resize step, or the game)" } else { $shot.scene }); what = $changed.what; from = $changed.from; to = $changed.to }
             } elseif ($inherited -and $latest) {
                 [ordered]@{ kind = 'carried'; scene = $latest.scene; what = $latest.what; from = $latest.from; to = $latest.to }
             } elseif ($startSize -and $startSize -ne $Resolution) {

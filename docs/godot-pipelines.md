@@ -133,7 +133,8 @@ ci/godot/lib/Measure.ps1            `bench` and `shot`
 ci/godot/lib/Palette.ps1            `shot`'s palette check against docs/STYLE.md
 ci/godot/lib/BuildSize.ps1          `export`'s size breakdown: the output folder and the pack by folder and kind of file
 ci/godot/tools/validate.gd          the load check Godot runs for the validate runner
-ci/godot/tools/flows.gd             the UI-flow player Godot runs for the flows runner
+ci/godot/tools/flows.gd             what Godot runs for the flows runner: every UI flow, headless
+ci/godot/tools/flow_player.gd       plays one UI flow, for flows.gd and shot -Flow
 ci/godot/tools/bench.gd             frame-pacing measurement for bench
 ci/godot/tools/shot.gd              screenshots for shot
 ci/godot/tools/Palette.cs           PNG reader and CIEDE2000 palette check for shot (Add-Type)

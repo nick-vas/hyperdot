@@ -44,6 +44,7 @@ Put files anywhere outside `addons/`, named `*.flow.json` (convention: `test/flo
 | `call: "path"`, `method`, `args` | calls a method |
 | `assert: {...}` | condition now |
 | `wait_until: {...}`, `timeout` | condition within `timeout` frames (default 300, at most 3600) |
+| `shot: "name"` | a picture, `name.png`, when `shot -Flow` plays the flow; the headless runner goes on without one and logs a note |
 
 Condition: `node` (path from the scene root, `.` for the root, or absolute `/root/...`), `prop` and one of `equals`, `not_equals`,
 `gt`, `ge`, `lt`, `le`, `contains`; or `node` with `exists: true|false`. `seed` fixes the random generator so a flow is repeatable.
@@ -63,6 +64,15 @@ A flow with no `assert` or `wait_until` is a warning (`flow-without-check`).
    `\u2019` and `\u00A0`), or use `contains` on the part that matters (`typography`, `punctuation.md`).
 6. When `press` fails, fix the game or reach the button as a player does (open the menu first, scroll its list with `set` on
    `scroll_vertical`). `force` hides the bug the step just found; keep it for a button no mouse is meant to reach.
+
+## Pictures of a state reached by playing
+
+```powershell
+pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 shot -Json -Quiet -Flow res://test/flows/options_panel.flow.json -Resolution 1920x1080
+```
+
+It plays the flow with a display and pictures each `shot` step. Put an `assert` before the step, so that the picture shows what its name says; a
+step that fails is `shot-flow-failed`, with no picture after it.
 
 ## Rotation
 

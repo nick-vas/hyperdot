@@ -1,0 +1,8 @@
+[gd_scene format=3]
+
+[node name="Level" type="Node2D"]
+
+[node name="Floor" type="ColorRect" parent="."]
+offset_right = 2000.0
+offset_bottom = 2000.0
+color = Color(0, 1, 0, 1)

@@ -14,7 +14,7 @@ and the full log is in the file `log` names. Read the log only for a failure the
 What you are asked to check decides the command:
 
 - Tests: `test -Json -Quiet` (add `-Runners` or `-Filter` only when asked).
-- Screens: `shot -Json -Quiet -Scene <res:// paths> -Resolution <WxH>`, then open each PNG it lists and judge it against
+- Screens: `shot -Json -Quiet -Scene <res:// paths> -Resolution <WxH>` (`-Flow <file>` for a state reached by playing), then open each PNG it lists and judge it against
   `docs/STYLE.md` if the project has one: unreadable or clipped text, overlaps, elements outside the safe area,
   contrast, inconsistency between screens. Read each run's JSON before its pictures: never judge or pass on a picture
   from a run with `"ok": false` (a crash, `shot-size`, `shot-off-palette`); report that run's `error` instead.
