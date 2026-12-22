@@ -1,0 +1,7 @@
+{
+  "scene": "res://values.tscn",
+  "steps": [
+    { "set": ".", "prop": "cell", "value": [1.5, 2] },
+    { "assert": { "prop": "capped", "equals": 1 } }
+  ]
+}

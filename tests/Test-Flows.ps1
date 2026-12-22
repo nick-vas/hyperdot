@@ -229,7 +229,7 @@ Assert-True ($vacuous.Cases.Count -eq $want.Count) "every vacuous flow ran: $($v
 # Everything a step says is done or checked (#527): steps written together run in their order, every part of a condition counts, a list is
 # compared with a vector or a colour member by member, and notes are let through.
 $keys = Invoke-Flows 'flows/keys/'
-Assert-True ($keys.Ok -and $keys.Cases.Count -eq 6) "steps, conditions and notes written together pass: $(@($keys.Cases | Where-Object Message | ForEach-Object { "$($_.Name): $($_.Message)" }) -join ' | ')"
+Assert-True ($keys.Ok -and $keys.Cases.Count -eq 7) "steps, conditions and notes written together pass: $(@($keys.Cases | Where-Object Message | ForEach-Object { "$($_.Name): $($_.Message)" }) -join ' | ')"
 
 # What was ignored without a word until #527: each fails, naming the step and the key.
 $ignored = Invoke-Flows 'flows/ignored/'
@@ -259,6 +259,11 @@ $want = [ordered]@{
     'not_equals_list.flow.json'       = 'step 1 .*: \.\.score is the int 3, which \[3.* cannot equal'
     'not_equals_object.flow.json'     = 'step 1 .*: \.\.pos is the Vector2 .* cannot equal'
     'not_equals_plane.flow.json'      = 'step 1 .*: \.\.ground is .*, expected not_equals'
+    'set_vector_text.flow.json'       = 'step 1 .*: \.\.pos is the Vector2 .*, which cannot be set to "\(9, 9\)" \(give it a list of 2 numbers\)'
+    'set_object.flow.json'            = 'step 1 .*: \.\.none is the Vector2 .*, which cannot be set to \{'
+    'set_number_word.flow.json'       = 'step 1 .*: \.\.score is the int 3, which cannot be set to "abc"'
+    'set_whole.flow.json'             = 'step 1 .*: \.\.cell is the Vector2i .*: set it to 2 whole numbers'
+    'int_nearly.flow.json'            = 'step 1 .*: \.\.big is 1000000, expected equals 1000005'
     'vector_size.flow.json'           = 'step 1 .*: \.\.pos is the Vector2 \(3\.0, 4\.0\): compare it with 2 numbers, not \[3'
 }
 foreach ($file in $want.Keys) {

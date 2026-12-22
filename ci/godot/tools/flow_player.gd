@@ -17,6 +17,7 @@ const STEPS := {
 const OPERATORS := ["equals", "not_equals", "gt", "ge", "lt", "le", "contains"]
 const FLOW_KEYS := ["scene", "seed", "steps"]
 # JSON has no comments: these keys, and any that starts with "_", "/" or "$", are the author's own notes, in a flow, a step or a condition.
+const WHOLE_TYPES := [TYPE_VECTOR2I, TYPE_VECTOR3I, TYPE_VECTOR4I, TYPE_RECT2I]
 const NOTE_KEYS := ["name", "note", "comment", "description"]
 const SIZE_HINT := "resize needs [width, height] in pixels, whole numbers from 1 to %d" % MAX_SIZE
 
@@ -311,10 +312,12 @@ func _do(verb: String, step: Dictionary) -> String:
 			# Godot leaves a vector as it is when given a list, without an error.
 			value = _from_numbers(current, value)
 			if value == null:
-				return "%s.%s is the %s %s: set it to %d numbers, not %s" % [
-					step["set"], step["prop"], type_string(typeof(current)), str(current), numbers, JSON.stringify(step["value"])]
+				return "%s.%s is the %s %s: set it to %d %snumbers, not %s" % [step["set"], step["prop"], type_string(typeof(current)),
+					str(current), numbers, "whole " if typeof(current) in WHOLE_TYPES else "", JSON.stringify(step["value"])]
+		elif typeof(value) == TYPE_ARRAY and _is_list(current):
+			value = _as_list(current, value)
 		target.set_indexed(NodePath(str(step["prop"])), value)
-		return ""
+		return _not_taken_by(target, step, current)
 	if verb == "call":
 		var callee := _node(str(step["call"]))
 		if callee == null:
@@ -740,13 +743,16 @@ func _check(cond: Dictionary) -> String:
 # JSON numbers arrive as floats, so compare numbers by value; JSON has no vectors or colours, so compare those with a list member by member
 # ([3, 4]; a Color also without its alpha), as well as lists and dictionaries.
 func _same(a: Variant, b: Variant) -> bool:
-	if typeof(a) in [TYPE_INT, TYPE_FLOAT] and typeof(b) in [TYPE_INT, TYPE_FLOAT]:
+	if typeof(a) == TYPE_INT and typeof(b) in [TYPE_INT, TYPE_FLOAT]:
+		return float(a) == float(b)
+	if typeof(a) == TYPE_FLOAT and typeof(b) in [TYPE_INT, TYPE_FLOAT]:
 		return is_equal_approx(float(a), float(b))
 	# "(3, 4)", as Godot prints a vector.
 	if typeof(b) == TYPE_STRING and _member_count(a) > 0 and (b as String).begins_with("(") and (b as String).ends_with(")"):
-		var numbers: Variant = JSON.parse_string("[%s]" % (b as String).substr(1, (b as String).length() - 2))
-		if typeof(numbers) == TYPE_ARRAY:
-			return _same(a, numbers)
+		# (Not JSON.parse_string, which logs an error for the "inf" of Vector2.INF, and that fails the flow.)
+		var json := JSON.new()
+		if json.parse("[%s]" % (b as String).substr(1, (b as String).length() - 2)) == OK:
+			return _same(a, json.data)
 	if typeof(b) == TYPE_ARRAY:
 		var members := _members(a)
 		if a is Color and (b as Array).size() == 3:
@@ -803,25 +809,79 @@ func _from_numbers(like: Variant, list: Array) -> Variant:
 	for item: Variant in list:
 		if not _is_number(item):
 			return null
+		if typeof(like) in WHOLE_TYPES and _number(item) != floorf(_number(item)):
+			return null
 		n.append(_number(item))
 	match typeof(like):
-		TYPE_VECTOR2, TYPE_VECTOR2I:
-			return type_convert(Vector2(n[0], n[1]), typeof(like))
-		TYPE_VECTOR3, TYPE_VECTOR3I:
-			return type_convert(Vector3(n[0], n[1], n[2]), typeof(like))
-		TYPE_VECTOR4, TYPE_VECTOR4I:
-			return type_convert(Vector4(n[0], n[1], n[2], n[3]), typeof(like))
+		TYPE_VECTOR2:
+			return Vector2(n[0], n[1])
+		TYPE_VECTOR2I:
+			return Vector2i(int(n[0]), int(n[1]))
+		TYPE_VECTOR3:
+			return Vector3(n[0], n[1], n[2])
+		TYPE_VECTOR3I:
+			return Vector3i(int(n[0]), int(n[1]), int(n[2]))
+		TYPE_VECTOR4:
+			return Vector4(n[0], n[1], n[2], n[3])
+		TYPE_VECTOR4I:
+			return Vector4i(int(n[0]), int(n[1]), int(n[2]), int(n[3]))
 		TYPE_QUATERNION:
 			return Quaternion(n[0], n[1], n[2], n[3])
 		TYPE_COLOR:
 			return Color(n[0], n[1], n[2], n[3] if n.size() == 4 else (like as Color).a)
-		TYPE_RECT2, TYPE_RECT2I:
-			return type_convert(Rect2(n[0], n[1], n[2], n[3]), typeof(like))
+		TYPE_RECT2:
+			return Rect2(n[0], n[1], n[2], n[3])
+		TYPE_RECT2I:
+			return Rect2i(int(n[0]), int(n[1]), int(n[2]), int(n[3]))
 		TYPE_PLANE:
 			return Plane(n[0], n[1], n[2], n[3])
 		TYPE_AABB:
 			return AABB(Vector3(n[0], n[1], n[2]), Vector3(n[3], n[4], n[5]))
 	return null
+
+
+# A JSON list for a property that holds a list: Godot leaves an Array[int] as it is when given an untyped one, and makes a [3, 4] in a
+# PackedVector2Array (0, 0).
+func _as_list(like: Variant, list: Array) -> Variant:
+	var member: Variant = null
+	match typeof(like):
+		TYPE_PACKED_VECTOR2_ARRAY: member = Vector2.ZERO
+		TYPE_PACKED_VECTOR3_ARRAY: member = Vector3.ZERO
+		TYPE_PACKED_VECTOR4_ARRAY: member = Vector4.ZERO
+		TYPE_PACKED_COLOR_ARRAY: member = Color.BLACK
+		TYPE_ARRAY:
+			if not (like as Array).is_typed():
+				return list
+			member = type_convert(null, (like as Array).get_typed_builtin())
+	var items: Array = list.map(func(item: Variant) -> Variant:
+		var made: Variant = _from_numbers(member, item) if typeof(item) == TYPE_ARRAY and _member_count(member) > 0 else null
+		return item if made == null else made)
+	if typeof(like) != TYPE_ARRAY:
+		return items
+	var typed: Array = (like as Array).duplicate()
+	typed.assign(items)
+	return typed
+
+
+# Why a set step did nothing, or "": Godot drops a value of a type the property cannot hold, without an error. A setter may still change
+# what it is given (clamp it, refuse it), so a value of the right type that did not stay is the game's own doing, and passes.
+func _not_taken_by(target: Variant, step: Dictionary, was: Variant) -> String:
+	if not is_instance_valid(target):
+		return ""
+	var value: Variant = step["value"]
+	var now: Variant = (target as Node).get_indexed(NodePath(str(step["prop"])))
+	if value == null or typeof(value) == typeof(now) or _same(now, value):
+		return ""
+	var dropped := false
+	if typeof(now) in [TYPE_INT, TYPE_FLOAT]:
+		dropped = typeof(value) == TYPE_STRING and not (value as String).is_valid_float()
+	elif not (_is_number(value) and _member_count(now) == 0) and not (typeof(value) == TYPE_ARRAY and (_is_list(now) or _member_count(now) > 0)):
+		dropped = typeof(now) == typeof(was) and _same(now, was)
+	if not dropped:
+		return ""
+	var numbers := _member_count(now)
+	return "%s.%s is the %s %s, which cannot be set to %s%s" % [step["set"], step["prop"], type_string(typeof(was)), str(was), JSON.stringify(value),
+		" (give it a list of %d numbers)" % numbers if numbers > 0 else ""]
 
 
 # Why an object of this (valid) JSON text that holds a key twice cannot be played, "" when none does: the parser keeps only the last, so what
