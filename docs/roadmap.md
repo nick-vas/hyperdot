@@ -21,11 +21,8 @@ Still open from phases 1 and 2:
 - A first `/game` run on the first real game: a confirmed GDD, a `plan/STATUS.md` the owner agrees with, and a board
   that matches it.
 
-Still open from the issue pass of 2026-11-09 (#230, #231, #221 and #212 in part; the issues hold the measurements):
+Still open from the issue pass of 2026-11-09 (#231, #221 and #212 in part; the issues hold the measurements):
 
-- **`-TimeoutSec` and a partial result for `status` and `plan` (#230).** `detect`, `plan` and `status` are several times faster on a
-  large game (4,500 files: 9.1 to 1.7 s, 15 to 2 s, 21 to 4 s), but a command that still takes too long is not cut short: there is
-  no time limit and no partial result with a field that says what was skipped.
 - **Under stretch aspect `keep`, `shot -Resolution` cannot show another shape (#212).** The engine renders the base size with bars,
   so `doctor` warns about such targets in `docs/STYLE.md` and `look` fails them with `shot-size` instead of judging them. Left
   undone: drawing the bars into a picture of the requested size (the colour and scale could not be checked against a real window,

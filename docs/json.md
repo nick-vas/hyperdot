@@ -54,7 +54,7 @@ Branch on `error.code`; `message` can change.
 | `doctor-problems` | `doctor` found `FAIL` checks | `checks[]` |
 | `invalid-arguments` | Any command: a parameter or environment variable the kit cannot use (an unknown command, flag or runner, a flag of another command, a value outside a parameter's set, a word that belongs to no parameter, several `-Scene`s for `bench` or `audio`, `-Seconds` of 0 or less for `bench`, `deck` or `audio -Mix`, `-Frames` below 1 for `test`, `shot`, `deck` or `export -Run`, `-HotspotCell` of 0 or less for `playtest`, `-MaxGrowthMbPerHour` with a `soak` `-Seconds` too short for 3 memory samples, two `sfx` sounds that would share a file, a malformed `-Sweep`, `-Expect` or `-Rounds` (`-Rounds` without `-Sweep`, or outside 1-20) or one on another command, a bad `HYPERDOT_TIMEOUT` or `HYPERDOT_IGNORE_ERRORS`, an out-of-range percentage, a misspelt sound); checked before the work starts where it can be | `error.message` |
 | `no-plan`, `invalid-plan`, `unknown-gate`, `auto-gate`, `unknown-task`, `wip-limit`, `gate-tasks-open` | `plan` problems (`wip-limit`: too many tasks in `doing`; `gate-tasks-open`: `plan -Do done` on a gate whose linked tasks are not all done, without `-Override`) | - |
-| `command-timeout` | a GitHub call of `plan -Do sync` outlived `-TimeoutSec` and was stopped (the message names the call); `status` and a read-only `plan` never fail on it, they return a `partial` result | - |
+| `command-timeout` | a GitHub call of `plan -Do sync` outlived `-TimeoutSec` and was stopped (the message names the call); `status`, `doctor` and a read-only `plan` never fail on it, they return a `partial` result | - |
 | `project-credentials`, `project-error`, `project-column-missing` | `plan -Do sync` could not use the GitHub Project (the GitHub CLI missing or refused: sign in with the project scope; a call failed; the Column field lacks an option) | - |
 | `invalid-mcp-config` | `.mcp.json` exists but is not valid JSON | - |
 | `aseprite-not-found` | `init -McpAseprite` names no Aseprite program (a path to it or to its install folder) | - |
@@ -130,7 +130,8 @@ Branch on `error.code`; `message` can change.
 Godot 4.8 and `"8.0"` before, then the newest `netN.0` its csprojs target when it is newer, Android conditions included,
 which a newer SDK also builds; an older `netN.0` adds nothing, as one SDK builds the older targets too; empty for GDScript).
 
-**doctor**: `checks[]` (`status` OK/INFO/WARN/FAIL, `message`, `fix`), `problems`, `warnings`. Checks are messages, not
+**doctor**: `checks[]` (`status` OK/INFO/WARN/FAIL, `message`, `fix`), `problems`, `warnings`, `partial` (`null`, or what `-TimeoutSec`
+left unchecked, as for **status** below, and also a WARN check: such a `doctor` can be `ok` and still not have looked at everything). Checks are messages, not
 codes. A GDD (`docs/GDD.md`) breaking the feature grammar is a FAIL per problem, `<path> line <n>: <feature>: <problem>`
 with its one `fix`: each feature has exactly one `Priority:` line (must, should, could, won't) and exactly one `Fun:` line
 holding only kinds of fun, comma-separated, or `none` (at any priority); feature ids are
@@ -823,7 +824,7 @@ in `.gitignore`).
 - `lastFullTest`: that run: `time` (when it started), `ok`, `current` (`false` when game files changed since, `null` when that could not be read in time) and `changedFiles[]` (the first 10); `null` without one. A build-only run (`-Runners none`) is not one.
 - `content[]`: the GDD's Content table as `plan -Do size` gives `kinds[]` (#370).
 - `plan`: `path`, `board`, `currentPhase`, `openGates[]` (`id`, `text`, `auto`, `detail`: why an automatic gate is open, or `null`, `openTasks`: the linked tasks that hold it, #367), `wipLimit`, `columns`, `tasks[]` as for `plan`, `currentMilestone` and `unplanned[]` as for `plan`; `null` without a plan, or with one `plan` would refuse as `invalid-plan` (a warning says why).
-- `partial`: `null`, or, when `-TimeoutSec` (default 120) ran out before everything was read, `{ reason: "timeout", timeoutSec, skipped[], note }`: `skipped[]` holds `step` (`git activity`, `git repository`, `feature tags`, `project inventory`, `project files`, ...) and `waitingOn` (the git subcommand, the folder it was reading, or the time limit) of each step that was cut short or skipped; its fields in the result are `null` or empty. The same field is on `plan`'s result.
+- `partial`: `null`, or, when `-TimeoutSec` (default 120) ran out before everything was read, `{ reason: "timeout", timeoutSec, skipped[], note }`: `skipped[]` holds `step` (`git activity`, `git repository`, `feature tags`, `project inventory`, `project files`, ...) and `waitingOn` (the git subcommand, the folder it was reading, or the time limit) of each step that was cut short or skipped; its fields in the result are `null` or empty. The same field is on `plan`'s and `doctor`'s results.
 - `decisions[]`: `number`, `title`, `status` (Proposed, Accepted, ...), `feature`, `path` of each file in `docs/decisions/`.
 - `runs`: the latest history entry per command (`test`, `build`, ...), as in `.godot/hyperdot-history.jsonl`.
 - `testDuration`: `runners` (the usual scope), `runs` and `medianSeconds` (the last 10 passing test runs of that scope without

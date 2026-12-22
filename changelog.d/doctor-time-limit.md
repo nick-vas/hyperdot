@@ -1,0 +1,1 @@
+Added: `doctor -TimeoutSec` (default 120, 0 turns it off), as `status` and `plan` have (#513): a git, a dotnet or a `GODOT_BIN` that hangs costs a quarter of the limit instead of holding `doctor` for good, and no new scan of a very large project starts after it. `partial` and a WARN name what was not checked.

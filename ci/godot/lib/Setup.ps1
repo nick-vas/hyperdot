@@ -103,7 +103,9 @@ function Expand-Zip([string]$Archive, [string]$Destination) {
 function Test-DotnetSdk([string]$Channel, [switch]$OrNewer) {
     if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) { return $false }
     $major = [int]$Channel.Split('.')[0]
-    foreach ($line in @(& dotnet --list-sdks 2>$null)) {
+    $sdks = Invoke-ExternalBounded 'dotnet' @('--list-sdks')
+    if ($sdks.TimedOut) { Add-PartialStep '.NET SDK' 'dotnet --list-sdks' }
+    foreach ($line in $sdks.Lines) {
         if ("$line" -match '^(?<m>\d+)\.' -and ([int]$Matches.m -eq $major -or ($OrNewer -and [int]$Matches.m -gt $major))) { return $true }
     }
     return $false
