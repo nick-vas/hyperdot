@@ -1091,7 +1091,9 @@ jobs:
       hash-action: ${{ steps.hash.outputs.action }}
       hit-action: ${{ steps.lookup-action.outputs.cache-hit }}
       hash-local-windows: ${{ steps.hash.outputs.local-windows }}
+      hash-local-macos: ${{ steps.hash.outputs.local-macos }}
       hit-local-windows: ${{ steps.lookup-local-windows.outputs.cache-hit }}
+      hit-local-macos: ${{ steps.lookup-local-macos.outputs.cache-hit }}
       hash-init: ${{ steps.hash.outputs.init }}
       hit-init: ${{ steps.lookup-init.outputs.cache-hit }}
       hash-measure: ${{ steps.hash.outputs.measure }}
@@ -1167,6 +1169,12 @@ jobs:
         with:
           path: ${{ runner.temp }}/ci-marker
           key: ci-job-local-windows-${{ steps.hash.outputs.local-windows }}
+          lookup-only: true
+      - id: lookup-local-macos
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/ci-marker
+          key: ci-job-local-macos-${{ steps.hash.outputs.local-macos }}
           lookup-only: true
       - id: lookup-init
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -1547,7 +1555,7 @@ jobs:
   # when no marker for its hash existed, and never for a pull request from a fork. Nothing reads a marker to skip a job.
   # The observations of every job (hash, hit, selected, result) are kept for 14 days for the analysis of the two weeks.
   record:
-    needs: [changes, lint, plan, zero-config, csharp, explicit-runners, action, local-windows, init, measure, game-benchmark, field-test, web]
+    needs: [changes, lint, plan, zero-config, csharp, explicit-runners, action, local-windows, local-macos, init, measure, game-benchmark, field-test, web]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1595,6 +1603,11 @@ jobs:
         with:
           path: ${{ runner.temp }}/ci-marker
           key: ci-job-local-windows-${{ needs.changes.outputs.hash-local-windows }}
+      - if: ${{ steps.observe.outputs.save-local-macos == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/ci-marker
+          key: ci-job-local-macos-${{ needs.changes.outputs.hash-local-macos }}
       - if: ${{ steps.observe.outputs.save-init == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:

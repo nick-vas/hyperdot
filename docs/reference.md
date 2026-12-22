@@ -196,7 +196,7 @@ when Godot's Gradle build used them. When an exported preset turns the shader ba
 action installs Mesa's software Vulkan and Xvfb on a Linux runner and exports with a display, so the build has baked shaders
 (`exports[].shaderBaker` says whether it has); on Windows and macOS runners it does not.
 
-**Runners:** GitHub's Linux, Windows and macOS runners; `setup` downloads the macOS build of Godot (universal, `Godot.app`
+**Runners:** GitHub's Linux, Windows and macOS runners; `setup` downloads the macOS build of Godot (for this Mac's processor since 4.8, universal before, `Godot.app`
 or `Godot_mono.app`) on macOS, so macOS and iOS presets can export there. Your own machines:
 [self-hosted-runners.md](self-hosted-runners.md).
 

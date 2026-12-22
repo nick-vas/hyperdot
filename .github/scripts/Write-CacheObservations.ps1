@@ -23,7 +23,7 @@ $ErrorActionPreference = 'Stop'
 
 $jobResults = $Needs | ConvertFrom-Json -AsHashtable
 $changes = $jobResults['changes']['outputs']
-$jobs = 'lint', 'plan', 'zero-config', 'csharp', 'explicit-runners', 'action', 'local-windows', 'init', 'measure', 'game-benchmark', 'field-test', 'web'
+$jobs = 'lint', 'plan', 'zero-config', 'csharp', 'explicit-runners', 'action', 'local-windows', 'local-macos', 'init', 'measure', 'game-benchmark', 'field-test', 'web'
 $lines = [System.Collections.Generic.List[string]]::new()
 $rows = [System.Collections.Generic.List[string]]::new()
 $outputs = [System.Collections.Generic.List[string]]::new()

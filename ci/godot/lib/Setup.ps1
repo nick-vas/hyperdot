@@ -120,7 +120,9 @@ function Install-DotnetSdk([string]$Channel, [switch]$OrNewer) {
         $script = Join-Path (Get-ToolsDir) 'dotnet-install.sh'
         Save-Download 'https://dot.net/v1/dotnet-install.sh' $script
         # Invoke-Logged, not Invoke-Checked: a failure here must reach the apt fallback, not end the run.
-        $installed = (Invoke-Logged bash @($script, '--channel', $Channel, '--install-dir', $root, '--no-path')) -eq 0
+        # On a Mac the SDK has the processor of the Godot that loads it: under Rosetta the script would see x86_64 and Get-GodotPaths arm64.
+        $architecture = @(if ($IsMacOS) { '--architecture'; $(if ((Get-HostArch) -eq 'arm64') { 'arm64' } else { 'x64' }) })
+        $installed = (Invoke-Logged bash (@($script, '--channel', $Channel, '--install-dir', $root, '--no-path') + $architecture)) -eq 0
     } catch {
         Write-CiLog "dotnet-install.sh failed: $($_.Exception.Message)"
     }
@@ -181,7 +183,8 @@ function Get-GodotPaths([string]$Version, [string]$Release, [bool]$Mono = $true,
     } elseif ($Os -eq 'macos') {
         # Up to 4.7 one universal build for Intel and Apple Silicon; since 4.8 (its first beta) one per processor (#514). The zip
         # holds the app bundle (Godot_mono.app for .NET).
-        $macArch = if ([version]([regex]::Match($Version, '^\d+\.\d+').Value) -ge [version]'4.8') { $Arch } else { 'universal' }
+        $perProcessor = $Version -match '^(\d+)\.(\d+)' -and [version]"$($Matches[1]).$($Matches[2])" -ge [version]'4.8' -and -not ($Version -match '^4\.8(\.0)?$' -and $Release -like 'dev*')
+        $macArch = if ($perProcessor) { $Arch } else { 'universal' }
         if ($Mono) {
             $package = "Godot_v${tag}_mono_macos.$macArch"
             $bin = Join-Path $toolsDir 'Godot_mono.app/Contents/MacOS/Godot'
