@@ -477,6 +477,11 @@ function Invoke-TestRunner {
     if ($Runner -eq 'art' -and (Test-Path -LiteralPath $inventory)) {
         $summary | Add-Member -NotePropertyName Inventory -NotePropertyValue @(Get-Content -LiteralPath $inventory -Raw | ConvertFrom-Json)
     }
+    # What the art runner could not check, and why, for -Json (runnerResults[].notes).
+    $artNotes = Join-Path $ResultsDir 'art-notes.json'
+    if ($Runner -eq 'art' -and (Test-Path -LiteralPath $artNotes)) {
+        $summary | Add-Member -NotePropertyName Notes -NotePropertyValue @(Get-Content -LiteralPath $artNotes -Raw | ConvertFrom-Json)
+    }
     return $summary
 }
 
