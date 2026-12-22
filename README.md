@@ -427,7 +427,7 @@ the latest version; in a game, read the `docs/` of the kit it uses, which match 
 - [docs/research.md](docs/research.md): output sizes, evals and the studies behind the plugin
 - [docs/token-benchmark.md](docs/token-benchmark.md): the token benchmark and how to read it
 - [docs/skills-quality.md](docs/skills-quality.md): how the skills are checked, compared with other skill sets
-- [docs/case-study-breakout-roguelike.md](docs/case-study-breakout-roguelike.md): lessons from a real Godot 4.7 C# game
+- [docs/case-study-csharp-game.md](docs/case-study-csharp-game.md): lessons from a real Godot 4.7 C# game
 - [docs/studio-lessons.md](docs/studio-lessons.md): what studios say worked and failed
 - [docs/valve.md](docs/valve.md): how Valve makes games, from its own public material
 - [docs/gdc/README.md](docs/gdc/README.md): GDC talks and what the kit took from each

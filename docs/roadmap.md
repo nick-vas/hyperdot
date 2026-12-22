@@ -10,7 +10,7 @@ ones); the pull requests and `CHANGELOG.md` are the record of what was built. Th
 | 1. Self-improvement | Built: the plugin, `retro`, the run history (`.godot/hyperdot-history.jsonl`), the weekly canary (Fridays 18:47 UTC), `kit-review`, and the ten agent-efficiency items in [research.md](research.md). Evals: run 7, the first where the sandbox could run Godot, scored `explain-failure` 1.00 with and without the plugin (1 run per arm); run 6 stands for `review-publishing-deal` (1.00 against 0.78) and `lost-in-level` (0.33 against 0.00). Open: below |
 | 2. `/game` | Built: `status`, the GDD format and feature tags, plan links to features and cards, the `game` and `weekly-review` skills. Open: below |
 | 3. Architecture | Built: the `architecture` runner in `test` (warnings by default), the `patterns` skill, the `godot-architect` subagent with decisions in `docs/decisions/`, shown by `status` and `/game` |
-| 4. Look and feel | Built: `shot -Baseline`, `shot`'s palette check against `docs/STYLE.md` (`-MaxOffPalettePercent`), the `juice` runner and `juice.json`, the style guide template, the `look` and `game-juice` skills. Open: writing Breakout Roguelike's `docs/STYLE.md` with the owner, and its first `juice.json` |
+| 4. Look and feel | Built: `shot -Baseline`, `shot`'s palette check against `docs/STYLE.md` (`-MaxOffPalettePercent`), the `juice` runner and `juice.json`, the style guide template, the `look` and `game-juice` skills. Open: writing the first real game's `docs/STYLE.md` with the owner, and its first `juice.json` |
 
 Still open from phases 1 and 2:
 
@@ -18,7 +18,7 @@ Still open from phases 1 and 2:
 - Schedule the weekly review on the owner's machine: Friday night, Athens time, after the canary.
 - A lesson from a game reaching the kit as a merged pull request through `/retro`.
 - The canary's open issue #89: gdUnit4.test.adapter 3.1.1 does not pass. (Its green path has run too: version bump #88.)
-- A first real `/game` run on Breakout Roguelike: a confirmed GDD, a `plan/STATUS.md` the owner agrees with, and a board
+- A first `/game` run on the first real game: a confirmed GDD, a `plan/STATUS.md` the owner agrees with, and a board
   that matches it.
 
 Still open from the issue pass of 2026-11-09 (#230, #231, #221 and #212 in part; the issues hold the measurements):
@@ -49,7 +49,7 @@ instead of 1.0: see [Versions](#versions).
    `docs/strategies.md` folded into [What was decided](#what-was-decided).
 3. **Rename, clean break.** Done in code: plugin `hyperdot`, `ci/godot/hyperdot.ps1`, `HYPERDOT_*` variables, the `[hyperdot]`
    log prefix, the `hyperdot/1` JSON schema, `.godot/hyperdot-history.jsonl`, `~/.hyperdot`, and `examples/csharp` (was
-   `examples/breakout`, whose name clashed with Breakout Roguelike). No aliases; error codes keep their names. Old state
+   `examples/breakout`). No aliases; error codes keep their names. Old state
    moves once: the history file, the GUT stamp and `~/.godot-ci` on any run; a game's workflow file and plugin entry on
    `init`. The owner renamed the repository from `nick-vas/Godot_TestSuite` to `nick-vas/hyperdot`.
 4. **Fixes and features from the question round** (the notes below).
@@ -60,7 +60,7 @@ instead of 1.0: see [Versions](#versions).
 6. **Retro** over all of the above: [retro.md](retro.md).
 7. **Release 0.1.0**: changelog, version, tag `v0.1.0`; create and keep a moving `v1` tag with `release.yml` (dispatch it: [ci.md](ci.md#releasing); `init` and the docs already
    write `@v1`; the tags `v0.1.0` and `v1` exist, so this step is done), a
-   start-here page for working on a game (first use: Breakout Roguelike, `nick-vas/BreakoutTheBreakout`, in a new chat
+   start-here page for working on a game (first use: the first real game, in a new chat
    with the kit cloned beside it), and the GitHub Pages site (added to 0.1.0 by the owner on 2026-10-26; the owner turns
    on Pages with GitHub Actions as its source).
 
@@ -71,7 +71,7 @@ instead of 1.0: see [Versions](#versions).
 
 - **0.x** while Hyperdot is used on its first real game: anything may change; a breaking change bumps the minor (0.1 to
   0.2), a fix the patch. Each release is a tag `v0.x.y` and a CHANGELOG section.
-- **1.0.0-beta.n, then 1.0.0-rc.n** once all of these hold: a vertical slice of Breakout Roguelike was built with
+- **1.0.0-beta.n, then 1.0.0-rc.n** once all of these hold: a vertical slice of the first real game was built with
   Hyperdot; about four weeks passed without a breaking change to the commands, the JSON or the error codes; the live
   GitHub Project run passes; the evals pass three runs in a row.
 - **1.0.0**: from then on a breaking change needs 2.0.
@@ -114,7 +114,7 @@ a removed task's card, which only the mock has seen.
 | Look and feel | Screenshot critique against a style guide, before/after choices in chat, a juice checklist | Built on `shot` and game logs |
 | Scope pushback | Feature not in the GDD, too much work in progress, a weekly review | Rules in `/game` and a scheduled review |
 | Skill quality | The skill validator, its fixtures and pressure tests ([skills-quality.md](skills-quality.md)) | Quoted commands, flags, codes and versions must exist |
-| Breakout Roguelike's GDD | None exists | `/game` drafts one from the code and asks the owner to confirm it |
+| The first real game's GDD | None exists | `/game` drafts one from the code and asks the owner to confirm it |
 | A command and the skill built on it | May share a name (`calendar` and `/calendar`, 2026-11-16) | `help <name>` shows both, the command as `entry` and the skill under `also[]`; `Test-Help.ps1` still refuses two entries of one kind |
 
 ## Principles that keep it future-proof

@@ -1,6 +1,6 @@
-# Case study: Breakout Roguelike
+# Case study: a real C# game
 
-Lessons from building **Breakout Roguelike** (Godot 4.7.2 .NET, C#, 2.5D, a five-act roguelike) from a game-jam design document,
+Lessons from building a real game (Godot 4.7.2 .NET, C#, 2.5D) from a design document,
 and what this kit does with each one. The findings come from the project's own write-up. Where this repository tested a claim, the
 result is stated. Where a finding needed a correction, that is stated too.
 
@@ -48,7 +48,7 @@ The kit already covered version pinning, export checks and test-first work. This
 | Debug flags as first-class features (`--autoplay`, `--seed`, `--no-save`, `--stress`, `--shot`...) | Flag table, a C# flag reader, and a vertical-slice plan gate | `automation-hooks`, `plan.json` |
 | Bots with human-like error, game-time logs, `--fixed-fps 60` faster than real time, several seeds in parallel | Recipe and a production plan gate | `automation-hooks`, `plan.json` |
 | Fight length vs HP, waves vs HP inflation, boss = 3x, 20-25 min per act | Genre-specific numbers, kept here and not in a skill | this page |
-| Breakout mechanics: front piece only, narrow gaps trap the ball, one-way pieces, one action per shot, edge aiming, time limits | Genre-specific. The general lesson (deterministic bots loop; pick a random safe move) is in `automation-hooks`. The one-way +Y rule is a pitfall | this page, `godot-pitfalls` |
+| Ball-and-paddle mechanics: front piece only, narrow gaps trap the ball, one-way pieces, one action per shot, edge aiming, time limits | Genre-specific. The general lesson (deterministic bots loop; pick a random safe move) is in `automation-hooks`. The one-way +Y rule is a pitfall | this page, `godot-pitfalls` |
 | Puzzle solvers (recursion, BFS, GF(2)), par = optimal + slack, minimal take-back, sentinel bug, solver-backed hints | Generalised to "exact solvers for small systems" | `algorithms` |
 | Test every puzzle end to end with a bot at two skill levels and several seeds (found five bugs solvers missed) | Recipe | `automation-hooks` |
 | Cheerful assets under a stark grade; per-act tint; pixel billboards with nearest filtering and no shadows | Pattern | `godot-shaders-vfx`, `performance` |
@@ -62,7 +62,7 @@ The kit already covered version pinning, export checks and test-first work. This
 - On machines without a sound device, the ALSA driver prints an engine error. `bench` and `shot` use the dummy audio driver.
 - `xvfb-run` merges stderr into stdout, which breaks `-Json`. Start `Xvfb` directly.
 
-## Breakout-specific notes (kept for the next ball game)
+## Notes for ball-and-paddle games
 
 - The ball reaches only the front piece of a column. Ball-played puzzles need rows or staggered rows with line of sight from the
   paddle; 2D grids (sliding tiles, a full Lights Out grid, a peg triangle) don't work.
