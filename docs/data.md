@@ -73,6 +73,9 @@ A loader that scans `res://data` with `DirAccess` for `*.tres` works in the edit
   "The JSON property 'Prise' could not be mapped to any .NET
   member contained in type 'Item'."
 
+- `System.Text.Json` on .NET 10 throws a `JsonException` for `3.0` and for `1e3` read as an `int` (run on 2026-12-23), so the
+  `data` runner refuses both for `"type": "int"`.
+
 ## Spreadsheets and published practice (doc)
 
 - Orbitect, before exporting balance JSON by script: "maybe spending around five minutes copying, pasting, zipping up

@@ -7,7 +7,8 @@
 # A field is required unless "optional": true. "type": string, int, number or bool; "min"/"max" for numbers; "enum";
 # "pattern" (a regular expression); "ref": another table, whose ids the value must name; "list": several values (a JSON
 # array, or ";" between them in a CSV cell). Columns not listed fail, so a typo in a header is found ("extra": "allow" to
-# permit them). A JSON table is an array of objects, or an object keyed by id. One JUnit case per table.
+# permit them). A JSON table is an array of objects, or an object keyed by id; a key written twice in one object fails. One
+# JUnit case per table.
 # Godot imports every .csv as a translation unless told otherwise, and then the file itself is not exported: a CSV table
 # needs its .import committed with importer="keep" (Import dock: Import As > Keep File).
 # "totals" on a table: what its rows add up to per group must reach a number or another table's field, as the quests of a
@@ -29,7 +30,40 @@
 # Example.Core's SoftLockCheck does (see "Soft-lock levels" below).
 # "economy": { "currency": "<field>", "rate": "<field>" } on a table of money flows: every currency needs a sink.
 
-function Read-DataTable([string]$Path) {
+# The keys a JSON text writes more than once in one object, which every reader drops without a word (the last value wins):
+# Key, Path (as "x.price" or "[0].price"), Depth (1 for the outermost object) and Line, once per key.
+function Get-RepeatedJsonKeys([string]$Text) {
+    # ConvertFrom-Json's own parser, so it takes what that takes. It stops at the first repeat, so clean files stay fast.
+    $newReader = {
+        $r = [Newtonsoft.Json.JsonTextReader]::new([System.IO.StringReader]::new($Text))
+        $r.DateParseHandling = [Newtonsoft.Json.DateParseHandling]::None
+        $r.MaxDepth = 1024
+        $r
+    }
+    $settings = [Newtonsoft.Json.Linq.JsonLoadSettings]::new()
+    $settings.DuplicatePropertyNameHandling = [Newtonsoft.Json.Linq.DuplicatePropertyNameHandling]::Error
+    try { $null = [Newtonsoft.Json.Linq.JToken]::Load((& $newReader), $settings); return @() }
+    catch [Newtonsoft.Json.JsonReaderException] { Write-Verbose "repeated key: $($_.Exception.Message)" }
+    $reader = & $newReader
+    $open = [System.Collections.Generic.Stack[object]]::new()
+    $reported = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    return @(while ($reader.Read()) {
+        switch ("$($reader.TokenType)") {
+            'StartObject' { $open.Push([System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)) }
+            'EndObject' { [void]$open.Pop() }
+            'PropertyName' {
+                if (-not $open.Peek().Add("$($reader.Value)") -and $reported.Add($reader.Path)) {
+                    [pscustomobject]@{ Key = "$($reader.Value)"; Path = $reader.Path; Depth = $open.Count; Line = $reader.LineNumber }
+                }
+            }
+        }
+    })
+}
+
+function Format-RepeatedKey($Repeat) { return "$($Repeat.Path) is written twice (again on line $($Repeat.Line)), and only the last one is read" }
+
+# The rows of a table. What the reading itself finds wrong (an id or key written twice) is added to $Problems.
+function Read-DataTable([string]$Path, [System.Collections.Generic.List[string]]$Problems) {
     if ($Path -match '\.csv$') {
         $rows = ConvertFrom-TranslationCsv (Get-Content -LiteralPath $Path -Raw)   # already an array of rows
         if ($rows.Count -eq 0) { return , @() }
@@ -42,7 +76,13 @@ function Read-DataTable([string]$Path) {
         })
         return , $records
     }
-    $json = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable -NoEnumerate
+    # Text that looks like a date stays the text the file has: it is a string to the game too.
+    $text = Get-Content -LiteralPath $Path -Raw
+    $json = $text | ConvertFrom-Json -AsHashtable -NoEnumerate -DateKind String
+    $keyed = $json -is [System.Collections.IDictionary]
+    foreach ($repeat in @(Get-RepeatedJsonKeys $text)) {
+        $Problems.Add($(if ($keyed -and $repeat.Depth -eq 1) { "'$($repeat.Key)' appears twice (again on line $($repeat.Line))" } else { Format-RepeatedKey $repeat }))
+    }
     if ($json -is [System.Collections.IDictionary]) {
         # Keyed by id: { "sword": { ... } }
         $records = @(foreach ($key in $json.Keys) { $r = [ordered]@{ '@key' = $key }; foreach ($k in $json[$key].Keys) { $r[$k] = $json[$key][$k] }; $r })
@@ -259,6 +299,10 @@ function Test-DataValue($Value, $Rule, [bool]$FromCsv) {
         'int' {
             if ($Value -is [long] -or $Value -is [int]) { $number = [double]$Value }
             elseif ($FromCsv -and "$Value" -match '^-?\d+$') { $number = [double]$Value }
+            elseif ($Value -is [double] -and [Math]::Abs($Value) -lt 1e15 -and $Value -eq [Math]::Floor($Value)) {
+                # System.Text.Json throws on 3.0 and 1e3 for an int.
+                return "is written with a decimal point or an exponent, which C# does not read as an int: write $([long]$Value)"
+            }
             else { return "is not a whole number: '$Value'" }
         }
         'number' {
@@ -367,7 +411,7 @@ function Find-DataCycles([System.Collections.IDictionary]$Edges) {
 function Get-DataCases([string]$ProjectDir) {
     $configFile = Join-Path $ProjectDir 'data.json'
     $cases = [System.Collections.Generic.List[object]]::new()
-    try { $config = Get-Content -LiteralPath $configFile -Raw | ConvertFrom-Json -AsHashtable }
+    try { $config = Get-Content -LiteralPath $configFile -Raw | ConvertFrom-Json -AsHashtable -DateKind String }
     catch { return @(@{ Name = 'data.json'; Failure = "data.json is not valid JSON: $($_.Exception.Message)" }) }
     $tables = if ($config -and $config.Contains('tables')) { $config['tables'] } else { @{} }
 
@@ -403,11 +447,15 @@ function Get-DataCases([string]$ProjectDir) {
         $spec['fields'] = $fields
         if ($kind -ceq 'responses') { $responses.Add($name) } else { $softlocks.Add($name) }
     }
+    # A table or rule written twice would drop the first without a word.
+    foreach ($repeat in @(Get-RepeatedJsonKeys (Get-Content -LiteralPath $configFile -Raw))) { $configProblems += Format-RepeatedKey $repeat }
+    $readProblems = @{}
     foreach ($name in $tables.Keys) {
         $spec = $tables[$name]
         $file = Join-Path $ProjectDir (($spec['file'] -replace '^res://', ''))
         if (-not (Test-Path -LiteralPath $file)) { $configProblems += "table '$name': $($spec['file']) does not exist"; continue }
-        try { $loaded[$name] = Read-DataTable $file }
+        $readProblems[$name] = [System.Collections.Generic.List[string]]::new()
+        try { $loaded[$name] = Read-DataTable $file $readProblems[$name] }
         catch { $configProblems += "table '$name': $($spec['file']) cannot be read: $($_.Exception.Message)"; continue }
     }
     foreach ($name in $tables.Keys) {
@@ -455,7 +503,7 @@ function Get-DataCases([string]$ProjectDir) {
         $fromCsv = $spec['file'] -match '\.csv$'
         $fields = $spec['fields']; $idField = $spec['id']
         $allowExtra = $spec.Contains('extra') -and $spec['extra'] -eq 'allow'
-        $problems = [System.Collections.Generic.List[string]]::new()
+        $problems = [System.Collections.Generic.List[string]]::new($readProblems[$name])
         $seen = @{}
         $edges = [ordered]@{}   # id -> ids it names in acyclic fields
         if ($fromCsv) {

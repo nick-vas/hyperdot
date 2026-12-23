@@ -356,6 +356,13 @@ try {
     $resultFields['result'] = 'Finished'
     Assert-Equal (Test-EventFits $withResult $resultFields) 'False' 'an allowed value in the wrong case'
 
+    # A session named by the time it started, and a build by its date, are text (#529).
+    $timed = Join-Path $work 'timed'
+    New-Item -ItemType Directory -Force $timed | Out-Null
+    Set-Content -LiteralPath (Join-Path $timed 'a.json') -Value '{ "session": "2026-01-01T10:00:00+02:00", "build": "2025-12-31T00:00:00Z", "events": [] }'
+    $timedRead = Read-PlaytestBatches $timed
+    Assert-Equal "$($timedRead.Skipped.Count) $(@($timedRead.Batches | ForEach-Object { "$($_.Batch['session']) $($_.Batch['build'])" }))" '0 2026-01-01T10:00:00+02:00 2025-12-31T00:00:00Z' 'a session named by its start time'
+
     # A free label keeps its 50 most frequent values; the rest are counted under other.
     $voteDefinition = @{ v = 1; fields = [ordered]@{ choice = @{ kind = 'label' } } }
     $tally = @{ Count = 0; Sessions = [System.Collections.Generic.HashSet[string]]::new(); Labels = @{}; Flags = @{}; Numbers = @{}; Groups = @{} }
