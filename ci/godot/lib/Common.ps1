@@ -96,10 +96,13 @@ function Test-TestSummary([string]$File) {
         return $read -is [System.Collections.IDictionary] -and @('runners', 'godotVersion', 'minCoverage' | Where-Object { -not $read.Contains($_) }).Count -eq 0
     } catch [System.ArgumentException], [System.IO.IOException], [System.UnauthorizedAccessException] { return $false }
 }
-# What a wipe of $Dir would delete that is not from a test run (the kit's own log aside).
+# Files that are nobody's work: the wipe keeps a .gdignore (it keeps Godot out of the folder), and systems leave the others.
+$script:NobodysFiles = '.gdignore', '.DS_Store', 'Thumbs.db', 'desktop.ini'
+
+# What a wipe of $Dir would delete that is not from a test run (the kit's own log and $NobodysFiles aside).
 function Get-ForeignResultItems([string]$Dir) {
     if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return @() }
-    $items = @(Get-ChildItem -LiteralPath $Dir -Force | Where-Object { $_.Name -ne 'hyperdot.log' })
+    $items = @(Get-ChildItem -LiteralPath $Dir -Force | Where-Object { $_.Name -ne 'hyperdot.log' -and ($_.PSIsContainer -or $_.Name -notin $script:NobodysFiles) })
     if ($items.Count -eq 0 -or (Test-TestResultsLog (Join-Path $Dir 'hyperdot.log')) -or (Test-TestSummary (Join-Path $Dir 'summary.json'))) { return @() }
     return $items
 }
@@ -1349,6 +1352,94 @@ function Assert-KitCommandFlags($ParamBlock, [string]$Command, [hashtable]$Bound
         $takers = @($script:KitCommandFlags.Keys | Where-Object { $name -in $script:KitCommandFlags[$_] })
         $hint = if ($script:KitFlagHints.ContainsKey($name)) { $script:KitFlagHints[$name] } else { '' }
         Stop-GodotCi "-$(Get-KitFlagName $p) is for $($takers -join ', '), not $Command$hint" 'invalid-arguments'
+    }
+}
+
+# The numbers each int and double parameter of hyperdot.ps1 takes, by variable name; a key <command>/<name> is that
+# command's own range. Min and Max are included unless AboveMin; Off is a value outside them that turns the check off, as the
+# default does. Is finishes "-<flag> must be ". NaN and infinity are never in range: every comparison with NaN is false, so a
+# limit of NaN would pass anything. The table has a row named Count, so count the rows with .Keys.Count. tests/Test-CommandFlags.ps1 holds the table to the param block.
+$script:KitArgumentRanges = @{
+    TimeoutSec            = @{ Min = 0; Max = 86400; Is = '0 (no limit) to 86400 seconds' }
+    MinCoverage           = @{ Min = 0; Max = 100; Is = 'a percentage from 0 (off) to 100' }
+    # Godot's --quit-after 0 never quits, so neither -Frames nor -Seconds may be 0.
+    Frames                = @{ Min = 1; Is = '1 or more' }
+    FixedFps              = @{ Min = 0; Is = "a rate of game frames per second (the game's physics tick rate), or 0 for real time" }
+    Seconds               = @{ Min = 0; AboveMin = $true; Max = 604800; Is = 'above 0 and at most 604800 (a week)' }
+    'clip/Seconds'        = @{ Min = 1; Max = 30; Is = '1 to 30 for clip' }
+    Warmup                = @{ Min = 0; Max = 604800; Is = '0 to 604800 seconds' }
+    BudgetMs              = @{ Min = 0; Is = '0 (no budget) or more milliseconds' }
+    MaxDrawCalls          = @{ Min = 0; Is = '0 (no limit) or more' }
+    MaxLoadMs             = @{ Min = 0; Is = '0 (no limit) or more milliseconds' }
+    # Unlike -MaxDrawCalls and -MaxLoadMs, 0 is a limit here.
+    MaxAllocBytesPerFrame = @{ Min = 0; Off = -1; Is = '-1 (off), 0 (no allocation at all) or more' }
+    HotspotCell           = @{ Min = 0; Is = 'a size above 0 (or 0 for the default)' }
+    'playtest/HotspotCell' = @{ Min = 0; AboveMin = $true; Is = "a size above 0 (leave it out for playtest.json's cell or the default)" }
+    Rounds                = @{ Min = 1; Max = 20; Is = '1 to 20' }
+    MaxFps                = @{ Min = 0; Is = '0 (no cap) or more' }
+    MaxChangedPercent     = @{ Min = 0; Max = 100; Off = -1; Is = 'a percentage of pixels, 0 to 100 (or -1, off)' }
+    MaxOffPalettePercent  = @{ Min = 0; Max = 100; Off = -1; Is = 'a percentage of pixels, 0 to 100 (or -1, off)' }
+    PaletteTolerance      = @{ Min = 0.5; Max = 50; Is = 'a CIEDE2000 distance from 0.5 to 50' }
+    MinOptionDifference   = @{ Min = 0; Max = 100; Is = 'a percentage from 0 to 100' }
+    MinSubjectPercent     = @{ Min = 0; Max = 100; Is = 'a percentage from 0 to 100' }
+    RampTolerance         = @{ Min = 0; Max = 100; Is = 'in CIE L*, 0 to 100' }
+    Wait                  = @{ Min = 0; Max = 600; Is = '0 to 600 seconds of real time after the frames' }
+    Skip                  = @{ Min = 0; Max = 30; Is = '0 to 30 seconds' }
+    Clients               = @{ Min = 1; Is = '1 or more' }
+    PlayersPerClient      = @{ Min = 1; Is = '1 or more' }
+    JunkPps               = @{ Min = 0; Is = '0 (no flood) or more' }
+    MaxGrowthMbPerHour    = @{ Min = 0; Is = '0 (report only) or more' }
+    StopGraceSeconds      = @{ Min = 0; Max = 604800; Is = '0 to 604800 seconds' }
+    Count                 = @{ Min = 1; Is = '1 or more' }
+    Amount                = @{ Min = 0; AboveMin = $true; Max = 1; Is = 'above 0 and at most 1 (a share of each range)' }
+    PeakDb                = @{ Max = 0; Is = '0 or less (dBFS)' }
+    # -70 LUFS is the gate below which loudness is not measured (ITU-R BS.1770).
+    TargetLufs            = @{ Min = -70; Max = 0; Is = '-70 to 0 LUFS' }
+    MaxOnsetMs            = @{ Min = 0; Is = '0 milliseconds or more' }
+    Last                  = @{ Min = 1; Is = 'at least 1' }
+    Days                  = @{ Min = 1; Max = 1095; Is = '1 to 1095 (how far ahead to list events)' }
+}
+# The largest side of an image in Godot (its Image class: "16384x16384 pixels due to graphics hardware limitations").
+$script:KitMaxResolution = 16384
+
+function Test-KitNumberInRange([double]$Value, [hashtable]$Range) {
+    if (-not [double]::IsFinite($Value)) { return $false }
+    if ($Range.ContainsKey('Off') -and $Value -eq $Range['Off']) { return $true }
+    if ($Range.ContainsKey('Min') -and ($Value -lt $Range['Min'] -or ($Range['AboveMin'] -and $Value -eq $Range['Min']))) { return $false }
+    return -not ($Range.ContainsKey('Max') -and $Value -gt $Range['Max'])
+}
+
+# Whether text is a window size Godot can open: two whole numbers from 1 to $KitMaxResolution.
+function Test-KitResolution([string]$Text) {
+    $m = [regex]::Match($Text, '\A(?<w>[0-9]{1,5})x(?<h>[0-9]{1,5})\z')
+    if (-not $m.Success) { return $false }
+    foreach ($side in 'w', 'h') { if ([int]$m.Groups[$side].Value -lt 1 -or [int]$m.Groups[$side].Value -gt $script:KitMaxResolution) { return $false } }
+    return $true
+}
+
+# Whether text is written like a Godot version: 4.8, 4.8.1, 4.8-rc1, Godot.NET.Sdk's 4.8.0-rc.1, the release tag 4.8-stable, or
+# a build of one's own (4.8-custom, with GODOT_BIN); the suffixes Get-GodotVersionFromProject reads from a .csproj.
+function Test-KitGodotVersion([string]$Text) {
+    return $Text -cmatch '\A[0-9]{1,4}\.[0-9]{1,4}(\.[0-9]{1,4})?(-[a-z]+\.?[0-9]{0,4})?\z'
+}
+
+# The values that belong to no set: numbers out of range, a size no window can have, a version no Godot can have. Checked
+# before a project is looked for, so nothing is installed, built or started for them. An empty -Resolution or -GodotVersion is
+# one not given (a workflow passes its empty input on).
+function Assert-KitArgumentValues($ParamBlock, [string]$Command, [hashtable]$Bound) {
+    foreach ($p in $ParamBlock.Parameters) {
+        $name = $p.Name.VariablePath.UserPath
+        if (-not $Bound.ContainsKey($name)) { continue }
+        $range = $script:KitArgumentRanges["$Command/$name"] ?? $script:KitArgumentRanges[$name]
+        if ($range -and -not (Test-KitNumberInRange $Bound[$name] $range)) { Stop-GodotCi "-$(Get-KitFlagName $p) must be $($range['Is']), not $($Bound[$name])" 'invalid-arguments' }
+    }
+    $resolution = "$($Bound['Resolution'])"
+    if ($resolution -and -not (Test-KitResolution $resolution)) {
+        Stop-GodotCi "-Resolution must be <width>x<height>, each 1 to $script:KitMaxResolution, like 1920x1080, not '$resolution'" 'invalid-arguments'
+    }
+    $version = "$($Bound['GodotVersion'])"
+    if ($version -and -not (Test-KitGodotVersion $version)) {
+        Stop-GodotCi "-GodotVersion must be a Godot release, like 4.7.2 or 4.8-rc1, not '$version'" 'invalid-arguments'
     }
 }
 
