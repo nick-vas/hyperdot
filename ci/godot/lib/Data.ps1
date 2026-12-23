@@ -493,7 +493,7 @@ function Test-DataConfig([System.Collections.IDictionary]$Config) {
             foreach ($flag in 'list', 'optional', 'acyclic') {
                 if (-not $rule.Contains($flag) -or $rule[$flag] -is [bool]) { continue }
                 $problems.Add("$where $flag must be true or false without quotes, not $(ConvertTo-Json -InputObject $rule[$flag] -Compress -Depth 5)")
-                $rule[$flag] = "$($rule[$flag])" -in 'true', 'yes', '1'
+                $rule[$flag] = "$($rule[$flag])" -notin 'false', 'no', 'off', '0', ''
             }
         }
     }

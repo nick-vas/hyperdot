@@ -263,6 +263,7 @@ $configCases = @(
     # Text is no true or false (#579): "false" was read as true, so a required field was optional.
     @((Get-FieldConfig '{ "optional": "false" }'), '[{ "id": "x" }]', @("data.json: table 't' field 'a' optional must be true or false without quotes, not `"false`"", "table t: 'x' has no a")),
     @((Get-FieldConfig '{ "optional": "true" }'), '[{ "id": "x" }]', @("data.json: table 't' field 'a' optional must be true or false without quotes, not `"true`"")),
+    @((Get-FieldConfig '{ "optional": "on" }'), '[{ "id": "x" }]', @("data.json: table 't' field 'a' optional must be true or false without quotes, not `"on`"")),
     @((Get-FieldConfig '{ "optional": 0 }'), '[{ "id": "x", "a": 1 }]', @("data.json: table 't' field 'a' optional must be true or false without quotes, not 0")),
     @((Get-FieldConfig '{ "optional": null }'), '[{ "id": "x", "a": 1 }]', @("data.json: table 't' field 'a' optional must be true or false without quotes, not null")),
     @((Get-FieldConfig '{ "type": "int", "list": "false" }'), '[{ "id": "x", "a": 1 }]', @("data.json: table 't' field 'a' list must be true or false without quotes, not `"false`"")),
