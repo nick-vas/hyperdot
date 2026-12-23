@@ -25,7 +25,7 @@ for any genre. One PowerShell 7 script runs locally on Windows and, packed into 
   `Get-HyperdotLabel.ps1` and `label-scale.json` rate a version from its runs, like the EU energy label, one class per programme ([docs/label.md](docs/label.md)).
   Nothing outside `benchmark/`, `docs/token-benchmark.md`, `docs/label*` and their tests may name a benchmark task or profile:
   the sessions must not be able to recognise the test.
-- `.github/actions/godot`, `.github/workflows/godot.yml` composite action and reusable workflow; `.github/workflows/self-test.yml` and `.github/scripts/Select-Jobs.ps1` decide what runs for a change ([docs/ci.md](docs/ci.md)).
+- `.github/actions/godot`, `.github/workflows/godot.yml` composite action and reusable workflow; `.github/workflows/self-test.yml` and `.github/scripts/Select-Jobs.ps1`, with the files each job exercises in `job-patterns.json`, decide what runs for a change ([docs/ci.md](docs/ci.md)).
 - `.github/workflows/promo.yml` the reusable weekly marketing brief (`promo`); `init -Promo` writes its caller into a game.
 - `.github/workflows/release-pr.yml` keeps the release pull request (`release/next`, `.github/scripts/Update-ReleasePr.ps1`) up to date after each green push to main; merging it is the release: `.github/workflows/release.yml` then tags the new changelog section and publishes it (also run by hand), with `.github/scripts/Get-ChangelogSection.ps1` for the notes ([docs/ci.md](docs/ci.md)).
 - `examples/csharp` (C#, every framework) and `examples/gdscript` (GUT): the integration fixtures.
