@@ -2,7 +2,7 @@
 # Self-test of test -FixedFps beyond smoke: the run settings gdUnit4Net reads give its Godot --fixed-fps only when asked (and,
 # on Linux, an editor config of its own for gdUnit4Net's compile step),
 # the game's physics tick rate is read from project.godot (60 when unset), a rate that differs from it (or runs more ticks a frame than the game allows) is a warning, and
-# -FixedFps is refused on other commands and below 0. No Godot is needed. The speed-up itself was measured on the C#
+# -FixedFps is refused on other commands and below 0; a slow run whose gdUnit4 tests wait for frames gets a hint (#583). No Godot is needed. The speed-up itself was measured on the C#
 # example (docs/research.md): gdUnit4 from 36 s to 13 s with the same 33 tests passing and planted bugs still caught.
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
@@ -58,6 +58,25 @@ try {
     Assert-True ($null -eq (Get-FixedFpsWarning $game 120)) 'the game''s own rate: no warning'
     $warning = Get-FixedFpsWarning $game 60
     Assert-True ($warning -match '^-FixedFps 60 differs from the game''s physics tick rate \(120 per second' -and $warning -match 'each frame runs 2 physics ticks' -and $warning -match 'Use -FixedFps 120$') "another rate is a warning naming the right one: $warning"
+
+    # --- The hint (#583) ---
+    $suites = Join-Path $work 'hint'
+    New-Item -ItemType Directory -Force $suites | Out-Null
+    Set-Content -LiteralPath (Join-Path $suites 'project.godot') -Value "config_version=5`n`n[physics]`n`ncommon/physics_ticks_per_second=120`n"
+    Set-Content -LiteralPath (Join-Path $suites 'Player.cs') -Value 'class Player { async Task Wait() => await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); }'
+    Set-Content -LiteralPath (Join-Path $suites 'PlainTest.cs') -Value "using GdUnit4;`n[TestSuite] class PlainTest {`n    // no SimulateFrames here`n    [TestCase] public void Adds() { }`n}"
+    $slow = [ordered]@{ smoke = 40.0; dotnet = 31.5 }
+    Assert-True ($null -eq (Get-FixedFpsHint $suites $slow 0 $false '')) 'no hint when no test waits for frames (the game''s own code and a comment do not count)'
+    Set-Content -LiteralPath (Join-Path $suites 'WaitTest.cs') -Value "using GdUnit4;`n[TestSuite] class WaitTest {`n    [TestCase] public async Task Falls() { await runner.SimulateFrames(60); }`n}"
+    $hint = Get-FixedFpsHint $suites $slow 0 $false ''
+    Assert-True ($null -ne $hint -and $hint.fps -eq 120 -and $hint.runner -eq 'dotnet' -and $hint.seconds -eq 31.5 -and $hint.message -match '^dotnet took 31\.5 s.*test -FixedFps 120 .*audio, the network or \.NET timers') "a slow gdUnit4 run that waits for frames gets a hint with the game's own rate: $($hint.message)"
+    Assert-True ($null -eq (Get-FixedFpsHint $suites $slow 120 $false '')) 'no hint with -FixedFps'
+    Assert-True ($null -eq (Get-FixedFpsHint $suites $slow 0 $true '')) 'no hint with -Coverage'
+    Assert-True ($null -eq (Get-FixedFpsHint $suites $slow 0 $false 'Falls')) 'no hint with -Filter'
+    Assert-True ($null -eq (Get-FixedFpsHint $suites ([ordered]@{ smoke = 40.0; dotnet = 10.0 }) 0 $false '')) 'no hint when the gdUnit4 runner was quick'
+    Assert-True ($null -eq (Get-FixedFpsHint $suites ([ordered]@{ gut = 40.0; smoke = 40.0 }) 0 $false '')) 'no hint without a gdUnit4 runner'
+    $example = Get-FixedFpsHint (Join-Path $root 'examples/csharp/game') ([ordered]@{ gdunit4 = 36.0 }) 0 $false ''
+    Assert-True ($null -ne $example -and $example.fps -eq 60) 'the C# example gets one naming 60'
 
     # --- Refusals, before any setup ---
     $gdscript = Join-Path $root 'examples/gdscript'

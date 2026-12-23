@@ -625,6 +625,9 @@ function Invoke-Tests {
     }
     $excused = @(@($flakyIds | ForEach-Object { 'flaky' }) + @($quarantinedIds | ForEach-Object { 'quarantined' }) | Group-Object | ForEach-Object { "$($_.Count) $($_.Name)" })
     Write-CiLog "All runners passed: $($info.Runners -join ', ')$(if ($excused) { " ($($excused -join ', '): see above, not a clean pass)" })"
+    # Only on a green run: a red one has something better to look at, and its gdUnit4 tests may not have run at all.
+    $fixedFpsHint = Get-FixedFpsHint $info.ProjectDir $runnerSeconds $FixedFps $collect $Filter
+    if ($fixedFpsHint) { Write-CiLog "Hint: $($fixedFpsHint.message)"; Set-JsonField fixedFpsHint $fixedFpsHint }
 }
 
 # export -GameVersion, checked (and with auto, read from git) before Godot is downloaded, so a typo or a shallow clone
