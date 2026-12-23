@@ -113,7 +113,7 @@ function Read-ArtConfig([string]$ProjectDir) {
     }
     if ($art['exceptions'] -is [System.Collections.IDictionary]) {
         foreach ($rule in $art['exceptions'].Keys) {
-            if ($rule -cnotin $script:ArtRules.Keys) {
+            if ($rule -notin $script:ArtRules.Keys) {
                 $near = Get-ClosestName $rule @($script:ArtRules.Keys)
                 $problems.Add("art.json: unknown rule '$rule' in ""exceptions""$(if ($near) { " (did you mean '$near'?)" }); rules: $($script:ArtRules.Keys -join ', ')")
                 continue

@@ -128,7 +128,7 @@ try {
     Set-Content -LiteralPath (Join-Path $bad 'art.json') -Value '{ "tolerence": 2, "style": "painterly", "checks": { "colors": false }, "classes": { "x": { "lineup": true } }, "strict": "yes" }'
     $problems = @((Read-ArtConfig $bad).Problems)
     Assert-True ($problems.Count -eq 5 -and $problems[0] -match "'tolerence'.*did you mean 'tolerance'" -and ($problems -join ' ') -match 'painterly' -and ($problems -join ' ') -match "unknown check 'colors'" -and ($problems -join ' ') -match "class 'x' needs a ""glob""" -and ($problems -join ' ') -match '"strict" is true or false') "a wrong art.json gives one problem per mistake ($($problems -join ' | '))"
-    Set-Content -LiteralPath (Join-Path $bad 'art.json') -Value '{ "exceptions": { "pallete": ["ui/**"], "palette": ["x/**"], "zzz": ["y/**"] } }'
+    Set-Content -LiteralPath (Join-Path $bad 'art.json') -Value '{ "exceptions": { "pallete": ["ui/**"], "Palette": ["x/**"], "zzz": ["y/**"] } }'
     $problems = @((Read-ArtConfig $bad).Problems)
     Assert-True ($problems.Count -eq 2 -and $problems[0] -match "unknown rule 'pallete' in ""exceptions"" \(did you mean 'palette'\?\)" -and $problems[1] -match "unknown rule 'zzz'") "a rule name exceptions does not know is a problem ($($problems -join ' | '))"
     Set-Content -LiteralPath (Join-Path $bad 'art.json') -Value '{ nope'
