@@ -25,7 +25,7 @@ The values of `hyperdot.ps1`'s `-Command`, and the self-tests and workflow steps
 |---|---|
 | `test` | `Test-Art.ps1`, `Test-AtmosphereCs.ps1`, `Test-AudioSpaceCs.ps1`, `Test-CommandFlags.ps1`, `Test-DotnetTempDir.ps1`, `Test-EditCheck.ps1`, `Test-ErrorCodes.ps1`, `Test-ErrorKeys.ps1` and 45 more |
 | `build` | `Test-BuildSize.ps1`, `Test-CrashRetry.ps1`, `Test-ErrorCodes.ps1`, `Test-ResultsDir.ps1` |
-| `export` | `Test-BuildSize.ps1`, `Test-CrashRetry.ps1`, `Test-ErrorCodes.ps1`, `Test-ExportRun.ps1`, `Test-GameVersion.ps1`, `Test-GpuValidation.ps1`, `Test-ShaderBaker.ps1`, `Test-Web.ps1` and 1 more |
+| `export` | `Test-BuildSize.ps1`, `Test-CrashRetry.ps1`, `Test-ErrorCodes.ps1`, `Test-ExportGut.ps1`, `Test-ExportRun.ps1`, `Test-GameVersion.ps1`, `Test-GpuValidation.ps1`, `Test-ShaderBaker.ps1` and 2 more |
 | `setup` | `Test-Atmosphere.ps1`, `Test-AudioSpace.ps1`, `Test-BenchmarkIsolation.ps1`, `Test-DownloadFailed.ps1`, `Test-EngineClaims.ps1`, `Test-FieldTest.ps1`, `Test-Foliage.ps1`, `Test-GameBenchmark.ps1` and 17 more |
 | `detect` | `Test-CommandFlags.ps1`, `Test-Detect.ps1`, `Test-ErrorCodes.ps1`, `Test-ExportRun.ps1`, `Test-FixedFps.ps1`, `Test-Localization.ps1`, `Test-OldState.ps1`, `Test-Playthrough.ps1` and 6 more |
 | `doctor` | `Test-Addons.ps1`, `Test-Art.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-ErrorCodes.ps1`, `Test-EvalGraders.ps1` and 14 more |
@@ -56,7 +56,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 |---|---|
 | `build-failed` | `Test-ErrorCodes.ps1`, `Test-PlanGates.ps1` |
 | `import-failed` | `Test-ErrorCodes.ps1` |
-| `engine-errors` | `Test-BenchSweep.ps1`, `Test-Capture.ps1`, `Test-CrashRetry.ps1`, `Test-Deck.ps1`, `Test-ExportRun.ps1` |
+| `engine-errors` | `Test-BenchSweep.ps1`, `Test-Capture.ps1`, `Test-CrashRetry.ps1`, `Test-Deck.ps1`, `Test-ExportGut.ps1`, `Test-ExportRun.ps1` |
 | `tests-failed` | `Test-Deck.ps1`, `Test-ErrorKeys.ps1`, `Test-Evidence.ps1`, `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-Handoffs.ps1`, `Test-Layout.ps1`, `Test-Localization.ps1` and 9 more |
 | `invalid-quarantine` | `Test-Flaky.ps1` |
 | `coverage-below-minimum` | `Test-ErrorCodes.ps1`, `Test-PlanGates.ps1` |
@@ -353,7 +353,7 @@ A job of `self-test.yml` is a test itself (it lists what it runs); another workf
 | self-test.yml/changes | itself (on every pull request, push to main and nightly run) |
 | self-test.yml/game-programme | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-GameProgramme.ps1`, 1 step(s) of its own |
 | self-test.yml/field-test | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-FieldTest.ps1`, 1 step(s) of its own |
-| self-test.yml/web | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-BuildSize.ps1`, `Test-ExportRun.ps1`, `Test-GpuValidation.ps1`, `Test-ShaderBaker.ps1`, `Test-Web.ps1` |
+| self-test.yml/web | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-BuildSize.ps1`, `Test-ExportGut.ps1`, `Test-ExportRun.ps1`, `Test-GpuValidation.ps1`, `Test-ShaderBaker.ps1`, `Test-Web.ps1` |
 | self-test.yml/action | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run) |
 | self-test.yml/local-windows | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-CrashRetry.ps1`, `Test-ProcessTimeout.ps1`, 7 step(s) of its own |
 | self-test.yml/local-macos | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-Flows.ps1`, 2 step(s) of its own |
