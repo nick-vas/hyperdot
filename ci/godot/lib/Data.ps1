@@ -489,6 +489,12 @@ function Test-DataConfig([System.Collections.IDictionary]$Config) {
                 else { continue }
                 $rule.Remove($bound)
             }
+            # Any text counts as true to PowerShell, "false" too. What was probably meant is used for the rest of the check.
+            foreach ($flag in 'list', 'optional', 'acyclic') {
+                if (-not $rule.Contains($flag) -or $rule[$flag] -is [bool]) { continue }
+                $problems.Add("$where $flag must be true or false without quotes, not $(ConvertTo-Json -InputObject $rule[$flag] -Compress -Depth 5)")
+                $rule[$flag] = "$($rule[$flag])" -in 'true', 'yes', '1'
+            }
         }
     }
     return $problems.ToArray()
