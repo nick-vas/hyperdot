@@ -87,6 +87,8 @@ breakout example does both:
 ```ini
 exclude_filter="test/*, addons/gut/*, gdunit4_testadapter*/*"
 ```
+A preset that packs GUT fails to export with `engine-errors`: a scene of GUT 9.7.1 makes Godot print `Cannot set object
+script`. `export` warns about such a preset and gives the `exclude_filter` line to use.
 
 ## Project notes
 

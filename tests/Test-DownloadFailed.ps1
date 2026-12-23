@@ -1,19 +1,20 @@
 #!/usr/bin/env pwsh
-# Self-test of the download failure code: when Godot cannot be downloaded (here a version that does not exist, or no
-# network at all), `setup -Json` stops with `download-failed`, not `unexpected-error`, so an agent retries or checks the
+# Self-test of the download failure codes: when Godot cannot be downloaded (here a proxy that is not there), `setup -Json` stops with `download-failed`, not `unexpected-error`, so an agent retries or checks the
 # network instead of changing the game. It takes about 15 s: the download is tried four times with a growing pause.
-# The checksum check of a download (Confirm-DownloadChecksum) runs against a stand-in server on 127.0.0.1.
+# A file the server does not have (404) is a version that does not exist: unknown-godot-version, at once. That and the
+# checksum check of a download (Confirm-DownloadChecksum) run against a stand-in server on 127.0.0.1.
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path $PSScriptRoot
 $tools = Join-Path ([IO.Path]::GetTempPath()) "download-failed-$PID"
 $saved = @{}
-foreach ($name in @('GODOT_BIN', 'HYPERDOT_INSTALLED', 'GODOT_TOOLS_DIR', 'EVAL_GODOT_BIN')) {
+foreach ($name in @('GODOT_BIN', 'HYPERDOT_INSTALLED', 'GODOT_TOOLS_DIR', 'EVAL_GODOT_BIN', 'HTTPS_PROXY', 'NO_PROXY') + @(if (-not $IsWindows) { 'https_proxy', 'no_proxy' })) {
     $saved[$name] = [Environment]::GetEnvironmentVariable($name)
     [Environment]::SetEnvironmentVariable($name, $null)
 }
 $env:GODOT_TOOLS_DIR = $tools
+$env:HTTPS_PROXY = 'http://127.0.0.1:9'   # the discard port, where nothing listens
 try {
     $json = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') setup -Json -Quiet `
         -Project (Join-Path $root 'examples/gdscript') -GodotVersion 0.0.0 2>$null
@@ -71,6 +72,9 @@ Set-Content -LiteralPath $child -Value @"
 . '$root/ci/godot/lib/Common.ps1'
 . '$root/ci/godot/lib/Setup.ps1'
 `$script:CatchStops = `$true
+`$clock = [Diagnostics.Stopwatch]::StartNew()
+`$result = try { Save-RequiredDownload "http://127.0.0.1:$port/none/$name" (Join-Path '$checkDir' 'none.part.zip'); 'accepted' } catch { `$_.Exception.Data['HyperdotCode'] }
+"case:404 `$result atOnce=`$(`$clock.Elapsed.TotalSeconds -lt 2)"   # the first retry waits 2 s
 foreach (`$case in 'ok', 'binary', 'bad', 'unlisted', 'none') {
     `$file = Join-Path '$checkDir' "`$case.zip"
     [IO.File]::WriteAllBytes(`$file, [byte[]]($($archive -join ',')))
@@ -88,6 +92,7 @@ try {
     Remove-Item -Recurse -Force -LiteralPath $checkDir -ErrorAction SilentlyContinue
 }
 $expected = [ordered]@{
+    'case:404 unknown-godot-version atOnce=True' = 'a 404 stops with unknown-godot-version, without a retry'
     'case:ok accepted kept=True' = 'a download that matches the published SHA-512 is used'
     'case:binary accepted kept=True' = 'a SHA512-SUMS.txt served as application/octet-stream, with a * before the name, is read too'
     'case:bad checksum-mismatch kept=False' = 'a download that does not match stops with checksum-mismatch and is deleted'
@@ -100,5 +105,5 @@ if ($failures) {
     foreach ($failure in $failures) { Write-Host "FAIL $failure" }
     exit 1
 }
-Write-Host "A Godot download that fails stops setup with download-failed ($($doc.error.message)); one that does not match the published SHA-512 stops with checksum-mismatch"
+Write-Host "A Godot download that fails stops setup with download-failed ($($doc.error.message)); one that does not exist, with unknown-godot-version; one that does not match the published SHA-512 stops with checksum-mismatch"
 exit 0

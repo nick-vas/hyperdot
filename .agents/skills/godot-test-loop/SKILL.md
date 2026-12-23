@@ -123,6 +123,7 @@ committed yourself (no `.hyperdot-version` file) is never touched.
 | `coverage-below-minimum` / `no-coverage` | `coverage` | add tests; for gdUnit4Net see `godot-pitfalls` |
 | `unsafe-results-dir` | - | pass a dedicated `-Results` folder |
 | `download-failed` | `error.message` (the URL) | the network or the server, not your code: retry later; never change the game for it |
+| `unknown-godot-version` | `error.message` (the URL) | no Godot of that version exists: correct `-GodotVersion` or the version the project names |
 | `unexpected-error` | `error.message` | usually a bad path or argument |
 
 With `tests-failed`, read `failureDelta.new` first: those failures were not there in the last run with the same
