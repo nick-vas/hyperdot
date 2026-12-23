@@ -153,7 +153,7 @@ function New-GameCredits {
     $errors = [System.Collections.Generic.List[object]]::new()
     $warnings = [System.Collections.Generic.List[object]]::new()
     $manifestDir = Split-Path -Parent (Resolve-Path -LiteralPath $ManifestPath)
-    $entries = @((Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json -AsHashtable)['assets'])
+    $entries = @((Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json -AsHashtable -DateKind String)['assets'])
 
     $required = [System.Collections.Generic.List[object]]::new()   # credits the licence requires players to see
     $courtesy = [System.Collections.Generic.List[object]]::new()   # thanks the licence does not require

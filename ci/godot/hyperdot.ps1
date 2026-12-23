@@ -561,9 +561,9 @@ function Invoke-Tests {
     foreach ($q in $quarantine.Entries | Where-Object Expired) {
         Write-CiLog "The quarantine of $($q.Runner) $($q.Name) ended on $($q.Until) (owner $($q.Owner)): it counts again. Fix the test or delete it, then remove the entry"
     }
-    # Everything but the log this run is writing.
+    # Everything but the log this run is writing and a .gdignore, which keeps Godot out of the folder.
     if (Test-Path -LiteralPath $resultsDir) {
-        Get-ChildItem -LiteralPath $resultsDir -Force | Where-Object { $_.Name -ne 'hyperdot.log' } | Remove-Item -Recurse -Force
+        Get-ChildItem -LiteralPath $resultsDir -Force | Where-Object { $_.Name -notin 'hyperdot.log', '.gdignore' } | Remove-Item -Recurse -Force
     }
     $runnerSeconds = [ordered]@{}   # per runner, retries included: telemetry's slowest runners
     $runs = @(foreach ($runner in $info.Runners) {
@@ -692,8 +692,33 @@ function Invoke-Export {
     }
 }
 
+# Godot keeps each scene and resource it converts for an export in .godot/exported, and prints what is wrong with one only
+# while it converts it: the next export would take it from there and pass with the same broken scene (#544). Without its
+# index (file_cache) Godot converts them all again. So it goes after an export that printed errors, also ones that are
+# ignored now, and before a crashed export is repeated: the crashed try may have printed them.
+function Clear-ExportCache([string]$ProjectDir) {
+    $cache = Join-Path $ProjectDir '.godot/exported'
+    if (-not (Test-Path -LiteralPath $cache)) { return }
+    foreach ($index in @(Get-ChildItem -LiteralPath $cache -Recurse -File -Filter 'file_cache')) { Remove-Item -LiteralPath $index.FullName -Force }
+}
+
+# The exclude_filter line that leaves GUT and the GUT tests out of a preset that packs GUT; nothing for any other preset.
+# A preset that does not export all resources lists what it packs in several ways; there the export's log says it.
+# Only a test folder is named whole: any other folder with tests in it can hold the game's own code, so its tests are named.
+function Get-GutExcludeFilter([string]$ProjectDir, $Preset, [string]$LogFile) {
+    if (-not (Test-Path -LiteralPath (Join-Path $ProjectDir 'addons/gut/gut_cmdln.gd'))) { return }
+    if (Test-ExportFilterMatch 'addons/gut/gut_loader_the_scene.tscn' $Preset.ExcludeFilter) { return }
+    if ($Preset.ExportFilter -ne 'all_resources' -and -not @(Select-String -LiteralPath $LogFile -Pattern 'gut_loader_the_scene' -SimpleMatch).Count) { return }
+    $tests = @(Get-GutTestFiles $ProjectDir | ForEach-Object { [System.IO.Path]::GetRelativePath($ProjectDir, $_.FullName) -replace '\\', '/' } |
+        Where-Object { -not (Test-ExportFilterMatch $_ $Preset.ExcludeFilter) } |
+        ForEach-Object { if ($_ -match '^(?<folder>tests?)/') { "$($Matches.folder)/*" } else { $_ } } | Sort-Object -Unique)
+    $filters = @($Preset.ExcludeFilter -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) + 'addons/gut/*' + $tests
+    return "exclude_filter=`"$($filters -join ', ')`""
+}
+
 function Invoke-ExportPresets {
     $exports = @()
+    $warnings = [System.Collections.Generic.List[string]]::new()
     $details = Get-ExportPresetDetails $info.ProjectDir
     $bakerPresets = @(Get-ShaderBakerPresets $info.ProjectDir)
     # A web export's icons or a whole previous build would be packed into the next export.
@@ -714,6 +739,7 @@ function Invoke-ExportPresets {
         # without a word. A preset that turns it on is exported with a display and the renderer the game draws with.
         $baker = @($bakerPresets | Where-Object { $_.Name -eq $name -and $_.Enabled -and $_.Renderer -in 'forward_plus', 'mobile' })
         $bakeWith = if ($baker.Count -and -not ($IsLinux -and -not $env:DISPLAY -and -not $env:WAYLAND_DISPLAY)) { $baker[0].Renderer } else { '' }
+        $clearCache = { Clear-ExportCache $info.ProjectDir }
         $headlessArgs = @('--headless', '--path', $info.ProjectDir, $mode, $name, $file)
         $noDisplay = ''
         if ($bakeWith) {
@@ -724,20 +750,28 @@ function Invoke-ExportPresets {
             if ($first -ne 0 -and @(Select-String -LiteralPath $log -Pattern 'Unable to create DisplayServer' -SimpleMatch).Count) {
                 $noDisplay = 'Godot could not open the display'
                 $bakeWith = ''
-                $godotRun = Invoke-GodotRetried $headlessArgs $log "export '$name'" $file
+                $godotRun = Invoke-GodotRetried $headlessArgs $log "export '$name'" $file -BeforeRetry $clearCache
             } elseif ($first -ge 128 -or $first -lt 0) {
                 Write-CiLog "Godot crashed during export '$name' (exit $first); retrying"
+                & $clearCache
                 if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Recurse -Force }
-                $godotRun = Invoke-GodotRetried @('--path', $info.ProjectDir, '--rendering-method', $bakeWith, '--audio-driver', 'Dummy', $mode, $name, $file) $log "export '$name'" $file
+                $godotRun = Invoke-GodotRetried @('--path', $info.ProjectDir, '--rendering-method', $bakeWith, '--audio-driver', 'Dummy', $mode, $name, $file) $log "export '$name'" $file -BeforeRetry $clearCache
                 $godotRun.Retries++
             } else {
                 $godotRun = [pscustomobject]@{ Code = $first; Retries = 0 }
             }
         } else {
-            $godotRun = Invoke-GodotRetried $headlessArgs $log "export '$name'" $file
+            $godotRun = Invoke-GodotRetried $headlessArgs $log "export '$name'" $file -BeforeRetry $clearCache
         }
         $code = $godotRun.Code
         Stop-LogGroup
+        if (@(Select-String -LiteralPath $log -Pattern 'ERROR:' -SimpleMatch -CaseSensitive).Count) { Clear-ExportCache $info.ProjectDir }
+        $withoutGut = Get-GutExcludeFilter $info.ProjectDir $presetInfo $log
+        if ($withoutGut) {
+            $warnings.Add("Export '$name' packs addons/gut, the test framework; leave it out with this line in export_presets.cfg: $withoutGut")
+            Write-CiLog "WARNING: $($warnings[-1])"
+            Set-JsonField warnings $warnings.ToArray()
+        }
         if ($code -ne 0) {
             Set-EngineErrors @(Get-GodotErrorDetails @(Get-Content -LiteralPath $log))
             $template = Get-MissingExportTemplate $log
@@ -747,7 +781,11 @@ function Invoke-ExportPresets {
             Stop-GodotCi "Export '$name' exited with $code$(if ($godotRun.Retries) { " after $($godotRun.Retries) retries of a crash" })" 'export-failed'
         }
         if (-not (Test-Path -LiteralPath $file)) { Stop-GodotCi "Export '$name' finished but $file was not created" 'export-failed' }
-        Assert-GodotLogClean $log "Export '$name'"
+        # GUT 9.7.1 has a scene (gut_loader_the_scene.tscn) with a plain Resource for a script, and Godot says so without naming it.
+        $hint = if ($withoutGut -and "$(Get-GodotLogErrors $log)" -match 'Cannot set object script') {
+            "; GUT's own gut_loader_the_scene.tscn causes this one, and the preset packs addons/gut: set $withoutGut in export_presets.cfg. If it stays, a scene of the game causes it too"
+        } else { '' }
+        Assert-GodotLogClean $log "Export '$name'" -Hint $hint
         # A C# export that could not build its code still exits 0 (Godot 4.7.2 with no .sln: "completed with
         # warnings"), and the game ships without its C#. On desktop the code sits in data_<Name>_<platform>_<arch>/.
         if ($info.IsCSharp -and $presetInfo.Platform -in 'Windows Desktop', 'Linux', 'Linux/X11' -and
@@ -797,7 +835,8 @@ function Invoke-ExportPresets {
         Stop-GodotCi "-Run launched none of the exported builds: $named. The exports are done, but nothing shows that they start; leave out -Run to only export" 'export-run-skipped'
     }
     $message = "Exported but not launched: $named"
-    Set-JsonField warnings @($message)
+    $warnings.Add($message)
+    Set-JsonField warnings $warnings.ToArray()
     Write-CiLog "WARNING: $message"
 }
 

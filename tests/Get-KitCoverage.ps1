@@ -19,7 +19,7 @@ Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $kitDir = Join-Path $root 'ci/godot'
-$excluded = 'Start-KitCoverage', 'Add-KitCoverage'
+$excluded = 'Start-KitCoverage', 'Add-KitCoverage', 'Get-KitFunctionNames'
 
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $kitDir 'lib') -Filter '*.ps1' -File) + @(Get-Item -LiteralPath (Join-Path $kitDir 'hyperdot.ps1'))
 $functions = [ordered]@{}   # name -> file

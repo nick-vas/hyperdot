@@ -35,13 +35,32 @@ function Start-KitCoverage([string]$Command) {
         $process = try { $process.Parent } catch { $null }
     }
     if ($env:GITHUB_JOB) { Add-KitCoverage "job:$env:GITHUB_JOB" }
-    $sources = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' -File) + @(Get-Item -LiteralPath (Join-Path (Split-Path $PSScriptRoot) 'hyperdot.ps1'))
-    $names = foreach ($source in $sources) {
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile($source.FullName, [ref]$null, [ref]$null)
+    $names = @(Get-KitFunctionNames)
+    if ($names.Count) { Set-PSBreakpoint -Command $names -Action { Add-KitCoverage "function:$($_.Command)" } | Out-Null }
+}
+# The names of the kit's functions. Parsing every lib file takes seconds and a CI job starts the kit hundreds of times, so
+# the first start writes the names to the coverage folder and later ones read them. The file is named after the hash of
+# what was parsed, so a changed copy of the kit gets a list of its own; it is not a .txt, which would count as a record.
+function Get-KitFunctionNames {
+    $sources = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' -File | Sort-Object Name) + @(Get-Item -LiteralPath (Join-Path (Split-Path $PSScriptRoot) 'hyperdot.ps1'))
+    $hash = [System.Security.Cryptography.IncrementalHash]::CreateHash([System.Security.Cryptography.HashAlgorithmName]::SHA256)
+    $texts = foreach ($source in $sources) {
+        $bytes = [System.IO.File]::ReadAllBytes($source.FullName)
+        $hash.AppendData($bytes)
+        [System.Text.Encoding]::UTF8.GetString($bytes)
+    }
+    $list = Join-Path ([System.IO.Path]::GetFullPath($env:HYPERDOT_COVERAGE, $PWD.ProviderPath)) "functions-$([Convert]::ToHexString($hash.GetHashAndReset()).Substring(0, 32)).list"
+    if ([System.IO.File]::Exists($list)) { return [System.IO.File]::ReadAllLines($list) }
+    $names = foreach ($text in $texts) {
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$null, [ref]$null)
         $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name }
     }
-    $names = @($names | Where-Object { $_ -notin 'Start-KitCoverage', 'Add-KitCoverage' } | Sort-Object -Unique)
-    if ($names.Count) { Set-PSBreakpoint -Command $names -Action { Add-KitCoverage "function:$($_.Command)" } | Out-Null }
+    $names = [string[]]@($names | Where-Object { $_ -notin 'Start-KitCoverage', 'Add-KitCoverage', 'Get-KitFunctionNames' } | Sort-Object -Unique)
+    # Written whole under another name and then moved: tests start the kit several times at once. Losing that race is fine.
+    $part = "$list.$PID.part"
+    [System.IO.File]::WriteAllLines($part, $names)
+    try { [System.IO.File]::Move($part, $list) } catch { Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue }
+    return $names
 }
 function Add-KitCoverage([string]$Entry) {
     if ($script:CoverageFile -and $script:CoverageSeen.Add($Entry)) { Add-Content -LiteralPath $script:CoverageFile -Value $Entry }
@@ -96,10 +115,13 @@ function Test-TestSummary([string]$File) {
         return $read -is [System.Collections.IDictionary] -and @('runners', 'godotVersion', 'minCoverage' | Where-Object { -not $read.Contains($_) }).Count -eq 0
     } catch [System.ArgumentException], [System.IO.IOException], [System.UnauthorizedAccessException] { return $false }
 }
-# What a wipe of $Dir would delete that is not from a test run (the kit's own log aside).
+# Files that are nobody's work: the wipe keeps a .gdignore (it keeps Godot out of the folder), and systems leave the others.
+$script:NobodysFiles = '.gdignore', '.DS_Store', 'Thumbs.db', 'desktop.ini'
+
+# What a wipe of $Dir would delete that is not from a test run (the kit's own log and $NobodysFiles aside).
 function Get-ForeignResultItems([string]$Dir) {
     if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return @() }
-    $items = @(Get-ChildItem -LiteralPath $Dir -Force | Where-Object { $_.Name -ne 'hyperdot.log' })
+    $items = @(Get-ChildItem -LiteralPath $Dir -Force | Where-Object { $_.Name -ne 'hyperdot.log' -and ($_.PSIsContainer -or $_.Name -notin $script:NobodysFiles) })
     if ($items.Count -eq 0 -or (Test-TestResultsLog (Join-Path $Dir 'hyperdot.log')) -or (Test-TestSummary (Join-Path $Dir 'summary.json'))) { return @() }
     return $items
 }
@@ -690,13 +712,14 @@ function Get-ShutdownCrashVerdict([int]$Code, [string[]]$Lines, [bool]$JudgedAll
 # repeat, so a file left by the crashed run is never mistaken for the repeat's. Returns the last exit code and how many
 # repeats ran.
 function Invoke-GodotRetried {
-    param([string[]]$ArgumentList, [string]$LogFile, [string]$What, [string]$Output, [string]$FilePath = $env:GODOT_BIN)
+    param([string[]]$ArgumentList, [string]$LogFile, [string]$What, [string]$Output, [string]$FilePath = $env:GODOT_BIN, [scriptblock]$BeforeRetry)
     $code = Invoke-Logged $FilePath $ArgumentList $LogFile
     $retries = 0
     while (($code -ge 128 -or $code -lt 0) -and $retries -lt 2) {
         $retries++
         Write-CiLog "Godot crashed during $What (exit $code); retry $retries of 2"
         if ($Output -and (Test-Path -LiteralPath $Output)) { Remove-Item -LiteralPath $Output -Recurse -Force }
+        if ($BeforeRetry) { & $BeforeRetry }
         $code = Invoke-Logged $FilePath $ArgumentList $LogFile
     }
     return [pscustomobject]@{ Code = $code; Retries = $retries }
@@ -985,14 +1008,14 @@ function Set-EngineErrors([object[]]$Details) {
     Set-JsonField engineErrors @($Details | Select-Object -First 30 | ForEach-Object { [ordered]@{ message = $_.Text; file = $_.File; line = $_.Line; key = $_.Key } })
 }
 
-# -Expected: error lines that are known to be harmless in this run (compared after trimming).
-function Assert-GodotLogClean([string]$LogFile, [string]$What, [string[]]$Expected = @()) {
+# -Expected: error lines that are known to be harmless in this run (compared after trimming). -Hint ends the message.
+function Assert-GodotLogClean([string]$LogFile, [string]$What, [string[]]$Expected = @(), [string]$Hint = '') {
     $errors = @(Get-GodotLogErrors $LogFile | Where-Object { $_.Trim() -notin $Expected })
     if ($errors.Count -gt 0) {
         Write-Console '[hyperdot] Godot reported errors:' -ForegroundColor Red
         $errors | Select-Object -First 30 | ForEach-Object { Write-Console "  $_" }
         Set-EngineErrors @(Get-GodotErrorDetails @(Get-Content -LiteralPath $LogFile) | Where-Object { $_.Text -notin $Expected })
-        Stop-GodotCi "$What produced errors (set HYPERDOT_IGNORE_ERRORS to ignore a known message)" 'engine-errors'
+        Stop-GodotCi "$What produced errors (set HYPERDOT_IGNORE_ERRORS to ignore a known message)$Hint" 'engine-errors'
     }
 }
 

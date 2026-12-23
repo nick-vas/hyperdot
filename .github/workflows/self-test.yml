@@ -19,11 +19,13 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request's branch cancels the run of the older commit. Everything else keeps its own run: every
-# merge to main, each nightly run and each run started by hand has a group of its own (the run id), since a group lets only
-# one run wait and would drop the one in between.
+# A new push to a pull request's branch cancels the run of the older commit. On main one run at a time: the one in progress
+# finishes, and of the merges made meanwhile only the newest waits (GitHub drops a waiting run when a newer one arrives), so
+# main gets a verdict on a busy day too. A release merge ("Release x.y.z", the title Update-ReleasePr.ps1 gives its pull
+# request, squashed or merged) has a group of its own, the run id: a later merge with a changelog fragment would not release
+# in its place (Get-PendingRelease.ps1). So does each nightly run and each run started by hand.
 concurrency:
-  group: self-test-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  group: self-test-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'Release ') && !contains(github.event.head_commit.message, '/release/next') && 'main' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # git 2.54+ runs background maintenance after a commit, which packs and deletes loose objects, and has raced tests that
@@ -108,6 +110,10 @@ jobs:
         if: matrix.part == 1
         shell: pwsh
         run: ./tests/Test-CoverageMap.ps1
+      - name: Coverage recording reads the list of the kit's functions from a file, renewed when the kit changes and safe with several starts at once
+        if: matrix.part == 1
+        shell: pwsh
+        run: ./tests/Test-CoverageRecording.ps1
       - name: doctor reports LFS pointers, committed keys, Windows-reserved names, case twins and res:// paths in the wrong case
         if: matrix.part == 3
         shell: pwsh
@@ -1209,6 +1215,9 @@ jobs:
       - name: export -Run fails when it launched nothing, and names what it did not launch
         shell: pwsh
         run: ./tests/Test-ExportRun.ps1
+      - name: export fails each time on the same engine error, and says how to leave GUT out of a preset that packs it
+        shell: pwsh
+        run: ./tests/Test-ExportGut.ps1
       # Here because the export templates are already installed; Vulkan is Mesa's lavapipe under Xvfb.
       - name: -GpuValidation catches a Vulkan misuse in bench, shot and export -Run, and refuses runs it cannot validate
         shell: pwsh
