@@ -18,6 +18,8 @@ Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 
 function Format-Minutes([double]$Seconds) { return ($Seconds / 60).ToString('0.0', [cultureinfo]::InvariantCulture) }
+# A title is a property of the command: a comma or a colon would end it.
+function Format-Title([string]$Text) { return $Text.Replace('%', '%25').Replace(':', '%3A').Replace(',', '%2C') }
 function Get-Seconds($Timed) { return ([datetime]$Timed.completed_at - [datetime]$Timed.started_at).TotalSeconds }
 # A step or a job ended when it has both times; a skipped one has them too, and took none.
 function Test-Ended($Timed) { return $Timed.status -eq 'completed' -and $Timed.conclusion -ne 'skipped' -and $Timed.started_at -and $Timed.completed_at }
@@ -55,7 +57,7 @@ try {
     foreach ($row in $rows) {
         $sum += $row.seconds
         Write-Host "$((Format-Minutes $row.seconds).PadLeft(6)) min  $($row.name)"
-        if ($row.why) { Write-Host "::warning title=$($row.name) is getting long::$($row.name) took $(Format-Minutes $row.seconds) minutes, $($row.why). Split it before it reaches the limit (docs/ci.md)." }
+        if ($row.why) { Write-Host "::warning title=$(Format-Title $row.name) is getting long::$($row.name) took $(Format-Minutes $row.seconds) minutes, $($row.why). Split it before it reaches the limit (docs/ci.md)." }
     }
     Write-Host "$((Format-Minutes $sum).PadLeft(6)) min  in all, $(@($rows).Count) jobs"
 } catch {

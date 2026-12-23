@@ -31,7 +31,7 @@ function Get-Times([object[]]$Jobs, [string]$Json, [string]$Workflow = (Join-Pat
     } finally { $env:GITHUB_STEP_SUMMARY = $before[0]; $env:PATH = $before[1] }
     return @{ out = $out; code = $code; summary = $(if (Test-Path -LiteralPath $summary) { Get-Content -Raw -LiteralPath $summary } else { '' }) }
 }
-function Test-Warned($Result, [string]$Job) { return $Result.out -match "(?m)^::warning title=$([regex]::Escape($Job)) is getting long::" }
+function Test-Warned($Result, [string]$Job) { return $Result.out -match "(?m)^::warning title=$([regex]::Escape($Job.Replace(',', '%2C'))) is getting long::" }
 
 try {
     Set-Content -LiteralPath (Join-Path $dir 'workflow.yml') -Value "jobs:", "  short:", "    timeout-minutes: 12", "  long:", "    timeout-minutes: 60", "    steps:", "      - run: 'true'", "        timeout-minutes: 3", "  parts:", "    timeout-minutes: 30", "  called:", "    uses: ./x.yml"
@@ -59,8 +59,14 @@ try {
         New-Item -ItemType Directory -Force -Path $bin | Out-Null
         Set-Content -LiteralPath (Join-Path $bin 'gh') -Value '#!/bin/sh', 'echo "HTTP 502" >&2', 'exit 1'
         chmod +x (Join-Path $bin 'gh')
+        $path = "$bin$([IO.Path]::PathSeparator)$env:PATH"
         $r = Get-Times -Path "$bin$([IO.Path]::PathSeparator)$env:PATH"
         Assert-True ($r.code -eq 0 -and $r.out -match '(?m)^::notice::The job times of this run could not be read: gh api ended with exit code 1') "an API failure is a notice, not a red run ($($r.out))"
+        # An answer for this run's jobs, a hundred at a time (the default is 30, fewer than a full run has).
+        Set-Content -LiteralPath (Join-Path $dir 'jobs.json') -Value (ConvertTo-Json -Depth 8 @{ jobs = @(New-Timed 'long' 21) })
+        Set-Content -LiteralPath (Join-Path $bin 'gh') -Value '#!/bin/sh', '[ "$*" = "api repos/o/r/actions/runs/1/jobs?per_page=100" ] || exit 1', "cat '$(Join-Path $dir 'jobs.json')'"
+        $r = Get-Times -Path $path
+        Assert-True (Test-Warned $r 'long') "the jobs come from GitHub's API ($($r.out))"
     }
 
     # Every job of the real workflow that runs steps of its own has a limit this script reads: a job at 95% of it warns.

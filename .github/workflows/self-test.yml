@@ -1411,6 +1411,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # Here because this job waits for all the others; its own time is not in the table.
       - name: How long each job took, with a warning for one that nears its time limit
+        # It only reports: GitHub not answering must not cost the coverage below.
+        continue-on-error: true
+        timeout-minutes: 2
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
