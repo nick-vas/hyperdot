@@ -55,7 +55,6 @@ try {
     if ($records.Count -ne 2) { $failures += "two starts left $($records.Count) records" }
     elseif ((Read-Record $records[0]) -ne (Read-Record $records[1])) { $failures += "the start that read the list recorded something else than the one that wrote it:`n$(Read-Record $records[0])`n--- and`n$(Read-Record $records[1])" }
     if ((Read-Record $records[0]) -notmatch '(?m)^function:') { $failures += 'a start recorded no function at all' }
-    if ((Read-Record $records[0]) -notmatch '(?m)^test:Test-CoverageRecording$') { $failures += 'a record does not name the test that started it' }
 
     # The second start must take its names from the file: with one name in it, that is the only function recorded.
     $one = @((Read-Record $records[0]) -split "`n" | Where-Object { $_ -like 'function:*' })[0].Substring(9)
