@@ -448,7 +448,13 @@ function Invoke-TestRunner {
             $quitAt = if (Get-LateExit $code (Get-RunEnd $log) 'the run is judged on its log') { $code = 0; Get-RunQuitFrame $log } else { $null }
             if ($null -ne $quitAt) { $code = 1 }
             $errors = @(Get-GodotLogErrors $log)
-            $message = if ($null -ne $quitAt) { "The game quit by itself at frame $quitAt and then blocked its shutdown (a thread joined in _exit_tree?), so it was stopped and its exit code is unknown$(if ($errors) { "`n" + ($errors -join "`n") })" }
+            # One that quit by itself with exit code 0 played less than it was asked to: a failure, unless the game says it is meant (#532).
+            $shortAt = if ($code -eq 0) { Get-RunQuitFrame $log } else { $null }
+            if ($null -ne $shortAt -and (Test-QuitByDesign $log)) { Write-CiLog "smoke: the game quit by design at frame $shortAt of $Frames"; $shortAt = $null }
+            if ($null -ne $shortAt) { $code = 1 }
+            $message = if ($null -ne $shortAt) {
+                "The game quit by itself at frame $shortAt, before the $Frames frames of the run: a failed start-up check, or a relaunch through a store's client? A game that ends on purpose prints '$($script:QuitByDesignLine)' before it quits, or is run with fewer -Frames$(if ($errors) { "`n" + ($errors -join "`n") })"
+            } elseif ($null -ne $quitAt) { "The game quit by itself at frame $quitAt and then blocked its shutdown (a thread joined in _exit_tree?), so it was stopped and its exit code is unknown$(if ($errors) { "`n" + ($errors -join "`n") })" }
                 elseif ($code -ne 0) { "Godot exited with $code" }
                 elseif ($errors.Count -gt 0) { $errors -join "`n" }
                 else { "Main scene ran $Frames frames without errors" }

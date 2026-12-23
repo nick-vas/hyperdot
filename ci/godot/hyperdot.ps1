@@ -391,8 +391,8 @@ Move-OldKitState $info.ProjectDir
 $script:KitScript = $PSCommandPath
 $script:KitProject = $info.ProjectDir
 # A game following Valve's pattern calls SteamAPI_RestartAppIfNecessary, which (without steam_appid.txt or SteamAppId in
-# the environment) relaunches through Steam and tells the game to quit: smoke runs and export -Run would "pass" without
-# running anything. 480 is Valve's public test app (Spacewar); a real Steam session is not needed for this to work.
+# the environment) relaunches through Steam and tells the game to quit: smoke runs would fail
+# and export -Run would "pass" without running anything. 480 is Valve's public test app (Spacewar); a real Steam session is not needed for this to work.
 if (-not $env:SteamAppId -and (Test-UsesSteam $info.ProjectDir)) {
     $env:SteamAppId = '480'
     Write-CiLog 'The game uses Steam: SteamAppId=480 for this run, so a relaunch through Steam does not end it early'
@@ -779,7 +779,7 @@ function Invoke-ExportPresets {
             $entry.web = Get-WebBuildSize $dir
             Write-CiLog "Web build: $($entry.web.rawMb) MB, $($entry.web.gzipMb) MB gzipped"
         }
-        if ($Run) { $entry.run = [ordered]@{ launched = $false; reason = 'its launch failed: see error' } }
+        if ($Run) { $entry.run = [ordered]@{ launched = $false; reason = 'its launch failed: see error'; warning = $null } }
         $exports += $entry
         Set-JsonField exports $exports
         if ($Run -and $presetInfo.Platform -eq 'Web') {
@@ -790,6 +790,8 @@ function Invoke-ExportPresets {
         if ($Run -and $script:HistoryExtra.launched.Contains($name)) { $entry.run.launched = $true; $entry.run.reason = $null }
     }
     # -Run asks whether the builds start: a skipped launch must not read as a passed one.
+    $warnings = @($exports | Where-Object { $Run -and $_.run.warning } | ForEach-Object { $_.run.warning })
+    if ($warnings.Count) { Set-JsonField warnings $warnings }
     $skipped = @($exports | Where-Object { $Run -and -not $_.run.launched })
     if ($skipped.Count -eq 0) { return }
     $named = @($skipped | ForEach-Object { "'$($_.preset)' ($($_.run.reason))" }) -join ', '
@@ -797,7 +799,7 @@ function Invoke-ExportPresets {
         Stop-GodotCi "-Run launched none of the exported builds: $named. The exports are done, but nothing shows that they start; leave out -Run to only export" 'export-run-skipped'
     }
     $message = "Exported but not launched: $named"
-    Set-JsonField warnings @($message)
+    Set-JsonField warnings @($warnings + $message)
     Write-CiLog "WARNING: $message"
 }
 
@@ -850,14 +852,25 @@ function Test-ExportedBuild([string]$Name, [string]$Platform, [string]$File, $En
     # A release build ignores -s, so nothing marks its last frame: a build that hangs, in the run or on quitting, is stopped at a
     # limit of its own (5 minutes to start, then 5 frames a second), not after the 30 minutes any program gets (#495).
     $limit = 300 + [int][math]::Ceiling($Frames / 5)
-    $code = Invoke-Logged $File (@($launch) + $(if ($GameArgs) { @('--') + $GameArgs })) $log -TimeoutSec $limit
+    # Nor does anything say that it quit before that frame. But with --frame-delay Godot sleeps after every frame, so a build that played
+    # them all cannot have ended sooner than those sleeps add up to, on any machine: a slow one only takes longer, and may hide an early
+    # quit. About 2 s in all, at least 5 ms a frame (a headless Godot sleeps 7 ms anyway) and at most 100 (#532).
+    $delayMs = [int][math]::Clamp([math]::Ceiling(2000 / $Frames), 5, 100)
+    $leastSec = 0.8 * ($Frames - 1) * $delayMs / 1000   # the last frame left out, and a sleep that a coarse timer cuts short
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    $code = Invoke-Logged $File (@($launch) + @('--frame-delay', "$delayMs") + $(if ($GameArgs) { @('--') + $GameArgs })) $log -TimeoutSec $limit
+    $ranSec = $watch.Elapsed.TotalSeconds
     Stop-LogGroup
     if ($code -eq 124) { Stop-GodotCi "The exported '$Name' build did not exit after its $Frames frames and was stopped: it hangs, in the run or on quitting (a thread joined in _exit_tree). A slow build needs a higher HYPERDOT_TIMEOUT" 'export-failed' }
     if ($code -ne 0) { Stop-GodotCi "The exported '$Name' build exited with $code" 'export-failed' }
     $validation = if ($GpuValidation) { Get-GpuValidation @(Get-Content -LiteralPath $log) } else { $null }
     if ($validation) { $Entry['gpuValidation'] = $validation.Report; Assert-GpuValidation $validation.Report "The exported '$Name' build" }
     Assert-GodotLogClean $log "The exported '$Name' build" -Expected $(if ($validation) { $validation.Lines } else { @() })
-    Write-CiLog "Exported '$Name' build ran $Frames frames without errors"
+    # A warning, not a failure: whether an early quit is seen depends on how fast the machine starts the build.
+    if ($ranSec -lt $leastSec -and -not (Test-QuitByDesign $log)) {
+        $Entry.run.warning = [string]::Create([cultureinfo]::InvariantCulture, "The exported '$Name' build quit by itself after $([math]::Round($ranSec, 1)) s, before its $Frames frames: a failed start-up check, or a relaunch through a store's client? A game that ends on purpose prints '$($script:QuitByDesignLine)' before it quits")
+        Write-CiLog "WARNING: $($Entry.run.warning)"
+    } else { Write-CiLog "Exported '$Name' build ran without errors ($Frames frames at most)" }
     $script:HistoryExtra.launched.Add($Name)
 }
 
