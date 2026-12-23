@@ -128,9 +128,10 @@ function Get-ForeignResultItems([string]$Dir) {
 
 # Two runs in one results folder at once would wipe each other's files and overwrite each other's log (#581), so a run holds an
 # exclusive lock for its folder. The system releases it when a run is killed. The lock file is in the kit's own folder, named
-# after the results folder: inside it, the wipe and the check for other people's files would need an exception. The variable is
-# global because a caller may run the kit several times in one PowerShell, where a run stopped with Ctrl+C leaves its lock behind.
+# after the results folder: inside it, the wipe and the check for other people's files would need an exception. The path is
+# compared as written, so a folder reached through a link has a lock of its own there.
 # Returns $false when another run has the folder. Where no lock file can be written, runs go on without one.
+$script:ResultsLock = $null
 function Enter-ResultsLock([string]$Dir) {
     Exit-ResultsLock
     $key = ([System.IO.Path]::GetFullPath($Dir) -replace '\\', '/').TrimEnd('/')
@@ -140,7 +141,7 @@ function Enter-ResultsLock([string]$Dir) {
         $locks = Join-Path (Get-ToolsDir) 'locks'
         New-Item -ItemType Directory -Force $locks | Out-Null
         $file = Join-Path $locks "results-$([Convert]::ToHexString($hash).Substring(0, 32).ToLowerInvariant()).lock"
-        $global:HyperdotResultsLock = [System.IO.File]::Open($file, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+        $script:ResultsLock = [System.IO.File]::Open($file, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
     } catch {
         # Held by another run: ERROR_SHARING_VIOLATION on Windows, EWOULDBLOCK on Linux and macOS.
         if ($_.Exception.GetBaseException().HResult -in 0x80070020, 11, 35) { return $false }
@@ -149,8 +150,7 @@ function Enter-ResultsLock([string]$Dir) {
     return $true
 }
 function Exit-ResultsLock {
-    $held = Get-Variable -Name HyperdotResultsLock -Scope Global -ValueOnly -ErrorAction Ignore
-    if ($held) { $held.Dispose(); $global:HyperdotResultsLock = $null }
+    if ($script:ResultsLock) { $script:ResultsLock.Dispose(); $script:ResultsLock = $null }
 }
 
 # -TestResults: test's own log, once Assert-SafeToClear let the folder pass.
@@ -338,7 +338,6 @@ function Stop-GodotCi([string]$Message, [string]$Code = 'failed') {
         $script:JsonDoc['error'] = [ordered]@{ code = $Code; message = $Message }
         Write-JsonResult
     }
-    Exit-ResultsLock
     exit 1
 }
 

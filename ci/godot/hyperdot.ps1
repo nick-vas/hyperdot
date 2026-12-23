@@ -949,6 +949,9 @@ $commandResultsDir = [System.IO.Path]::GetFullPath($(
         elseif ($Command -eq 'clip') { if ($PSBoundParameters.ContainsKey('Output')) { $Output } else { 'clips' } }
         elseif ($commandDefaults.ContainsKey($Command) -and -not $PSBoundParameters.ContainsKey('Results')) { $commandDefaults[$Command] }
         else { $Results }))
+# From here to the end the run may hold the lock on its results folder. finally lets go of it on every way out, Ctrl+C in a
+# PowerShell that stays open included. (Not indented: the block is the rest of the script.)
+try {
 if ($Command -in 'setup', 'build', 'test', 'export', 'bench', 'shot', 'audio', 'soak', 'credits', 'deck', 'clip') {
     # Before the log is opened, which would empty the other run's.
     if (Enter-ResultsLock $commandResultsDir) { Start-RunLog (Join-Path $commandResultsDir 'hyperdot.log') -TestResults:($Command -eq 'test') }
@@ -957,6 +960,8 @@ if ($Command -in 'setup', 'build', 'test', 'export', 'bench', 'shot', 'audio', '
         $folderFlag = if ($Command -in 'shot', 'clip') { '-Output' } else { '-Results' }
         Stop-GodotCi "Another run is using the results folder $commandResultsDir. Wait for it to finish, or give this one a folder of its own: $folderFlag <folder>" 'results-busy'
     }
+    # setup writes nothing else there and may download for minutes: another command need not wait for it.
+    if ($Command -eq 'setup') { Exit-ResultsLock }
     if ($Command -ne 'setup') { Start-RunHistory $Command $info.ProjectDir }
     # export's history line says whether builds were launched and which passed, from the start: a build or template
     # failure before any preset is a failed -Run too. plan's export-run gate reads it; a preset this machine cannot
@@ -1078,6 +1083,6 @@ switch ($Command) {
 Add-RunHistory $true ''
 if ($Command -eq 'test' -or ($Command -eq 'export' -and $Run)) { $null = Start-PlanPhaseAfterRun $info }
 Write-JsonResult
-Exit-ResultsLock
 # Succeeded: say so, rather than leave the exit code of the last program the run called (git, dotnet) to the caller.
 exit 0
+} finally { Exit-ResultsLock }

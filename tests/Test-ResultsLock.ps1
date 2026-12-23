@@ -45,6 +45,7 @@ function Invoke-Kit([string[]]$Arguments) {
 }
 function Get-Code($Doc) { if ($Doc.Contains('error') -and $Doc['error']) { $Doc['error']['code'] } else { '' } }
 
+$waiting = $null
 $saved = $env:GODOT_TOOLS_DIR, $env:GODOT_BIN
 New-Item -ItemType Directory -Force $temp | Out-Null
 try {
@@ -70,17 +71,44 @@ try {
     $other = Join-Path $temp 'other'
     Assert-True ((Get-Code (Invoke-Kit @('test', '-Results', $other))) -ne 'results-busy' -and (Test-Path -LiteralPath (Join-Path $other 'hyperdot.log'))) 'a folder of its own is free meanwhile'
 
-    # Killed, as an agent's time-out or Ctrl+C does.
+    # Killed, as an agent's time-out does.
     $holder.Kill(); $holder.WaitForExit()
     Assert-True ((Get-Code (Invoke-Kit @('test', '-Results', $busy))) -ne 'results-busy') 'a killed run leaves the folder free'
     Assert-True ((Get-Code (Invoke-Kit @('test', '-Results', $busy))) -ne 'results-busy') 'and so does a run that ended with an error'
 
-    # Several runs in one PowerShell, as a workflow step does: each one lets go of its folder.
     . (Join-Path $root 'ci/godot/lib/Common.ps1')
     Assert-True ((Enter-ResultsLock $busy) -and (Enter-ResultsLock $busy)) 'the next run in the same PowerShell is not blocked by the last'
     Exit-ResultsLock
-    $twice = @(& $pwshPath -NoProfile -NonInteractive -Command "& '$kit' test -Json -Quiet -Project '$game' -Results '$busy' 2>`$null | Out-Null; `$global:HyperdotResultsLock; 'free'")
-    Assert-True ($twice.Count -gt 1 -and $twice[-2] -eq '}' -and $twice[-1] -eq 'free') "a run lets go of the lock when it ends, though its PowerShell goes on: $($twice | Select-Object -Last 2)"
+    # Stopped with Ctrl+C in a PowerShell that stays open. A stand-in for Godot that never answers keeps the run going.
+    $sleeper = Join-Path $temp $(if ($IsWindows) { 'godot.cmd' } else { 'godot.sh' })
+    Set-Content -LiteralPath $sleeper -Value $(if ($IsWindows) { "@ping -n 60 127.0.0.1 >nul" } else { "#!/bin/sh`nexec sleep 60" })
+    if (-not $IsWindows) { & chmod +x $sleeper }
+    $env:GODOT_BIN = $sleeper
+    $shell = [PowerShell]::Create().AddScript("& '$kit' test -Quiet -Project '$game' -Results '$busy'")
+    $running = $shell.BeginInvoke()
+    $until = [datetime]::UtcNow.AddSeconds(60)
+    $held = $false
+    while (-not $held -and -not $running.IsCompleted -and [datetime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 200; $held = -not (Enter-ResultsLock $busy); Exit-ResultsLock }
+    Assert-True $held 'a run in this PowerShell holds its folder'
+    $shell.Stop(); $shell.Dispose()
+    Assert-True (Enter-ResultsLock $busy) 'and lets go of it when it is stopped, though the PowerShell goes on'
+    Exit-ResultsLock
+
+    # setup may download for minutes: a command started meanwhile is not refused.
+    $setup = Start-Process -FilePath $pwshPath -PassThru -RedirectStandardOutput (Join-Path $temp 'setup.out') -RedirectStandardError (Join-Path $temp 'setup.err') `
+        -ArgumentList "-NoProfile -NonInteractive -Command `". '$root/ci/godot/lib/Common.ps1'; . '$root/ci/godot/lib/Setup.ps1'; Use-InstallLock '4.8-stable-standard' { 'held'; Start-Sleep 60 }`""
+    try {
+        $until = [datetime]::UtcNow.AddSeconds(60)
+        while (-not (Get-Content -LiteralPath (Join-Path $temp 'setup.out') -Raw) -and [datetime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 100 }
+        $env:GODOT_BIN = $null
+        $waiting = Start-Process -FilePath $pwshPath -PassThru -RedirectStandardOutput (Join-Path $temp 'wait.out') -RedirectStandardError (Join-Path $temp 'wait.err') `
+            -ArgumentList "-NoProfile -NonInteractive -File `"$kit`" setup -Project `"$game`" -Results `"$busy`""
+        while (-not (Select-String -LiteralPath (Join-Path $temp 'wait.out') -Pattern 'Waiting for another run' -Quiet) -and -not $waiting.HasExited -and [datetime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 100 }
+        Assert-True (-not $waiting.HasExited -and (Enter-ResultsLock $busy)) 'a setup that waits or downloads does not hold the folder'
+        Exit-ResultsLock
+    } finally {
+        foreach ($p in $setup, $waiting) { if ($p -and -not $p.HasExited) { $p.Kill($true); $p.WaitForExit() } }
+    }
 
     # No place for lock files: the run goes on.
     Set-Content -LiteralPath (Join-Path $temp 'file') -Value 'x'
