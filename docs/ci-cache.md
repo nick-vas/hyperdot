@@ -20,7 +20,7 @@ the same inputs. Four cases it cannot see:
 |---|---|
 | **Run all jobs again** (or `workflow_dispatch`) on a commit that passed | The diff against the base is the same as the first time, so the same jobs are selected. ("Re-run failed jobs" already keeps the green jobs of the run; only "re-run all" and a new dispatch repeat them.) |
 | **A new push to a pull request that leaves a job's inputs unchanged** (the new commit touches only docs, or reverts a file) | The selection is against the *base*, not against the previous commit, so every job the whole branch ever touched runs again. A new push cancels the older run (`cancel-in-progress` in `self-test.yml`), so a job that was green in the cancelled run is thrown away. |
-| **A merge to `main` of an already-tested branch** | `main` runs everything by design: every job, though since December only a sample of the staged programme's pairs ([ci.md](ci.md)). |
+| **A merge to `main` of an already-tested branch** | `main` runs everything by design: every job, though since December without the Mac's and with only a sample of the staged programme's pairs ([ci.md](ci.md)). |
 | **A squash merge whose tree equals the pull request's merge-ref tree** | Same as above: a new commit id, an identical tree. |
 
 How much that could save, from what the repository records:
@@ -191,14 +191,14 @@ Other workflows:
 
 | Risk | Detail | Mitigation |
 |---|---|---|
-| **A false skip**: a green reused for a different effective input | A file a job reads is outside its set (a new test, a new fixture, a file read through a path built at run time). | The consistency test of section 2; derive the set from `Select-Jobs` (way A) so a miss is a bug the repository already has; the nightly run runs everything and every merge runs every job (all the staged pairs only while a release is pending), so a false skip is found within a day and cannot reach a release (`release.yml` requires a successful push-to-`main` run). |
+| **A false skip**: a green reused for a different effective input | A file a job reads is outside its set (a new test, a new fixture, a file read through a path built at run time). | The consistency test of section 2; derive the set from `Select-Jobs` (way A) so a miss is a bug the repository already has; the nightly run runs everything and every merge runs every job but `local-macos`, which is nightly only (all the staged pairs only while a release is pending), so a false skip is found within a day and, but for one in `local-macos`, cannot reach a release (`release.yml` requires a successful push-to-`main` run). |
 | **A flaky job whose green is luck** | The C# soak (`measure`) "has failed there twice"; `arena` raced on ENet ports; `platformer` on git. Reusing a lucky green hides the next failure. | The verdict table: measuring jobs never; a pair with a race stays out until fixed. Add a *failure memory*: if a job failed on a hash and passed on the same hash (a flake), its marker is never written for that hash. |
 | **Cache poisoning from a fork** | A fork's pull request runs workflow code it controls; if it could write a marker the base trusts, it could make a job look green. | Markers are written only when `github.event.pull_request.head.repo.full_name == github.repository`, never on forks; GitHub also scopes a pull request's caches to its own merge ref, so `main` cannot read them. The workflow has `permissions: contents: read` and would need nothing more for the cache. |
 | **Stale results after a runner image change** | A new image changes Mesa, Chrome, Edge, .NET or `git` (the 2.54 maintenance race in `ci.md` came from an image update). | `ImageOS`, `ImageVersion`, `RUNNER_OS`, `RUNNER_ARCH` and the `pwsh` version in the key; a time-to-live (a marker older than 7 days is ignored, whatever the cache says). |
 | **Marker for work that did not finish** | `cancel-in-progress` ends a run mid-job. | The marker is written only by the `record` job when `needs.<job>.result == 'success'`; a cancelled job is not `success`. |
 | **A hidden skip** | Someone reads "skipped" as "not needed". | The summary table with the run that proved each skip; stage 0 changes nothing visible. |
 | **Cost of the feature** | A data file, a script, ten lookup steps, a `record` job, a new self-test, and a CI behaviour a contributor must understand. Not measured. | Stage 0 measures the real hit rate before any of this is relied on. |
-| **Main always runs every job** | By design the cache can only save pull-request minutes; a periodic full run remains. | Keep `push` to `main` and the schedule as they are (`self-test.yml`). |
+| **Main always runs every job (but `local-macos`, nightly only)** | By design the cache can only save pull-request minutes; a periodic full run remains. | Keep `push` to `main` and the schedule as they are (`self-test.yml`). |
 
 ## 6. A staged plan
 
