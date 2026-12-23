@@ -190,7 +190,7 @@ func _not_taken(object: Object, values: Dictionary) -> PackedStringArray:
 	for property in object.get_property_list():
 		known[property["name"]] = true
 	for key: String in values:
-		if not known.has(key) and not key.contains("/") and not _takes(object, key, values[key]):
+		if not known.has(key) and not key.contains("/") and not _takes(object, key, values[key]) and not _reads(object, key):
 			unknown.append(key)
 	return unknown
 
@@ -200,6 +200,12 @@ func _not_taken(object: Object, values: Dictionary) -> PackedStringArray:
 func _takes(object: Object, key: String, value: Variant) -> bool:
 	object[key] = value
 	return true
+
+
+# Whether the object still has the member although it refused the value: a C# setter that throws, here outside the tree.
+# Reading a method's name gives a Callable, which is no value.
+func _reads(object: Object, key: String) -> bool:
+	return key in object and not object.has_method(key)
 
 
 func _has_set(object: Object) -> bool:
