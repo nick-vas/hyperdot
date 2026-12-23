@@ -290,9 +290,11 @@ try {
     $whole = ConvertTo-Json -InputObject ([ordered]@{ session = 's1'; events = @(, (& $time 1 1)) }) -Depth 6 -Compress
     Set-Content -LiteralPath (Join-Path $cut 'a.jsonl') -Value @($whole, $whole.Substring(0, $whole.Length - 20))
     Set-Content -LiteralPath (Join-Path $cut 'b.json') -Value '{"session":"s2","ev'
+    [System.IO.File]::WriteAllText((Join-Path $cut 'c.json'), '')
+    [System.IO.File]::WriteAllText((Join-Path $cut 'd.jsonl'), '')
     $partly = Invoke-PlaytestCommand $fixture @('-Results', (Join-Path $work 'out-cut'), '-Sessions', $cut)
-    Assert-Equal "$($partly.ok) $($partly.playtest.events) $(@($partly.playtest.warnings).Count) $($partly.playtest.warnings[0] -match '^2 session file.*: a\.jsonl:2, b\.json$')" 'True 1 1 True' 'files cut short: a warning that counts and names them'
-    if ((Get-Content -LiteralPath $partly.playtest.summary -Raw) -notmatch '\*\*Warning:\*\* 2 session file') { $failures.Add('playtest.md should say that files were left out') }
+    Assert-Equal "$($partly.ok) $($partly.playtest.events) $(@($partly.playtest.warnings).Count) $($partly.playtest.warnings[0] -match '^4 session file.*: a\.jsonl:2, b\.json, c\.json, d\.jsonl$')" 'True 1 1 True' 'files cut short: a warning that counts and names them'
+    if ((Get-Content -LiteralPath $partly.playtest.summary -Raw) -notmatch '\*\*Warning:\*\* 4 session file') { $failures.Add('playtest.md should say that files were left out') }
     Remove-Item -LiteralPath (Join-Path $cut 'a.jsonl')
     $allCut = Invoke-PlaytestCommand $fixture @('-Results', (Join-Path $work 'out-cut'), '-Sessions', $cut)
     Assert-Equal "$($allCut.error.code) $($allCut.error.message -match 'b\.json is not valid JSON')" 'no-playtest-sessions True' 'only files cut short: the error says why'
@@ -316,6 +318,16 @@ try {
     Assert-Equal "$(@($twinsConfig.playtest.heatmaps | ForEach-Object { "$($_.level)=$($_.cell)" }) -join ' ') $(@($twinsConfig.playtest.unknownLevels).Count) $(@($twinsConfig.playtest.warnings).Count)" 'Cave=3 cave=7 0 0' 'levels that differ in case keep their own settings'
     $away = & $withConfig '{ "levels": { "Cave": { "bounds": [0, 0, 10, 10] }, "cave": { "bounds": [100, 100, 200.5, 200] } } }'
     Assert-Equal "$($away.ok) $(@($away.playtest.warnings).Count) $("$($away.playtest.warnings[0])".StartsWith('Level cave: every place of death (1) is outside its bounds in playtest.json ([100, 100, 200.5, 200] on the xz plane)'))" 'True 1 True' 'bounds that miss every place of an event: a warning'
+    $past = & $withConfig '{ "levels": { "Cave": { "bounds": [0, 0, 4, 4], "cell": 64 } } }'
+    Assert-Equal "$(@($past.playtest.heatmaps | Where-Object level -ceq 'Cave' | ForEach-Object outside)) $(@($past.playtest.warnings).Count)" '1 1' 'a place past the bounds but inside the last cell is outside'
+    # 1.7 / 0.1 rounds down to 17 but (1.7 - 17 * 0.1) / 0.1 to just under 0: the place belongs on the map all the same.
+    $edge = Join-Path $work 'edge'
+    New-Item -ItemType Directory -Force $edge | Out-Null
+    $at = & $place 1 'Cave'; $at.fields.x = 1.7; $at.fields.z = 1.7
+    ConvertTo-Json -InputObject ([ordered]@{ session = 's1'; events = @(, $at) }) -Depth 6 | Set-Content -LiteralPath (Join-Path $edge 's1.json')
+    Set-Content -LiteralPath (Join-Path $configured 'playtest.json') -Value '{ "cell": 0.1 }'
+    $rounded = Invoke-PlaytestCommand $configured @('-Results', (Join-Path $work 'out-configured'), '-Sessions', $edge)
+    Assert-Equal "$($rounded.ok) $(@($rounded.playtest.heatmaps | ForEach-Object { "$($_.outside) $($_.maxCount)" })) $(@($rounded.playtest.warnings).Count)" 'True 0 1 0' 'without bounds no place is outside, whatever the cell rounds to'
     $config['levels']['cave'].Remove('bounds')
     $config | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $copy 'playtest.json')
     $bad = Invoke-PlaytestCommand $copy @('-Results', (Join-Path $work 'bad'))

@@ -129,6 +129,8 @@ function Read-PlaytestBatches([string]$Dir) {
         $f = $byPath[$relative]
         $result.Files++
         $texts = if ($f.Extension -eq '.jsonl') { @(Get-Content -LiteralPath $f.FullName | Where-Object { $_.Trim() }) } else { @(Get-Content -LiteralPath $f.FullName -Raw) }
+        # A crash or a full disk can leave a file with nothing in it.
+        if (-not @($texts | Where-Object { "$_".Trim() }).Count) { $result.Skipped.Add([ordered]@{ file = $relative; reason = 'empty' }); continue }
         $line = 0
         foreach ($text in $texts) {
             $line++
@@ -417,10 +419,17 @@ function Invoke-Playtest {
             $outside = 0
             foreach ($p in $l.Points[$name]) {
                 $col = [int][Math]::Floor(($p[0] - $u0) / $size); $row = [int][Math]::Floor(($p[$vi] - $v0) / $size)
+                if ($lc.Bounds) {
+                    # The grid is whole cells, so it can reach past the bounds.
+                    if ($p[0] -gt $maxU -or $p[$vi] -gt $maxV) { $outside++; continue }
+                } else {
+                    # The grid was made to hold every place; a cell such as 0.1 can round one at its edge to just outside.
+                    $col = [Math]::Clamp($col, 0, $cols - 1); $row = [Math]::Clamp($row, 0, $rows - 1)
+                }
                 if ($col -lt 0 -or $col -ge $cols -or $row -lt 0 -or $row -ge $rows) { $outside++; continue }
                 $counts[$row * $cols + $col]++
             }
-            if ($outside -eq $l.Points[$name].Count) { $missed.Add("$name ($outside)") }
+            if ($lc.Bounds -and $outside -eq $l.Points[$name].Count) { $missed.Add("$name ($outside)") }
             $hot = @(for ($k = 0; $k -lt $counts.Length; $k++) { if ($counts[$k] -gt 0) { [pscustomobject]@{ Index = $k; Count = $counts[$k] } } }) |
                 Sort-Object @{ Expression = 'Count'; Descending = $true }, @{ Expression = 'Index'; Descending = $false } | Select-Object -First 5
             # A screenshot shows exactly the bounds; without one the picture shows the whole grid, a square per cell.
