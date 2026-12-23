@@ -21,7 +21,6 @@ function Split-GameArgs([string[]]$GameArgs) {
 function Get-WindowArgs([string]$Resolution, [switch]$Uncapped, [int]$MaxFps) {
     $arguments = @('--audio-driver', 'Dummy')
     if ($Resolution) {
-        if ($Resolution -notmatch '^\d+x\d+$') { Stop-GodotCi "-Resolution must look like 1920x1080, not '$Resolution'" 'invalid-arguments' }
         $arguments += '--resolution', $Resolution
     }
     if ($Uncapped) { $arguments += '--disable-vsync' }
@@ -34,10 +33,6 @@ function Invoke-Bench {
         [switch]$Headless, [double]$BudgetMs, [string]$Label, [string]$ResultsDir, [string[]]$GameArgs, [double]$HotspotCell,
         [double]$MaxDrawCalls, [double]$MaxLoadMs, [switch]$GpuValidation, [string]$RunName = '', [object[]]$Expect = @(),
         [double]$MaxAllocBytesPerFrame = -1, [switch]$GpuProfile)
-    if ($HotspotCell -lt 0) { Stop-GodotCi "-HotspotCell must be a size above 0 (or 0 for the default), not $HotspotCell" 'invalid-arguments' }
-    if ($MaxDrawCalls -lt 0) { Stop-GodotCi "-MaxDrawCalls must be 0 (no limit) or more, not $MaxDrawCalls" 'invalid-arguments' }
-    if ($MaxLoadMs -lt 0) { Stop-GodotCi "-MaxLoadMs must be 0 (no limit) or more, not $MaxLoadMs" 'invalid-arguments' }
-    Assert-MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
     if (-not $Headless) { Assert-Display 'bench' }
     $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/bench.gd')).Path -replace '\\', '/'
     $engine = @('--path', $Info.ProjectDir) + (Get-WindowArgs $Resolution -Uncapped:$Uncapped -MaxFps $MaxFps) + @(Get-GpuValidationArgs -On:$GpuValidation)
@@ -186,12 +181,6 @@ function Get-BenchSceneProblem($Result) {
     foreach ($s in $others) { $away += $s['frames'] }
     $where = @($others | ForEach-Object { if ($null -eq $_['scene']) { 'no scene Godot knows of (current_scene was null)' } else { $_['scene'] } }) -join ', '
     return "$([math]::Round(100 * $away / $total))% of the measured frames were not in $($Result['scene']) but in $where (the scene changed $($Result['sceneReplacedAt']) s after it started)"
-}
-
-# -MaxAllocBytesPerFrame: -1 is off (the default), 0 allows no allocation at all (unlike -MaxDrawCalls and -MaxLoadMs, where
-# 0 is no limit), more allows that many bytes in any one frame.
-function Assert-MaxAllocBytesPerFrame([double]$Limit) {
-    if ($Limit -lt 0 -and $Limit -ne -1) { Stop-GodotCi "-MaxAllocBytesPerFrame must be -1 (off), 0 (no allocation at all) or more, not $Limit" 'invalid-arguments' }
 }
 
 # The bytes -MaxAllocBytesPerFrame judges: the most one frame allocated on the main thread, where _Process, _PhysicsProcess
@@ -764,8 +753,6 @@ function Invoke-Shot {
     $script:ShotRunShots = @()
     if ($RequireResolution -and -not $Resolution) { Stop-GodotCi '-RequireResolution checks the pictures against -Resolution: give the size, e.g. -Resolution 2560x1080' 'invalid-arguments' }
     if ($MaxChangedPercent -ge 0 -and -not $Baseline) { Stop-GodotCi '-MaxChangedPercent compares with -Baseline: give the folder of the earlier screenshots' 'invalid-arguments' }
-    if ($MaxChangedPercent -gt 100) { Stop-GodotCi "-MaxChangedPercent is a percentage of pixels (0 to 100), not $MaxChangedPercent" 'invalid-arguments' }
-    if ($MaxOffPalettePercent -gt 100) { Stop-GodotCi "-MaxOffPalettePercent is a percentage of pixels (0 to 100), not $MaxOffPalettePercent" 'invalid-arguments' }
     # art.json is read first: a wrong one stops here, as it stops the art runner, and its "tolerance" is the project's
     # palette tolerance unless -PaletteTolerance (anything but -1) is given for this run.
     $art = Read-ArtConfig $Info.ProjectDir
@@ -802,7 +789,6 @@ function Invoke-Shot {
         }
     }
     if ($ForceResolution -and -not $Resolution) { Stop-GodotCi '-ForceResolution puts the size asked for back before each picture: give it, e.g. -Resolution 1920x1080' 'invalid-arguments' }
-    if ([double]::IsNaN($Wait) -or $Wait -lt 0 -or $Wait -gt 600) { Stop-GodotCi "-Wait is seconds of real time after the frames, 0 to 600, not $Wait" 'invalid-arguments' }
     Assert-Display 'shot'
     $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/shot.gd')).Path -replace '\\', '/'
     $dir = [System.IO.Path]::GetFullPath($OutputDir)
@@ -1216,11 +1202,7 @@ function Invoke-Shot {
 # get the option's number in front, so no option overwrites another's pictures; scenes that share a file name are
 # labelled by their path. Stops with invalid-arguments.
 function Resolve-ShotOptions {
-    param([string[]]$Options, [string[]]$Scene, [string[]]$GameArgs, [double]$MinOptionDifference = 3, [double]$RampTolerance = 10, [double]$MinSubjectPercent = 5)
-    foreach ($check in @(@('MinOptionDifference', $MinOptionDifference), @('MinSubjectPercent', $MinSubjectPercent))) {
-        if ($check[1] -lt 0 -or $check[1] -gt 100) { Stop-GodotCi "-$($check[0]) is a percentage (0 to 100), not $($check[1])" 'invalid-arguments' }
-    }
-    if ($RampTolerance -lt 0 -or $RampTolerance -gt 100) { Stop-GodotCi "-RampTolerance is in CIE L* (0 to 100), not $RampTolerance" 'invalid-arguments' }
+    param([string[]]$Options, [string[]]$Scene, [string[]]$GameArgs)
     $scenes = @($Scene | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     $text = (@($Options | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) -join ',')
     if ($text -eq 'scenes') {

@@ -56,8 +56,78 @@ function Get-ArchitectureConfig([string]$ProjectDir) {
     return $config
 }
 
+# What is text rather than code in a script: comments (c), strings (s) and C#'s interpolated strings (i), whose holes are
+# code. A GDScript string may go on over several lines. In a hole, braces balance and strings are skipped.
+$script:CsHole = '(?>[^{}"]|"(?:\\.|[^"\\\n])*"|(?<o>\{)|(?<-o>\}))*(?(o)(?!))'
+$script:GdTextPattern = [regex]::new('(?<c>#[^\n]*)|(?<s>"""[\s\S]*?"""|\x27\x27\x27[\s\S]*?\x27\x27\x27|"(?:\\[\s\S]|[^"\\])*"|\x27(?:\\[\s\S]|[^\x27\\])*\x27)')
+$script:CsTextPattern = [regex]::new('(?<c>//[^\n]*|/\*[\s\S]*?(?:\*/|\z))|' +
+    "(?<i>\`$+(?<q>`"{3,})[\s\S]*?\k<q>|(?:\`$@|@\`$)`"(?:`"`"|\{\{|\{$script:CsHole\}|[^`"{])*`"|\`$`"(?:\\.|\{\{|\{$script:CsHole\}|[^`"\\\n{])*`")|" +
+    '(?<s>(?<r>"{3,})[\s\S]*?\k<r>|@"(?:""|[^"])*"|"(?:\\.|[^"\\\n])*"|\x27(?:\\[^\x27\n]+|\\\x27|[^\x27\\\n])\x27)')
+
+# A script without its comments and, unless -KeepStrings, with every string emptied (the code in the holes of an
+# interpolated string stays). Line breaks are kept, so line N of the result is line N of the script.
+function Get-ScriptCode([string]$Text, [bool]$IsCSharp, [switch]$KeepStrings) {
+    $pattern = if ($IsCSharp) { $script:CsTextPattern } else { $script:GdTextPattern }
+    return $pattern.Replace($Text, {
+        param($m)
+        $isComment = $m.Groups['c'].Success
+        if ($KeepStrings -and -not $isComment) { return $m.Value }
+        $inside = [System.Text.StringBuilder]::new()
+        $from = 0
+        if ($m.Groups['i'].Success) {
+            # In a raw string as many braces open a hole as it has "$"; in the others "{{" is a brace.
+            $dollars = if ($m.Groups['q'].Success) { $m.Value.IndexOf('"') } else { 1 }
+            $escaped = if ($m.Groups['q'].Success) { '' } else { '\{\{|' }
+            foreach ($hole in [regex]::Matches($m.Value, "$escaped\{{$dollars}(?!\{)(?<h>$script:CsHole)\}{$dollars}")) {
+                if (-not $hole.Groups['h'].Success) { continue }
+                [void]$inside.Append("`n" * ($m.Value.Substring($from, $hole.Index - $from).Split("`n").Count - 1))
+                [void]$inside.Append("($(Get-ScriptCode $hole.Groups['h'].Value $true))")
+                $from = $hole.Index + $hole.Length
+            }
+        }
+        [void]$inside.Append("`n" * ($m.Value.Substring($from).Split("`n").Count - 1))
+        if ($isComment) { return " $inside" }
+        # The last line of a string of several is indented, so that Get-PerFrameLines does not take it for the end of a body.
+        return "`"$inside$(if ($m.Value.Contains("`n")) { "`t" * 20 })`""
+    })
+}
+
+# The lines (0-based) of a GDScript file that look up a scene-unique node (%Name). The same sign is the modulo and the format
+# operator after a value (i %count, "%d" %score), so it counts only where a value can start.
+function Get-UniqueNodeLines([string]$Code) {
+    $found = [System.Collections.Generic.HashSet[int]]::new()
+    if ($Code -notmatch '%["\w]') { return , $found }
+    $open = [System.Collections.Generic.Stack[int]]::new()
+    $line = 0; $at = 0
+    foreach ($m in [regex]::Matches($Code, '[(\[{]|[)\]}]|\n|%(?=["\w])')) {
+        switch -Regex ($m.Value) {
+            '\n' { $line++; break }
+            '[(\[{]' { $open.Push($m.Index); break }
+            '[)\]}]' { if ($open.Count) { [void]$open.Pop() }; break }
+            '%' {
+                # Back to what stands before it. A line break ends the expression, except after a "\" or in open brackets,
+                # and there it does when it is in the body of a lambda.
+                $at = $m.Index - 1; $broken = $false
+                while ($at -ge 0) {
+                    if ($Code[$at] -eq "`n") { if ($at -gt 0 -and $Code[$at - 1] -eq '\') { $at-- } else { $broken = $true } }
+                    elseif (-not [char]::IsWhiteSpace($Code[$at])) { break }
+                    $at--
+                }
+                $start = [Math]::Max(0, $at - 11)
+                $afterValue = $at -ge 0 -and $Code.Substring($start, $at + 1 - $start) -cmatch '[\w)\]}"]\z(?<!(?<!\w)(return|if|elif|while|in|and|or|not|await|else|match|when|assert))'
+                if ($broken -and $afterValue) {
+                    $afterValue = $open.Count -gt 0 -and $Code.Substring($open.Peek(), $m.Index - $open.Peek()) -cnotmatch '\bfunc\b[^\n]*:[ \t]*\n'
+                }
+                if (-not $afterValue) { [void]$found.Add($line) }
+            }
+        }
+    }
+    return , $found
+}
+
 # Line numbers (1-based) of the bodies of _Process/_PhysicsProcess (C#) or _process/_physics_process (GDScript);
-# with -IdleOnly, of _Process/_process alone (the one that runs once per rendered frame).
+# with -IdleOnly, of _Process/_process alone (the one that runs once per rendered frame). $Lines come from Get-ScriptCode, so
+# a brace in a string and a comment at the left margin do not end a body.
 function Get-PerFrameLines([string[]]$Lines, [bool]$IsCSharp, [bool]$IdleOnly = $false) {
     $inside = [System.Collections.Generic.HashSet[int]]::new()
     $csharpName = if ($IdleOnly) { '_Process' } else { '_(Process|PhysicsProcess)' }
@@ -67,16 +137,17 @@ function Get-PerFrameLines([string[]]$Lines, [bool]$IsCSharp, [bool]$IdleOnly = 
             if ($Lines[$i] -notmatch "\bvoid\s+$csharpName\s*\(") { continue }
             $depth = 0; $opened = $false
             for ($j = $i; $j -lt $Lines.Count; $j++) {
-                $code = $Lines[$j] -replace '//.*$', ''
+                $code = $Lines[$j]
                 foreach ($ch in $code.ToCharArray()) {
                     if ($ch -eq '{') { $depth++; $opened = $true } elseif ($ch -eq '}') { $depth-- }
                 }
-                if ($j -gt $i -or $code -match '=>') { [void]$inside.Add($j + 1) }
+                if ($j -gt $i -or $code -match '=>|\{\s*[^\s}]') { [void]$inside.Add($j + 1) }
                 if (($opened -and $depth -le 0) -or (-not $opened -and $code -match '=>.*;\s*$')) { break }
             }
         } else {
             if ($Lines[$i] -notmatch "^(?<indent>\s*)func\s+$gdName\s*\(") { continue }
             $indent = $Matches.indent.Length
+            if ($Lines[$i] -match '\)\s*(->\s*\w+\s*)?:\s*\S') { [void]$inside.Add($i + 1) }   # a body on the same line
             for ($j = $i + 1; $j -lt $Lines.Count; $j++) {
                 if ($Lines[$j].Trim() -eq '') { continue }
                 if (($Lines[$j].Length - $Lines[$j].TrimStart().Length) -le $indent) { break }
@@ -202,17 +273,20 @@ function Get-ArchitectureFindings([string]$ProjectDir, $Config, [string]$GodotVe
         $relative = ConvertTo-ResPath $ProjectDir $file.FullName
         $lines = @(Get-Content -LiteralPath $file.FullName)
         $text = $lines -join "`n"
+        $code = [string[]]((Get-ScriptCode $text $isCSharp) -split "`n")
+        $uniqueNodes = Get-UniqueNodeLines $(if ($isCSharp) { '' } else { $code -join "`n" })
+        $uncommented = [string[]]((Get-ScriptCode $text $isCSharp -KeepStrings) -split "`n")
         $comment = if ($isCSharp) { '^\s*//' } else { '^\s*#' }
         $isUi = $relative -match '(?i)/(ui|hud|menus?)/' -or
             ($isCSharp -and $text -match "(?m)class\s+\w+\s*:\s*($script:UiBaseTypes)\b") -or
             (-not $isCSharp -and $text -match "(?m)^extends\s+($script:UiBaseTypes)\b")
-        $perFrame = Get-PerFrameLines $lines $isCSharp
+        $perFrame = Get-PerFrameLines $code $isCSharp
         $isSimulation = $Config.simulation.Count -gt 0 -and (Test-SimulationPath $relative $Config.simulation)
         $collections = @(if ($isSimulation -and $isCSharp) {
             [regex]::Matches($text, '\b(Dictionary|HashSet|SortedDictionary)<[^;=(]*?>\s+(?<n>\w+)\s*[=;{]') | Where-Object { $_.Groups[1].Value -ne 'SortedDictionary' } | ForEach-Object { $_.Groups['n'].Value }
             [regex]::Matches($text, '\bvar\s+(?<n>\w+)\s*=\s*new\s+(Dictionary|HashSet)<') | ForEach-Object { $_.Groups['n'].Value }
         })
-        $perRenderedFrame = Get-PerFrameLines $lines $isCSharp $true
+        $perRenderedFrame = Get-PerFrameLines $code $isCSharp $true
         # A file that owns colour: listed in colourOwner, or one the palette command wrote.
         $ownsColour = $Config.rules['colour-literal'] -eq 'off' -or ($Config.colourOwner.Count -gt 0 -and (Test-SimulationPath $relative $Config.colourOwner)) -or
             ($lines.Count -gt 0 -and $lines[0] -match 'Generated by hyperdot palette')
@@ -227,16 +301,17 @@ function Get-ArchitectureFindings([string]$ProjectDir, $Config, [string]$GodotVe
             if ($line -match $comment) { continue }
 
             if (-not $ownsColour) {
-                $code = $line -replace '"(\\.|[^"\\])*"', '""' -replace $(if ($isCSharp) { '//.*$' } else { '#.*$' }), ''
+                $plain = $line -replace '"(\\.|[^"\\])*"', '""' -replace $(if ($isCSharp) { '//.*$' } else { '#.*$' }), ''
                 # White or black, at any alpha, is a fade or a reset of modulate, not a palette colour.
-                $neutral = $code -match '\bColor8?\s*\(\s*(1(\.0*)?f?|255)\s*,\s*(1(\.0*)?f?|255)\s*,\s*(1(\.0*)?f?|255)\s*[,)]|\bColor8?\s*\(\s*0(\.0*)?f?\s*,\s*0(\.0*)?f?\s*,\s*0(\.0*)?f?\s*[,)]'
-                if (-not $neutral -and $code -match $colourPattern) { & $add 'colour-literal' $relative $n $line.Trim() }
+                $neutral = $plain -match '\bColor8?\s*\(\s*(1(\.0*)?f?|255)\s*,\s*(1(\.0*)?f?|255)\s*,\s*(1(\.0*)?f?|255)\s*[,)]|\bColor8?\s*\(\s*0(\.0*)?f?\s*,\s*0(\.0*)?f?\s*,\s*0(\.0*)?f?\s*[,)]'
+                if (-not $neutral -and $plain -match $colourPattern) { & $add 'colour-literal' $relative $n $line.Trim() }
             }
             if ($isSimulation) {
                 $problem = Find-NondeterministicCall $line $isCSharp $collections
                 if ($problem) { & $add 'nondeterministic-sim' $relative $n $problem }
             }
-            if ($line -match 'GetNode(<[^>]*>)?\s*\(\s*"\.\./\.\.|get_node\s*\(\s*"\.\./\.\.|\$"?\.\./\.\.|GetParent\(\)\s*\.\s*GetParent\(\)|get_parent\(\)\s*\.\s*get_parent\(\)') {
+            # The path is in a string, so only comments are left out.
+            if ($uncommented[$i] -match 'GetNode(OrNull)?(<[^>]*>)?\s*\(\s*[@$]*"\.\./\.\.|get_node(_or_null)?\s*\(\s*\^?["\x27]\.\./\.\.|\$["\x27]?\.\./\.\.|GetParent(<[^>]*>)?\(\)\s*\.\s*GetParent(<[^>]*>)?\(\)|get_parent\(\)\s*\.\s*get_parent\(\)') {
                 & $add 'parent-path' $relative $n $line.Trim()
             }
             # create_server(port, max_clients, max_channels, ...): a third argument that is not 0, on Godot 4.7 and older.
@@ -271,8 +346,8 @@ function Get-ArchitectureFindings([string]$ProjectDir, $Config, [string]$GodotVe
                 if ($lerp) { & $add 'frame-dependent-lerp' $relative $n $lerp }
             }
             if ($perFrame.Contains($n)) {
-                $lookup = if ($isCSharp) { '\bGetNode\b|\bFindChild\b|GetNodesInGroup' } else { '\bget_node\b|\bfind_child\b|get_nodes_in_group|(^|[^\w"])\$[A-Za-z_"%]' }
-                if ($line -match $lookup) {
+                $lookup = if ($isCSharp) { '\bGetNode(OrNull)?\b|\bFindChild(ren)?\b|\bGet(Nodes|FirstNode)InGroup\b' } else { '\bget_node(_or_null)?\b|\bfind_child(ren)?\b|\bget_(nodes|first_node)_in_group\b|\$["\w%/]' }
+                if ($code[$i] -match $lookup -or $uniqueNodes.Contains($i)) {
                     & $add 'per-frame-lookup' $relative $n $line.Trim()
                 }
                 if ($isCSharp -and $line -match 'new\s+(List|Dictionary|HashSet|Queue|Stack)<|new\s+Godot\.Collections\.|new\s+(StringName|NodePath)\s*\(|\b(IsAction\w*|GetAction\w*|GetAxis|GetVector)\s*\(\s*"|\$"|string\.Format\s*\(|\.(Where|Select|OrderBy|ToList|ToArray)\s*\(') {

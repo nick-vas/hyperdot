@@ -52,8 +52,9 @@ param(
     # palette: docs/STYLE.md's Palette table as .gpl and .hex files per group and a Palette class (GDScript, and C# in a C# project), in -Output (style/palette); no Godot needed.
     # clip: a short recording of a scene (Godot's Movie Maker at 30 fps) as an MP4 and a GIF; needs a display and ffmpeg.
     # telemetry: one read-only view of the project's run history: per command the runs, pass rate and mean, median and p95 duration, and for test the slowest runners, failure hot spots and flaky tests; no Godot needed.
-    # The sets of values (here and for -Retry, -Mcp, -Do and -Profile) are [ArgumentCompletions], which PowerShell does not
-    # enforce while binding: Assert-KitArguments checks them in the script, so a wrong value still gives a JSON result.
+    # The sets of values (here and for -Retry, -Mcp, -Do, -Profile and others) are [ArgumentCompletions], which PowerShell does
+    # not enforce while binding: Assert-KitArguments checks them in the script, so a wrong value still gives a JSON result. For
+    # the same reason no parameter has a [Validate...] attribute: a number's range is a row of $KitArgumentRanges (lib/Common.ps1).
     [Parameter(Position = 0)]
     [ArgumentCompletions('test', 'build', 'export', 'setup', 'detect', 'doctor', 'init', 'plan', 'bench', 'shot', 'status', 'audio', 'soak', 'credits', 'sfx', 'playtest', 'help', 'deck', 'telemetry', 'calendar', 'brief', 'promo', 'clip', 'palette')]
     [string]$Command = 'test',
@@ -79,7 +80,7 @@ param(
     # status and a plain plan default to 120: when it runs out, what was gathered is printed and "partial" lists the steps that were skipped
     # and what each waited for. plan -Do sync|move|add|... has no limit unless this is given; a GitHub call that outlives it stops the command
     # with the error command-timeout. 0 turns the limit off.
-    [ValidateRange(0, 86400)][int]$TimeoutSec = -1,
+    [int]$TimeoutSec = -1,
     # Collect coverage (dotnet, gdunit4, godottest) into one report.
     [switch]$Coverage,
     # Fail when line coverage is below this percentage (implies -Coverage).
@@ -276,7 +277,8 @@ param(
     [switch]$CopySkills,
     # init: where the plugin comes from. github: this kit's GitHub repository (works on any machine and in cloud sessions; update with
     # /plugin update). local: the folder this kit runs from, loaded in place (a git pull in it updates every game). Default: github.
-    [ValidateSet('github', 'local')][string]$PluginSource = 'github',
+    [ArgumentCompletions('github', 'local')]
+    [string]$PluginSource = 'github',
     # plan: status (default), init (create plan/plan.json), done (mark a manual gate done: -Id), reopen (undo done: -Id), add (a task: -Title),
     # move (a task to -Column: -Id), remove (delete a task: -Id), sync (mirror the tasks to a GitHub Project: -Board), link (a task to a GDD
     # -Feature or a project -Item: -Id).
@@ -359,12 +361,10 @@ $script:QuietMode = [bool]$Quiet
 trap { Stop-GodotCi $_.Exception.Message 'unexpected-error' }
 Assert-KitArguments $MyInvocation.MyCommand.ScriptBlock.Ast.ParamBlock $PSBoundParameters
 Assert-KitCommandFlags $MyInvocation.MyCommand.ScriptBlock.Ast.ParamBlock $Command $PSBoundParameters
+Assert-KitArgumentValues $MyInvocation.MyCommand.ScriptBlock.Ast.ParamBlock $Command $PSBoundParameters
 $null = Set-DotnetRollForward
 
 # help needs no project: it is answered before one is looked for.
-if ($PSBoundParameters.ContainsKey('FixedFps')) {
-    if ($FixedFps -lt 0) { Stop-GodotCi "-FixedFps is a rate of game frames per second (the game's physics tick rate), or 0 for real time, not $FixedFps" 'invalid-arguments' }
-}
 $briefActions = @('status', 'start', 'answer', 'gdd')
 if ($Command -eq 'brief' -and $Do -notin $briefActions) { Stop-GodotCi "brief -Do $Do is not one of: $($briefActions -join ', ')" 'invalid-arguments' }
 if ($Command -eq 'promo' -and $Do -notin 'status', 'clips') { Stop-GodotCi "promo -Do $Do is not one of: status (the brief), clips (comment on it with the recorded clips)" 'invalid-arguments' }
@@ -561,9 +561,9 @@ function Invoke-Tests {
     foreach ($q in $quarantine.Entries | Where-Object Expired) {
         Write-CiLog "The quarantine of $($q.Runner) $($q.Name) ended on $($q.Until) (owner $($q.Owner)): it counts again. Fix the test or delete it, then remove the entry"
     }
-    # Everything but the log this run is writing.
+    # Everything but the log this run is writing and a .gdignore, which keeps Godot out of the folder.
     if (Test-Path -LiteralPath $resultsDir) {
-        Get-ChildItem -LiteralPath $resultsDir -Force | Where-Object { $_.Name -ne 'hyperdot.log' } | Remove-Item -Recurse -Force
+        Get-ChildItem -LiteralPath $resultsDir -Force | Where-Object { $_.Name -notin 'hyperdot.log', '.gdignore' } | Remove-Item -Recurse -Force
     }
     $runnerSeconds = [ordered]@{}   # per runner, retries included: telemetry's slowest runners
     $runs = @(foreach ($runner in $info.Runners) {
@@ -692,8 +692,33 @@ function Invoke-Export {
     }
 }
 
+# Godot keeps each scene and resource it converts for an export in .godot/exported, and prints what is wrong with one only
+# while it converts it: the next export would take it from there and pass with the same broken scene (#544). Without its
+# index (file_cache) Godot converts them all again. So it goes after an export that printed errors, also ones that are
+# ignored now, and before a crashed export is repeated: the crashed try may have printed them.
+function Clear-ExportCache([string]$ProjectDir) {
+    $cache = Join-Path $ProjectDir '.godot/exported'
+    if (-not (Test-Path -LiteralPath $cache)) { return }
+    foreach ($index in @(Get-ChildItem -LiteralPath $cache -Recurse -File -Filter 'file_cache')) { Remove-Item -LiteralPath $index.FullName -Force }
+}
+
+# The exclude_filter line that leaves GUT and the GUT tests out of a preset that packs GUT; nothing for any other preset.
+# A preset that does not export all resources lists what it packs in several ways; there the export's log says it.
+# Only a test folder is named whole: any other folder with tests in it can hold the game's own code, so its tests are named.
+function Get-GutExcludeFilter([string]$ProjectDir, $Preset, [string]$LogFile) {
+    if (-not (Test-Path -LiteralPath (Join-Path $ProjectDir 'addons/gut/gut_cmdln.gd'))) { return }
+    if (Test-ExportFilterMatch 'addons/gut/gut_loader_the_scene.tscn' $Preset.ExcludeFilter) { return }
+    if ($Preset.ExportFilter -ne 'all_resources' -and -not @(Select-String -LiteralPath $LogFile -Pattern 'gut_loader_the_scene' -SimpleMatch).Count) { return }
+    $tests = @(Get-GutTestFiles $ProjectDir | ForEach-Object { [System.IO.Path]::GetRelativePath($ProjectDir, $_.FullName) -replace '\\', '/' } |
+        Where-Object { -not (Test-ExportFilterMatch $_ $Preset.ExcludeFilter) } |
+        ForEach-Object { if ($_ -match '^(?<folder>tests?)/') { "$($Matches.folder)/*" } else { $_ } } | Sort-Object -Unique)
+    $filters = @($Preset.ExcludeFilter -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) + 'addons/gut/*' + $tests
+    return "exclude_filter=`"$($filters -join ', ')`""
+}
+
 function Invoke-ExportPresets {
     $exports = @()
+    $warnings = [System.Collections.Generic.List[string]]::new()
     $details = Get-ExportPresetDetails $info.ProjectDir
     $bakerPresets = @(Get-ShaderBakerPresets $info.ProjectDir)
     # A web export's icons or a whole previous build would be packed into the next export.
@@ -714,6 +739,7 @@ function Invoke-ExportPresets {
         # without a word. A preset that turns it on is exported with a display and the renderer the game draws with.
         $baker = @($bakerPresets | Where-Object { $_.Name -eq $name -and $_.Enabled -and $_.Renderer -in 'forward_plus', 'mobile' })
         $bakeWith = if ($baker.Count -and -not ($IsLinux -and -not $env:DISPLAY -and -not $env:WAYLAND_DISPLAY)) { $baker[0].Renderer } else { '' }
+        $clearCache = { Clear-ExportCache $info.ProjectDir }
         $headlessArgs = @('--headless', '--path', $info.ProjectDir, $mode, $name, $file)
         $noDisplay = ''
         if ($bakeWith) {
@@ -724,20 +750,28 @@ function Invoke-ExportPresets {
             if ($first -ne 0 -and @(Select-String -LiteralPath $log -Pattern 'Unable to create DisplayServer' -SimpleMatch).Count) {
                 $noDisplay = 'Godot could not open the display'
                 $bakeWith = ''
-                $godotRun = Invoke-GodotRetried $headlessArgs $log "export '$name'" $file
+                $godotRun = Invoke-GodotRetried $headlessArgs $log "export '$name'" $file -BeforeRetry $clearCache
             } elseif ($first -ge 128 -or $first -lt 0) {
                 Write-CiLog "Godot crashed during export '$name' (exit $first); retrying"
+                & $clearCache
                 if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Recurse -Force }
-                $godotRun = Invoke-GodotRetried @('--path', $info.ProjectDir, '--rendering-method', $bakeWith, '--audio-driver', 'Dummy', $mode, $name, $file) $log "export '$name'" $file
+                $godotRun = Invoke-GodotRetried @('--path', $info.ProjectDir, '--rendering-method', $bakeWith, '--audio-driver', 'Dummy', $mode, $name, $file) $log "export '$name'" $file -BeforeRetry $clearCache
                 $godotRun.Retries++
             } else {
                 $godotRun = [pscustomobject]@{ Code = $first; Retries = 0 }
             }
         } else {
-            $godotRun = Invoke-GodotRetried $headlessArgs $log "export '$name'" $file
+            $godotRun = Invoke-GodotRetried $headlessArgs $log "export '$name'" $file -BeforeRetry $clearCache
         }
         $code = $godotRun.Code
         Stop-LogGroup
+        if (@(Select-String -LiteralPath $log -Pattern 'ERROR:' -SimpleMatch -CaseSensitive).Count) { Clear-ExportCache $info.ProjectDir }
+        $withoutGut = Get-GutExcludeFilter $info.ProjectDir $presetInfo $log
+        if ($withoutGut) {
+            $warnings.Add("Export '$name' packs addons/gut, the test framework; leave it out with this line in export_presets.cfg: $withoutGut")
+            Write-CiLog "WARNING: $($warnings[-1])"
+            Set-JsonField warnings $warnings.ToArray()
+        }
         if ($code -ne 0) {
             Set-EngineErrors @(Get-GodotErrorDetails @(Get-Content -LiteralPath $log))
             $template = Get-MissingExportTemplate $log
@@ -747,7 +781,11 @@ function Invoke-ExportPresets {
             Stop-GodotCi "Export '$name' exited with $code$(if ($godotRun.Retries) { " after $($godotRun.Retries) retries of a crash" })" 'export-failed'
         }
         if (-not (Test-Path -LiteralPath $file)) { Stop-GodotCi "Export '$name' finished but $file was not created" 'export-failed' }
-        Assert-GodotLogClean $log "Export '$name'"
+        # GUT 9.7.1 has a scene (gut_loader_the_scene.tscn) with a plain Resource for a script, and Godot says so without naming it.
+        $hint = if ($withoutGut -and "$(Get-GodotLogErrors $log)" -match 'Cannot set object script') {
+            "; GUT's own gut_loader_the_scene.tscn causes this one, and the preset packs addons/gut: set $withoutGut in export_presets.cfg. If it stays, a scene of the game causes it too"
+        } else { '' }
+        Assert-GodotLogClean $log "Export '$name'" -Hint $hint
         # A C# export that could not build its code still exits 0 (Godot 4.7.2 with no .sln: "completed with
         # warnings"), and the game ships without its C#. On desktop the code sits in data_<Name>_<platform>_<arch>/.
         if ($info.IsCSharp -and $presetInfo.Platform -in 'Windows Desktop', 'Linux', 'Linux/X11' -and
@@ -797,7 +835,8 @@ function Invoke-ExportPresets {
         Stop-GodotCi "-Run launched none of the exported builds: $named. The exports are done, but nothing shows that they start; leave out -Run to only export" 'export-run-skipped'
     }
     $message = "Exported but not launched: $named"
-    Set-JsonField warnings @($message)
+    $warnings.Add($message)
+    Set-JsonField warnings $warnings.ToArray()
     Write-CiLog "WARNING: $message"
 }
 
@@ -887,23 +926,10 @@ $benchSweep = if ($Sweep) { ConvertFrom-BenchSweep $Sweep } else { $null }
 $benchExpect = @(if ($Command -eq 'bench' -and $PSBoundParameters.ContainsKey('Expect')) { ConvertFrom-BenchExpect $Expect $benchSweep })
 if ($PSBoundParameters.ContainsKey('Rounds')) {
     if (-not $benchSweep) { Stop-GodotCi '-Rounds repeats a -Sweep; a single bench is one run (run it again to compare)' 'invalid-arguments' }
-    if ($Rounds -lt 1 -or $Rounds -gt 20) { Stop-GodotCi "-Rounds must be 1 to 20, not $Rounds" 'invalid-arguments' }
 }
 # deck runs everything at the Deck's own 1280x800.
 if ($Command -eq 'deck' -and $Resolution -and $Resolution -ne '1280x800') {
     Stop-GodotCi "deck runs at the Steam Deck's 1280x800; leave out -Resolution $Resolution (bench and shot take other sizes)" 'invalid-arguments'
-}
-# A bench of no time measures no frames, and audio -Mix would pass Godot --quit-after 0, which never quits.
-if (($Command -in @('bench', 'deck') -or ($Command -eq 'audio' -and $Mix)) -and $Seconds -le 0) {
-    Stop-GodotCi "-Seconds must be above 0 for $Command, not $Seconds" 'invalid-arguments'
-}
-# -Frames 0 would pass Godot --quit-after 0, which never quits, and a negative count means nothing.
-if ($Command -in 'test', 'shot', 'deck' -or ($Command -eq 'export' -and $Run)) {
-    if ($Frames -lt 1) { Stop-GodotCi "-Frames must be 1 or more for $Command, not $Frames" 'invalid-arguments' }
-}
-# playtest -HotspotCell is the grid cell: given, it must be a size above 0 (left out, playtest.json or the default decides).
-if ($Command -eq 'playtest' -and $PSBoundParameters.ContainsKey('HotspotCell') -and $HotspotCell -le 0) {
-    Stop-GodotCi "-HotspotCell must be a size above 0, not $HotspotCell (leave it out for playtest.json's cell or the default)" 'invalid-arguments'
 }
 # export -Preset, checked against the project's presets before Godot's export templates are downloaded.
 if ($Command -eq 'export') {
@@ -976,7 +1002,6 @@ switch ($Command) {
     'test' { Invoke-Setup; Invoke-Build; Invoke-Tests }
     'export' { Invoke-Setup -WithTemplates; Assert-ExportTemplates; Invoke-Build; Invoke-Export }
     'bench' {
-        Assert-MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
         Invoke-Setup; Invoke-Build
         if ($benchSweep) {
             Invoke-BenchSweep -Info $info -Sweep $benchSweep -Scene ($scenes -join ',') -Seconds $Seconds -Warmup $Warmup -Resolution $Resolution -Uncapped:$Uncapped `
@@ -1001,7 +1026,7 @@ switch ($Command) {
         if ($Options) {
             $notWith = @(foreach ($flag in 'Baseline', 'MaxChangedPercent', 'Locale', 'Pseudo') { if ($PSBoundParameters.ContainsKey($flag)) { "-$flag" } })
             if ($notWith) { Stop-GodotCi "-Options compares the options with each other; $($notWith -join ', ') cannot be used with it" 'invalid-arguments' }
-            $optionsPlan = Resolve-ShotOptions -Options $Options -Scene $Scene -GameArgs $GameArgs -MinOptionDifference $MinOptionDifference -RampTolerance $RampTolerance -MinSubjectPercent $MinSubjectPercent
+            $optionsPlan = Resolve-ShotOptions -Options $Options -Scene $Scene -GameArgs $GameArgs
             $shotExpect = @(if ($PSBoundParameters.ContainsKey('Expect')) { ConvertFrom-ShotExpect $Expect $optionsPlan.Name @($optionsPlan.Options | ForEach-Object { $_.Value }) })
             Invoke-Setup; Invoke-Build
             Invoke-ShotOptions -Info $info -Options $Options -Scene $Scene -Frames $Frames -Resolution $Resolution -GameArgs $GameArgs -ColorVision $ColorVision -HideGroup $HideGroup -Wait $Wait -ForceResolution:$ForceResolution `
@@ -1016,7 +1041,6 @@ switch ($Command) {
             -MaxOffPalettePercent $MaxOffPalettePercent -PaletteTolerance $(if ($PSBoundParameters.ContainsKey('PaletteTolerance')) { $PaletteTolerance } else { -1 }) -Palette $Palette -OutputDir $commandResultsDir -GpuValidation:$GpuValidation -RequireResolution:$RequireResolution -NameBySize:$NameBySize
     }
     'deck' {
-        Assert-MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
         Invoke-Setup; Invoke-Build
         Invoke-Deck -Info $info -Scene $Scene -Seconds $Seconds -Warmup $Warmup -Frames $Frames -BudgetMs $BudgetMs -MaxDrawCalls $MaxDrawCalls `
             -MaxLoadMs $MaxLoadMs -GameArgs $GameArgs -Locale $Locale -Pseudo:$Pseudo -GpuValidation:$GpuValidation -ResultsDir $commandResultsDir `

@@ -92,9 +92,11 @@ every row without Godot and writes one JUnit case per table:
                              "boss": { "type": "bool", "optional": true } } } } }
 ```
 
-- It catches: duplicate or missing ids, wrong types, values out of range or not in the enum, references to ids that do
-  not exist, unknown columns (typos in a header), and a CSV still imported as a translation; a mistyped id, enum value,
-  column or table comes with the near name ("did you mean 'mining'?").
+- It catches: duplicate or missing ids, a JSON key written twice, wrong types (`3.0` for an `int` too), values out of
+  range or not in the enum, references to ids that do not exist, unknown columns (typos in a header), and a CSV still
+  imported as a translation; a mistyped id, enum value, column or table comes with the near name ("did you mean
+  'mining'?"). A misspelt rule or type in `data.json` fails the same way; a table without rows only warns
+  (`table-empty`), so read the warnings.
 - Field rules: `type` (string, int, number, bool), `min`, `max`, `enum`, `pattern`, `ref`, `list` (`;` between values
   in a CSV cell), `optional`, `acyclic` (on a `ref` to its own table: prerequisites that loop, as in a tech tree,
   `algorithms`); `"extra": "allow"` on a table permits unlisted columns.

@@ -167,7 +167,7 @@ Run one headless server and several headless clients together; fails on crashes,
 Each [soak] metric the game prints is also tracked over time: its growth per hour is reported, and -MaxMetricGrowth fails one that climbs.
 
 ### credits
-Write CREDITS.md, credits.json and THIRD-PARTY-NOTICES.txt from assets.json; fails when a credit or notice is missing.
+Write CREDITS.md, credits.json and THIRD-PARTY-NOTICES.txt from assets.json; fails when an entry lacks the credit or notice its licence needs, warns about asset files with no entry.
 
     hyperdot.ps1 credits -Json
 

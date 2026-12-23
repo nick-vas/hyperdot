@@ -188,7 +188,6 @@ function Get-TelemetryReport([object[]]$History, [int]$Last, [string]$Command, [
 }
 
 function Invoke-Telemetry($Info, [string]$Command, [int]$Last) {
-    if ($Last -lt 1) { Stop-GodotCi "-Last must be at least 1, not $Last" 'invalid-arguments' }
     if ($Command -and $Command -cnotin $script:TelemetryCommands) {
         Stop-GodotCi "telemetry reads the runs of $($script:TelemetryCommands -join ', '); '$Command' leaves none in the history" 'invalid-arguments'
     }
