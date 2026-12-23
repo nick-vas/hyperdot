@@ -108,6 +108,10 @@ jobs:
         if: matrix.part == 1
         shell: pwsh
         run: ./tests/Test-CoverageMap.ps1
+      - name: Coverage recording reads the list of the kit's functions from a file, renewed when the kit changes and safe with several starts at once
+        if: matrix.part == 1
+        shell: pwsh
+        run: ./tests/Test-CoverageRecording.ps1
       - name: doctor reports LFS pointers, committed keys, Windows-reserved names, case twins and res:// paths in the wrong case
         if: matrix.part == 3
         shell: pwsh

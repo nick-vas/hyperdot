@@ -35,13 +35,32 @@ function Start-KitCoverage([string]$Command) {
         $process = try { $process.Parent } catch { $null }
     }
     if ($env:GITHUB_JOB) { Add-KitCoverage "job:$env:GITHUB_JOB" }
-    $sources = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' -File) + @(Get-Item -LiteralPath (Join-Path (Split-Path $PSScriptRoot) 'hyperdot.ps1'))
-    $names = foreach ($source in $sources) {
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile($source.FullName, [ref]$null, [ref]$null)
+    $names = @(Get-KitFunctionNames)
+    if ($names.Count) { Set-PSBreakpoint -Command $names -Action { Add-KitCoverage "function:$($_.Command)" } | Out-Null }
+}
+# The names of the kit's functions. Parsing every lib file takes seconds and a CI job starts the kit hundreds of times, so
+# the first start writes the names to the coverage folder and later ones read them. The file is named after the hash of
+# what was parsed, so a changed copy of the kit gets a list of its own; it is not a .txt, which would count as a record.
+function Get-KitFunctionNames {
+    $sources = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' -File | Sort-Object Name) + @(Get-Item -LiteralPath (Join-Path (Split-Path $PSScriptRoot) 'hyperdot.ps1'))
+    $hash = [System.Security.Cryptography.IncrementalHash]::CreateHash([System.Security.Cryptography.HashAlgorithmName]::SHA256)
+    $texts = foreach ($source in $sources) {
+        $bytes = [System.IO.File]::ReadAllBytes($source.FullName)
+        $hash.AppendData($bytes)
+        [System.Text.Encoding]::UTF8.GetString($bytes)
+    }
+    $list = Join-Path ([System.IO.Path]::GetFullPath($env:HYPERDOT_COVERAGE, $PWD.ProviderPath)) "functions-$([Convert]::ToHexString($hash.GetHashAndReset()).Substring(0, 32)).list"
+    if ([System.IO.File]::Exists($list)) { return [System.IO.File]::ReadAllLines($list) }
+    $names = foreach ($text in $texts) {
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$null, [ref]$null)
         $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name }
     }
-    $names = @($names | Where-Object { $_ -notin 'Start-KitCoverage', 'Add-KitCoverage' } | Sort-Object -Unique)
-    if ($names.Count) { Set-PSBreakpoint -Command $names -Action { Add-KitCoverage "function:$($_.Command)" } | Out-Null }
+    $names = [string[]]@($names | Where-Object { $_ -notin 'Start-KitCoverage', 'Add-KitCoverage', 'Get-KitFunctionNames' } | Sort-Object -Unique)
+    # Written whole under another name and then moved: tests start the kit several times at once. Losing that race is fine.
+    $part = "$list.$PID.part"
+    [System.IO.File]::WriteAllLines($part, $names)
+    try { [System.IO.File]::Move($part, $list) } catch [System.IO.IOException] { [System.IO.File]::Delete($part) }
+    return $names
 }
 function Add-KitCoverage([string]$Entry) {
     if ($script:CoverageFile -and $script:CoverageSeen.Add($Entry)) { Add-Content -LiteralPath $script:CoverageFile -Value $Entry }
