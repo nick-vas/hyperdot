@@ -118,7 +118,7 @@ try {
             @{ Args = @('test', '-MinCoverage', 'NaN'); Says = 'not NaN' },
             @{ Args = @('shot', '-Baseline', $shots, '-MaxChangedPercent', '-3'); Says = '-MaxChangedPercent must be a percentage of pixels, 0 to 100 (or -1, off), not -3' },
             @{ Args = @('bench', '-BudgetMs', '-5'); Says = '-BudgetMs must be 0 (no budget) or more milliseconds, not -5' },
-            @{ Args = @('bench', '-Seconds', 'NaN'); Says = '-Seconds must be above 0, not NaN' },
+            @{ Args = @('bench', '-Seconds', 'NaN'); Says = '-Seconds must be above 0 and at most 604800 (a week), not NaN' },
             @{ Args = @('clip', '-Seconds', '31'); Says = '-Seconds must be 1 to 30 for clip, not 31' },
             @{ Args = @('shot', '-Resolution', '0x0'); Says = "-Resolution must be <width>x<height>, each 1 to 16384, like 1920x1080, not '0x0'" },
             @{ Args = @('shot', '-Resolution', '99999999999x1'); Says = "not '99999999999x1'" },

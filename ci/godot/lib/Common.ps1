@@ -1355,16 +1355,16 @@ function Assert-KitCommandFlags($ParamBlock, [string]$Command, [hashtable]$Bound
 # The numbers each int and double parameter of hyperdot.ps1 takes, by variable name; a key <command>/<name> is that
 # command's own range. Min and Max are included unless AboveMin; Off is a value outside them that turns the check off, as the
 # default does. Is finishes "-<flag> must be ". NaN and infinity are never in range: every comparison with NaN is false, so a
-# limit of NaN would pass anything. tests/Test-CommandFlags.ps1 holds the table to the param block.
+# limit of NaN would pass anything. The table has a row named Count, so count the rows with .Keys.Count. tests/Test-CommandFlags.ps1 holds the table to the param block.
 $script:KitArgumentRanges = @{
     TimeoutSec            = @{ Min = 0; Max = 86400; Is = '0 (no limit) to 86400 seconds' }
     MinCoverage           = @{ Min = 0; Max = 100; Is = 'a percentage from 0 (off) to 100' }
     # Godot's --quit-after 0 never quits, so neither -Frames nor -Seconds may be 0.
     Frames                = @{ Min = 1; Is = '1 or more' }
     FixedFps              = @{ Min = 0; Is = "a rate of game frames per second (the game's physics tick rate), or 0 for real time" }
-    Seconds               = @{ Min = 0; AboveMin = $true; Is = 'above 0' }
+    Seconds               = @{ Min = 0; AboveMin = $true; Max = 604800; Is = 'above 0 and at most 604800 (a week)' }
     'clip/Seconds'        = @{ Min = 1; Max = 30; Is = '1 to 30 for clip' }
-    Warmup                = @{ Min = 0; Is = '0 seconds or more' }
+    Warmup                = @{ Min = 0; Max = 604800; Is = '0 to 604800 seconds' }
     BudgetMs              = @{ Min = 0; Is = '0 (no budget) or more milliseconds' }
     MaxDrawCalls          = @{ Min = 0; Is = '0 (no limit) or more' }
     MaxLoadMs             = @{ Min = 0; Is = '0 (no limit) or more milliseconds' }
@@ -1386,7 +1386,7 @@ $script:KitArgumentRanges = @{
     PlayersPerClient      = @{ Min = 1; Is = '1 or more' }
     JunkPps               = @{ Min = 0; Is = '0 (no flood) or more' }
     MaxGrowthMbPerHour    = @{ Min = 0; Is = '0 (report only) or more' }
-    StopGraceSeconds      = @{ Min = 0; Is = '0 seconds or more' }
+    StopGraceSeconds      = @{ Min = 0; Max = 604800; Is = '0 to 604800 seconds' }
     Count                 = @{ Min = 1; Is = '1 or more' }
     Amount                = @{ Min = 0; AboveMin = $true; Max = 1; Is = 'above 0 and at most 1 (a share of each range)' }
     PeakDb                = @{ Max = 0; Is = '0 or less (dBFS)' }
@@ -1414,9 +1414,10 @@ function Test-KitResolution([string]$Text) {
     return $true
 }
 
-# Whether text is written like a Godot release: 4.8, 4.8.1, 4.8-rc1, or Godot.NET.Sdk's 4.8.0-rc.1.
+# Whether text is written like a Godot version: 4.8, 4.8.1, 4.8-rc1, Godot.NET.Sdk's 4.8.0-rc.1, the release tag 4.8-stable, or
+# a build of one's own (4.8-custom, with GODOT_BIN); the suffixes Get-GodotVersionFromProject reads from a .csproj.
 function Test-KitGodotVersion([string]$Text) {
-    return $Text -cmatch '\A[0-9]{1,4}\.[0-9]{1,4}(\.[0-9]{1,4})?(-(dev|alpha|beta|rc)\.?[0-9]{1,4})?\z'
+    return $Text -cmatch '\A[0-9]{1,4}\.[0-9]{1,4}(\.[0-9]{1,4})?(-[a-z]+\.?[0-9]{0,4})?\z'
 }
 
 # The values that belong to no set: numbers out of range, a size no window can have, a version no Godot can have. Checked

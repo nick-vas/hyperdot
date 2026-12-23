@@ -156,15 +156,15 @@ foreach ($key in $script:KitArgumentRanges.Keys) {
 foreach ($case in @(
         @('MinCoverage', 0, $true), @('MinCoverage', 100, $true), @('MinCoverage', 100.1, $false), @('MinCoverage', -0.1, $false),
         @('MaxChangedPercent', -1, $true), @('MaxChangedPercent', -0.5, $false), @('MaxAllocBytesPerFrame', -1, $true), @('MaxAllocBytesPerFrame', -2, $false),
-        @('Seconds', 0, $false), @('Seconds', 0.1, $true), @('clip/Seconds', 0.5, $false), @('clip/Seconds', 30, $true),
+        @('Seconds', 0, $false), @('Seconds', 0.1, $true), @('Seconds', 1e300, $false), @('StopGraceSeconds', 1e300, $false), @('clip/Seconds', 0.5, $false), @('clip/Seconds', 30, $true),
         @('HotspotCell', 0, $true), @('playtest/HotspotCell', 0, $false), @('PeakDb', 0, $true), @('PeakDb', 0.1, $false), @('TargetLufs', 18, $false))) {
     if ((Test-KitNumberInRange $case[1] $script:KitArgumentRanges[$case[0]]) -ne $case[2]) { $failures.Add("$($case[0]) $($case[1]) should be $(if ($case[2]) { 'in' } else { 'out of' }) range") }
 }
 foreach ($good in '1x1', '1920x1080', '16384x16384') { if (-not (Test-KitResolution $good)) { $failures.Add("the size $good should be accepted") } }
 foreach ($bad in '0x0', '1920x0', '16385x1', '1920', '1920x1080x1', '-5x5', '99999999999x1', "1920x1080`n") { if (Test-KitResolution $bad) { $failures.Add("the size '$bad' should be refused") } }
-foreach ($good in '4.8', '4.8.0', '4.7.2', '4.8-rc1', '4.8.1-rc2', '4.7.0-rc.1', '4.9-dev3', '4.9-beta1') { if (-not (Test-KitGodotVersion $good)) { $failures.Add("the version $good should be accepted") } }
-foreach ($bad in 'banana', '4', 'v4.8', '4.8-', '4.8-stable', '4.8/../x', "4.8`n") { if (Test-KitGodotVersion $bad) { $failures.Add("the version '$bad' should be refused") } }
+foreach ($good in '4.8', '4.8.0', '4.7.2', '4.8-rc1', '4.8.1-rc2', '4.7.0-rc.1', '4.9-dev3', '4.9-beta1', '4.8-stable', '4.8.0-dev', '4.8-custom') { if (-not (Test-KitGodotVersion $good)) { $failures.Add("the version $good should be accepted") } }
+foreach ($bad in 'banana', '4', 'v4.8', '4.8-', '4.8-RC1', '4.8/../x', "4.8`n") { if (Test-KitGodotVersion $bad) { $failures.Add("the version '$bad' should be refused") } }
 
 if ($failures.Count) { $failures | ForEach-Object { Write-Host "FAIL $_" -ForegroundColor Red }; exit 1 }
-Write-Host "Every parameter belongs to the commands that read it ($($script:KitCommandFlags.Count) commands, $($params.Count) parameters); $scanned written invocations pass; a flag given to the wrong command is refused; $($script:KitArgumentRanges.Count) number ranges hold"
+Write-Host "Every parameter belongs to the commands that read it ($($script:KitCommandFlags.Count) commands, $($params.Count) parameters); $scanned written invocations pass; a flag given to the wrong command is refused; $($script:KitArgumentRanges.Keys.Count) number ranges hold"
 exit 0

@@ -14,7 +14,7 @@ $script:ClipFps = 30
 $script:ClipGifWidth = 480
 $script:ClipGifFps = 15
 $script:ClipMinHeight = 720
-$script:ClipMaxSkip = $script:KitArgumentRanges['Skip'].Max
+$script:ClipMaxSkip = 30   # -Skip's range in $KitArgumentRanges
 $script:ClipRendererNames = @{ forward_plus = 'Forward+'; mobile = 'Mobile'; gl_compatibility = 'Compatibility' }
 
 # The clip's file name: -Label, else the scene's file name, else "main"; letters, digits, dots, hyphens and underscores.
