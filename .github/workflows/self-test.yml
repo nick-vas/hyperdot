@@ -835,7 +835,9 @@ jobs:
       # its tests that set no renderer run on Forward+ where there is a Vulkan.
       - name: Software Vulkan (Mesa's lavapipe)
         if: matrix.part == 'rendering' || matrix.part == 'screens'
-        run: sudo apt-get update -q && sudo apt-get install -y -q mesa-vulkan-drivers
+        uses: ./.github/actions/apt
+        with:
+          packages: mesa-vulkan-drivers
       - name: The lighting skill's GI choices draw under Forward+ (software Vulkan) and are ignored under Compatibility
         if: matrix.part == 'rendering'
         shell: pwsh
