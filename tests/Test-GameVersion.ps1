@@ -177,7 +177,7 @@ if ($IsWindows) { Write-Host 'skipped: the killed export (its stand-in for Godot
     $started = Join-Path $temp 'started'
     $go = Join-Path $temp 'go'
     # CRLF, a byte order mark, a byte that is not UTF-8 and no newline at the end: what a round trip through text loses.
-    $projectBytes = [byte[]](@(0xEF, 0xBB, 0xBF) + [Text.Encoding]::UTF8.GetBytes("config_version=5`r`n`r`n[application]`r`n`r`nconfig/name=`"Kill`"`r`nconfig/version=`"1.2`"`r`n; caf") + @(0xE9))
+    $projectBytes = [byte[]](@(0xEF, 0xBB, 0xBF) + [Text.Encoding]::UTF8.GetBytes("config_version=5`r`n`r`n[application]`r`n`r`nconfig/name=`"Kill`"`r`nconfig/version=`"1.2`"`r`nconfig/features=PackedStringArray(`"4.8`")`r`n; caf") + @(0xE9))
     $presetsBytes = [Text.Encoding]::UTF8.GetBytes((('[preset.0]', '', 'name="Android"', 'platform="Android"', 'export_path="build/game.apk"', '', '[preset.0.options]', '', 'version/code=7', '') -join "`r`n"))
     function Reset-Game {
         Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $started, $go
@@ -222,7 +222,7 @@ if ($IsWindows) { Write-Host 'skipped: the killed export (its stand-in for Godot
         return [pscustomobject]@{ Ok = $doc.ok; Told = $told; Log = (Get-Content -LiteralPath (Join-Path $temp 'detect.err') -Raw) }
     }
     $saved = @{}
-    foreach ($name in 'GODOT_BIN', 'HYPERDOT_INSTALLED', 'XDG_DATA_HOME', 'HOME') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+    foreach ($name in 'GODOT_BIN', 'HYPERDOT_INSTALLED', 'XDG_DATA_HOME', 'HOME', 'https_proxy') { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
     try {
         New-Item -ItemType Directory -Force (Join-Path $game '.godot') | Out-Null
         $godot = Join-Path $temp 'godot'
@@ -233,14 +233,16 @@ if ($IsWindows) { Write-Host 'skipped: the killed export (its stand-in for Godot
         $env:HYPERDOT_INSTALLED = $null
         $env:XDG_DATA_HOME = Join-Path $temp 'data'
         $env:HOME = $temp
-        $templates = (Get-GodotPaths '4.8.0' 'stable' $false).TemplatesDir
+        $env:https_proxy = 'http://127.0.0.1:9'   # nothing here may download: it fails instead of taking its time
+        # The Godot of config/features above: without its templates here the kit would download them.
+        $templates = (Get-GodotPaths '4.8' 'stable' $false).TemplatesDir
         New-Item -ItemType Directory -Force $templates | Out-Null
         Set-Content -LiteralPath (Join-Path $templates 'version.txt') -Value '4.8.stable'
 
         Stop-ExportHalfway
         $r = Invoke-Detect
         Assert-Original 'after a killed export'
-        if (-not $r.Ok -or $null -eq $r.Told -or $r.Told.version -ne '9.9.9' -or (@($r.Told.restored) -join ',') -ne 'project.godot,export_presets.cfg' -or @($r.Told.edited).Count) { $failures += "the command after a killed export should say what it restored: $($r.Told | ConvertTo-Json -Compress)" }
+        if (-not $r.Ok -or $null -eq $r.Told -or $r.Told.version -ne '9.9.9' -or (@($r.Told.restored) -join ',') -ne 'project.godot,export_presets.cfg' -or @($r.Told.edited).Count) { $failures += "the command after a killed export should say what it restored: $($r.Told | ConvertTo-Json -Depth 5 -Compress)" }
         if ($r.Log -notmatch 'project\.godot and export_presets\.cfg') { $failures += "the log should name the restored files: $($r.Log)" }
         if ($null -ne (Invoke-Detect).Told) { $failures += 'a restored export should be told once' }
 
@@ -252,12 +254,20 @@ if ($IsWindows) { Write-Host 'skipped: the killed export (its stand-in for Godot
             $r = Invoke-Detect
             if (-not (Test-Bytes $projectFile $edited)) { $failures += "an edit made after the kill was overwritten ($time command)" }
             if (-not (Test-Bytes $presetsFile $presetsBytes)) { $failures += "export_presets.cfg should be restored although project.godot was edited ($time command)" }
-            if ($null -eq $r.Told -or (@($r.Told.edited) -join ',') -ne 'project.godot' -or $r.Told.message -notmatch 'config/version="1\.2"') { $failures += "an edited project.godot should be named with the line it had ($time command): $($r.Told | ConvertTo-Json -Compress)" }
+            if ($null -eq $r.Told -or (@($r.Told.edited) -join ',') -ne 'project.godot' -or $r.Told.message -notmatch 'config/version="1\.2"') { $failures += "an edited project.godot should be named with the line it had ($time command): $($r.Told | ConvertTo-Json -Depth 5 -Compress)" }
         }
+        # An export with a version in between neither changes that edit nor makes the kit forget it.
+        Set-Content -LiteralPath $go -Value ''
+        $run = Start-Export '2.0.0' 'between'
+        $run.Process.WaitForExit()
+        $doc = $run.Out.Result | ConvertFrom-Json
+        if (-not $doc.ok -or -not (Test-Bytes $projectFile $edited) -or -not (Test-Bytes $presetsFile $presetsBytes)) { $failures += "an export over an edited project.godot should put the edited file back: $($run.Out.Result)" }
+        $r = Invoke-Detect
+        if ($null -eq $r.Told -or $r.Told.version -ne '9.9.9' -or (@($r.Told.edited) -join ',') -ne 'project.godot') { $failures += "an edited project.godot should still be named after another export: $($r.Told | ConvertTo-Json -Depth 5 -Compress)" }
         $text = [IO.File]::ReadAllText($projectFile).Replace('config/version="9.9.9"', 'config/version="1.3"')
         [IO.File]::WriteAllText($projectFile, $text)
         $r = Invoke-Detect
-        if ($null -ne $r.Told -or [IO.File]::ReadAllText($projectFile) -ne $text -or (Test-Path -LiteralPath $stateFile)) { $failures += "once the version was corrected by hand nothing is left to say: $($r.Told | ConvertTo-Json -Compress)" }
+        if ($null -ne $r.Told -or [IO.File]::ReadAllText($projectFile) -ne $text -or (Test-Path -LiteralPath $stateFile)) { $failures += "once the version was corrected by hand nothing is left to say: $($r.Told | ConvertTo-Json -Depth 5 -Compress)" }
 
         # Killed after the originals were saved and before anything was written (or put back by git): nothing to do or say.
         Stop-ExportHalfway
@@ -271,12 +281,18 @@ if ($IsWindows) { Write-Host 'skipped: the killed export (its stand-in for Godot
         [IO.File]::WriteAllBytes($projectFile, [byte[]]@())
         $null = Invoke-Detect
         Assert-Original 'killed inside the write'
+        # An empty export_presets.cfg can be an edit (every preset removed): named, not written, and the originals are kept.
+        Stop-ExportHalfway
+        [IO.File]::WriteAllBytes($presetsFile, [byte[]]@())
+        $r = Invoke-Detect
+        if ($null -eq $r.Told -or (@($r.Told.edited) -join ',') -ne 'export_presets.cfg' -or $r.Told.message -notmatch 'is empty' -or [IO.FileInfo]::new($presetsFile).Length -ne 0 -or -not (Test-Path -LiteralPath $stateFile)) { $failures += "an empty export_presets.cfg should be named and left alone: $($r.Told | ConvertTo-Json -Depth 5 -Compress)" }
+        [IO.File]::Delete($stateFile)
 
         # Saved originals that cannot be read stop nothing, and nothing is written from them.
         Stop-ExportHalfway
         Set-Content -LiteralPath $stateFile -Value '{"version": "9.9'
         $r = Invoke-Detect
-        if (-not $r.Ok -or $null -eq $r.Told -or [IO.File]::ReadAllText($projectFile) -notmatch '9\.9\.9') { $failures += "damaged saved originals: ok $($r.Ok), $($r.Told | ConvertTo-Json -Compress)" }
+        if (-not $r.Ok -or $null -eq $r.Told -or [IO.File]::ReadAllText($projectFile) -notmatch '9\.9\.9') { $failures += "damaged saved originals: ok $($r.Ok), $($r.Told | ConvertTo-Json -Depth 5 -Compress)" }
 
         # The next command is an export with a version of its own: it must not take the killed one's for the original.
         Stop-ExportHalfway
@@ -285,6 +301,7 @@ if ($IsWindows) { Write-Host 'skipped: the killed export (its stand-in for Godot
         $run.Process.WaitForExit()
         $doc = $run.Out.Result | ConvertFrom-Json
         if (-not $doc.ok) { $failures += "the export after a killed one: $($doc.error.message)" }
+        if (-not $doc.PSObject.Properties['interruptedExport'] -or $doc.interruptedExport.version -ne '9.9.9') { $failures += 'an export after a killed one should report interruptedExport' }
         Assert-Original 'after an export that followed a killed one'
 
         # While an export runs, another command leaves its files alone and a second -GameVersion waits its turn; one that waits
@@ -293,7 +310,7 @@ if ($IsWindows) { Write-Host 'skipped: the killed export (its stand-in for Godot
         $first = Start-Export '4.0.0' 'first'
         Wait-Until { $first.Process.HasExited -or (Test-Path -LiteralPath $started) } 'the first export to start'
         $r = Invoke-Detect
-        if ($null -ne $r.Told -or [IO.File]::ReadAllText($projectFile) -notmatch 'config/version="4\.0\.0"') { $failures += "a command during an export changed its files: $($r.Told | ConvertTo-Json -Compress)" }
+        if ($null -ne $r.Told -or [IO.File]::ReadAllText($projectFile) -notmatch 'config/version="4\.0\.0"') { $failures += "a command during an export changed its files: $($r.Told | ConvertTo-Json -Depth 5 -Compress)" }
         $busy = Start-Export '6.0.0' 'busy' 2
         $busy.Process.WaitForExit()
         $doc = $busy.Out.Result | ConvertFrom-Json
@@ -320,5 +337,5 @@ if ($IsWindows) { Write-Host 'skipped: the killed export (its stand-in for Godot
 }
 
 if ($failures) { $failures | ForEach-Object { Write-Host "FAIL $_" -ForegroundColor Red }; exit 1 }
-Write-Host 'GameVersion: versions from tags and commits, shallow clones refused, Android version codes in Android presets only, a killed export's files restored, and macOS, Linux and Windows download names'
+Write-Host 'GameVersion: versions from tags and commits, shallow clones refused, Android version codes in Android presets only, the files of a killed export restored, and macOS, Linux and Windows download names'
 exit 0

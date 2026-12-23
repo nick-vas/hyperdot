@@ -383,7 +383,7 @@ Android version code leaves the count out, so builds between two tags share one:
 end. The originals are saved first in `.godot/hyperdot-export-version.json`, so when the kit is killed the next command
 puts them back byte for byte and reports `interruptedExport`. It writes only over a file that is still exactly what the
 export wrote (or a `project.godot` left empty by a kill inside the write). A file edited since is left alone; while it
-still has the export's version line, `message` gives the line to put back. To keep the version, delete the saved file.
+still has the export's version line, `message` gives the line to put back. An empty `export_presets.cfg` is named too, not written. To keep the version, delete the saved file.
 While an export still runs, other commands leave its files alone, and a second `export -GameVersion` of the project waits
 for it, up to `HYPERDOT_TIMEOUT` (`export-busy`).
 

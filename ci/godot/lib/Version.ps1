@@ -145,8 +145,20 @@ function Open-VersionChange([string]$ProjectDir) {
         if (-not $waiting) { Write-CiLog 'Waiting for another export -GameVersion of this project: both change its project.godot'; $waiting = $true }
         Start-Sleep -Milliseconds 500
     }
-    try { $null = Restore-VersionFiles $ProjectDir } catch { $lock.Dispose(); throw }
-    return [pscustomobject]@{ ProjectDir = $ProjectDir; Lock = $lock; Files = @() }
+    try {
+        $null = Restore-VersionFiles $ProjectDir
+        # Still there: a file edited since that kill has its version. Kept, so the commands after this export go on saying so.
+        $stateFile = Join-Path $ProjectDir $script:VersionStateFile
+        $earlier = if ([System.IO.File]::Exists($stateFile)) { [System.IO.File]::ReadAllText($stateFile) } else { $null }
+    } catch { $lock.Dispose(); throw }
+    return [pscustomobject]@{ ProjectDir = $ProjectDir; Lock = $lock; Files = @(); Earlier = $earlier }
+}
+
+# Written aside and renamed, so a kill leaves all of it or none.
+function Write-VersionState([string]$ProjectDir, [string]$Json) {
+    $stateFile = Join-Path $ProjectDir $script:VersionStateFile
+    [System.IO.File]::WriteAllText("$stateFile.tmp", $Json)
+    [System.IO.File]::Move("$stateFile.tmp", $stateFile, $true)
 }
 
 # Saves the originals, then writes the changed files. $Edits: Name (in the project folder), Line (the version line put in) and
@@ -158,10 +170,7 @@ function Write-VersionChange($Change, [string]$Version, $Edits) {
     })
     $state = [ordered]@{ version = $Version; files = @(foreach ($file in $Change.Files) {
         [ordered]@{ name = $file.Name; line = $file.Line; original = [Convert]::ToBase64String($file.Original); written = [Convert]::ToBase64String($file.Written) } }) }
-    # Written aside and renamed, so a kill leaves all of it or none.
-    $stateFile = Join-Path $Change.ProjectDir $script:VersionStateFile
-    [System.IO.File]::WriteAllText("$stateFile.tmp", (ConvertTo-Json -InputObject $state -Depth 5))
-    [System.IO.File]::Move("$stateFile.tmp", $stateFile, $true)
+    Write-VersionState $Change.ProjectDir (ConvertTo-Json -InputObject $state -Depth 5)
     foreach ($file in $Change.Files) { [System.IO.File]::WriteAllBytes($file.Path, $file.Written) }
 }
 
@@ -169,7 +178,8 @@ function Write-VersionChange($Change, [string]$Version, $Edits) {
 function Close-VersionChange($Change) {
     try {
         foreach ($file in $Change.Files) { [System.IO.File]::WriteAllBytes($file.Path, $file.Original) }
-        if ($Change.Files.Count -gt 0) { [System.IO.File]::Delete((Join-Path $Change.ProjectDir $script:VersionStateFile)) }
+        if ($Change.Earlier) { Write-VersionState $Change.ProjectDir $Change.Earlier }
+        elseif ($Change.Files.Count -gt 0) { [System.IO.File]::Delete((Join-Path $Change.ProjectDir $script:VersionStateFile)) }
     } finally { $Change.Lock.Dispose() }
 }
 
@@ -177,7 +187,7 @@ function Get-LineCount([string]$Text, [string]$Line) { return [regex]::Matches($
 
 # Puts back what a killed export left, with the lock held. A file is written only when it is, byte for byte, what that
 # export wrote (or an empty project.godot: killed inside the write). One edited since is left alone; while it still has
-# the export's version line it is named, on every command, with the line it had. $null when there is nothing to say, else
+# the export's version line, or is empty, it is named, on every command, with what to do. $null when there is nothing to say, else
 # version, restored[], edited[] and message.
 function Restore-VersionFiles([string]$ProjectDir) {
     $stateFile = Join-Path $ProjectDir $script:VersionStateFile
@@ -186,8 +196,9 @@ function Restore-VersionFiles([string]$ProjectDir) {
     $edited = @()
     $advice = @()
     $version = $null
+    $json = [System.IO.File]::ReadAllText($stateFile)   # outside the try: a file that is only locked is not a damaged one
     try {
-        $state = ConvertFrom-Json ([System.IO.File]::ReadAllText($stateFile)) -AsHashtable
+        $state = ConvertFrom-Json $json -AsHashtable
         $version = $state['version']
         $files = @(foreach ($file in $state['files']) {
             @{ Name = $file['name']; Line = $file['line']; Original = [Convert]::FromBase64String($file['original']); Written = $file['written'] } })
@@ -206,6 +217,12 @@ function Restore-VersionFiles([string]$ProjectDir) {
         if ($now -ceq $file.Written -or ($bytes.Length -eq 0 -and $file.Name -eq 'project.godot')) {
             [System.IO.File]::WriteAllBytes($path, $file.Original)
             $restored += $file.Name
+            continue
+        }
+        if ($bytes.Length -eq 0) {
+            # Killed inside the write, or every preset removed in the editor since: only the user knows.
+            $edited += $file.Name
+            $advice += "$($file.Name) is empty, by the kill or by an edit since, so it was left alone: take it back from git, or delete $script:VersionStateFile if it should be empty"
             continue
         }
         $original = [System.Text.Encoding]::UTF8.GetString($file.Original)
