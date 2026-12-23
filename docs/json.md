@@ -164,7 +164,9 @@ an error (`Handle is not initialized.`) while a file was checked: `file` is the 
 when Godot reported objects leaked at exit (`5 ObjectDB instances were leaked at exit`, `1 RID of type "CanvasItem" was leaked`): the leak
 lines, with `file` the last flow or file that ran (any of them may have made the leak). When the runner fails on its exit code, its
 failure also carries those lines, so a failed runner always names a reason. The `flows` runner warns with rule `flow-without-check` about each
-flow that has no `assert` or `wait_until` step (`file` is the flow): it passes whatever the game does. A rule set to `error` in the project's `architecture.json` reports its findings as `failures` instead.
+flow that has no `assert` or `wait_until` step (`file` is the flow): it passes whatever the game does. The `gut` runner warns with rule `test-without-assert` about each
+test that GUT ran and calls risky because it asserted nothing (`file` is the test script, `message` starts with the test's name); `passed` counts it. `pending()` skips a test, and `pass_test()` counts as an assert. gdUnit4Net and GoDotTest do not report such a test, so
+their runners do not warn. A rule set to `error` in the project's `architecture.json` reports its findings as `failures` instead.
 Any runner that starts Godot has a warning with rule `late-exit` (`file` and `line` `null`, `message` naming the cause) when its Godot
 did not exit within 10 s of its done line and the kit stopped it (#471): the line each prints once it has nothing
 left to do (`@@validate done N`, `@@flow done N`, `@@textsize done`, `@@layout done`, `@@placement done`, `@@glyphs done`, `@@mesh done`,
@@ -288,6 +290,7 @@ Molecule's test reports ([gdc/media-molecule-open-bug-count.md](gdc/media-molecu
 
 A runner passes only when at least one test passed. One whose tests were all skipped (`pending()`, `[Ignore]`, `Skip =`) fails with
 the `reason` `every test was skipped (N), so nothing was tested`. Quarantined failures did run, so a runner with only those passes, but not one whose other tests were all skipped.
+A `gut` run in which no test asserted anything fails the same way, with the `reason` `no test asserted anything (N without an assert, M skipped), so nothing was tested`.
 `runnerResults[].skippedTests` names the first 20 skipped tests.
 
 `flaky[]` and `quarantined[]` list what passed without being clean, so a green run never hides them (both are empty
