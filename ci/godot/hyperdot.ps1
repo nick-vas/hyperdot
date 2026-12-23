@@ -52,8 +52,9 @@ param(
     # palette: docs/STYLE.md's Palette table as .gpl and .hex files per group and a Palette class (GDScript, and C# in a C# project), in -Output (style/palette); no Godot needed.
     # clip: a short recording of a scene (Godot's Movie Maker at 30 fps) as an MP4 and a GIF; needs a display and ffmpeg.
     # telemetry: one read-only view of the project's run history: per command the runs, pass rate and mean, median and p95 duration, and for test the slowest runners, failure hot spots and flaky tests; no Godot needed.
-    # The sets of values (here and for -Retry, -Mcp, -Do and -Profile) are [ArgumentCompletions], which PowerShell does not
-    # enforce while binding: Assert-KitArguments checks them in the script, so a wrong value still gives a JSON result.
+    # The sets of values (here and for -Retry, -Mcp, -Do, -Profile and others) are [ArgumentCompletions], which PowerShell does
+    # not enforce while binding: Assert-KitArguments checks them in the script, so a wrong value still gives a JSON result. For
+    # the same reason no parameter has a [Validate...] attribute: a number's range is a row of $KitArgumentRanges (lib/Common.ps1).
     [Parameter(Position = 0)]
     [ArgumentCompletions('test', 'build', 'export', 'setup', 'detect', 'doctor', 'init', 'plan', 'bench', 'shot', 'status', 'audio', 'soak', 'credits', 'sfx', 'playtest', 'help', 'deck', 'telemetry', 'calendar', 'brief', 'promo', 'clip', 'palette')]
     [string]$Command = 'test',
@@ -79,7 +80,7 @@ param(
     # status and a plain plan default to 120: when it runs out, what was gathered is printed and "partial" lists the steps that were skipped
     # and what each waited for. plan -Do sync|move|add|... has no limit unless this is given; a GitHub call that outlives it stops the command
     # with the error command-timeout. 0 turns the limit off.
-    [ValidateRange(0, 86400)][int]$TimeoutSec = -1,
+    [int]$TimeoutSec = -1,
     # Collect coverage (dotnet, gdunit4, godottest) into one report.
     [switch]$Coverage,
     # Fail when line coverage is below this percentage (implies -Coverage).
@@ -276,7 +277,8 @@ param(
     [switch]$CopySkills,
     # init: where the plugin comes from. github: this kit's GitHub repository (works on any machine and in cloud sessions; update with
     # /plugin update). local: the folder this kit runs from, loaded in place (a git pull in it updates every game). Default: github.
-    [ValidateSet('github', 'local')][string]$PluginSource = 'github',
+    [ArgumentCompletions('github', 'local')]
+    [string]$PluginSource = 'github',
     # plan: status (default), init (create plan/plan.json), done (mark a manual gate done: -Id), reopen (undo done: -Id), add (a task: -Title),
     # move (a task to -Column: -Id), remove (delete a task: -Id), sync (mirror the tasks to a GitHub Project: -Board), link (a task to a GDD
     # -Feature or a project -Item: -Id).
@@ -359,12 +361,10 @@ $script:QuietMode = [bool]$Quiet
 trap { Stop-GodotCi $_.Exception.Message 'unexpected-error' }
 Assert-KitArguments $MyInvocation.MyCommand.ScriptBlock.Ast.ParamBlock $PSBoundParameters
 Assert-KitCommandFlags $MyInvocation.MyCommand.ScriptBlock.Ast.ParamBlock $Command $PSBoundParameters
+Assert-KitArgumentValues $MyInvocation.MyCommand.ScriptBlock.Ast.ParamBlock $Command $PSBoundParameters
 $null = Set-DotnetRollForward
 
 # help needs no project: it is answered before one is looked for.
-if ($PSBoundParameters.ContainsKey('FixedFps')) {
-    if ($FixedFps -lt 0) { Stop-GodotCi "-FixedFps is a rate of game frames per second (the game's physics tick rate), or 0 for real time, not $FixedFps" 'invalid-arguments' }
-}
 $briefActions = @('status', 'start', 'answer', 'gdd')
 if ($Command -eq 'brief' -and $Do -notin $briefActions) { Stop-GodotCi "brief -Do $Do is not one of: $($briefActions -join ', ')" 'invalid-arguments' }
 if ($Command -eq 'promo' -and $Do -notin 'status', 'clips') { Stop-GodotCi "promo -Do $Do is not one of: status (the brief), clips (comment on it with the recorded clips)" 'invalid-arguments' }
@@ -561,9 +561,9 @@ function Invoke-Tests {
     foreach ($q in $quarantine.Entries | Where-Object Expired) {
         Write-CiLog "The quarantine of $($q.Runner) $($q.Name) ended on $($q.Until) (owner $($q.Owner)): it counts again. Fix the test or delete it, then remove the entry"
     }
-    # Everything but the log this run is writing.
+    # Everything but the log this run is writing and a .gdignore, which keeps Godot out of the folder.
     if (Test-Path -LiteralPath $resultsDir) {
-        Get-ChildItem -LiteralPath $resultsDir -Force | Where-Object { $_.Name -ne 'hyperdot.log' } | Remove-Item -Recurse -Force
+        Get-ChildItem -LiteralPath $resultsDir -Force | Where-Object { $_.Name -notin 'hyperdot.log', '.gdignore' } | Remove-Item -Recurse -Force
     }
     $runnerSeconds = [ordered]@{}   # per runner, retries included: telemetry's slowest runners
     $runs = @(foreach ($runner in $info.Runners) {
@@ -887,23 +887,10 @@ $benchSweep = if ($Sweep) { ConvertFrom-BenchSweep $Sweep } else { $null }
 $benchExpect = @(if ($Command -eq 'bench' -and $PSBoundParameters.ContainsKey('Expect')) { ConvertFrom-BenchExpect $Expect $benchSweep })
 if ($PSBoundParameters.ContainsKey('Rounds')) {
     if (-not $benchSweep) { Stop-GodotCi '-Rounds repeats a -Sweep; a single bench is one run (run it again to compare)' 'invalid-arguments' }
-    if ($Rounds -lt 1 -or $Rounds -gt 20) { Stop-GodotCi "-Rounds must be 1 to 20, not $Rounds" 'invalid-arguments' }
 }
 # deck runs everything at the Deck's own 1280x800.
 if ($Command -eq 'deck' -and $Resolution -and $Resolution -ne '1280x800') {
     Stop-GodotCi "deck runs at the Steam Deck's 1280x800; leave out -Resolution $Resolution (bench and shot take other sizes)" 'invalid-arguments'
-}
-# A bench of no time measures no frames, and audio -Mix would pass Godot --quit-after 0, which never quits.
-if (($Command -in @('bench', 'deck') -or ($Command -eq 'audio' -and $Mix)) -and $Seconds -le 0) {
-    Stop-GodotCi "-Seconds must be above 0 for $Command, not $Seconds" 'invalid-arguments'
-}
-# -Frames 0 would pass Godot --quit-after 0, which never quits, and a negative count means nothing.
-if ($Command -in 'test', 'shot', 'deck' -or ($Command -eq 'export' -and $Run)) {
-    if ($Frames -lt 1) { Stop-GodotCi "-Frames must be 1 or more for $Command, not $Frames" 'invalid-arguments' }
-}
-# playtest -HotspotCell is the grid cell: given, it must be a size above 0 (left out, playtest.json or the default decides).
-if ($Command -eq 'playtest' -and $PSBoundParameters.ContainsKey('HotspotCell') -and $HotspotCell -le 0) {
-    Stop-GodotCi "-HotspotCell must be a size above 0, not $HotspotCell (leave it out for playtest.json's cell or the default)" 'invalid-arguments'
 }
 # export -Preset, checked against the project's presets before Godot's export templates are downloaded.
 if ($Command -eq 'export') {
@@ -976,7 +963,6 @@ switch ($Command) {
     'test' { Invoke-Setup; Invoke-Build; Invoke-Tests }
     'export' { Invoke-Setup -WithTemplates; Assert-ExportTemplates; Invoke-Build; Invoke-Export }
     'bench' {
-        Assert-MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
         Invoke-Setup; Invoke-Build
         if ($benchSweep) {
             Invoke-BenchSweep -Info $info -Sweep $benchSweep -Scene ($scenes -join ',') -Seconds $Seconds -Warmup $Warmup -Resolution $Resolution -Uncapped:$Uncapped `
@@ -1001,7 +987,7 @@ switch ($Command) {
         if ($Options) {
             $notWith = @(foreach ($flag in 'Baseline', 'MaxChangedPercent', 'Locale', 'Pseudo') { if ($PSBoundParameters.ContainsKey($flag)) { "-$flag" } })
             if ($notWith) { Stop-GodotCi "-Options compares the options with each other; $($notWith -join ', ') cannot be used with it" 'invalid-arguments' }
-            $optionsPlan = Resolve-ShotOptions -Options $Options -Scene $Scene -GameArgs $GameArgs -MinOptionDifference $MinOptionDifference -RampTolerance $RampTolerance -MinSubjectPercent $MinSubjectPercent
+            $optionsPlan = Resolve-ShotOptions -Options $Options -Scene $Scene -GameArgs $GameArgs
             $shotExpect = @(if ($PSBoundParameters.ContainsKey('Expect')) { ConvertFrom-ShotExpect $Expect $optionsPlan.Name @($optionsPlan.Options | ForEach-Object { $_.Value }) })
             Invoke-Setup; Invoke-Build
             Invoke-ShotOptions -Info $info -Options $Options -Scene $Scene -Frames $Frames -Resolution $Resolution -GameArgs $GameArgs -ColorVision $ColorVision -HideGroup $HideGroup -Wait $Wait -ForceResolution:$ForceResolution `
@@ -1016,7 +1002,6 @@ switch ($Command) {
             -MaxOffPalettePercent $MaxOffPalettePercent -PaletteTolerance $(if ($PSBoundParameters.ContainsKey('PaletteTolerance')) { $PaletteTolerance } else { -1 }) -Palette $Palette -OutputDir $commandResultsDir -GpuValidation:$GpuValidation -RequireResolution:$RequireResolution -NameBySize:$NameBySize
     }
     'deck' {
-        Assert-MaxAllocBytesPerFrame $MaxAllocBytesPerFrame
         Invoke-Setup; Invoke-Build
         Invoke-Deck -Info $info -Scene $Scene -Seconds $Seconds -Warmup $Warmup -Frames $Frames -BudgetMs $BudgetMs -MaxDrawCalls $MaxDrawCalls `
             -MaxLoadMs $MaxLoadMs -GameArgs $GameArgs -Locale $Locale -Pseudo:$Pseudo -GpuValidation:$GpuValidation -ResultsDir $commandResultsDir `

@@ -510,8 +510,8 @@ The ten mistakes that cost the most here: each fails silently, or only on the Li
   "the variable is subject to normal scoping rules" (true only for a fresh assignment).
 
 ### F7. Validation attributes in helpers, not on the `-Json` entry point
-- **Rule:** Use `[ValidateSet]` and friends in helpers and tools; `hyperdot.ps1` keeps `[ArgumentCompletions]` plus its
-  own check, so a bad value is reported as `invalid-arguments` in JSON.
+- **Rule:** Use `[ValidateSet]` and friends in helpers and tools; `hyperdot.ps1` keeps `[ArgumentCompletions]` and
+  `$KitArgumentRanges` plus its own checks, so a bad value is reported as `invalid-arguments` in JSON.
 - **Why:** a `[ValidateSet]` failure happens during binding, before the script's `trap` exists: stdout empty, exit 1,
   no JSON. **Verified.**
 - **Source:** [Designing PowerShell For End Users](https://devblogs.microsoft.com/powershell-community/designing-powershell-for-end-users/):
