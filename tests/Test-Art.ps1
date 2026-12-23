@@ -748,21 +748,21 @@ try {
     $palette = '## Palette', '', '| Role | Hex |', '|---|---|', '| Ink | #101010 |', ''
     $grading = '## Grading', '', '| Setting | Allowed |', '|---|---|', '| Environment.glow_enabled | on |'
     $got = & $getIdle '"palette": true' @()
-    Assert-True ($got.Source -match '^there is no docs/STYLE\.md, so no image' -and $got.Notes -match 'colours of 1 image.*art/pink\.png') "source is skipped with no STYLE.md to compare with ($($got | ConvertTo-Json -Compress))"
+    Assert-True ($got.Source -match '^there is no docs/STYLE\.md, so no image' -and $got.Notes -match 'colours of 1 image.*art/pink\.png') "source is skipped with no STYLE.md to compare with ($($got | ConvertTo-Json -Depth 4 -Compress))"
     $got = & $getIdle '"palette": true' $grading
-    Assert-True ($got.Source -match '^docs/STYLE\.md has no Palette table with colours' -and $got.Environment -match '^no scene has an Environment') "source is skipped with no Palette table, environment with no scene to grade ($($got | ConvertTo-Json -Compress))"
+    Assert-True ($got.Source -match '^docs/STYLE\.md has no Palette table with colours' -and $got.Environment -match '^no scene has an Environment') "source is skipped with no Palette table, environment with no scene to grade ($($got | ConvertTo-Json -Depth 4 -Compress))"
     $got = & $getIdle '"palette": true' $palette
-    Assert-True (-not $got.Source -and $got.Found -eq 1 -and $got.Notes -notmatch 'colours of') "with a palette the image is judged ($($got | ConvertTo-Json -Compress))"
+    Assert-True (-not $got.Source -and $got.Found -eq 1 -and $got.Notes -notmatch 'colours of') "with a palette the image is judged ($($got | ConvertTo-Json -Depth 4 -Compress))"
     $got = & $getIdle '"palette": true, "grid": 16' @()
-    Assert-True (-not $got.Source -and $got.Found -eq 1 -and $got.Notes -match 'colours of 1 image') "a class with a grid is judged for it, and the colours left out are in a note ($($got | ConvertTo-Json -Compress))"
+    Assert-True (-not $got.Source -and $got.Found -eq 1 -and $got.Notes -match 'colours of 1 image') "a class with a grid is judged for it, and the colours left out are in a note ($($got | ConvertTo-Json -Depth 4 -Compress))"
     $got = & $getIdle '"palette": true' @() '"style": "pixel",'
-    Assert-True (-not $got.Source -and $got.Notes -match 'colours of 1 image') "a pixel-art style is judged for soft edges ($($got | ConvertTo-Json -Compress))"
+    Assert-True (-not $got.Source -and $got.Notes -match 'colours of 1 image') "a pixel-art style is judged for soft edges ($($got | ConvertTo-Json -Depth 4 -Compress))"
     Set-Content -LiteralPath (Join-Path $idle 'lamp.tscn') -Value "[gd_scene format=3]`n`n[node name=`"Lamp`" type=`"OmniLight3D`"]`n"
     $got = & $getIdle '"palette": true' $grading
-    Assert-True ($got.Environment -eq 'no scene has a value that a Grading row is about') "environment is skipped when the scenes hold none of the rows' values ($($got | ConvertTo-Json -Compress))"
+    Assert-True ($got.Environment -eq 'no scene has a value that a Grading row is about') "environment is skipped when the scenes hold none of the rows' values ($($got | ConvertTo-Json -Depth 4 -Compress))"
     Set-Content -LiteralPath (Join-Path $idle 'lamp.tscn') -Value "[gd_scene load_steps=2 format=3]`n`n[sub_resource type=`"Environment`" id=`"e`"]`nglow_enabled = true`n`n[node name=`"World`" type=`"WorldEnvironment`"]`nenvironment = SubResource(`"e`")`n"
     $got = & $getIdle '"palette": true' $grading
-    Assert-True ($got.Environment -eq '') "environment passes once a value was compared ($($got | ConvertTo-Json -Compress))"
+    Assert-True ($got.Environment -eq '') "environment passes once a value was compared ($($got | ConvertTo-Json -Depth 4 -Compress))"
     # A Godot that stops in the middle fails the case, before the art lock too.
     $crash = Join-Path $temp 'crash'
     New-Item -ItemType Directory -Force (Join-Path $crash 'props'), (Join-Path $crash 'docs') | Out-Null
