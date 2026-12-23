@@ -40,8 +40,8 @@ $ErrorActionPreference = 'Stop'
 $gated = 'zero-config', 'csharp', 'explicit-runners', 'action', 'local-windows', 'local-macos', 'init', 'measure', 'game-benchmark', 'field-test', 'web'
 
 # Scripts of .github/scripts/ that belong to no job: the release workflows', the token benchmark workflow's and the nightly
-# run's guard (run by the changes job, it decides nothing about jobs), held by lint.
-$ownScripts = 'Stop-CoveredNightly\.ps1|Get-ChangelogSection\.ps1|Test-MajorTagMove\.ps1|Update-ReleasePr\.ps1|Get-PendingRelease\.ps1|Get-BenchmarkMinutes\.ps1'
+# run's guard (run by the changes job, it decides nothing about jobs) and the table of job times, held by lint.
+$ownScripts = 'Stop-CoveredNightly\.ps1|Show-JobTimes\.ps1|Get-ChangelogSection\.ps1|Test-MajorTagMove\.ps1|Update-ReleasePr\.ps1|Get-PendingRelease\.ps1|Get-BenchmarkMinutes\.ps1'
 
 $sample = @(@{ genre = 'platformer'; language = 'csharp' }, @{ genre = 'arena'; language = 'gdscript' }, @{ genre = 'cards'; language = 'gdscript' })
 $pairsCode = '^benchmark/templates/|^benchmark/(GameProgramme\.ps1|game-programme\.json)$|^tests/Test-GameProgramme\.ps1$|^\.github/(workflows/self-test\.yml|scripts/(?!' + $ownScripts + '))'
