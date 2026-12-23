@@ -42,8 +42,8 @@ Remove-Item -LiteralPath $capDir -Recurse -Force
 
 try {
     # Somebody's own files under the names of deck's folders (#551): refused before anything runs, and all kept. A findings.json
-    # without the runner's log proves nothing; a file named layout is not a folder of the kit's either.
-    $foreign = [ordered]@{ 'layout/plan.txt' = 'a file in layout'; 'textsize/notes/plan.txt' = 'a folder in textsize'; 'layout/findings.json' = 'a findings.json of another tool'; 'layout' = 'a file named layout' }
+    # without the runner's log proves nothing, nor does a log Godot did not write; a file named layout is not a folder of the kit's either.
+    $foreign = [ordered]@{ 'layout/plan.txt' = 'a file in layout'; 'textsize/notes/plan.txt' = 'a folder in textsize'; 'layout/findings.json' = 'a findings.json of another tool'; 'layout/layout.log' = 'a layout.log of another tool'; 'layout' = 'a file named layout' }
     foreach ($path in $foreign.Keys) {
         $keep = Join-Path $temp "keep-$($path -replace '\W', '-')"
         $file = Join-Path $keep $path
@@ -63,9 +63,9 @@ try {
 
     # The same folder again: the first run's files are replaced, and nothing but them was there.
     $stale = @(foreach ($part in 'textsize', 'layout') { foreach ($name in "$part.log", "$part.junit.xml", 'findings.json') { Join-Path $temp "twice/$part/$name" } })
-    foreach ($file in $stale) { Set-Content -LiteralPath $file -Value 'stale' }
+    foreach ($file in $stale) { Set-Content -LiteralPath $file -Value $(if ($file -like '*textsize.log') { "stale`nGodot Engine v4.7" } elseif ($file -like '*.log') { "stale`n@@layout done" } else { 'stale' }) }
     $d = Invoke-Deck @('-Scene', 'res://bad.tscn') -Results (Join-Path $temp 'twice')
-    Assert-True (@($stale | Where-Object { -not (Test-Path -LiteralPath $_) -or (Get-Content -LiteralPath $_ -Raw).Trim() -eq 'stale' }).Count -eq 0) 'a second run in the same folder replaces the first one''s files'
+    Assert-True (@($stale | Where-Object { -not (Test-Path -LiteralPath $_) -or (Get-Content -LiteralPath $_ -Raw) -match '(?m)^stale' }).Count -eq 0) 'a second run in the same folder replaces the first one''s files'
     $text = Get-Part $d 'textsize'; $layout = Get-Part $d 'layout'
     Assert-True ($d -and $d.error.code -eq 'deck-failed' -and $d.error.message -match 'textsize' -and $d.error.message -match 'layout') "bad.tscn fails as deck-failed, naming textsize and layout: $(if ($d) { $d.error.message })"
     Assert-True ($text -and $text.code -eq 'tests-failed' -and "$($text.failures.message)" -match 'Hint font size 12' -and $text.failures[0].name -match '1280x800') "textsize names the 12 px hint at 1280x800: $(if ($text) { $text.message })"

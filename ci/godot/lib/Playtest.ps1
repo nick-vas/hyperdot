@@ -183,19 +183,23 @@ function Get-PlaytestMedian([double[]]$Values) {
     return [Math]::Round($m, 2)
 }
 
-# The heat maps an earlier run wrote to $ResultsDir, by the names its report lists. Stops on anything else in heatmaps, and on a
-# playtest.json that is no report, such as a game's own settings (#551).
+# The heat maps an earlier run wrote to $ResultsDir, by the names its report lists. Stops on anything else in heatmaps, on a
+# playtest.json that is no report, such as a game's own settings, and on a playtest.md without a report beside it (#551).
 function Get-EarlierHeatmaps([string]$ResultsDir) {
     $names = @()
     $file = Join-Path $ResultsDir 'playtest.json'
     $foreign = @()
+    $isReport = $false
     if (Test-Path -LiteralPath $file) {
-        $report = try { Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable } catch [System.ArgumentException], [System.IO.IOException], [System.UnauthorizedAccessException] { $null }
+        $report = try { Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable -NoEnumerate } catch [System.ArgumentException], [System.IO.IOException], [System.UnauthorizedAccessException] { $null }
         if ($report -is [System.Collections.IDictionary] -and $report.Contains('sessionsDir') -and $report.Contains('heatmaps')) {
+            $isReport = $true
             # The name only: the folder may have been moved, or written on another system.
             $names = @($report['heatmaps'] | Where-Object { $_ -is [System.Collections.IDictionary] -and $_['file'] } | ForEach-Object { ("$($_['file'])" -split '[\\/]')[-1] })
         } else { $foreign = @(Get-Item -LiteralPath $file -Force) }
     }
+    $summary = Join-Path $ResultsDir 'playtest.md'
+    if (-not $isReport -and (Test-Path -LiteralPath $summary)) { $foreign += Get-Item -LiteralPath $summary -Force }
     $mapsDir = Join-Path $ResultsDir 'heatmaps'
     Assert-NoForeignItems @($foreign + @(Get-ForeignItems $mapsDir $names)) 'playtest' 'pass another -Results'
     return @($names | ForEach-Object { Join-Path $mapsDir $_ } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })

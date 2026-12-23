@@ -366,8 +366,8 @@ try {
     # The shipped template passes the schema check.
     Assert-Equal (@((Read-PlaytestSchema (Join-Path $root 'ci/godot/templates/playtest-events.json'))['events'].Keys).Count) '7' 'the template passes its own schema check'
 
-    # Somebody's own files in the results folder (#551): in heatmaps, heatmaps as a file, and a playtest.json that is no report.
-    foreach ($path in 'heatmaps/plan.txt', 'heatmaps/cave.death.png', 'heatmaps/old/plan.txt', 'heatmaps', 'playtest.json') {
+    # Somebody's own files in the results folder (#551): in heatmaps, heatmaps as a file, a playtest.json that is no report, and a playtest.md alone.
+    foreach ($path in 'heatmaps/plan.txt', 'heatmaps/cave.death.png', 'heatmaps/old/plan.txt', 'heatmaps', 'playtest.json', 'playtest.md') {
         $keep = Join-Path $work "keep-$($path -replace '\W', '-')"
         $file = Join-Path $keep $path
         New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null

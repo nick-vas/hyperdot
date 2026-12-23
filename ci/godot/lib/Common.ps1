@@ -91,8 +91,9 @@ function Test-TestSummary([string]$File) {
     try {
         # A test run's is some KB; a file of many MB is another tool's, and would take seconds and GBs to parse.
         if ([System.IO.FileInfo]::new($File).Length -gt 20MB) { return $false }
-        $read = Get-Content -LiteralPath $File -Raw | ConvertFrom-Json -AsHashtable
-        return $read -is [System.Collections.IDictionary] -and $read.Contains('runners') -and $read.Contains('godotVersion')
+        $read = Get-Content -LiteralPath $File -Raw | ConvertFrom-Json -AsHashtable -NoEnumerate
+        # Keys Write-RunSummary writes together: a saved detect -Json has runners and godotVersion too.
+        return $read -is [System.Collections.IDictionary] -and @('runners', 'godotVersion', 'minCoverage' | Where-Object { -not $read.Contains($_) }).Count -eq 0
     } catch [System.ArgumentException], [System.IO.IOException], [System.UnauthorizedAccessException] { return $false }
 }
 # What a wipe of $Dir would delete that is not from a test run (the kit's own log aside).
@@ -113,6 +114,12 @@ function Get-ForeignItems([string]$Dir, [string[]]$Own) {
 function Assert-NoForeignItems([object[]]$Items, [string]$Command, [string]$Advice) {
     if (@($Items).Count -eq 0) { return }
     Stop-GodotCi "$Command would replace $(@($Items).Count) item(s) that no earlier run of it made ($(@($Items | Select-Object -First 3 | ForEach-Object FullName) -join ', ')); move them away, or $Advice" 'unsafe-results-dir'
+}
+
+# Whether $File is the log of a Godot the kit ran: Godot's header, or the marks of the kit's tool $Tool where the game turns the header off
+# (application/run/print_header). A log's name alone proves nothing.
+function Test-GodotRunLog([string]$File, [string]$Tool) {
+    return (Test-Path -LiteralPath $File -PathType Leaf) -and [bool](Select-String -LiteralPath $File -Pattern "^(Godot Engine v|@@$Tool[ -])" -CaseSensitive -Quiet)
 }
 
 # A folder of its own for a raw recording, inside the results folder: a recording can be GBs, more than a /tmp in memory holds, and
@@ -1313,7 +1320,8 @@ function Get-KitFlagName($Parameter) {
 # frame budget was checked. tests/Test-CommandFlags.ps1 holds this table to hyperdot.ps1: every parameter is listed, and
 # no command's own code reads a parameter its row leaves out.
 # -Results and -Output only say where files go: every command takes them, so a script can hand the same folders to each
-# command it runs, and one that writes nothing there ignores them without hiding a check that did not run.
+# command it runs, and one that writes nothing there ignores them without hiding a check that did not run. (test wants a results folder of
+# its own: it refuses one that bench, soak or shot made, and wipes what they added to one of its own.)
 $script:KitAnyCommandFlags = @('Command', 'Project', 'Solution', 'GodotVersion', 'Json', 'Quiet', 'UnboundArguments', 'Results', 'Output')
 $script:KitCommandFlags = [ordered]@{
     test      = @('Runners', 'Filter', 'Retry', 'Coverage', 'MinCoverage', 'Frames', 'FixedFps', 'GameArgs')

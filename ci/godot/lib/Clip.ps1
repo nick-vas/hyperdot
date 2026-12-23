@@ -99,19 +99,24 @@ function Get-ClipWarnings($Content, [double]$Seconds, [double]$Skip) {
     elseif ($Content.frozenStart -ge 1 -and $Content.frozenStart -gt $Content.blackStart) { "Nothing moves in the clip's first $($Content.frozenStart) s (a loading screen or a title card?): $(& $past $Content.frozenStart)" }
 }
 
-# The videos named $Name in $OutputDir that clip did not make (#551). Its own have Godot's log beside them or, where *.log is not kept,
-# are the ones clip.json names.
-function Get-ForeignClips([string]$OutputDir, [string]$Name) {
-    $videos = @('mp4', 'gif' | ForEach-Object { Join-Path $OutputDir "$Name.$_" } | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Get-Item -LiteralPath $_ -Force })
-    if ($videos.Count -eq 0) { return @() }
-    $log = Join-Path $OutputDir "$Name.log"
-    if ((Test-Path -LiteralPath $log -PathType Leaf) -and (Select-String -LiteralPath $log -Pattern '^Godot Engine v' -Quiet)) { return @() }
+# The files clip would replace in $OutputDir that it did not make (#551): a video or a log named $Name, unless the log is Godot's or, where
+# *.log is not kept, clip.json names the clip; and a clip.json that describes no clip.
+function Get-ForeignClipFiles([string]$OutputDir, [string]$Name) {
     $json = Join-Path $OutputDir 'clip.json'
-    if (Test-Path -LiteralPath $json -PathType Leaf) {
-        $clip = try { Get-Content -LiteralPath $json -Raw | ConvertFrom-Json -AsHashtable } catch [System.ArgumentException], [System.IO.IOException], [System.UnauthorizedAccessException] { $null }
-        if ($clip -is [System.Collections.IDictionary] -and $clip['name'] -ceq $Name -and $clip.Contains('mp4') -and $clip.Contains('gif')) { return @() }
+    $clip = $null
+    if (Test-Path -LiteralPath $json) {
+        $clip = try { Get-Content -LiteralPath $json -Raw | ConvertFrom-Json -AsHashtable -NoEnumerate } catch [System.ArgumentException], [System.IO.IOException], [System.UnauthorizedAccessException] { $null }
+        if ($clip -isnot [System.Collections.IDictionary] -or @('name', 'mp4', 'gif' | Where-Object { -not $clip.Contains($_) }).Count) {
+            $clip = $null
+            Get-Item -LiteralPath $json -Force
+        }
     }
-    return $videos
+    if (($clip -and $clip['name'] -ceq $Name) -or (Test-GodotRunLog (Join-Path $OutputDir "$Name.log") 'run')) { return }
+    foreach ($kind in 'mp4', 'gif', 'log') {
+        $file = Join-Path $OutputDir "$Name.$kind"
+        # An empty log is what a Godot that never started leaves.
+        if (Test-Path -LiteralPath $file) { Get-Item -LiteralPath $file -Force | Where-Object { $kind -ne 'log' -or $_.PSIsContainer -or $_.Length -gt 0 } }
+    }
 }
 
 function Invoke-Clip($Info, [string]$Scene, [double]$Seconds, [double]$Skip, [string]$Resolution, [string]$Renderer, [string[]]$GameArgs, [string]$Label, [string]$OutputDir) {
@@ -122,7 +127,7 @@ function Invoke-Clip($Info, [string]$Scene, [double]$Seconds, [double]$Skip, [st
     Assert-Ffmpeg 'clip encodes video'
     New-Item -ItemType Directory -Force $OutputDir | Out-Null
     $name = Get-ClipName $Label $Scene
-    Assert-NoForeignItems @(Get-ForeignClips $OutputDir $name) 'clip' 'pass another -Label or -Output'
+    Assert-NoForeignItems @(Get-ForeignClipFiles $OutputDir $name) 'clip' 'pass another -Label or -Output'
     $mp4 = Join-Path $OutputDir "$name.mp4"
     $gif = Join-Path $OutputDir "$name.gif"
     $log = Join-Path $OutputDir "$name.log"

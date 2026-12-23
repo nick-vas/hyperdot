@@ -66,7 +66,7 @@ function Invoke-DeckPart([string]$Name, [scriptblock]$Body) {
 
 # A runner's result (Write-TestSummary's) as a deck part's fields.
 function ConvertTo-DeckRunnerPart($Result) {
-    $failures = @($Result.Failures | ForEach-Object { [ordered]@{ name = $_.Name; message = $_.Message } })
+    $failures = @($Result.Failures | ForEach-Object { [ordered]@{ name = $_.Name; message = $_.Message; problems = $_.Problems } })
     return [ordered]@{
         ok = [bool]$Result.Ok; total = $Result.Total; failed = $Result.Failed; failures = $failures
         warnings = @($Result.Warnings | Where-Object { $_ } | ForEach-Object { [ordered]@{ rule = $_.rule; file = $_.file; message = $_.message } })
@@ -79,7 +79,7 @@ function ConvertTo-DeckRunnerPart($Result) {
 function Assert-DeckResultsDir([string]$ResultsDir) {
     $foreign = @(foreach ($runner in 'textsize', 'layout') {
         $dir = Join-Path $ResultsDir $runner
-        $own = if (Test-Path -LiteralPath (Join-Path $dir "$runner.log") -PathType Leaf) { @("$runner.log", "$runner.junit.xml", 'findings.json') } else { @() }
+        $own = if (Test-GodotRunLog (Join-Path $dir "$runner.log") $runner) { @("$runner.log", "$runner.junit.xml", 'findings.json') } else { @() }
         Get-ForeignItems $dir $own
     })
     Assert-NoForeignItems $foreign 'deck' 'pass another -Results'

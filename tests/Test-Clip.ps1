@@ -44,6 +44,15 @@ try {
         Assert-True ($run.code -ne 0 -and $run.doc.error.code -eq 'unsafe-results-dir' -and (Get-Content -LiteralPath $own -Raw).Trim() -eq 'mine') "clip keeps an own.$kind it did not make and stops: $($run.doc | ConvertTo-Json -Depth 4 -Compress)"
         Remove-Item -LiteralPath $own
     }
+    # Nor a log or a clip.json of another tool, each alone.
+    Remove-Item -LiteralPath (Join-Path $out 'own.log')
+    foreach ($file in 'own.log', 'clip.json') {
+        $own = Join-Path $out $file
+        Set-Content -LiteralPath $own -Value '{ "mine": 1 }'
+        $run = Invoke-Kit @('-Scene', 'res://red.tscn', '-Seconds', '1', '-Label', 'own', '-Output', $out)
+        Assert-True ($run.code -ne 0 -and $run.doc.error.code -eq 'unsafe-results-dir' -and (Get-Content -LiteralPath $own -Raw).Trim() -eq '{ "mine": 1 }') "clip keeps a $file it did not write and stops: $($run.doc | ConvertTo-Json -Depth 4 -Compress)"
+        Remove-Item -LiteralPath $own
+    }
 
     $run = Invoke-Kit @('-Scene', 'res://red.tscn', '-Seconds', '2', '-Label', 'red storm', '-Output', $out)
     $clip = $run.doc.clip

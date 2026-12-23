@@ -606,7 +606,7 @@ function Invoke-Tests {
         $entry = [ordered]@{ runner = $result.Runner; ok = $result.Ok; total = $result.Total; passed = $result.Passed; failed = $result.Failed
             reason = $(if ($result.PSObject.Properties['Reason']) { $result.Reason } else { $null })
             skipped = $result.Skipped; skippedTests = @($result.SkippedNames | Select-Object -First 20); failures = @(foreach ($f in $result.Failures) {
-                [ordered]@{ name = $f.Name; message = $f.Message; file = $f.File; line = $f.Line; details = $f.Details; new = (Get-FailureNewFlag $delta $result.Runner $f.Name) } })
+                [ordered]@{ name = $f.Name; message = $f.Message; file = $f.File; line = $f.Line; details = $f.Details; problems = $f.Problems; truncated = $f.Truncated; report = $f.Report; new = (Get-FailureNewFlag $delta $result.Runner $f.Name) } })
             warnings = @($result.Warnings | Where-Object { $_ } | ForEach-Object { [ordered]@{ rule = $_.rule; file = $_.file; line = $_.line; message = $_.message } })
             attempts = $result.Attempts
             flaky = @(foreach ($f in $result.Flaky) { [ordered]@{ name = $f.Name; message = $f.Message; failedAttempt = $f.FailedAttempt } })
