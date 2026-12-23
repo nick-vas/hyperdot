@@ -1,0 +1,1 @@
+Changed: the Self-test's rendering and screen tests install Mesa's software Vulkan through the repository's `apt` action (#524): the packages come from the Actions cache and a slow mirror is retried, where a bad download had taken up to six minutes.

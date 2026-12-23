@@ -41,6 +41,8 @@ Assert-True ($group -match 'pull_request\.number' -and $group -notmatch 'head_re
 $selfTestJobs = Get-JobBlocks $selfTest
 Assert-True ($selfTestJobs['changes'] -match "(?s)if: github\.event_name == 'schedule'\s+shell: pwsh\s+env:\s+GH_TOKEN: \$\{\{ github\.token \}\}\s+run: \./\.github/scripts/Stop-CoveredNightly\.ps1 -Cancel" -and $selfTestJobs['changes'] -match '(?m)^      actions: write$') 'on the schedule only, the changes job cancels a nightly run another run already covers, with actions: write'
 Assert-True ($selfTestJobs['coverage'] -match '(?m)^    if: \$\{\{ !cancelled\(\) \}\}$') 'coverage skips a cancelled run instead of failing its floors'
+$plainInstalls = @(foreach ($line in $selfTest -split '\r?\n') { if ($line -notmatch '^\s*#' -and $line -match 'apt(-get)? (-\S+ )*install') { $line.Trim() } })
+Assert-True ($plainInstalls.Count -eq 0) "self-test.yml installs Ubuntu packages through the apt action, which caches and retries (found: $($plainInstalls -join '; '))"
 # Stop-CoveredNightly.ps1 on made-up runs of commit abc (this run is 9, now is 12:00).
 $covered = Join-Path $root '.github/scripts/Stop-CoveredNightly.ps1'
 $now = [datetime]::new(2026, 12, 7, 12, 0, 0, [DateTimeKind]::Utc)
