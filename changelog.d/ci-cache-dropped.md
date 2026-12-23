@@ -1,0 +1,1 @@
+Removed: the measurement behind a CI cache of green Self-test jobs (input hashes, markers and the `record` job). It would have saved about 6% of the runner-minutes on pull requests; the numbers are in `docs/ci-cache.md` (#522).
