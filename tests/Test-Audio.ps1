@@ -256,6 +256,14 @@ if ($Mix) {
     # sfx/hit.wav peaks at about -0.5 dBFS, over the -1 dBTP limit.
     $d = Invoke-Kit @('audio', '-Mix', '-Seconds', '2', '-Scene', 'res://loud.tscn', '-Results', (Join-Path $game 'mix-clip'))
     if ($d.ok -or $d.error.code -ne 'audio-clipping') { $failures += "a mix peaking over -1 dBTP should fail as clipping: $($d | ConvertTo-Json -Depth 4 -Compress)" }
+    # A game that quits by itself (#574): judged on what was recorded, and said so. The whole recordings above and below have no such warning.
+    Set-Content -LiteralPath (Join-Path $game 'quit.gd') -Value "extends Node`n`n`nfunc _ready() -> void:`n`tawait get_tree().create_timer(1.0).timeout`n`tget_tree().quit()"
+    Set-Content -LiteralPath (Join-Path $game 'quit.tscn') -Value "[gd_scene format=3]`n`n[ext_resource type=`"Script`" path=`"res://quit.gd`" id=`"1`"]`n[ext_resource type=`"AudioStream`" path=`"res://music/theme.wav`" id=`"2`"]`n`n[node name=`"Quit`" type=`"Node`"]`nscript = ExtResource(`"1`")`n`n[node name=`"Theme`" type=`"AudioStreamPlayer`" parent=`".`"]`nstream = ExtResource(`"2`")`nautoplay = true"
+    foreach ($case in @(@('6', 'mix-short'), @('1', ''))) {
+        $d = Invoke-Kit @('audio', '-Mix', '-Seconds', $case[0], '-Scene', 'res://quit.tscn', '-Results', (Join-Path $game "mix-short-$($case[0])"))
+        $short = @(if ($d -and $d.PSObject.Properties['audio']) { $d.audio.warnings | Where-Object { $_.PSObject.Properties['rule'] -and $_.rule -eq 'mix-short' } })
+        if (-not $d.ok -or (@($short | ForEach-Object rule) -join ',') -ne $case[1] -or ($short.Count -and $short[0].message -notmatch 'of the 6 s asked for')) { $failures += "a game quitting after 1 s of $($case[0]) should warn with '$($case[1])': $($d.audio.mix.seconds) s, $($short | ConvertTo-Json -Compress) $($d | Select-Object ok, error | ConvertTo-Json -Compress)" }
+    }
     # Which scene the mix is of (#472): a title screen recorded without -Scene, and a level that sends the game to it.
     $theme = '[ext_resource type="AudioStream" path="res://music/theme.wav" id="1"]'
     $player = '[node name="Theme" type="AudioStreamPlayer" parent="."]' + "`nstream = ExtResource(`"1`")`nautoplay = true`n"
