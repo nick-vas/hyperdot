@@ -27,7 +27,6 @@ $script:CalendarAttribution = @{
 $script:CalendarCacheHours = 6
 $script:CalendarUserAgent = 'hyperdot-calendar/1.0'
 $script:CalendarJamCount = 15
-$script:CalendarMaxDays = 1095
 $script:CalendarMaxComparables = 10
 # Next Fest's demo goes to review 3 weeks before the festival (Plan.ps1's release timeline holds the press-preview case).
 $script:CalendarDemoReviewDays = 21
@@ -518,7 +517,6 @@ function Invoke-Calendar($Info, [string[]]$Source, [int]$Days, [bool]$Offline, [
     foreach ($name in $sources) {
         if ($name -notin $script:CalendarSources) { Stop-GodotCi "-Source $name is not one of: $($script:CalendarSources -join ', ')" 'invalid-arguments' }
     }
-    if ($Days -lt 1 -or $Days -gt $script:CalendarMaxDays) { Stop-GodotCi "-Days must be 1 to $($script:CalendarMaxDays) (how far ahead to list events), not $Days" 'invalid-arguments' }
     $today = [datetime]::UtcNow.Date
     $horizon = $today.AddDays($Days)
     $warnings = [System.Collections.Generic.List[string]]::new()

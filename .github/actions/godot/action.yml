@@ -242,15 +242,16 @@ runs:
         ) >> $env:GITHUB_OUTPUT
         if ($env:COMMAND -eq 'export') { "build-path=$output" >> $env:GITHUB_OUTPUT }
 
-        # Each flag only to the commands that read it: hyperdot.ps1 refuses one given to another command.
+        # Each flag only to the commands that read it: hyperdot.ps1 refuses one given to another command. A number is left out
+        # only when empty or 0 (off): a wrong one, such as -5, goes to hyperdot.ps1, which refuses it.
         $params = @{ Project = $env:PROJECT; GodotVersion = $env:GODOT_VERSION_INPUT; Results = $results }
         if ($env:COMMAND -eq 'test') {
           if ($env:RUNNERS) { $params.Runners = $env:RUNNERS }
           if ($env:FILTER) { $params.Filter = $env:FILTER }
-          if ([int]$env:RETRY -gt 0) { $params.Retry = [int]$env:RETRY }
-          if ([int]$env:FIXED_FPS -gt 0) { $params.FixedFps = [int]$env:FIXED_FPS }
+          if ([int]$env:RETRY -ne 0) { $params.Retry = [int]$env:RETRY }
+          if ([int]$env:FIXED_FPS -ne 0) { $params.FixedFps = [int]$env:FIXED_FPS }
           if ($env:COVERAGE -eq 'true') { $params.Coverage = $true }
-          if ([double]$env:MIN_COVERAGE -gt 0) { $params.MinCoverage = [double]$env:MIN_COVERAGE }
+          if ([double]$env:MIN_COVERAGE -ne 0) { $params.MinCoverage = [double]$env:MIN_COVERAGE }
         }
         if ($env:COMMAND -eq 'export') {
           $params.Output = $output

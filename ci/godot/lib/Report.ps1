@@ -79,8 +79,22 @@ function Write-Annotation([string]$Runner, $Failure) {
     Write-Console "::error $($props -join ',')::$(Escape $message)"
 }
 
+# The tests GUT ran that asserted nothing (#531), as Name and File: it calls them risky, still exits 0, and writes them in its JUnit
+# file with the status "no asserts" (a pending one has "pending"). Read-JUnit counts them as passed.
+function Get-GutUnassertedTests([string]$ResultsDir) {
+    $path = Join-Path $ResultsDir 'gut.junit.xml'
+    if (-not (Test-Path -LiteralPath $path)) { return }
+    # A file that cannot be read is logged by Write-TestSummary.
+    try { [xml]$doc = Get-Content -LiteralPath $path -Raw } catch { return }
+    foreach ($case in $doc.SelectNodes('//testcase[@status="no asserts"]')) {
+        # classname is the script's path, with .<class> after it for an inner class.
+        [pscustomobject]@{ Name = $case.GetAttribute('name'); File = "res://$($case.GetAttribute('classname') -replace '(?<=\.gd)\..*$')" }
+    }
+}
+
 # Summarises one runner's results and returns them; .Ok is true when a test passed and none failed. A run that reports no
-# tests at all fails, so a misconfigured runner can't pass silently, and so does one whose tests were all skipped (#485).
+# tests at all fails, so a misconfigured runner can't pass silently, and so does one whose tests were all skipped (#485) or
+# asserted nothing (#531).
 function Write-TestSummary([string]$Runner, [string]$ResultsDir, [int]$ExitCode, [bool]$Filtered = $false) {
     $totals = New-TestTotals
     # Matched below the results folder only: a parent folder named coverage must not hide every result.
@@ -95,8 +109,9 @@ function Write-TestSummary([string]$Runner, [string]$ResultsDir, [int]$ExitCode,
             Write-CiLog "Could not parse $($file.FullName): $_"
         }
     }
-    $ok = $ExitCode -eq 0 -and $totals.Failed -eq 0 -and $totals.Passed -gt 0
-    Write-CiLog "${Runner}: $($totals.Passed) passed, $($totals.Failed) failed, $($totals.Skipped) skipped"
+    $unasserted = @(if ($Runner -eq 'gut') { Get-GutUnassertedTests $ResultsDir }).Count
+    $ok = $ExitCode -eq 0 -and $totals.Failed -eq 0 -and $totals.Passed -gt $unasserted
+    Write-CiLog "${Runner}: $($totals.Passed) passed, $($totals.Failed) failed, $($totals.Skipped) skipped$(if ($unasserted) { "; $unasserted of the passed asserted nothing" })"
     if ($totals.Total -eq 0) { Write-CiLog "$Runner reported no test results (exit code $ExitCode)" }
     elseif ($ExitCode -ne 0) { Write-CiLog "$Runner exited with code $ExitCode" }
 
@@ -126,6 +141,8 @@ function Write-TestSummary([string]$Runner, [string]$ResultsDir, [int]$ExitCode,
         "reported no test results (exit code $ExitCode)" + $(if ($locked) { "; $locked" } elseif ($Runner -in 'dotnet', 'gdunit4') { '; gdUnit4Net finds no test in a static class' })
     } elseif ($totals.Passed -eq 0 -and $totals.Failed -eq 0) {
         "every test was skipped ($($totals.Skipped)), so nothing was tested$(if ($ExitCode -ne 0) { " (exit code $ExitCode)" })"
+    } elseif ($totals.Passed -eq $unasserted -and $totals.Failed -eq 0) {
+        "no test asserted anything ($unasserted without an assert$(if ($totals.Skipped) { ", $($totals.Skipped) skipped" })), so nothing was tested$(if ($ExitCode -ne 0) { " (exit code $ExitCode)" })"
     } elseif ($ExitCode -ne 0 -and $totals.Failed -eq 0) { "exited with code $ExitCode and recorded no failing test" } else { $null }
     $gutLogs = if ($Runner -eq 'gut') { Get-GutTestLogs $totals.Names $logLines } else { @{} }
     return [pscustomobject]@{
@@ -143,6 +160,7 @@ function Write-TestSummary([string]$Runner, [string]$ResultsDir, [int]$ExitCode,
         # Every failing test's name, for comparing with the previous run (Get-FailureIds); Failures keeps the first 10 only.
         FailedNames = @($totals.Failures | ForEach-Object Name)
         SkippedNames = @($totals.SkippedNames | Where-Object { $_ })
+        Unasserted = $unasserted
     }
 }
 
@@ -437,7 +455,7 @@ function Write-RunSummary([string]$ResultsDir, $Info, [object[]]$Results, $Cover
     $warnings = @($Results | Where-Object { $_.PSObject.Properties['Warnings'] } | ForEach-Object { $_.Warnings } | Where-Object { $_ })
     if ($warnings) {
         $md.Add(''); $md.Add("**Warnings** ($($warnings.Count))")
-        $warnings | Select-Object -First 10 | ForEach-Object { $md.Add("- ``$($_.rule)`` $($_.file)$(if ($_.line) { ":$($_.line)" })$(if ($_.rule -in 'engine-internal-error', 'late-exit', 'flow-without-check') { ": $($_.message)" })") }
+        $warnings | Select-Object -First 10 | ForEach-Object { $md.Add("- ``$($_.rule)`` $($_.file)$(if ($_.line) { ":$($_.line)" })$(if ($_.rule -in 'engine-internal-error', 'late-exit', 'flow-without-check', 'test-without-assert') { ": $($_.message)" })") }
         if ($warnings.Count -gt 10) { $md.Add("- and $($warnings.Count - 10) more in the run's JSON") }
     }
     Set-Content -LiteralPath (Join-Path $ResultsDir 'summary.md') -Value $md -Encoding utf8
@@ -613,7 +631,7 @@ function Read-Quarantine([string]$ProjectDir, [datetime]$Today = [datetime]::Tod
     $problems = [System.Collections.Generic.List[string]]::new()
     if (-not (Test-Path -LiteralPath $file)) { return [pscustomobject]@{ File = $null; Entries = @(); Problems = @() } }
     $doc = $null
-    try { $doc = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable } catch { $problems.Add("not valid JSON: $($_.Exception.Message)") }
+    try { $doc = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable -DateKind String } catch { $problems.Add("not valid JSON: $($_.Exception.Message)") }
     if ($doc -and ($doc -isnot [System.Collections.IDictionary] -or -not $doc.Contains('tests') -or $doc['tests'] -isnot [System.Collections.IList])) {
         $problems.Add('needs "tests": [ { "runner", "name", "owner", "until" } ]')
     } elseif ($doc) {
@@ -663,8 +681,9 @@ function Set-RunQuarantine($Run, [object[]]$Entries) {
             $Run.Failures = @($Run.Failures | Where-Object { $_.Name -cnotin $excusedNames })
             $Run.FailedNames = $kept.ToArray()
             $Run.Failed = [math]::Max(0, $Run.Failed - $excused.Count)
-            # As in Write-TestSummary, tests that were all skipped show nothing; ones that are all quarantined did run.
-            $Run.Ok = $kept.Count -eq 0 -and $Run.Total -gt 0 -and ($Run.Passed -gt 0 -or $Run.Skipped -eq 0) -and $Run.ExitCode -in 0, 1
+            # As in Write-TestSummary, tests that were all skipped or asserted nothing show nothing; ones that are all quarantined did run.
+            $unasserted = $Run.PSObject.Properties['Unasserted'] ? $Run.Unasserted : 0
+            $Run.Ok = $kept.Count -eq 0 -and $Run.Total -gt 0 -and ($Run.Passed -gt $unasserted -or ($Run.Skipped + $unasserted) -eq 0) -and $Run.ExitCode -in 0, 1
         }
     }
     $Run | Add-Member -Force -NotePropertyName Quarantined -NotePropertyValue $excused.ToArray()

@@ -236,12 +236,9 @@ function Get-LeakMemoryMb([System.Diagnostics.Process]$Process) {
 function Invoke-Soak {
     param($Info, [int]$Clients, [double]$Seconds, [double]$Warmup, [string]$ResultsDir, [string[]]$GameArgs, [double]$MaxGrowthMbPerHour, [int]$JunkPps,
         [double]$StopGraceSeconds = 30, [switch]$RequireCleanStop, [int]$PlayersPerClient = 1, [string]$MaxMetricGrowth)
-    if ($Clients -lt 1) { Stop-GodotCi '-Clients must be 1 or more' 'invalid-arguments' }
     # A 100-player game cannot start 100 Godot processes on one machine (about 16 GB): one client process then holds several
     # players (issue 304). The game reads --soak-players; the server is told the players as well as the processes.
-    if ($PlayersPerClient -lt 1) { Stop-GodotCi '-PlayersPerClient must be 1 or more' 'invalid-arguments' }
     $players = $Clients * $PlayersPerClient
-    if ($JunkPps -lt 0) { Stop-GodotCi '-JunkPps must be 0 or more' 'invalid-arguments' }
     $metricLimits = ConvertFrom-MetricLimits $MaxMetricGrowth
     New-Item -ItemType Directory -Force $ResultsDir | Out-Null
     $port = Get-FreeUdpPort
