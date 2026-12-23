@@ -702,7 +702,8 @@ played), `gapDb` (the median difference there) and `holds`, for voice over music
 ambience by 0 dB (game-audio, until STYLE.md's Levels table sets them, #357). `mix.scenes[]`: the scenes the recording
 played in, in the order they came: `scene` (`null` while Godot had no current scene), `asked` (the one it started with), `ui` (its root is a `Control`) and `seconds`; the rule
 `mix-menu` (no `-Scene`, and it never left the UI) or `mix-scene` (the `-Scene` played for less than half of it) warns, `file` the
-scene, and never fails the run (#472). Warnings with a `rule` and `file` `mix`:
+scene, and never fails the run (#472). So does `mix-short` (`file` `mix`): the game quit by itself and under 95% of `-Seconds` was
+recorded, so the figures are of that part alone (#574). Warnings with a `rule` and `file` `mix`:
 `mix-order` (a pair that does not hold) and `bus-not-zero` (a source bus whose fader was off 0 dB while it played). The
 players heard (polled every third frame, so a sound under about 50 ms can be missed) mark their static row in
 `sound-usage.json` with `heardAs` (their path from the root), or are added with `heard: true` (players made in code); a
