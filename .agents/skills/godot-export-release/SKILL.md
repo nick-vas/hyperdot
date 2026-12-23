@@ -42,6 +42,8 @@ pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 export -Json -Quiet -Preset Win
   in full), `0.0.0.<commits>` before the first tag. A shallow clone fails with `shallow-checkout`: check out with
   `fetch-depth: 0`. Every `-GameVersion` also sets Android presets' `version/code` (major\*1,000,000 + minor\*1,000 +
   patch); builds between two tags share one, so tag each build you upload.
+- A killed `-GameVersion` export leaves its version in the project's files; the next kit command puts them back and reports
+  `interruptedExport`. When its `edited[]` names a file, follow its `message` before you commit.
 - Why not by hand: `config/version` takes numbers and dots only (`1.2.3-rc.1` only warns, and Windows gets 1.0.0.0;
   `doctor` warns); `override.cfg` is ignored by export; a `<Version>` in the csproj wins over the environment, so leave
   it out.

@@ -244,7 +244,7 @@ a temporary file deleted in an `always()` step, and passes no secret as a logged
   starting with up to four dot-separated numbers fails with `invalid-arguments`. It writes the numbers (`1.2.3`) to
   `config/version` in `project.godot` for the export, sets `Version` and `InformationalVersion` (`1.2.3-rc.1`) in the
   environment, adds `gameVersion` to the JSON, and restores `project.godot` and the environment
-  afterwards. The action's `game-version` input passes it, and `.github/workflows/godot.yml` sets it to the tag name on
+  afterwards (after a kill, the next command does: [json.md](json.md#an-export-that-was-killed)). The action's `game-version` input passes it, and `.github/workflows/godot.yml` sets it to the tag name on
   tag runs. Tested on `examples/csharp` with `-GameVersion v1.2.3-rc.1`: `Example.dll` FileVersion 1.2.3.0 and
   ProductVersion `1.2.3-rc.1+<commit sha>`; with the preset's `application/modify_resources=true` the Windows exe's
   FileVersion and ProductVersion became 1.2.3.0, with `false` they stayed Godot's 4.7.2; `project.godot` was restored.
