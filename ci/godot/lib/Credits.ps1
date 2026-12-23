@@ -285,6 +285,9 @@ function Find-DotnetNotices([string]$ProjectDir, [string]$GodotVersion) {
     return $files[0].FullName
 }
 
+# Files without an entry that `credits` names one by one; credits.unlisted counts them all.
+$script:MaxUnlistedWarnings = 50
+
 function Invoke-Credits($Info, [string]$OutputDir) {
     $manifest = Join-Path $Info.ProjectDir 'assets.json'
     if (-not (Test-Path -LiteralPath $manifest)) { Stop-GodotCi "No assets.json in $($Info.ProjectDir): list where every asset came from first (asset-pipeline)" 'no-asset-manifest' }
@@ -323,10 +326,17 @@ function Invoke-Credits($Info, [string]$OutputDir) {
         $result.warnings += [ordered]@{ code = 'dotnet-notices-missing'; path = ''; message = 'No .NET runtime pack in the NuGet cache: build or export once, then run credits again, so the .NET notices are included' }
     }
     Remove-Item -LiteralPath $engineJson -ErrorAction SilentlyContinue
+    # The usual way a credit goes missing: a file nobody listed (#538). doctor's search, so addons/ is left out.
+    $unlisted = @((Get-AssetManifestReport $Info.ProjectDir).uncovered)
+    $result.unlisted = $unlisted.Count
+    $result.warnings += @(foreach ($file in ($unlisted | Select-Object -First $script:MaxUnlistedWarnings)) {
+            [ordered]@{ code = 'asset-not-listed'; path = $file; message = 'no entry with path, source and licence in assets.json covers this file, so a credit or notice it may need can be missing' }
+        })
     $result.folder = [System.IO.Path]::GetFullPath($OutputDir)
     Set-JsonField credits $result
     foreach ($w in $result.warnings) { Write-CiLog "credits warning [$($w.code)] $($w.path): $($w.message)" }
     foreach ($e in $result.errors) { Write-CiLog "credits error [$($e.code)] $($e.path): $($e.message)" }
     Write-CiLog "$($result.credits) required credit(s), $($result.thanks) thanks, $($result.notices) notice block(s) in $($result.folder)"
+    if ($unlisted.Count -gt $script:MaxUnlistedWarnings) { Write-CiLog "credits warning [asset-not-listed] $($unlisted.Count) files have no entry in assets.json; the first $script:MaxUnlistedWarnings are listed" }
     if ($result.errors.Count) { Stop-GodotCi "assets.json has $($result.errors.Count) problem(s) for the credits (the files were still written)" 'credits-invalid' }
 }

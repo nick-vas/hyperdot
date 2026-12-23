@@ -761,12 +761,13 @@ exited). Written to `soak-results/soak.json`. Fails as `soak-failed` (a process 
 
 **credits**: `credits` with `ok`, `credits` (entries whose licence requires a visible credit), `thanks` (entries credited as a
 courtesy), `notices` (licence and notice blocks in `THIRD-PARTY-NOTICES.txt`), `folder` (where the files went), `files[]`
-(`CREDITS.md`, `credits.json`, `THIRD-PARTY-NOTICES.txt`), `errors[]` and `warnings[]` (`code`, `path`, `message`).
-Error codes: `credit-author-missing`, `credit-source-not-url`, `copyright-missing`, `licence-text-missing`,
+(`CREDITS.md`, `credits.json`, `THIRD-PARTY-NOTICES.txt`), `unlisted` (how many asset files outside `addons/` no entry of `assets.json` with path, source and licence covers), `errors[]` and
+`warnings[]` (`code`, `path`, `message`). Error codes: `credit-author-missing`, `credit-source-not-url`, `copyright-missing`, `licence-text-missing`,
 `licence-file-missing`, `notice-file-missing`, `noderivs-modified`, `licence-blocked`, `licence-unknown`, `source-offer-missing`
 (an `MPL-2.0` entry whose `source` is not a URL: players must be told where its source is),
 `dotnet-notices-missing` (a path given that does not exist). Warning codes: `credit-title-missing`, `apache-notice-unchecked`,
 `apache-modified`, `ofl-modified`, `mpl-modified` (changed MPL files are MPL-2.0 too), `licence-custom`, `licence-proprietary`, `engine-notices-missing`,
+`asset-not-listed` (one for each of the first 50 `unlisted` files: a file `doctor` reports as having no entry),
 `dotnet-notices-missing` (a C# project with no .NET runtime pack in the NuGet cache). `credits.json` has `schema`
 (`game-credits/1`), `game`, `sections[]` (`id`, `heading`: a translation key, `entries[]`: `text`, `licence`, `source`)
 and `noticesFile`.
