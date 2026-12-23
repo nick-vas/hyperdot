@@ -161,7 +161,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Architecture.ps1` | 4/11 | `Test-ArchitectureFixtures.ps1`, `Test-Detect.ps1`, `Test-EngineClaims.ps1`, `Test-ResultsDir.ps1` |
 | `Art.ps1` | 0/47 | `Test-Art.ps1`, `Test-Atmosphere.ps1`, `Test-Look.ps1`, `Test-PostProcessing.ps1` |
 | `Assets.ps1` | 12/16 | `Test-Plan.ps1`, `Test-Art.ps1`, `Test-Atmosphere.ps1`, `Test-Look.ps1`, `Test-Palette.ps1`, `Test-PlanGates.ps1`, `Test-Sfx.ps1`, `Test-AssetManifest.ps1` and 14 more |
-| `Audio.ps1` | 9/23 | `Test-Localization.ps1`, `Test-SelectJobs.ps1`, `Test-Audio.ps1`, `Test-ErrorCodes.ps1`, `Test-AssetManifest.ps1`, `Test-Addons.ps1`, `Test-Clip.ps1`, `Test-Context.ps1` and 9 more |
+| `Audio.ps1` | 9/24 | `Test-Localization.ps1`, `Test-SelectJobs.ps1`, `Test-Audio.ps1`, `Test-ErrorCodes.ps1`, `Test-AssetManifest.ps1`, `Test-Addons.ps1`, `Test-Clip.ps1`, `Test-Context.ps1` and 9 more |
 | `Brief.ps1` | 16/18 | `Test-Brief.ps1` |
 | `BuildSize.ps1` | 4/4 | `Test-BuildSize.ps1`, `Test-SelectJobs.ps1`, `Test-ErrorCodes.ps1` |
 | `Calendar.ps1` | 22/22 | `Test-Calendar.ps1`, `Test-Promo.ps1`, `Test-CoverageRecording.ps1` |

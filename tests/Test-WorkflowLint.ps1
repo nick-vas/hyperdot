@@ -1,6 +1,7 @@
 #!/usr/bin/env pwsh
 # Static checks of the workflows (they cannot run here): the YAML is read as text and each property below must hold.
 #   self-test.yml   a pull request's concurrency group is its number, not its branch name (two forks can share a branch name);
+#                   merges to main share one group, a release merge, a nightly and a manual run have their own;
 #                   a nightly run that another run of its commit covers cancels itself (Stop-CoveredNightly.ps1, on made-up
 #                   runs), and coverage skips a cancelled run
 #   godot.yml       `release` with no export preset fails loudly, and the release job needs a successful export
@@ -38,6 +39,35 @@ function Get-JobBlocks([string]$Text) {
 $selfTest = Get-Workflow 'self-test.yml'
 $group = [regex]::Match($selfTest, '(?m)^  group: (.+)$').Groups[1].Value
 Assert-True ($group -match 'pull_request\.number' -and $group -notmatch 'head_ref') "a pull request's concurrency group is its number, not its branch name ($group)"
+# The group of each kind of run, read from the expression: `a && b || c` on GitHub gives b when a holds and else c, so the
+# links between the || are tried in turn, and an unknown term fails the test instead of being guessed.
+function Get-Group([string]$EventName, [string]$Message) {
+    $expression = [regex]::Match($group, '^self-test-\$\{\{ (.+) \}\}$').Groups[1].Value
+    foreach ($link in $expression -split ' \|\| ') {
+        $value = $null
+        foreach ($term in $link -split ' && ') {
+            $value = switch -Regex ($term) {
+                "^github\.event_name == '(\w+)'$" { $EventName -eq $Matches[1]; break }
+                "^(!?)startsWith\(github\.event\.head_commit\.message, '([^']+)'\)$" { $Message.StartsWith($Matches[2], 'OrdinalIgnoreCase') -ne ($Matches[1] -eq '!'); break }
+                "^(!?)contains\(github\.event\.head_commit\.message, '([^']+)'\)$" { $Message.Contains($Matches[2], 'OrdinalIgnoreCase') -ne ($Matches[1] -eq '!'); break }
+                "^format\('pr-\{0\}', github\.event\.pull_request\.number\)$" { 'pr-7'; break }
+                "^'([^']+)'$" { $Matches[1]; break }
+                '^github\.run_id$' { 'run-id'; break }
+                default { throw "self-test.yml's concurrency group has a term this test cannot read: $term" }
+            }
+            if (-not $value) { break }
+        }
+        if ($value) { return "$value" }
+    }
+}
+Assert-True ((Get-Group 'pull_request' '') -eq 'pr-7') 'a pull request has a group of its own number'
+Assert-True ((Get-Group 'push' 'Drop the CI result cache (#522) (#552)') -eq 'main') 'merges to main share one group'
+$releaseTitle = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $root '.github/scripts/Update-ReleasePr.ps1')), 'gh pr create .*--title "([^"]+)"').Groups[1].Value.Replace('$Version', '1.2.3')
+$releaseBranch = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $root '.github/scripts/Update-ReleasePr.ps1')), "\`$Branch = '([^']+)'").Groups[1].Value
+Assert-True ($releaseTitle -and (Get-Group 'push' "$releaseTitle (#388)") -eq 'run-id') "a squashed release merge has a group of its own ('$releaseTitle')"
+Assert-True ($releaseBranch -and (Get-Group 'push' "Merge pull request #388 from o/$releaseBranch`n`n$releaseTitle") -eq 'run-id') "a release merged with a merge commit has a group of its own ('$releaseBranch')"
+Assert-True ((Get-Group 'schedule' '') -eq 'run-id' -and (Get-Group 'workflow_dispatch' '') -eq 'run-id') 'a nightly run and a run started by hand have groups of their own'
+Assert-True ($selfTest -match "(?m)^  cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}$") 'only a newer push to a pull request cancels a run in progress'
 $selfTestJobs = Get-JobBlocks $selfTest
 Assert-True ($selfTestJobs['changes'] -match "(?s)if: github\.event_name == 'schedule'\s+shell: pwsh\s+env:\s+GH_TOKEN: \$\{\{ github\.token \}\}\s+run: \./\.github/scripts/Stop-CoveredNightly\.ps1 -Cancel" -and $selfTestJobs['changes'] -match '(?m)^      actions: write$') 'on the schedule only, the changes job cancels a nightly run another run already covers, with actions: write'
 Assert-True ($selfTestJobs['coverage'] -match '(?m)^    if: \$\{\{ !cancelled\(\) \}\}$') 'coverage skips a cancelled run instead of failing its floors'

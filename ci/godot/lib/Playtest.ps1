@@ -74,15 +74,17 @@ function Import-HeatmapType {
 # playtest.json (optional, in the project folder): the grid cell, and per level its plane, cell, the world rectangle
 # shown and a screenshot of it. Returns @{ Cell; Levels (ordered: id -> @{ Plane; Cell; Bounds; Image }) }.
 function Read-PlaytestConfig([string]$ProjectDir) {
-    $config = @{ Cell = 0.0; Levels = [ordered]@{} }
+    # Level ids are labels: Cave and cave are two levels, each with its own settings.
+    $config = @{ Cell = 0.0; Levels = [System.Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal) }
     $file = Join-Path $ProjectDir 'playtest.json'
     if (-not (Test-Path -LiteralPath $file)) { return $config }
     try { $json = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable }
     catch { Stop-GodotCi "${file}: not valid JSON: $($_.Exception.Message)" 'invalid-playtest-config' }
     if ($json -isnot [System.Collections.IDictionary]) { Stop-GodotCi "${file}: expected an object" 'invalid-playtest-config' }
     $problems = [System.Collections.Generic.List[string]]::new()
+    foreach ($key in $json.Keys) { if ($key -cnotin 'cell', 'levels' -and -not "$key".StartsWith('$')) { $problems.Add("${key}: unknown setting (cell, levels)") } }
     if ($json.Contains('cell')) {
-        if ($json['cell'] -isnot [ValueType] -or [double]$json['cell'] -le 0) { $problems.Add('cell must be a number above 0') } else { $config.Cell = [double]$json['cell'] }
+        if (-not (Test-PlaytestNumber $json['cell']) -or [double]$json['cell'] -le 0) { $problems.Add('cell must be a number above 0') } else { $config.Cell = [double]$json['cell'] }
     }
     $levels = if ($json.Contains('levels')) { $json['levels'] } else { @{} }
     if ($levels -isnot [System.Collections.IDictionary]) { $problems.Add('levels must be an object: level id -> settings'); $levels = @{} }
@@ -90,16 +92,16 @@ function Read-PlaytestConfig([string]$ProjectDir) {
         $l = $levels[$id]
         if ($l -isnot [System.Collections.IDictionary]) { $problems.Add("levels.${id}: expected an object"); continue }
         $level = @{ Plane = $null; Cell = 0.0; Bounds = $null; Image = $null }
-        foreach ($key in $l.Keys) { if ($key -notin 'plane', 'cell', 'bounds', 'image') { $problems.Add("levels.${id}.${key}: unknown setting (plane, cell, bounds, image)") } }
+        foreach ($key in $l.Keys) { if ($key -cnotin 'plane', 'cell', 'bounds', 'image') { $problems.Add("levels.${id}.${key}: unknown setting (plane, cell, bounds, image)") } }
         if ($l.Contains('plane')) {
             if ($l['plane'] -notin 'xy', 'xz') { $problems.Add("levels.${id}.plane must be xy (2D, or 3D seen from the front) or xz (3D from above)") } else { $level.Plane = $l['plane'] }
         }
         if ($l.Contains('cell')) {
-            if ($l['cell'] -isnot [ValueType] -or [double]$l['cell'] -le 0) { $problems.Add("levels.${id}.cell must be a number above 0") } else { $level.Cell = [double]$l['cell'] }
+            if (-not (Test-PlaytestNumber $l['cell']) -or [double]$l['cell'] -le 0) { $problems.Add("levels.${id}.cell must be a number above 0") } else { $level.Cell = [double]$l['cell'] }
         }
         if ($l.Contains('bounds')) {
             $b = @($l['bounds'])
-            if ($b.Count -ne 4 -or @($b | Where-Object { $_ -isnot [ValueType] }).Count -or [double]$b[2] -le [double]$b[0] -or [double]$b[3] -le [double]$b[1]) {
+            if ($b.Count -ne 4 -or @($b | Where-Object { -not (Test-PlaytestNumber $_) }).Count -or [double]$b[2] -le [double]$b[0] -or [double]$b[3] -le [double]$b[1]) {
                 $problems.Add("levels.${id}.bounds must be [minU, minV, maxU, maxV] with max above min (u = x; v = y, or z on the xz plane)")
             } else { $level.Bounds = @($b | ForEach-Object { [double]$_ }) }
         }
@@ -127,6 +129,8 @@ function Read-PlaytestBatches([string]$Dir) {
         $f = $byPath[$relative]
         $result.Files++
         $texts = if ($f.Extension -eq '.jsonl') { @(Get-Content -LiteralPath $f.FullName | Where-Object { $_.Trim() }) } else { @(Get-Content -LiteralPath $f.FullName -Raw) }
+        # A crash or a full disk can leave a file with nothing in it.
+        if (-not @($texts | Where-Object { "$_".Trim() }).Count) { $result.Skipped.Add([ordered]@{ file = $relative; reason = 'empty' }); continue }
         $line = 0
         foreach ($text in $texts) {
             $line++
@@ -224,7 +228,8 @@ function Invoke-Playtest {
     $known = @($config.Levels.Keys)
     $read = Read-PlaytestBatches $SessionsDir
     if ($read.Batches.Count -eq 0) {
-        Stop-GodotCi "No telemetry batches in $SessionsDir ($($read.Files) .json/.jsonl files, $($read.Skipped.Count) skipped)" 'no-playtest-sessions'
+        $first = if ($read.Skipped.Count) { ": $($read.Skipped[0].file) is $($read.Skipped[0].reason)" } else { '' }
+        Stop-GodotCi "No telemetry batches in $SessionsDir ($($read.Files) .json/.jsonl files, $($read.Skipped.Count) skipped)$first" 'no-playtest-sessions'
     }
 
     $seen = [System.Collections.Generic.HashSet[string]]::new()
@@ -317,6 +322,14 @@ function Invoke-Playtest {
         $warnings.Add("$invalidCount of $($invalidCount + $counted) playtest events did not fit $schemaName and were left out$share; $why")
         Write-CiLog "WARNING: $($warnings[0]) (playtest.invalid)"
     }
+    # A tester whose file was cut short is missing from every figure below: said in the report, not only in the log.
+    if ($read.Skipped.Count) {
+        $names = @($read.Skipped | ForEach-Object { $_.file } | Select-Object -Unique)
+        $more = if ($names.Count -gt 5) { " and $($names.Count - 5) more" } else { '' }
+        $unread = "$($read.Skipped.Count) session file(s), line(s) or batch(es) could not be read and were left out, so testers or parts of their sessions may be missing: $(@($names | Select-Object -First 5) -join ', ')$more"
+        $warnings.Add($unread)
+        Write-CiLog "WARNING: $unread (playtest.skipped has the reasons)"
+    }
 
     Import-HeatmapType
     $ResultsDir = [System.IO.Path]::GetFullPath($ResultsDir)
@@ -399,15 +412,24 @@ function Invoke-Playtest {
         if (-not $stem) { $stem = 'level' }
         $baseStem = $stem
         for ($n = 2; -not $mapStems.Add($stem); $n++) { $stem = "$baseStem-$n" }
+        $missed = [System.Collections.Generic.List[string]]::new()   # events whose every place is outside the bounds
         foreach ($name in $placed) {
             if (-not $l.Points.Contains($name)) { continue }
             $counts = [int[]]::new($cols * $rows)
             $outside = 0
             foreach ($p in $l.Points[$name]) {
                 $col = [int][Math]::Floor(($p[0] - $u0) / $size); $row = [int][Math]::Floor(($p[$vi] - $v0) / $size)
+                if ($lc.Bounds) {
+                    # The grid is whole cells, so it can reach past the bounds.
+                    if ($p[0] -gt $maxU -or $p[$vi] -gt $maxV) { $outside++; continue }
+                } else {
+                    # The grid was made to hold every place; a cell such as 0.1 can round one at its edge to just outside.
+                    $col = [Math]::Clamp($col, 0, $cols - 1); $row = [Math]::Clamp($row, 0, $rows - 1)
+                }
                 if ($col -lt 0 -or $col -ge $cols -or $row -lt 0 -or $row -ge $rows) { $outside++; continue }
                 $counts[$row * $cols + $col]++
             }
+            if ($lc.Bounds -and $outside -eq $l.Points[$name].Count) { $missed.Add("$name ($outside)") }
             $hot = @(for ($k = 0; $k -lt $counts.Length; $k++) { if ($counts[$k] -gt 0) { [pscustomobject]@{ Index = $k; Count = $counts[$k] } } }) |
                 Sort-Object @{ Expression = 'Count'; Descending = $true }, @{ Expression = 'Index'; Descending = $false } | Select-Object -First 5
             # A screenshot shows exactly the bounds; without one the picture shows the whole grid, a square per cell.
@@ -425,6 +447,12 @@ function Invoke-Playtest {
                         from = @(($u0 + $col * $size), ($v0 + $row * $size)); to = @(($u0 + ($col + 1) * $size), ($v0 + ($row + 1) * $size)) }
                 })
             })
+        }
+        if ($missed.Count) {
+            $limits = @($lc.Bounds | ForEach-Object { $_.ToString([cultureinfo]::InvariantCulture) }) -join ', '
+            $empty = "Level ${id}: every place of $($missed -join ', ') is outside its bounds in playtest.json ([$limits] on the $plane plane), so the heat map is empty; check bounds and plane"
+            $warnings.Add($empty)
+            Write-CiLog "WARNING: $empty"
         }
     }
 

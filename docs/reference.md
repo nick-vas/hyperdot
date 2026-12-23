@@ -467,7 +467,8 @@ Godot's y up), with 64 px or 2 m cells, 16 pixels a cell (fewer for a grid over 
 ```
 
 `bounds` is the world rectangle `[minU, minV, maxU, maxV]` the grid covers (u is x; v is y, or z on `xz`); events outside it
-are counted as `outside`. `image` is a screenshot of exactly that rectangle (a PNG, 8-bit, not interlaced, such as `shot`
+are counted as `outside`, and when all of an event's places in a level are, a warning says so. Level ids are
+case-sensitive, and an unknown key is refused (at the top, one that starts with `$`, such as `$comment`, is a note). `image` is a screenshot of exactly that rectangle (a PNG, 8-bit, not interlaced, such as `shot`
 saves from a top-down or 2D camera); the maps are then drawn over it at its size, at 65% opacity, and empty cells keep the
 picture. Listing levels also makes `playtest` name levels it did not expect (`unknownLevels`). The events and their fields are
 `ci/godot/templates/playtest-events.json`; `tests/playtest-fixture` is a minimal example.

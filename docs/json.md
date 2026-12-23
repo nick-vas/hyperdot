@@ -106,7 +106,7 @@ Branch on `error.code`; `message` can change.
 | `no-playtest-sessions` | `playtest`: the sessions folder (`-Sessions`, default `<project>/playtests/sessions`) does not exist or holds no telemetry batch | `error.message` |
 | `no-playtest-events` | `playtest`: batches were read, but none of their events could be counted: another `v` or fields than the schema's, names that are not in it, or no events at all. No report is written; the message has the most common reason | `playtest` (`invalid[]`, `invalidEvents`, `otherEvents`) |
 | `invalid-playtest-schema` | `playtest -Schema`: the file is not JSON, has no `events`, or an event or field is malformed (a `v` below 1, an unknown key or `kind`, a number without `min` and `max`, an empty `allowed`, a `level` that is not a label); every problem is named | `error.message` |
-| `invalid-playtest-config` | `playtest`: `playtest.json` is not valid (an unknown setting, a bad cell, plane or bounds, an image without bounds or missing), a level's screenshot is not a PNG it can read (8-bit, not interlaced), or a level's grid would exceed 2048 cells a side | `error.message` |
+| `invalid-playtest-config` | `playtest`: `playtest.json` is not valid (an unknown setting, at the top or of a level, a bad cell, plane or bounds, an image without bounds or missing), a level's screenshot is not a PNG it can read (8-bit, not interlaced), or a level's grid would exceed 2048 cells a side | `error.message` |
 | `shallow-checkout` | `export -GameVersion auto` in a shallow clone, which has neither the tags nor the commits to count (actions/checkout fetches one commit unless `fetch-depth: 0`); checked before Godot is set up. No version is guessed | `error.message` |
 | `unknown-godot-version` | The Godot version or export templates to download do not exist for this system (HTTP 404), so there is no retry; the version comes from `-GodotVersion`, else `Godot.NET.Sdk` in the `.csproj`, `GODOT_VERSION` or `config/features` | `error.message` (the URL) |
 | `download-failed` | Godot or its export templates could not be downloaded after four attempts (an HTTP error other than 404, no network): the network or the server, not the project; retry later | `error.message` (the URL and the last error) |
@@ -703,7 +703,8 @@ played), `gapDb` (the median difference there) and `holds`, for voice over music
 ambience by 0 dB (game-audio, until STYLE.md's Levels table sets them, #357). `mix.scenes[]`: the scenes the recording
 played in, in the order they came: `scene` (`null` while Godot had no current scene), `asked` (the one it started with), `ui` (its root is a `Control`) and `seconds`; the rule
 `mix-menu` (no `-Scene`, and it never left the UI) or `mix-scene` (the `-Scene` played for less than half of it) warns, `file` the
-scene, and never fails the run (#472). Warnings with a `rule` and `file` `mix`:
+scene, and never fails the run (#472). So does `mix-short` (`file` `mix`): the game quit by itself and under 95% of `-Seconds` was
+recorded, so the figures are of that part alone (#574). Warnings with a `rule` and `file` `mix`:
 `mix-order` (a pair that does not hold) and `bus-not-zero` (a source bus whose fader was off 0 dB while it played). The
 players heard (polled every third frame, so a sound under about 50 ms can be missed) mark their static row in
 `sound-usage.json` with `heardAs` (their path from the root), or are added with `heard: true` (players made in code); a
@@ -732,7 +733,7 @@ until the real sounds are in and the flag is removed (#353). An unknown
 such as `run_end`, ignored), `duplicates` (the same session and `seq` seen again, among the counted or among the invalid events: a batch sent twice), `invalidEvents` and
 `invalid[]` (up to 20: `file`, `session`, `event`, `seq`, `reason`: an event that does not fit
 `ci/godot/templates/playtest-events.json`, or the `-Schema` file, left out), `skipped[]` (`file`, `reason`: a file or `.jsonl` line that is not JSON
-or not a batch; a `.jsonl` line that is one event with its `session` is a batch of one), `warnings[]` (when events did not fit: how many of how many, and the most common reason), `unknownLevels[]` (levels with events that `playtest.json` does not list, when it lists any), `levels[]`
+or not a batch; a `.jsonl` line that is one event with its `session` is a batch of one), `warnings[]` (when events did not fit: how many of how many, and the most common reason; when something was `skipped`: how much, and the first files; a level whose `bounds` hold none of an event's places), `unknownLevels[]` (levels with events that `playtest.json` does not list, when it lists any), `levels[]`
 and `heatmaps[]`, `report` (the same document, `<Results>/playtest.json`) and `summary` (`<Results>/playtest.md`, a table and
 the pictures). Each `levels[]` entry: `level`, `sessions` (sessions with any event in it), `levelTime` (`count`, `median`,
 `min`, `max` seconds of its `level_time` events, and how many `finished`, `quit`, `failed`), `deaths` (`total`,
