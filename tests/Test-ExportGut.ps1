@@ -81,9 +81,10 @@ try {
         $stub = Join-Path $work 'godot-crash'
         Set-Content -LiteralPath $stub "#!/bin/sh`n`"$real`" `"`$@`"`ncode=`$?`ncase `"`$*`" in *--export-release*) if [ ! -e `"$work/crashed`" ]; then touch `"$work/crashed`"; exit 134; fi;; esac`nexit `$code"
         chmod +x $stub
-        $before = $env:GODOT_BIN
-        $env:GODOT_BIN = $stub
-        try { $r = Invoke-Export $game } finally { $env:GODOT_BIN = $before }
+        # A run that installed Godot leaves HYPERDOT_INSTALLED, with which the kit does not use GODOT_BIN.
+        $before = $env:GODOT_BIN; $installed = $env:HYPERDOT_INSTALLED
+        $env:GODOT_BIN = $stub; $env:HYPERDOT_INSTALLED = $null
+        try { $r = Invoke-Export $game } finally { $env:GODOT_BIN = $before; $env:HYPERDOT_INSTALLED = $installed }
         Assert-True ((Test-Path -LiteralPath (Join-Path $work 'crashed')) -and (Get-Code $r) -eq 'engine-errors') "a broken scene and a crash of the first try: $(Get-Code $r)"
     }
     Remove-Item -LiteralPath (Join-Path $game 'broken.tscn')
