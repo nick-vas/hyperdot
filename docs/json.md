@@ -12,11 +12,13 @@ below) and stderr carries just the kit's own lines, about 1 KB instead of 7 to 1
 
 Arguments the kit cannot use give `invalid-arguments` in JSON too, with a message naming the parameter, the value and
 what it takes: a command not in the `command` list below, a value outside a parameter's set (`-Do`, `-Mcp`,
-`-Profile`, `-Retry` above 5), an unknown flag (with the nearest real one), a flag of another command (`soak -BudgetMs`:
+`-Profile`, `-PluginSource`, `-Retry` above 5), a number out of its range (a percentage outside 0 to 100, a negative limit,
+`NaN`), a `-Resolution` that is not two whole numbers from 1 to 16384, a `-GodotVersion` not written like a release
+(`4.7.2`, `4.8-rc1`), an unknown flag (with the nearest real one), a flag of another command (`soak -BudgetMs`:
 "-BudgetMs is for bench, deck, not soak"; a flag a command does not read is refused, never ignored), a word that belongs
 to no parameter, an unknown runner, a misspelt sound or a bad environment variable. Two mistakes are still refused by PowerShell before the
 script starts, and print no JSON: a flag left without its value (`-Project` as the last word) and a value of the wrong
-type (`-Retry abc`). Then stdout is empty, the exit code is 1 and stderr says which argument was wrong; treat an empty
+type (`-Retry abc`, or a whole number too large for 32 bits). Then stdout is empty, the exit code is 1 and stderr says which argument was wrong; treat an empty
 stdout with exit code 1 as such an error.
 
 Run it as a child process, as an agent does. The document is written to the process's standard output, so dot-sourcing or calling the script
@@ -52,7 +54,7 @@ Branch on `error.code`; `message` can change.
 | `export-template-missing` | An export template for the preset's platform and version is not installed. For Windows Desktop and Linux presets the kit checks the template files itself before the import and the build; other platforms are found out by Godot's export. The path is in the message | `engineErrors[]`, `exports[]` |
 | `unsafe-results-dir` | `test -Results` would delete the project or cwd, or a non-empty folder, inside the project or not, that is not from a `test` run: no `summary.json` of one, and no `hyperdot.log` whose first line says so (the log of `build` or `export` proves nothing about the other files) | - |
 | `doctor-problems` | `doctor` found `FAIL` checks | `checks[]` |
-| `invalid-arguments` | Any command: a parameter or environment variable the kit cannot use (an unknown command, flag or runner, a flag of another command, a value outside a parameter's set, a word that belongs to no parameter, several `-Scene`s for `bench` or `audio`, `-Seconds` of 0 or less for `bench`, `deck` or `audio -Mix`, `-Frames` below 1 for `test`, `shot`, `deck` or `export -Run`, `-HotspotCell` of 0 or less for `playtest`, `-MaxGrowthMbPerHour` with a `soak` `-Seconds` too short for 3 memory samples, two `sfx` sounds that would share a file, a malformed `-Sweep`, `-Expect` or `-Rounds` (`-Rounds` without `-Sweep`, or outside 1-20) or one on another command, a bad `HYPERDOT_TIMEOUT` or `HYPERDOT_IGNORE_ERRORS`, an out-of-range percentage, a misspelt sound); checked before the work starts where it can be | `error.message` |
+| `invalid-arguments` | Any command: a parameter or environment variable the kit cannot use (an unknown command, flag or runner, a flag of another command, a value outside a parameter's set, a word that belongs to no parameter, several `-Scene`s for `bench` or `audio`, `-Seconds` of 0 or less, `-Frames` below 1, `-HotspotCell` of 0 or less for `playtest`, any other number outside its range (`$KitArgumentRanges` in `ci/godot/lib/Common.ps1`), `NaN`, a `-Resolution` or `-GodotVersion` of the wrong form, an empty `-TextFile`, `-MaxGrowthMbPerHour` with a `soak` `-Seconds` too short for 3 memory samples, two `sfx` sounds that would share a file, a malformed `-Sweep`, `-Expect` or `-Rounds` (`-Rounds` without `-Sweep`, or outside 1-20) or one on another command, a bad `HYPERDOT_TIMEOUT` or `HYPERDOT_IGNORE_ERRORS`, an out-of-range percentage, a misspelt sound); checked before the work starts where it can be | `error.message` |
 | `no-plan`, `invalid-plan`, `unknown-gate`, `auto-gate`, `unknown-task`, `wip-limit`, `gate-tasks-open` | `plan` problems (`wip-limit`: too many tasks in `doing`; `gate-tasks-open`: `plan -Do done` on a gate whose linked tasks are not all done, without `-Override`) | - |
 | `command-timeout` | a GitHub call of `plan -Do sync` outlived `-TimeoutSec` and was stopped (the message names the call); `status`, `doctor` and a read-only `plan` never fail on it, they return a `partial` result | - |
 | `project-credentials`, `project-error`, `project-column-missing` | `plan -Do sync` could not use the GitHub Project (the GitHub CLI missing or refused: sign in with the project scope; a call failed; the Column field lacks an option) | - |
@@ -105,7 +107,8 @@ Branch on `error.code`; `message` can change.
 | `invalid-playtest-schema` | `playtest -Schema`: the file is not JSON, has no `events`, or an event or field is malformed (a `v` below 1, an unknown key or `kind`, a number without `min` and `max`, an empty `allowed`, a `level` that is not a label); every problem is named | `error.message` |
 | `invalid-playtest-config` | `playtest`: `playtest.json` is not valid (an unknown setting, a bad cell, plane or bounds, an image without bounds or missing), a level's screenshot is not a PNG it can read (8-bit, not interlaced), or a level's grid would exceed 2048 cells a side | `error.message` |
 | `shallow-checkout` | `export -GameVersion auto` in a shallow clone, which has neither the tags nor the commits to count (actions/checkout fetches one commit unless `fetch-depth: 0`); checked before Godot is set up. No version is guessed | `error.message` |
-| `download-failed` | Godot or its export templates could not be downloaded after four attempts (an HTTP error, no network): the network or the server, not the project; retry later | `error.message` (the URL and the last error) |
+| `unknown-godot-version` | The Godot version or export templates to download do not exist for this system (HTTP 404), so there is no retry; the version comes from `-GodotVersion`, else `Godot.NET.Sdk` in the `.csproj`, `GODOT_VERSION` or `config/features` | `error.message` (the URL) |
+| `download-failed` | Godot or its export templates could not be downloaded after four attempts (an HTTP error other than 404, no network): the network or the server, not the project; retry later | `error.message` (the URL and the last error) |
 | `checksum-mismatch` | A downloaded Godot editor or export-templates archive does not match the SHA-512 Godot publishes in `SHA512-SUMS.txt` beside the release; the file is deleted. Retry; if it repeats, the file is being altered on the way or the mirror is wrong. A release with no `SHA512-SUMS.txt`, or one that does not list the archive, is used with a note instead | `error.message` (the expected and actual sums) |
 | `install-busy` | Another run on the same machine has been installing the same Godot for longer than `HYPERDOT_TIMEOUT`; the two take turns, so this is a stuck or very slow install, not the project; stop it or wait, then retry | `error.message` (the lock file) |
 | `calendar-unavailable` | `calendar`: none of the sources asked for could be read: no network and no cached copy (with `-Offline`, nothing cached), every page failed, or only `lootradar` was asked for and there are no comparables. One source failing is a warning, not this | `calendar.sources[]` (`error` each) |
@@ -183,11 +186,12 @@ The `juice` runner has one case named `run` (Godot's exit and engine errors) and
 has those cases with its name first (`boss: run`, `boss: hit -> flash within 100 ms`) and its own log, `juice-<name>.log`. The `playthrough` runner has `run` and one
 case per expected line, named `reached: <text>`, failed with the last milestone reached, or `Not checked` after the first one
 missing; its log is `playthrough.log`.
-The `data` runner has a case `data.json` (files that cannot be read, references to tables it does not list) and one
+The `data` runner has a case `data.json` (files that cannot be read, references to tables it does not list, keys and types it
+does not know, `min` or `max` on a type that is not a number, no table listed) and one
 case `table <name>` per table, each listing up to 50 problems, one per line, in the runner's JUnit file, of which the failure here shows the first six (for a `"kind": "softlock"` table, a level's
 soft-lock is one line with the steps into it; for a table with `"economy"`, each currency without a sink). A fact that a `"kind": "responses"` table's
 criteria read but no rule remembers and its `facts` do not list is a warning (`fact-never-written`, `file` the table's
-file, `line` null) in `runnerResults[].warnings`; it does not fail the run.
+file, `line` null) in `runnerResults[].warnings`, and so is a table without rows (`table-empty`); neither fails the run.
 The `textsize` runner has one case per resolution (`1280x800`), listing text whose font size is under the minimum,
 subtitles under the subtitle minimum and, when integer scaling cuts the game off, that; a case `run` when Godot fails or
 finds no visible text. Both `textsize` and `layout` also have a failing case named after a listed scene that is UI from its root (a
@@ -760,12 +764,13 @@ exited). Written to `soak-results/soak.json`. Fails as `soak-failed` (a process 
 
 **credits**: `credits` with `ok`, `credits` (entries whose licence requires a visible credit), `thanks` (entries credited as a
 courtesy), `notices` (licence and notice blocks in `THIRD-PARTY-NOTICES.txt`), `folder` (where the files went), `files[]`
-(`CREDITS.md`, `credits.json`, `THIRD-PARTY-NOTICES.txt`), `errors[]` and `warnings[]` (`code`, `path`, `message`).
-Error codes: `credit-author-missing`, `credit-source-not-url`, `copyright-missing`, `licence-text-missing`,
+(`CREDITS.md`, `credits.json`, `THIRD-PARTY-NOTICES.txt`), `unlisted` (how many asset files outside `addons/` no entry of `assets.json` with path, source and licence covers), `errors[]` and
+`warnings[]` (`code`, `path`, `message`). Error codes: `credit-author-missing`, `credit-source-not-url`, `copyright-missing`, `licence-text-missing`,
 `licence-file-missing`, `notice-file-missing`, `noderivs-modified`, `licence-blocked`, `licence-unknown`, `source-offer-missing`
 (an `MPL-2.0` entry whose `source` is not a URL: players must be told where its source is),
 `dotnet-notices-missing` (a path given that does not exist). Warning codes: `credit-title-missing`, `apache-notice-unchecked`,
 `apache-modified`, `ofl-modified`, `mpl-modified` (changed MPL files are MPL-2.0 too), `licence-custom`, `licence-proprietary`, `engine-notices-missing`,
+`asset-not-listed` (one for each of the first 50 `unlisted` files: a file `doctor` reports as having no entry),
 `dotnet-notices-missing` (a C# project with no .NET runtime pack in the NuGet cache). `credits.json` has `schema`
 (`game-credits/1`), `game`, `sections[]` (`id`, `heading`: a translation key, `entries[]`: `text`, `licence`, `source`)
 and `noticesFile`.

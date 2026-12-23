@@ -193,7 +193,7 @@ pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 credits -Json -Quiet   # CREDIT
 - `credits` fails (`credits-invalid`, the files are still written) for a credit without an author or a URL source, an
   MIT/BSD/ISC/OFL/Apache entry without its `copyright` line or `licenceFile`, an MPL-2.0 entry whose `source` is not the
   URL of its source code, and non-commercial or copyleft licences; it warns for a CC BY 3.0 credit without a title, an
-  Apache entry without its `noticeFile` and a modified MPL-2.0 entry.
+  Apache entry without its `noticeFile`, a modified MPL-2.0 entry and each file no entry covers (`asset-not-listed`).
 - A hand-written file of one of the three names stops it (`credits-not-generated`): move its credits into `assets.json`,
   then rename it.
 - It writes `CREDITS.md` (required credits, then thanks, then the engine); `credits.json`, sections with translation-key
@@ -215,7 +215,7 @@ The credits screen:
 
 ## 7. Prove it
 
-- [ ] `doctor` reports no asset without an entry and no pixel art import that blurs; `credits` passes
+- [ ] `doctor` reports no asset without an entry and no pixel art import that blurs; `credits` passes with `unlisted` 0
 - [ ] `bench` before and after an atlas (`drawCalls`), a compression change (`textureMemoryMB`) and LODs (`primitives`)
 - [ ] `shot` at the game's resolutions, with pixel art crisp at integer scale (`look`)
 - [ ] a new character or prop is in the game's lineup scene and the golden set still matches it (`look` section 2)

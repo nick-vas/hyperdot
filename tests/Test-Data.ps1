@@ -200,6 +200,76 @@ $loaded = @{ flows = @(@{ id = 'fuel_burn'; currency = 'fuel'; rate = -5; '@line
 $got = @(Test-DataEconomy 'flows' $spec $loaded @{ currencies = @{ id = 'id' } })
 if ($got.Count -ne 1 -or $got[0] -notlike "currency 'dust' has no sink*") { $failures += "only 'dust' (moved by no row) should be reported, not 'fuel' (a sink): $($got -join ' | ')" }
 
+# A rule data.json misspells is a problem naming the table and the field, never a rule quietly dropped; a table without rows
+# warns, and a data.json that lists no table fails. Each case: the config, the table's rows, and what must be reported.
+$temp = Join-Path ([System.IO.Path]::GetTempPath()) "hyperdot-data-$([guid]::NewGuid().ToString('N'))"
+[void](New-Item -ItemType Directory -Path $temp)
+$fieldKeys = 'a field has type, min, max, enum, pattern, ref, list, optional and acyclic'
+$types = 'the types are string, int, number, bool, criteria, line, followup and remember'
+function Get-ConfigReport([string]$Config, [string]$Rows = '[]') {
+    Set-Content -LiteralPath (Join-Path $temp 'data.json') -Value $Config
+    Set-Content -LiteralPath (Join-Path $temp 't.json') -Value $Rows
+    foreach ($case in Get-DataCases $temp) {
+        foreach ($line in @("$($case.Failure)" -split "`n" | Where-Object { $_ })) { "$($case.Name): $line" }
+        if ($case.Contains('Warnings')) { foreach ($w in $case['Warnings']) { "warning $($w['rule']) $($w['file']): $($w['message'])" } }
+    }
+}
+function Get-FieldConfig([string]$Rule) { '{ "tables": { "t": { "file": "t.json", "id": "id", "fields": { "a": ' + $Rule + ' } } } }' }
+$none = 'data.json: data.json lists no tables, so nothing is checked'
+$noKey = "$none; data.json is the configuration of the kit's data runner, so a data file of the game's own needs another name"
+$configCases = @(
+    @((Get-FieldConfig '{ "typ": "int", "minimum": 0 }'), '[{ "id": "x", "a": -5 }]',
+        @("data.json: table 't' field 'a' has 'typ' ($fieldKeys); did you mean 'type'?", "data.json: table 't' field 'a' has 'minimum' ($fieldKeys); did you mean 'min'?")),
+    @((Get-FieldConfig '{ "enums": ["a"] }'), '[{ "id": "x", "a": "zzz" }]', @("data.json: table 't' field 'a' has 'enums' ($fieldKeys); did you mean 'enum'?")),
+    # The keys are case-sensitive, as the runner reads them.
+    @((Get-FieldConfig '{ "Enum": ["a"] }'), '[{ "id": "x", "a": "zzz" }]', @("data.json: table 't' field 'a' has 'Enum' ($fieldKeys); did you mean 'enum'?")),
+    @((Get-FieldConfig '{ "type": "integer" }'), '[{ "id": "x", "a": "zz" }]', @("data.json: table 't' field 'a' has type 'integer' ($types); did you mean 'int'?")),
+    @((Get-FieldConfig '{ "type": "float" }'), '[{ "id": "x", "a": "zz" }]', @("data.json: table 't' field 'a' has type 'float' ($types)")),
+    @((Get-FieldConfig '{ "min": 5 }'), '[{ "id": "x", "a": "abc" }, { "id": "y", "a": 4 }, { "id": "z", "a": 5 }]',
+        @("table t: 'x' a is not a number, which its min or max needs: 'abc'", "table t: 'y' a is 4, below the minimum 5")),
+    @((Get-FieldConfig '{ "type": "string", "max": 5 }'), '[{ "id": "x", "a": "abcdefgh" }]', @("data.json: table 't' field 'a' has max, which needs type int or number, not 'string'")),
+    @((Get-FieldConfig '{ "type": "int", "min": "low" }'), '[{ "id": "x", "a": 1 }]', @("data.json: table 't' field 'a' min is not a number: 'low'")),
+    @((Get-FieldConfig '"int"'), '[{ "id": "x", "a": 1 }]', @("data.json: table 't' field 'a' is not an object of rules: 'int'")),
+    @('{ "tables": { "t": { "file": "t.json", "id": "id", "field": { "a": {} } } } }', '[{ "id": "x" }]',
+        @("data.json: table 't' has 'field' (a table has file, id, fields, extra, kind, facts, voiced, locales, totals and economy); did you mean 'fields'?")),
+    @('{ "tables": { "t": { "id": "id" } } }', '[]', @("data.json: table 't' names no file")),
+    @('{ "tables": { "t": "t.json" } }', '[]', @("data.json: table 't' is not an object: 't.json'")),
+    @('{ "tables": { "t": { "file": "t.json", "id": "id", "fields": ["a"] } } }', '[{ "id": "x" }]', @("data.json: table 't' fields is not an object of fields")),
+    @('{ "tables": { "t": { "file": "t.json", "id": "id", "fields": { "n": { "type": "int" }, "g": {} }, "totals": [{ "sum": "n", "by": "g", "atLeast": 1, "where": "g" }] } } }',
+        '[{ "id": "x", "n": 1, "g": "g" }]', @("data.json: table 't' totals has 'where' (a total has sum, by and atLeast)")),
+    @('{ "tables": { "t": { "file": "t.json", "id": "id", "fields": { "n": { "type": "int" }, "g": {} }, "economy": { "currency": "g", "rate": "n", "rates": "n" } } } }',
+        '[{ "id": "x", "n": -1, "g": "g" }]', @("data.json: table 't' economy has 'rates' (economy has currency and rate); did you mean 'rate'?")),
+    @('{ "tables": { "t": { "file": "t.json", "id": "id" } }, "names": { "table": "t", "files": [], "alow": [] } }', '[{ "id": "Belysra" }]',
+        @("data.json: names has 'alow' (names has table, field, files and allow); did you mean 'allow'?", 'names: names: files lists nothing, so nothing is checked')),
+    @('{}', '[]', @($noKey)), @('{ "tables": {} }', '[]', @($none)), @('{ "tables": null }', '[]', @($none)),
+    @('{ "table": { "t": {} } }', '[]', @("data.json: data.json has 'table' (data.json has tables and names); did you mean 'tables'?", $noKey)),
+    # A game's own file of that name.
+    @('{ "version": 1 }', '[]', @("data.json: data.json has 'version' (data.json has tables and names)", $noKey)),
+    @('{ "tables": { "$comment": "all" } }', '[]', @($none)),
+    @('[]', '[]', @('data.json: data.json is not an object with tables')), @('', '[]', @('data.json: data.json is not an object with tables')),
+    @('{ "tables": { "t": { "file": "t.json", "id": "id" } } }', '[]', @("warning table-empty t.json: table 't' has no rows, so nothing in it was checked")),
+    @((Get-FieldConfig '{ "type": "int" }'), '{}', @("warning table-empty t.json: table 't' has no rows, so nothing in it was checked")),
+    # A type in capitals has always been read as its lower-case name.
+    @((Get-FieldConfig '{ "type": "Int", "min": 1 }'), '[{ "id": "x", "a": 1 }]', @()),
+    # Comments among the tables and the fields; a field or table really named so has an object and is checked.
+    @('{ "tables": { "$comment": "all", "t": { "file": "t.json", "id": "id", "fields": { "$comment": "gold", "a": { "type": "int" } } } } }', '[{ "id": "x", "a": 1 }]', @()),
+    @('{ "tables": { "$t": { "file": "t.json", "id": "id", "fields": { "$a": { "type": "int" } } } } }', '[{ "id": "x", "$a": "z" }]', @("table `$t: 'x' `$a is not a whole number: 'z'")),
+    # An empty array of fields is no fields.
+    @('{ "tables": { "t": { "file": "t.json", "id": "id", "fields": [] } } }', '[{ "id": "x" }]', @()),
+    # Valid: a comment key, every rule at once, and bounds without a type.
+    @('{ "$schema": "x", "tables": { "t": { "$comment": "x", "file": "t.json", "id": "id", "fields": { "a": { "$comment": "x", "min": 1, "max": 3.5, "enum": [1, 2], "optional": true, "list": true } } } } }',
+        '[{ "id": "x", "a": [1, 2] }]', @())
+)
+try {
+    foreach ($c in $configCases) {
+        $got = @(try { Get-ConfigReport $c[0] $c[1] } catch { "threw: $($_.Exception.Message)" })
+        if (($got -join "`n") -cne (@($c[2]) -join "`n")) { $failures += "$($c[0]) should report: $(@($c[2]) -join ' | ')`n  got: $($got -join ' | ')" }
+    }
+}
+finally { Remove-Item -LiteralPath $temp -Recurse -Force }
+# A CSV cell is text: a number in it is compared with bounds that have no type, anything else is a problem.
+if ((Test-DataValue '4' @{ min = 5 } $true) -ne 'is 4, below the minimum 5' -or $null -ne (Test-DataValue '5' @{ min = 5 } $true)) { $failures += 'a CSV number should be compared with min without a type' }
+
 if ($failures) { $failures | ForEach-Object { Write-Host "FAIL $_" -ForegroundColor Red }; exit 1 }
-Write-Host 'data reports duplicates, missing and unknown fields, types, ranges, enums and broken references (with the near name when there is one), prerequisite cycles, puzzle levels without one solution sentence or a purpose, dialogue rules (criteria syntax as in C#, follow-ups, voice files, ties, contradictions, facts never written, lines missing in a locale), soft-lock levels with the same counterexample as C#, currencies without a sink, and nothing on a clean project'
+Write-Host 'data reports duplicates, missing and unknown fields, types, ranges, enums and broken references (with the near name when there is one), prerequisite cycles, puzzle levels without one solution sentence or a purpose, dialogue rules (criteria syntax as in C#, follow-ups, voice files, ties, contradictions, facts never written, lines missing in a locale), soft-lock levels with the same counterexample as C#, currencies without a sink, unknown rules and types in data.json, no table or no rows, and nothing on a clean project'
 exit 0
