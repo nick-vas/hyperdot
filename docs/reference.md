@@ -221,9 +221,9 @@ More on each framework, the five most popular Godot test projects, and how to se
 
 | Rule | Warns when |
 |---|---|
-| `parent-path` | a node path climbs two or more levels (`../..`, `GetParent().GetParent()`) |
+| `parent-path` | a node path climbs two or more levels (`../..` in `GetNode`, `GetNodeOrNull` or `$"..."`, `GetParent().GetParent()`), outside comments |
 | `ui-mutates-state` | a UI script (extends a Control type, or lives under `ui/`, `hud/`, `menu/`) assigns to an autoload's field |
-| `per-frame-lookup` | `_Process`/`_PhysicsProcess` looks up nodes (`GetNode`, `$Node`, `FindChild`, groups) |
+| `per-frame-lookup` | `_Process`/`_PhysicsProcess` looks up nodes (`GetNode`, `GetNodeOrNull`, `$Node`, `%Name`, `FindChild`, groups; in either language, also in a one-line function). Names in comments and strings do not count |
 | `per-frame-alloc` | C# `_Process`/`_PhysicsProcess` allocates (collections, `StringName`/`NodePath`, an action name as a string literal such as `Input.IsActionPressed("jump")`, interpolated strings, LINQ), even in a rare branch |
 | `event-not-unsubscribed` | a script subscribes to an autoload's C# event without `-=`, or connects a GDScript lambda to an autoload's signal without `disconnect` |
 | `too-many-autoloads` | the project has more autoloads than `maxAutoloads` (default 8) |
