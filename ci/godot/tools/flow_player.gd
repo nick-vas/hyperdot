@@ -102,13 +102,16 @@ func play(path: String) -> void:
 	if typeof(flow.get("steps", [])) != TYPE_ARRAY:
 		failure = "\"steps\" is not a list"
 		return
+	if flow.has("seed") and (not _is_number(flow["seed"]) or _number(flow["seed"]) != floorf(_number(flow["seed"]))):
+		failure = "\"seed\" is a whole number, not %s" % JSON.stringify(flow["seed"])
+		return
 	var steps: Array = flow.get("steps", [])
 	var packed := load(scene_path) as PackedScene
 	if packed == null:
 		failure = "cannot load %s" % scene_path
 		return
 	# A fixed seed makes randomness repeatable, so a flow is a test and not a gamble.
-	seed(int(flow.get("seed", 0)))
+	seed(int(_number(flow.get("seed", 0))))
 	# Headless Godot opens a 64x64 window; start each flow at the size the game opens at, and undo the last flow's resize.
 	if root.size != size:
 		root.size = size
@@ -734,8 +737,10 @@ func _check(cond: Dictionary) -> String:
 			"ge": ok = actual >= expected
 			"lt": ok = actual < expected
 			"le": ok = actual <= expected
-			"contains": ok = str(expected) in str(actual)
+			"contains": ok = _contains(actual, expected)
 		if not ok:
+			if op == "contains" and (_is_list(actual) or typeof(actual) == TYPE_DICTIONARY):
+				return "%s.%s is %s, which has no %s equal to %s" % [path, prop, str(actual), "key" if typeof(actual) == TYPE_DICTIONARY else "member", JSON.stringify(expected)]
 			return "%s.%s is %s, expected %s %s" % [path, prop, str(actual), op, str(expected)]
 	return ""
 
@@ -771,6 +776,14 @@ func _same(a: Variant, b: Variant) -> bool:
 				return str(a) == str(b)
 		return true
 	return str(a) == str(b)
+
+
+# A list contains a member and a dictionary a key, each equal as `equals` compares; anything else is compared as text.
+func _contains(actual: Variant, expected: Variant) -> bool:
+	if _is_list(actual) or typeof(actual) == TYPE_DICTIONARY:
+		var members: Array = _members(actual) if _is_list(actual) else (actual as Dictionary).keys()
+		return members.any(func(member: Variant) -> bool: return _same(member, expected))
+	return str(expected) in str(actual)
 
 
 # How many numbers a vector, a colour or a rectangle is made of, 0 for anything else.
