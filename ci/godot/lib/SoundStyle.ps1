@@ -15,18 +15,19 @@
 #               "strict": false }
 # Every audio warning has a rule; "checks" turns one off, "exceptions" lets files keep one. Warnings become failures
 # ('audio-style') once plan.json's beta.audiolock gate is done, or, without a plan, with "strict": true; so do the cells
-# and keys that cannot be read (each turns its check off). repeat-no-randomizer, loop-not-marked, mix-menu and mix-scene stay warnings.
+# and keys that cannot be read (each turns its check off). repeat-no-randomizer, loop-not-marked, mix-menu,
+# mix-scene and mix-short stay warnings.
 
 $script:SoundConfigKeys = 'categories', 'kinds', 'familySpreadDb', 'checks', 'exceptions', 'strict'
 $script:SoundKinds = 'music', 'voice', 'ambience', 'ui', 'sfx'
 # Every rule an audio warning can carry, for sound.json's checks and exceptions.
 $script:SoundRules = 'true-peak', 'late-onset', 'loudness-spread', 'dc-offset', 'cut-end', 'loop-seam', 'phone-speakers', 'mono-fold',
     'baked-reverb', 'noise-floor', 'tone', 'take-level', 'import-normalize', 'positional-stereo', 'loop-not-marked', 'interactive-timing',
-    'randomizer-few', 'randomizer-spread', 'repeat-no-randomizer', 'mix-order', 'mix-menu', 'mix-scene', 'bus-not-zero', 'format', 'house-level', 'family-takes',
+    'randomizer-few', 'randomizer-spread', 'repeat-no-randomizer', 'mix-order', 'mix-menu', 'mix-scene', 'mix-short', 'bus-not-zero', 'format', 'house-level', 'family-takes',
     'family-spread', 'family-golden', 'music-cue'
 # Findings the kit cannot be sure of, since a game may do in code what the static scan cannot see (pick takes itself,
-# restart a track), or be all UI, or move on by design: they stay warnings after the audio lock.
-$script:SoundAdvisoryRules = 'repeat-no-randomizer', 'loop-not-marked', 'mix-menu', 'mix-scene'
+# restart a track), or be all UI, or move on or end by design: they stay warnings after the audio lock.
+$script:SoundAdvisoryRules = 'repeat-no-randomizer', 'loop-not-marked', 'mix-menu', 'mix-scene', 'mix-short'
 
 # sound.json, checked. Returns @{ Config; Problems }.
 function Read-SoundConfig([string]$ProjectDir) {

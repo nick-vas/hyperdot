@@ -718,13 +718,14 @@ function Get-ShutdownCrashVerdict([int]$Code, [string[]]$Lines, [bool]$JudgedAll
 # repeat, so a file left by the crashed run is never mistaken for the repeat's. Returns the last exit code and how many
 # repeats ran.
 function Invoke-GodotRetried {
-    param([string[]]$ArgumentList, [string]$LogFile, [string]$What, [string]$Output, [string]$FilePath = $env:GODOT_BIN)
+    param([string[]]$ArgumentList, [string]$LogFile, [string]$What, [string]$Output, [string]$FilePath = $env:GODOT_BIN, [scriptblock]$BeforeRetry)
     $code = Invoke-Logged $FilePath $ArgumentList $LogFile
     $retries = 0
     while (($code -ge 128 -or $code -lt 0) -and $retries -lt 2) {
         $retries++
         Write-CiLog "Godot crashed during $What (exit $code); retry $retries of 2"
         if ($Output -and (Test-Path -LiteralPath $Output)) { Remove-Item -LiteralPath $Output -Recurse -Force }
+        if ($BeforeRetry) { & $BeforeRetry }
         $code = Invoke-Logged $FilePath $ArgumentList $LogFile
     }
     return [pscustomobject]@{ Code = $code; Retries = $retries }
@@ -1013,14 +1014,14 @@ function Set-EngineErrors([object[]]$Details) {
     Set-JsonField engineErrors @($Details | Select-Object -First 30 | ForEach-Object { [ordered]@{ message = $_.Text; file = $_.File; line = $_.Line; key = $_.Key } })
 }
 
-# -Expected: error lines that are known to be harmless in this run (compared after trimming).
-function Assert-GodotLogClean([string]$LogFile, [string]$What, [string[]]$Expected = @()) {
+# -Expected: error lines that are known to be harmless in this run (compared after trimming). -Hint ends the message.
+function Assert-GodotLogClean([string]$LogFile, [string]$What, [string[]]$Expected = @(), [string]$Hint = '') {
     $errors = @(Get-GodotLogErrors $LogFile | Where-Object { $_.Trim() -notin $Expected })
     if ($errors.Count -gt 0) {
         Write-Console '[hyperdot] Godot reported errors:' -ForegroundColor Red
         $errors | Select-Object -First 30 | ForEach-Object { Write-Console "  $_" }
         Set-EngineErrors @(Get-GodotErrorDetails @(Get-Content -LiteralPath $LogFile) | Where-Object { $_.Text -notin $Expected })
-        Stop-GodotCi "$What produced errors (set HYPERDOT_IGNORE_ERRORS to ignore a known message)" 'engine-errors'
+        Stop-GodotCi "$What produced errors (set HYPERDOT_IGNORE_ERRORS to ignore a known message)$Hint" 'engine-errors'
     }
 }
 
