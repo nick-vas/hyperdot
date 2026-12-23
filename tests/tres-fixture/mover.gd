@@ -7,3 +7,4 @@ extends Node2D
 @export var target: Node
 @export_multiline var notes := ""
 var plain := 1  # no longer exported: the scene's value still reaches it
+var leader: Node  # the same, saved as a path
