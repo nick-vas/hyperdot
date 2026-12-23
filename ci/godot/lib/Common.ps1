@@ -103,6 +103,24 @@ function Get-ForeignResultItems([string]$Dir) {
     return $items
 }
 
+# deck, playtest and clip write into a folder that may hold somebody's own files (#551), and replace only what an earlier run wrote.
+# What $Dir holds besides the files named $Own; a file in the place of the folder counts too.
+function Get-ForeignItems([string]$Dir, [string[]]$Own) {
+    if (Test-Path -LiteralPath $Dir -PathType Leaf) { return @(Get-Item -LiteralPath $Dir -Force) }
+    if (-not (Test-Path -LiteralPath $Dir)) { return @() }
+    return @(Get-ChildItem -LiteralPath $Dir -Force | Where-Object { $_.PSIsContainer -or $_.Name -cnotin $Own })
+}
+function Assert-NoForeignItems([object[]]$Items, [string]$Command, [string]$Advice) {
+    if (@($Items).Count -eq 0) { return }
+    Stop-GodotCi "$Command would replace $(@($Items).Count) item(s) that no earlier run of it made ($(@($Items | Select-Object -First 3 | ForEach-Object FullName) -join ', ')); move them away, or $Advice" 'unsafe-results-dir'
+}
+
+# A folder of its own for a raw recording, inside the results folder: a recording can be GBs, more than a /tmp in memory holds, and
+# under a fixed name it would replace somebody's file (#551). The caller deletes it.
+function New-RecordingDir([string]$ResultsDir) {
+    return (New-Item -ItemType Directory -Path (Join-Path $ResultsDir "recording-$([guid]::NewGuid().ToString('n').Substring(0, 8))")).FullName
+}
+
 # -TestResults: test's own log, once Assert-SafeToClear let the folder pass.
 function Start-RunLog([string]$Path, [switch]$TestResults) {
     New-Item -ItemType Directory -Force (Split-Path $Path) | Out-Null
@@ -681,12 +699,19 @@ function Get-ShutdownCrashVerdict([int]$Code, [string[]]$Lines, [bool]$JudgedAll
     return [pscustomobject]@{ Failure = "Godot exited with $Code"; Warning = '' }
 }
 
+# Deletes the file a crashed job wrote. A folder of that name is the job's only when it is a macOS .app; any other is somebody's own (#551).
+function Remove-JobOutput([string]$Path) {
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return }
+    if ((Test-Path -LiteralPath $Path -PathType Container) -and [System.IO.Path]::GetExtension($Path) -ne '.app') { return }
+    Remove-Item -LiteralPath $Path -Recurse -Force
+}
+
 # Runs Godot for a job that is safe to repeat (an import, an export) and runs it again, up to twice, when Godot crashed:
 # an exit code of 128 and up is a signal (observed: 134, an abort, on 4.7.2 when the import cache is stale and, 4 times
 # in 23 headless runs, at shutdown after a finished export: `Parameter "singleton" is null`); on Windows a crash is a
 # negative NTSTATUS code (observed: -1073741819, an access violation). An ordinary failure is never repeated, and a
 # crash that happens every time still fails after the third run. -Output, the file the job writes, is deleted before a
-# repeat, so a file left by the crashed run is never mistaken for the repeat's. Returns the last exit code and how many
+# repeat, so a file left by the crashed run is never mistaken for the repeat's (Remove-JobOutput). Returns the last exit code and how many
 # repeats ran.
 function Invoke-GodotRetried {
     param([string[]]$ArgumentList, [string]$LogFile, [string]$What, [string]$Output, [string]$FilePath = $env:GODOT_BIN)
@@ -695,7 +720,7 @@ function Invoke-GodotRetried {
     while (($code -ge 128 -or $code -lt 0) -and $retries -lt 2) {
         $retries++
         Write-CiLog "Godot crashed during $What (exit $code); retry $retries of 2"
-        if ($Output -and (Test-Path -LiteralPath $Output)) { Remove-Item -LiteralPath $Output -Recurse -Force }
+        Remove-JobOutput $Output
         $code = Invoke-Logged $FilePath $ArgumentList $LogFile
     }
     return [pscustomobject]@{ Code = $code; Retries = $retries }

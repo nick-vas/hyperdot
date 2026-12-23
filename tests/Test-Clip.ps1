@@ -32,11 +32,24 @@ function Invoke-Kit([string[]]$Arguments) {
     return @{ code = $LASTEXITCODE; doc = ($text | ConvertFrom-Json -Depth 10) }
 }
 try {
+    # Somebody's own recording of the same name is kept, and a video or GIF the kit did not make is not replaced (#551).
+    New-Item -ItemType Directory -Force $out | Out-Null
+    $avi = Join-Path $out 'red-storm.avi'
+    Set-Content -LiteralPath $avi -Value 'mine'
+    foreach ($kind in 'mp4', 'gif') {
+        $own = Join-Path $out "own.$kind"
+        Set-Content -LiteralPath $own -Value 'mine'
+        Set-Content -LiteralPath (Join-Path $out 'own.log') -Value 'notes of another tool'
+        $run = Invoke-Kit @('-Scene', 'res://red.tscn', '-Seconds', '1', '-Label', 'own', '-Output', $out)
+        Assert-True ($run.code -ne 0 -and $run.doc.error.code -eq 'unsafe-results-dir' -and (Get-Content -LiteralPath $own -Raw).Trim() -eq 'mine') "clip keeps an own.$kind it did not make and stops: $($run.doc | ConvertTo-Json -Depth 4 -Compress)"
+        Remove-Item -LiteralPath $own
+    }
+
     $run = Invoke-Kit @('-Scene', 'res://red.tscn', '-Seconds', '2', '-Label', 'red storm', '-Output', $out)
     $clip = $run.doc.clip
     Assert-True ($run.code -eq 0 -and $run.doc.ok -and $clip.name -eq 'red-storm' -and $clip.fps -eq 30 -and $clip.seconds -eq 2) "clip records the scene, named after -Label: $(if ($run.doc.PSObject.Properties["error"]) { $run.doc.error.message })"
     $mp4 = Join-Path $out 'red-storm.mp4'; $gif = Join-Path $out 'red-storm.gif'
-    Assert-True ((Test-Path -LiteralPath $mp4) -and (Test-Path -LiteralPath $gif) -and -not (Test-Path -LiteralPath (Join-Path $out 'red-storm.avi'))) 'it writes an MP4 and a GIF and removes the raw recording'
+    Assert-True ((Test-Path -LiteralPath $mp4) -and (Test-Path -LiteralPath $gif) -and (Get-Content -LiteralPath $avi -Raw).Trim() -eq 'mine' -and @(Get-ChildItem -LiteralPath $out -Recurse -Force -Filter '*.avi').Count -eq 1) 'it writes an MP4 and a GIF, removes its raw recording and keeps an .avi it did not record'
     $duration = [double]::Parse((@(& ffprobe -v error -show_entries format=duration -of csv=p=0 $mp4)[0]), [cultureinfo]::InvariantCulture)
     Assert-True ([math]::Abs($duration - 2) -lt 0.1) "the MP4 lasts the seconds asked for: $duration s"
     $codecs = @(& ffprobe -v error -show_entries stream=codec_name -of csv=p=0 $mp4)
@@ -52,6 +65,14 @@ try {
     Assert-True ($json.mp4 -eq $mp4 -and $json.gif -eq $gif -and $json.width -gt 0 -and $json.mp4Bytes -gt 0 -and $json.scene -eq 'res://red.tscn') 'clip.json names the files, the size and the scene'
 
     Assert-True ($clip.content.frozen -ge 1.5 -and @($run.doc.warnings | Where-Object { $_ -match '^Nothing moves for 2 of the clip' }).Count -eq 1) "a clip in which nothing moves is a warning: $(@($run.doc.warnings) -join ' | ')"
+
+    # The same clip again replaces the first, known by its log or, where *.log is not kept, by clip.json.
+    foreach ($proof in 'log', 'clip.json') {
+        if ($proof -eq 'clip.json') { Remove-Item -LiteralPath (Join-Path $out 'red-storm.log') } else { Rename-Item -LiteralPath (Join-Path $out 'clip.json') -NewName 'aside.json' }
+        $old = (Get-Item -LiteralPath $mp4).LastWriteTimeUtc
+        $run = Invoke-Kit @('-Scene', 'res://red.tscn', '-Seconds', '1', '-Label', 'red storm', '-Output', $out)
+        Assert-True ($run.code -eq 0 -and (Get-Item -LiteralPath $mp4).LastWriteTimeUtc -gt $old) "a second run replaces the clip, known by its ${proof}: $(if ($run.doc.PSObject.Properties['error']) { $run.doc.error.message })"
+    }
 
     # The game's own renderer is Forward+ here; the recording's shape (the example's window) is not the square asked for.
     $settingsFile = Join-Path $game 'project.godot'
@@ -91,7 +112,7 @@ try {
     $about = @($run.doc.warnings | Where-Object { $_ -match 'black|Nothing moves' })
     Assert-True ($about.Count -eq 1 -and $about[0] -match '^The clip is black for ') "a black clip is one warning: $($about -join ' | ')"
     $run = Invoke-Kit @('-Scene', 'res://fade.tscn', '-Seconds', '1', '-Skip', '2', '-GameArgs', '--quit', '-Label', 'ended', '-Output', $out)
-    Assert-True ($run.code -ne 0 -and $run.doc.error.code -eq 'clip-failed' -and $run.doc.error.message -match 'ended within the 2 s' -and -not @(Get-ChildItem -LiteralPath $out -Filter 'ended.*' | Where-Object Extension -in '.avi', '.mp4', '.gif').Count) "a game that ends within -Skip is clip-failed: $(if ($run.doc.PSObject.Properties['error']) { $run.doc.error.message })"
+    Assert-True ($run.code -ne 0 -and $run.doc.error.code -eq 'clip-failed' -and $run.doc.error.message -match 'ended within the 2 s' -and -not @(Get-ChildItem -LiteralPath $out -Filter 'ended.*' | Where-Object Extension -in '.mp4', '.gif').Count -and @(Get-ChildItem -LiteralPath $out -Recurse -Force -Filter '*.avi').Count -eq 1) "a game that ends within -Skip is clip-failed: $(if ($run.doc.PSObject.Properties['error']) { $run.doc.error.message })"
     # A night scene with one lit thing that moves is not black; a game that ends early gives a shorter clip, and its real length.
     Set-Content -LiteralPath (Join-Path $game 'night.tscn') -Value ("[gd_scene format=3]`n`n[ext_resource type=`"Script`" path=`"res://night.gd`" id=`"1`"]`n`n[node name=`"Night`" type=`"Control`"]`nscript = ExtResource(`"1`")" +
         (& $rect 'Sky' 4000.0 '0.05, 0.06, 0.09, 1') + (& $rect 'Hero' 60.0 '1, 0.6, 0.1, 1'))

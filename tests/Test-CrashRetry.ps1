@@ -50,6 +50,16 @@ foreach ($case in $cases) {
     if ((Get-Content -LiteralPath $log -Raw) -match 'stale output present') { $failures += "$($case.Name): a repeat found the crashed run's file" }
 }
 
+# A folder under the job's file name is somebody's own, unless it is a macOS .app, which is a folder (#551).
+foreach ($case in @(@{ Name = 'game'; Kept = $true }, @{ Name = 'Game.app'; Kept = $false })) {
+    $folder = Join-Path $dir $case.Name
+    New-Item -ItemType Directory -Force $folder | Out-Null
+    Set-Content -LiteralPath (Join-Path $folder 'plan.txt') -Value 'plan'
+    $null = Invoke-GodotRetried @('-NoProfile', '-Command', 'exit 134') $log 'export' $folder $pwshPath
+    if ((Test-Path -LiteralPath (Join-Path $folder 'plan.txt')) -ne $case.Kept) { $failures += "a retry should $(if ($case.Kept) { 'keep' } else { 'delete' }) the folder $($case.Name)" }
+    Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # The build's import judges errors after one more import: a stand-in Godot (a shell script) that prints an error only on its
 # first run passes with importRepeated; one that prints it every time still fails with engine-errors. Not on Windows.
 if (-not $IsWindows) {

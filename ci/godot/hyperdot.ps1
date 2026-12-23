@@ -727,7 +727,7 @@ function Invoke-ExportPresets {
                 $godotRun = Invoke-GodotRetried $headlessArgs $log "export '$name'" $file
             } elseif ($first -ge 128 -or $first -lt 0) {
                 Write-CiLog "Godot crashed during export '$name' (exit $first); retrying"
-                if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Recurse -Force }
+                Remove-JobOutput $file
                 $godotRun = Invoke-GodotRetried @('--path', $info.ProjectDir, '--rendering-method', $bakeWith, '--audio-driver', 'Dummy', $mode, $name, $file) $log "export '$name'" $file
                 $godotRun.Retries++
             } else {
@@ -923,6 +923,7 @@ $commandResultsDir = [System.IO.Path]::GetFullPath($(
         elseif ($Command -eq 'clip') { if ($PSBoundParameters.ContainsKey('Output')) { $Output } else { 'clips' } }
         elseif ($commandDefaults.ContainsKey($Command) -and -not $PSBoundParameters.ContainsKey('Results')) { $commandDefaults[$Command] }
         else { $Results }))
+if ($Command -eq 'deck') { Assert-DeckResultsDir $commandResultsDir }
 if ($Command -in 'setup', 'build', 'test', 'export', 'bench', 'shot', 'audio', 'soak', 'credits', 'deck', 'clip') {
     Start-RunLog (Join-Path $commandResultsDir 'hyperdot.log') -TestResults:($Command -eq 'test')
     if ($Command -ne 'setup') { Start-RunHistory $Command $info.ProjectDir }

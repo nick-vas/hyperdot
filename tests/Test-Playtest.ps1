@@ -365,6 +365,31 @@ try {
     Assert-Equal "$($choice['distinct']) $(@($choice['values']).Count) $($choice['values'][0]['value']) $($choice['other'])" '60 50 c60 55' 'a free label: 50 values shown, the rest under other'
     # The shipped template passes the schema check.
     Assert-Equal (@((Read-PlaytestSchema (Join-Path $root 'ci/godot/templates/playtest-events.json'))['events'].Keys).Count) '7' 'the template passes its own schema check'
+
+    # Somebody's own files in the results folder (#551): in heatmaps, heatmaps as a file, and a playtest.json that is no report.
+    foreach ($path in 'heatmaps/plan.txt', 'heatmaps/cave.death.png', 'heatmaps/old/plan.txt', 'heatmaps', 'playtest.json') {
+        $keep = Join-Path $work "keep-$($path -replace '\W', '-')"
+        $file = Join-Path $keep $path
+        New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
+        Set-Content -LiteralPath $file -Value '{ "levels": {} }'
+        $kept = Invoke-PlaytestCommand $fixture @('-Results', $keep)
+        Assert-Equal (-not $kept.ok -and $kept.error.code -eq 'unsafe-results-dir' -and (Get-Content -LiteralPath $file -Raw).Trim() -eq '{ "levels": {} }' -and @(Get-ChildItem -LiteralPath $keep -Recurse -File -Force).Count -eq 1) $true "playtest keeps $path and stops: $(if ($kept.PSObject.Properties['error']) { $kept.error.message } else { 'it ran' })"
+    }
+    # The same folder again: the maps the earlier report lists go, also those of levels no longer played.
+    $second = Join-Path $work 'second'
+    $r1 = Invoke-PlaytestCommand $fixture @('-Results', $second)
+    $gone = Join-Path $second 'heatmaps/gone.death.png'
+    Copy-Item -LiteralPath $r1.playtest.heatmaps[0].file -Destination $gone
+    $listed = Get-Content -LiteralPath $r1.playtest.report -Raw | ConvertFrom-Json
+    $listed.heatmaps[0].file = 'C:\elsewhere\heatmaps\gone.death.png'   # a report moved from another computer
+    $listed.heatmaps += [pscustomobject]@{ file = $r1.playtest.heatmaps[0].file }
+    $listed | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $r1.playtest.report
+    # A run that stops on a grid too large keeps the earlier report's maps, and does not lock the folder.
+    $stopped = Invoke-PlaytestCommand $fixture @('-Results', $second, '-HotspotCell', '0.000000001')
+    Assert-Equal ($stopped.error.code -eq 'invalid-playtest-config' -and (Test-Path -LiteralPath $gone)) $true 'a run that stops keeps the earlier maps'
+    $r2 = Invoke-PlaytestCommand $fixture @('-Results', $second)
+    $left = @(Get-ChildItem -LiteralPath (Join-Path $second 'heatmaps') -Force)
+    Assert-Equal ($r2.ok -and -not (Test-Path -LiteralPath $gone) -and $left.Count -eq @($r2.playtest.heatmaps).Count) $true "a second run in the same folder replaces the first one's maps: $($left.Name -join ', ')"
 } catch {
     $failures.Add("$_ ($($_.InvocationInfo.PositionMessage))")
 } finally {

@@ -248,7 +248,12 @@ if (-not ($messages -match 'with no bus of their own: ambience, ui ')) { $failur
 if ($Mix) {
     # The music alone, at its generated level, lands near -24 LUFS once Godot plays it centred on both channels.
     $results = Join-Path $game 'mix-ok'
+    # Somebody's own mix.avi in the results folder is kept (#551).
+    New-Item -ItemType Directory -Force $results | Out-Null
+    Set-Content -LiteralPath (Join-Path $results 'mix.avi') -Value 'mine'
     $d = Invoke-Kit @('audio', '-Mix', '-Seconds', '6', '-Results', $results)
+    if (-not (Test-Path -LiteralPath (Join-Path $results 'mix.avi')) -or (Get-Content -LiteralPath (Join-Path $results 'mix.avi') -Raw).Trim() -ne 'mine') { $failures += 'audio -Mix should keep a mix.avi it did not record' }
+    if (@(Get-ChildItem -LiteralPath $results -Recurse -Force -Filter '*.avi').Count -ne 1) { $failures += 'audio -Mix should leave no recording of its own behind' }
     if (-not $d.ok) { $failures += "mix at target failed: $($d.error.code) $($d.error.message)" }
     elseif (-not (Test-Path $d.audio.mix.file) -or $d.audio.mix.seconds -lt 5.9) { $failures += "mix recording: $($d.audio.mix | ConvertTo-Json -Depth 10 -Compress)" }
     $d = Invoke-Kit @('audio', '-Mix', '-Seconds', '2', '-TargetLufs', '-12', '-Results', (Join-Path $game 'mix-loud'))

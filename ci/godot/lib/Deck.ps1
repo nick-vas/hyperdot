@@ -74,6 +74,17 @@ function ConvertTo-DeckRunnerPart($Result) {
     }
 }
 
+# The textsize and layout runners clear their folder, so before anything runs, each must be new, empty or an earlier run's (#551): only the
+# files the runner writes, its log among them, since other tools write a findings.json too.
+function Assert-DeckResultsDir([string]$ResultsDir) {
+    $foreign = @(foreach ($runner in 'textsize', 'layout') {
+        $dir = Join-Path $ResultsDir $runner
+        $own = if (Test-Path -LiteralPath (Join-Path $dir "$runner.log") -PathType Leaf) { @("$runner.log", "$runner.junit.xml", 'findings.json') } else { @() }
+        Get-ForeignItems $dir $own
+    })
+    Assert-NoForeignItems $foreign 'deck' 'pass another -Results'
+}
+
 function Invoke-Deck {
     param($Info, [string[]]$Scene, [double]$Seconds, [double]$Warmup, [int]$Frames, [double]$BudgetMs, [double]$MaxDrawCalls,
         [double]$MaxLoadMs, [string[]]$GameArgs, [string[]]$Locale, [switch]$Pseudo, [switch]$GpuValidation, [string]$ResultsDir,

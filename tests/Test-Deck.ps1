@@ -3,7 +3,7 @@
 # four parts; bad.tscn has a 12 px hint (8 px at 1280x800, under Valve's 9) and a button past the right edge, so textsize
 # and layout fail while shot still runs; a tight -BudgetMs fails bench; bench measures every scene given;
 # a window that is not 1280x800 fails; without a display, textsize and layout still run
-# and shot and bench fail with no-display. Every part runs, and one verdict (deck-failed) names the parts that failed.
+# and shot and bench fail with no-display. Somebody's own files in layout/ or textsize/ are kept (unsafe-results-dir), an earlier run's replaced. Every part runs, and one verdict (deck-failed) names the parts that failed.
 # Needs Godot and a display: on Linux start `Xvfb :99 &` and set DISPLAY=:99 (not xvfb-run, which breaks -Json).
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
@@ -18,8 +18,8 @@ $failures = [System.Collections.Generic.List[string]]::new()
 function Assert-True([bool]$Condition, [string]$What) {
     if ($Condition) { Write-Host "ok     $What" } else { Write-Host "FAILED $What" -ForegroundColor Red; $failures.Add($What) }
 }
-function Invoke-Deck([string[]]$Arguments) {
-    $out = pwsh -NoProfile -NonInteractive -File $kit deck -Json -Quiet -Project $fixture -Results (Join-Path $temp "r$([guid]::NewGuid().ToString('N').Substring(0, 6))") -Seconds 1 -Warmup 0 -Frames 5 @Arguments 2>$null
+function Invoke-Deck([string[]]$Arguments, [string]$Results = (Join-Path $temp "r$([guid]::NewGuid().ToString('N').Substring(0, 6))")) {
+    $out = pwsh -NoProfile -NonInteractive -File $kit deck -Json -Quiet -Project $fixture -Results $Results -Seconds 1 -Warmup 0 -Frames 5 @Arguments 2>$null
     return $(if ($out) { ($out -join "`n") | ConvertFrom-Json } else { $null })
 }
 function Get-Part($Doc, [string]$Name) { @($Doc.deck.parts | Where-Object { $_.part -eq $Name })[0] }
@@ -41,15 +41,31 @@ Assert-True ((Get-ProjectMaxFps $capDir) -eq 60 -and (Get-ProjectMaxFps $fixture
 Remove-Item -LiteralPath $capDir -Recurse -Force
 
 try {
+    # Somebody's own files under the names of deck's folders (#551): refused before anything runs, and all kept. A findings.json
+    # without the runner's log proves nothing; a file named layout is not a folder of the kit's either.
+    $foreign = [ordered]@{ 'layout/plan.txt' = 'a file in layout'; 'textsize/notes/plan.txt' = 'a folder in textsize'; 'layout/findings.json' = 'a findings.json of another tool'; 'layout' = 'a file named layout' }
+    foreach ($path in $foreign.Keys) {
+        $keep = Join-Path $temp "keep-$($path -replace '\W', '-')"
+        $file = Join-Path $keep $path
+        New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
+        Set-Content -LiteralPath $file -Value 'plan'
+        $d = Invoke-Deck @('-Scene', 'res://good.tscn', '-BudgetMs', '1000') -Results $keep
+        Assert-True ($d -and -not $d.ok -and $d.error.code -eq 'unsafe-results-dir' -and (Test-Path -LiteralPath $file -PathType Leaf) -and @(Get-ChildItem -LiteralPath $keep -Recurse -File -Force).Count -eq 1) "deck keeps $($foreign[$path]) and stops: $(if ($d -and $d.PSObject.Properties['error']) { "$($d.error.code) $($d.error.message)" })"
+    }
+
     # A budget far above any machine's p99 for this scene: the bench part is about running, not this machine's speed.
-    $d = Invoke-Deck @('-Scene', 'res://good.tscn', '-BudgetMs', '1000')
+    $d = Invoke-Deck @('-Scene', 'res://good.tscn', '-BudgetMs', '1000') -Results (Join-Path $temp 'twice')
     Assert-True ($d -and $d.ok -and $d.deck.ok -and @($d.deck.parts).Count -eq 4 -and @($d.deck.parts | Where-Object { -not $_.ok }).Count -eq 0) "good.tscn passes every part: $(Format-Parts $d)"
     Assert-True ($d.deck.resolution -eq '1280x800' -and $d.deck.budgetMs -eq 1000 -and $d.bench.resolution -eq '1280x800' -and $d.bench.label -eq 'steam deck') "bench ran at 1280x800 with the given budget: $($d.bench.resolution), $($d.deck.budgetMs)"
     Assert-True ($d.deck.framePacing.maxFps -eq 0 -and @($d.deck.framePacing.warnings).Count -eq 0 -and $d.deck.framePacing.displays.'Steam Deck OLED' -eq 90) 'deck reports the frame pacing (no cap in the fixture: no warning)'
     $shot = @($d.shots)[0]
     Assert-True ($shot -and (Test-Path -LiteralPath $shot.file) -and $shot.width -eq 1280 -and $shot.height -eq 800) "the screenshot is 1280x800: $(if ($shot) { "$($shot.width)x$($shot.height)" })"
 
-    $d = Invoke-Deck @('-Scene', 'res://bad.tscn')
+    # The same folder again: the first run's files are replaced, and nothing but them was there.
+    $stale = @(foreach ($part in 'textsize', 'layout') { foreach ($name in "$part.log", "$part.junit.xml", 'findings.json') { Join-Path $temp "twice/$part/$name" } })
+    foreach ($file in $stale) { Set-Content -LiteralPath $file -Value 'stale' }
+    $d = Invoke-Deck @('-Scene', 'res://bad.tscn') -Results (Join-Path $temp 'twice')
+    Assert-True (@($stale | Where-Object { -not (Test-Path -LiteralPath $_) -or (Get-Content -LiteralPath $_ -Raw).Trim() -eq 'stale' }).Count -eq 0) 'a second run in the same folder replaces the first one''s files'
     $text = Get-Part $d 'textsize'; $layout = Get-Part $d 'layout'
     Assert-True ($d -and $d.error.code -eq 'deck-failed' -and $d.error.message -match 'textsize' -and $d.error.message -match 'layout') "bad.tscn fails as deck-failed, naming textsize and layout: $(if ($d) { $d.error.message })"
     Assert-True ($text -and $text.code -eq 'tests-failed' -and "$($text.failures.message)" -match 'Hint font size 12' -and $text.failures[0].name -match '1280x800') "textsize names the 12 px hint at 1280x800: $(if ($text) { $text.message })"
