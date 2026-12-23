@@ -96,10 +96,13 @@ function Test-TestSummary([string]$File) {
         return $read -is [System.Collections.IDictionary] -and @('runners', 'godotVersion', 'minCoverage' | Where-Object { -not $read.Contains($_) }).Count -eq 0
     } catch [System.ArgumentException], [System.IO.IOException], [System.UnauthorizedAccessException] { return $false }
 }
-# What a wipe of $Dir would delete that is not from a test run (the kit's own log aside).
+# Files that are nobody's work: the wipe keeps a .gdignore (it keeps Godot out of the folder), and systems leave the others.
+$script:NobodysFiles = '.gdignore', '.DS_Store', 'Thumbs.db', 'desktop.ini'
+
+# What a wipe of $Dir would delete that is not from a test run (the kit's own log and $NobodysFiles aside).
 function Get-ForeignResultItems([string]$Dir) {
     if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return @() }
-    $items = @(Get-ChildItem -LiteralPath $Dir -Force | Where-Object { $_.Name -ne 'hyperdot.log' })
+    $items = @(Get-ChildItem -LiteralPath $Dir -Force | Where-Object { $_.Name -ne 'hyperdot.log' -and ($_.PSIsContainer -or $_.Name -notin $script:NobodysFiles) })
     if ($items.Count -eq 0 -or (Test-TestResultsLog (Join-Path $Dir 'hyperdot.log')) -or (Test-TestSummary (Join-Path $Dir 'summary.json'))) { return @() }
     return $items
 }
