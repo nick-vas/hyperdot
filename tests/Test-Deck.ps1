@@ -64,7 +64,9 @@ try {
     # The same folder again: the first run's files are replaced, and nothing but them was there.
     $stale = @(foreach ($part in 'textsize', 'layout') { foreach ($name in "$part.log", "$part.junit.xml", 'findings.json') { Join-Path $temp "twice/$part/$name" } })
     foreach ($file in $stale) { Set-Content -LiteralPath $file -Value $(if ($file -like '*textsize.log') { "stale`nGodot Engine v4.7" } elseif ($file -like '*.log') { "stale`n@@layout done" } else { 'stale' }) }
+    foreach ($name in '.gdignore', '.DS_Store') { Set-Content -LiteralPath (Join-Path $temp "twice/layout/$name") -Value '' }
     $d = Invoke-Deck @('-Scene', 'res://bad.tscn') -Results (Join-Path $temp 'twice')
+    Assert-True (Test-Path -LiteralPath (Join-Path $temp 'twice/layout/.gdignore')) 'a .gdignore in layout does not stop deck, and is kept'
     Assert-True (@($stale | Where-Object { -not (Test-Path -LiteralPath $_) -or (Get-Content -LiteralPath $_ -Raw) -match '(?m)^stale' }).Count -eq 0) 'a second run in the same folder replaces the first one''s files'
     $text = Get-Part $d 'textsize'; $layout = Get-Part $d 'layout'
     Assert-True ($d -and $d.error.code -eq 'deck-failed' -and $d.error.message -match 'textsize' -and $d.error.message -match 'layout') "bad.tscn fails as deck-failed, naming textsize and layout: $(if ($d) { $d.error.message })"

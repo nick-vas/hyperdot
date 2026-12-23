@@ -232,7 +232,7 @@ function Get-UncheckedFlows([string]$LogFile) {
 # findings.json as warnings (rule engine-internal-error; runnerResults[].warnings, and the pull request comment) with the file that was running.
 function Write-EngineErrorFindings($EngineErrors, [string]$Runner, [string]$ResultsDir) {
     if ($EngineErrors.Count -eq 0) { return }
-    # An entry may name its rule (exit-leak, flow-without-check); the rest are engine-internal-error.
+    # An entry may name its rule (exit-leak, flow-without-check, test-without-assert); the rest are engine-internal-error.
     $findings = @($EngineErrors | ForEach-Object { [ordered]@{ rule = ($_.Contains('rule') ? $_['rule'] : 'engine-internal-error'); severity = 'warning'; file = $_.where; line = $null; message = $_.text } })
     ConvertTo-Json -InputObject $findings -Depth 4 | Set-Content -LiteralPath (Join-Path $ResultsDir 'findings.json') -Encoding utf8
     $internal = @($EngineErrors | Where-Object { -not $_.Contains('rule') })
@@ -300,7 +300,8 @@ $script:GoDotTestDoneLine = 'Test results: Passed: \d+ \| Failed: \d+'
 function Invoke-TestRunner {
     param([string]$Runner, $Info, [string]$ResultsDir, [string]$Filter, [bool]$Coverage, [int]$Frames, [string[]]$GameArgs, [int]$FixedFps = 0)
 
-    if (Test-Path -LiteralPath $ResultsDir) { Remove-Item -LiteralPath $ResultsDir -Recurse -Force }
+    # A .gdignore stays, as in test's own wipe.
+    if (Test-Path -LiteralPath $ResultsDir) { Get-ChildItem -LiteralPath $ResultsDir -Force | Where-Object { $_.Name -ne '.gdignore' } | Remove-Item -Recurse -Force }
     New-Item -ItemType Directory -Force $ResultsDir | Out-Null
     $godot = $env:GODOT_BIN
     $project = $Info.ProjectDir
@@ -365,6 +366,9 @@ function Invoke-TestRunner {
             if (Get-LateExit $code 'its results' 'the results are judged') { $code = 0 }
             $unloaded = @(Get-GutLoadFailures (Join-Path $ResultsDir 'gut.log') $project)
             if ($unloaded.Count -gt 0) { Write-JUnitCases (Join-Path $ResultsDir 'gut-load.junit.xml') 'gut' $unloaded }
+            $unasserted = @(Get-GutUnassertedTests $ResultsDir | ForEach-Object {
+                [ordered]@{ where = $_.File; text = "$($_.Name) asserted nothing, so it passes whatever the game does: assert what it should show, or call pass_test() when getting to its end is the check"; rule = 'test-without-assert' } })
+            Write-EngineErrorFindings $unasserted 'gut' $ResultsDir
         }
         'validate' {
             $log = Join-Path $ResultsDir 'validate.log'

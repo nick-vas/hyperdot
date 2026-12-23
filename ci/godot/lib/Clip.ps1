@@ -11,11 +11,10 @@
 # or a loading screen shows no game (#474).
 
 $script:ClipFps = 30
-$script:ClipMaxSeconds = 30
 $script:ClipGifWidth = 480
 $script:ClipGifFps = 15
 $script:ClipMinHeight = 720
-$script:ClipMaxSkip = 30
+$script:ClipMaxSkip = 30   # -Skip's range in $KitArgumentRanges
 $script:ClipRendererNames = @{ forward_plus = 'Forward+'; mobile = 'Mobile'; gl_compatibility = 'Compatibility' }
 
 # The clip's file name: -Label, else the scene's file name, else "main"; letters, digits, dots, hyphens and underscores.
@@ -120,9 +119,6 @@ function Get-ForeignClipFiles([string]$OutputDir, [string]$Name) {
 }
 
 function Invoke-Clip($Info, [string]$Scene, [double]$Seconds, [double]$Skip, [string]$Resolution, [string]$Renderer, [string[]]$GameArgs, [string]$Label, [string]$OutputDir) {
-    if ($Seconds -lt 1 -or $Seconds -gt $script:ClipMaxSeconds) { Stop-GodotCi "-Seconds for clip is 1 to $($script:ClipMaxSeconds), not $Seconds" 'invalid-arguments' }
-    if ($Resolution -and $Resolution -notmatch '^\d{1,5}x\d{1,5}$') { Stop-GodotCi "-Resolution is WIDTHxHEIGHT, like 1280x720, not $Resolution" 'invalid-arguments' }
-    if ($Skip -lt 0 -or $Skip -gt $script:ClipMaxSkip) { Stop-GodotCi "-Skip for clip is 0 to $($script:ClipMaxSkip) seconds, not $Skip" 'invalid-arguments' }
     Assert-Display 'clip'
     Assert-Ffmpeg 'clip encodes video'
     New-Item -ItemType Directory -Force $OutputDir | Out-Null

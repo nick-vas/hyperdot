@@ -1,7 +1,7 @@
 #!/usr/bin/env pwsh
 # Self-test of test's -Results guard (unsafe-results-dir): the folder is wiped before each run, so the kit refuses the
 # project, the current folder and their parents, and a non-empty folder that is not from a test run, inside the project (-Results test would
-# delete the game's tests) or anywhere else (#525), also when build made the folder or left its log in it; it accepts a new or empty folder and one holding its own earlier results. The refusals
+# delete the game's tests) or anywhere else (#525), also when build made the folder or left its log in it; it accepts a new or empty folder, one with only a .gdignore (which it keeps, #553) or a system's own files, and one holding its own earlier results. The refusals
 # come before any setup; the accepted runs use the architecture runner on a copy of examples/gdscript and need Godot
 # (GODOT_BIN, or the kit installs it); -NoGodot runs only the refusals.
 param([switch]$NoGodot)
@@ -38,7 +38,14 @@ try {
     $hidden = Join-Path $work 'hidden'; New-Item -ItemType Directory -Force $hidden | Out-Null
     $secret = New-Item -ItemType File (Join-Path $hidden '.env')
     if ($IsWindows) { $secret.Attributes = 'Hidden' }
+    # A .gdignore is nobody's work, but does not cover for a file beside it; a folder of that name is somebody's.
+    $marked = Join-Path $work 'marked'; $odd = Join-Path $work 'odd'
+    New-Item -ItemType Directory -Force $marked, (Join-Path $odd '.DS_Store') | Out-Null
+    New-Item -ItemType File (Join-Path $marked '.gdignore') | Out-Null
+    foreach ($file in (Join-Path $marked 'thesis.txt'), (Join-Path $odd '.DS_Store/thesis.txt')) { Set-Content -LiteralPath $file -Value 'thesis' }
     $refused = @(
+        @{ Name = 'a folder with a .gdignore beside somebody''s file'; Results = $marked }
+        @{ Name = 'a folder with a folder named .DS_Store'; Results = $odd }
         @{ Name = 'a project folder with files the kit did not make'; Results = (Join-Path $project 'test') }
         @{ Name = 'a folder outside the project with files the kit did not make'; Results = $keep }
         @{ Name = 'a folder with another tool''s summary.json'; Results = $report }
@@ -55,6 +62,7 @@ try {
     }
     if (-not (Test-Path -LiteralPath $secret.FullName)) { $failures += 'a refused -Results deleted a hidden file' }
     foreach ($dir in $keep, $report, $notes, $detected, $list) { if (-not (Test-Path -LiteralPath (Join-Path $dir 'thesis.txt'))) { $failures += "a refused -Results deleted the files in $dir" } }
+    foreach ($file in 'marked/.gdignore', 'marked/thesis.txt', 'odd/.DS_Store/thesis.txt') { if (-not (Test-Path -LiteralPath (Join-Path $work $file))) { $failures += "a refused -Results deleted $file" } }
     if (-not (Test-Path -LiteralPath (Join-Path $project 'test/test_score.gd'))) { $failures += 'a refused -Results deleted the project''s tests' }
 
     if (-not $NoGodot) {
@@ -69,6 +77,15 @@ try {
         New-Item -ItemType Directory -Force $empty | Out-Null
         $d = Invoke-KitTest $empty
         if (-not $d.ok) { $failures += "an empty folder inside the project should be accepted: $($d.error | ConvertTo-Json -Depth 10 -Compress)" }
+        # Prepared so that Godot leaves the results alone: accepted, and the .gdignore is still there after each run.
+        $prepared = Join-Path $project 'prepared'
+        New-Item -ItemType Directory -Force $prepared | Out-Null
+        foreach ($name in '.gdignore', '.DS_Store', 'Thumbs.db', 'desktop.ini') { New-Item -ItemType File (Join-Path $prepared $name) | Out-Null }
+        foreach ($run in 'first', 'second') {
+            $d = Invoke-KitTest $prepared
+            if (-not $d.ok) { $failures += "a folder with only a .gdignore and system files should be accepted ($run run): $($d.error | ConvertTo-Json -Depth 10 -Compress)" }
+            if (-not (Test-Path -LiteralPath (Join-Path $prepared '.gdignore'))) { $failures += "the $run run deleted the .gdignore" }
+        }
         # Outside the project: a new folder, then the same one with its earlier results; and one that only holds build's log.
         $outside = Join-Path $work 'outside'
         foreach ($what in 'a new folder outside the project', 'the kit''s own results folder outside the project') {

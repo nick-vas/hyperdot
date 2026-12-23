@@ -1,0 +1,52 @@
+{
+  "zero-config": [
+    "^ci/godot/",
+    "^\\.github/workflows/godot\\.yml$"
+  ],
+  "csharp": [
+    "^ci/godot/",
+    "^\\.github/workflows/godot\\.yml$"
+  ],
+  "explicit-runners": [
+    "^ci/godot/",
+    "^\\.github/workflows/godot\\.yml$"
+  ],
+  "action": [
+    "^ci/godot/",
+    "^\\.github/workflows/godot\\.yml$"
+  ],
+  "local-windows": [
+    "^ci/godot/",
+    "^\\.github/workflows/godot\\.yml$"
+  ],
+  "local-macos": [
+    "^ci/godot/tools/(flows|flow_player|run|run_marker|stage)\\.gd$"
+  ],
+  "init": [
+    "^ci/godot/",
+    "^hooks/",
+    "^agents/",
+    "^\\.agents/",
+    "^\\.claude-plugin/"
+  ],
+  "measure": [
+    "^ci/godot/lib/(Measure|Audio|SoundUsage|SoundStyle|TextSize|Layout|Deck|Palette|ShotCompare|Playthrough|Soak|Credits|Localization|Clip|Art|Juice|Placement|Runners)\\.ps1$",
+    "^ci/godot/tools/(bench|shot|textsize|text_fonts|layout|notices|glyphs|Palette|editcheck|meshes|mix|run|run_marker|stage|placement|styles|validate|flows|flow_player)\\.(gd|cs)$",
+    "^hooks/edit-check\\.ps1$",
+    "^docs/json\\.md$",
+    "^\\.agents/skills/(materials|lighting|godot-shaders-vfx|performance|game-audio|look|world|asset-pipeline|procgen|physics)/",
+    "^docs/addons\\.md$",
+    "^ci/godot/templates/(reflection|post|water|audio|world|geometry|atmosphere|foliage|physics)/"
+  ],
+  "game-benchmark": [
+    "^benchmark/(?!games/)",
+    "^ci/godot/lib/(Doctor|Context|Addons|Architecture|Assets|Juice|Playthrough|Placement|Soak|Platforms|Steam|Store|Audio|SoundUsage|SoundStyle|Localization|Data|Measure|Version|Art)\\.ps1$"
+  ],
+  "field-test": [
+    "^benchmark/(?!games/)"
+  ],
+  "web": [
+    "^ci/godot/lib/(Web|BuildSize|Measure|Platforms)\\.ps1$",
+    "^ci/godot/tools/(web-smoke\\.mjs|bench\\.gd|shot\\.gd|stage\\.gd)$"
+  ]
+}

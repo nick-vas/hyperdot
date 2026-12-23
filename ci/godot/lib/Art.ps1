@@ -113,6 +113,11 @@ function Read-ArtConfig([string]$ProjectDir) {
     }
     if ($art['exceptions'] -is [System.Collections.IDictionary]) {
         foreach ($rule in $art['exceptions'].Keys) {
+            if ($rule -notin $script:ArtRules.Keys) {
+                $near = Get-ClosestName $rule @($script:ArtRules.Keys)
+                $problems.Add("art.json: unknown rule '$rule' in ""exceptions""$(if ($near) { " (did you mean '$near'?)" }); rules: $($script:ArtRules.Keys -join ', ')")
+                continue
+            }
             $globs = @($art['exceptions'][$rule])
             if (@($globs | Where-Object { $_ -isnot [string] }).Count) { $problems.Add("art.json: exceptions.$rule is a list of globs"); continue }
             $config.exceptions[$rule] = @($globs | ForEach-Object { ConvertTo-ArtPath $_ })
@@ -629,7 +634,7 @@ function Get-ArtFindings($Info, $Config, [string]$ResultsDir = '') {
     if (& $checkOn 'imports') { foreach ($f in @(Get-ArtImportFindings $projectDir $Config $files $projectGodot)) { & $add $f.Rule $f.File $f.Line $f.Message } }
     if (& $checkOn 'environment') { foreach ($f in @(Get-ArtGradingFindings $projectDir $Config $files $styleGuide $groupOf $notes)) { & $add $f.Rule $f.File $f.Line $f.Message } }
     if (& $checkOn 'budgets') { foreach ($f in @(Get-ArtMeshFindings $projectDir $Config $ResultsDir $notes)) { & $add $f.Rule $f.File $f.Line $f.Message } }
-    if (& $checkOn 'sources') { foreach ($f in @(Get-ArtSourceFindings $projectDir $Config $files $styleGuide)) { & $add $f.Rule $f.File $f.Line $f.Message } }
+    if (& $checkOn 'sources') { foreach ($f in @(Get-ArtSourceFindings $projectDir $Config $files $styleGuide $notes)) { & $add $f.Rule $f.File $f.Line $f.Message } }
     $stats = New-ArtTextureStats $projectDir $notes
     if ((& $checkOn 'materials') -or (& $checkOn 'albedo')) {
         $unread = @(Get-ArtUnreadMaterialFiles $projectDir)
@@ -1231,7 +1236,7 @@ function Save-ArtTextureStats($Stats) {
 # tRNS), its opaque pixels against its palette group, its size against the grid, and in a pixel-art style its semi-transparent
 # pixels; in a pixel-art style also every Sprite2D, AnimatedSprite2D and TileMapLayer scaled by a fraction. Each image's
 # result is cached in .godot/hyperdot-art-cache.json by its size, modification time and the palette it was checked against.
-function Get-ArtSourceFindings([string]$ProjectDir, $Config, $Files, [string]$StyleGuide) {
+function Get-ArtSourceFindings([string]$ProjectDir, $Config, $Files, [string]$StyleGuide, $Notes) {
     $found = [System.Collections.Generic.List[object]]::new()
     $pixel = $Config.style -eq 'pixel'
     if ($pixel) {
@@ -1269,6 +1274,8 @@ function Get-ArtSourceFindings([string]$ProjectDir, $Config, $Files, [string]$St
     }
     $fresh = @{}
     $done = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $judged = 0   # images something was held against: a colour, the grid, the pixel-art style's hard edges, or being readable
+    $noColours = [System.Collections.Generic.List[string]]::new()
     foreach ($class in $classes) {
         $rules = $Config.classes[$class]
         $regex = [regex]::new((ConvertTo-AssetPathRegex $rules.glob), 'IgnoreCase')
@@ -1288,6 +1295,7 @@ function Get-ArtSourceFindings([string]$ProjectDir, $Config, $Files, [string]$St
                     foreach ($glob in $Config.groups.Keys) { if ($png.Path -match (ConvertTo-AssetPathRegex $glob)) { $group = $Config.groups[$glob]; break } }
                     if ($group) { Get-StylePaletteColours $rows $group } else { $all }
                 })
+            if ($rules.Contains('palette') -and $rules['palette'] -ne $false -and -not $colours.Count) { $noColours.Add($png.Path) }
             $key = "$decoder|$($png.Info.Length)|$($png.Info.LastWriteTimeUtc.Ticks)|$($Config.tolerance)|$($colours -join ',')"
             $result = $null
             $hit = $cache.ContainsKey($png.Path) ? $cache[$png.Path] : $null
@@ -1306,7 +1314,8 @@ function Get-ArtSourceFindings([string]$ProjectDir, $Config, $Files, [string]$St
             }
             if (-not $result.Contains('error') -or $result['keep']) { $fresh[$png.Path] = @{ key = $key; result = $result } }
             $add = { param([string]$Message) $found.Add([pscustomobject]@{ Rule = 'source'; File = $png.Path; Line = 0; Message = "class $class`: $Message" }) }
-            if ($result.Contains('error')) { & $add "cannot be read: $($result['error'])"; continue }
+            if ($result.Contains('error')) { $judged++; & $add "cannot be read: $($result['error'])"; continue }
+            if ($colours.Count -or $rules.Contains('grid') -or $pixel) { $judged++ }
             if ($colours.Count -and [int]$result['offPixels'] -gt 0) {
                 $list = @($result['colours'] | ForEach-Object { "$($_['hex']) x$($_['pixels']) (nearest $($_['nearest']), dE00 $($_['deltaE']))" }) -join ', '
                 & $add "$($result['offPixels']) of $($result['opaque']) opaque pixels are off the palette: $list"
@@ -1319,6 +1328,11 @@ function Get-ArtSourceFindings([string]$ProjectDir, $Config, $Files, [string]$St
         }
     }
     if ($done.Count -eq 0) { Add-ArtSkip 'source' 'no PNG is in a class with a "palette" or a "grid"' }
+    if ($noColours.Count) {
+        $why = if (-not $StyleGuide) { 'there is no docs/STYLE.md' } elseif ($all.Count -eq 0) { 'docs/STYLE.md has no Palette table with colours' } else { 'their palette group has no colours in docs/STYLE.md' }
+        $Notes.Add("The colours of $($noColours.Count) image(s) in a class with a ""palette"" were not checked, as ${why}: $(@($noColours | Select-Object -First 5) -join ', ')$(if ($noColours.Count -gt 5) { " and $($noColours.Count - 5) more" })")
+        if ($judged -eq 0) { Add-ArtSkip 'source' "$why, so no image has colours to be compared with" }
+    }
     # Only the images checked now are kept, so a deleted or renamed file leaves the cache.
     try {
         New-Item -ItemType Directory -Force (Split-Path $cacheFile) | Out-Null
@@ -1769,12 +1783,16 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
         }
         $shots.Add([pscustomobject]@{ file = "res://$($file.Path)"; scene = "res://$($file.Path)"; locale = $null; look = [pscustomobject]$look; group = $group; Path = $file.Path; Level = ($isLevel -and $null -ne $look.environment); Lines = $lines })
     }
-    if ($shots.Count -eq 0) { return @($found) }
+    if ($shots.Count -eq 0) {
+        Add-ArtSkip 'environment' 'no scene has an Environment, a light, or anything else the Grading rows are about'
+        return @($found)
+    }
     # Values outside their row, at the file and line that write them (a value inherited from Godot's default, at the scene).
     $compared = Compare-ShotLook @($shots) $grading $rows $Config.tolerance
     $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $skipped = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $checked = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $compares = 0
     for ($i = 0; $i -lt $shots.Count; $i++) {
         foreach ($check in @($compared.Shots[$i].Checks)) {
             if (@($check.values).Count) { [void]$checked.Add($check.setting) }
@@ -1782,6 +1800,7 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
             foreach ($v in @($check.values)) {
                 # A number where the row lists names: an enum this check has no names for; shot -Json compares it by name.
                 if ($rule.kind -eq 'oneOf' -and ($v.value -is [double]) -and @($rule.values | Where-Object { $_ -notmatch '^-?[\d.]+$' }).Count) { [void]$skipped.Add($check.setting); continue }
+                $compares++
                 if (Test-LookValue $rule $v.value $rows $Config.tolerance) { continue }
                 $property = ($check.setting -split '\.')[-1]
                 $written = $shots[$i].Lines["$($v.where)|$property"]
@@ -1802,6 +1821,7 @@ function Get-ArtGradingFindings([string]$ProjectDir, $Config, $Files, [string]$S
             $found.Add([pscustomobject]@{ Rule = 'environment'; File = $styleName; Line = $line; Message = ($problem -replace ' differs between scenes of ', ' differs between levels of ') })
         }
     }
+    if ($compares -eq 0) { Add-ArtSkip 'environment' 'no scene has a value that a Grading row is about' }
     $unchecked = @(@($grading.rows | ForEach-Object { $_.setting } | Sort-Object -Unique) | Where-Object { -not $checked.Contains($_) })
     if ($unchecked.Count) { $Notes.Add("Grading rows no scene file sets or defaults: $($unchecked -join ', ') (a class the scenes do not hold, or a value they leave to a default this check does not know; shot -Json compares the values in effect)") }
     if ($skipped.Count) { $Notes.Add("Grading rows compared by name that the scenes write as numbers this check cannot name: $(@($skipped) -join ', ') (shot -Json compares them by name)") }

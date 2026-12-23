@@ -1,0 +1,1 @@
+Fixed: a GUT test that asserts nothing no longer passes unnoticed: each gives a `test-without-assert` warning with its name and file, and a `gut` run in which no test asserted anything fails with a `reason`, as one whose tests were all skipped does (#531).

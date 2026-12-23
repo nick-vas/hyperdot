@@ -6,7 +6,9 @@
 #      and the script's own functions they call), so the check never refuses a flag a command uses;
 #   3. every `hyperdot.ps1 <command> -Flag` (or `-File $ci <command>`) written in the skills, docs, workflows, templates,
 #      evals and tests passes it, but for a test's own refusal case (it checks invalid-arguments in the next lines);
-#   4. a flag given to the wrong command is refused as invalid-arguments, naming the commands that take it.
+#   4. a flag given to the wrong command is refused as invalid-arguments, naming the commands that take it;
+#   5. every number the script takes has a range ($KitArgumentRanges), no parameter has a [Validate...] attribute (PowerShell
+#      would refuse the value before the script can answer in JSON), and the ranges, sizes and versions hold at their ends.
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -130,6 +132,39 @@ foreach ($case in @(
     }
 }
 
+# 5. The values.
+foreach ($p in $ast.ParamBlock.Parameters) {
+    $name = $p.Name.VariablePath.UserPath
+    $types = @($p.Attributes | ForEach-Object { $_.TypeName.Name })
+    foreach ($type in $types) { if ($type -like 'Validate*') { $failures.Add("-$name has [$type]: a wrong value would print no JSON; use [ArgumentCompletions] or `$KitArgumentRanges") } }
+    if (@($types | Where-Object { $_ -in 'int', 'double' }).Count -and 'ArgumentCompletions' -notin $types -and -not $script:KitArgumentRanges.ContainsKey($name)) {
+        $failures.Add("-$name is a number without a range in `$KitArgumentRanges")
+    }
+    # The default itself is in range, but for -TimeoutSec, whose -1 only says it was not given.
+    if ($name -ne 'TimeoutSec' -and $script:KitArgumentRanges.ContainsKey($name) -and -not (Test-KitNumberInRange $p.DefaultValue.SafeGetValue() $script:KitArgumentRanges[$name])) {
+        $failures.Add("the default of -$name, $($p.DefaultValue.Extent.Text), is outside its own range")
+    }
+}
+foreach ($key in $script:KitArgumentRanges.Keys) {
+    $command, $name = if ($key.Contains('/')) { $key -split '/' } else { $null, $key }
+    if ($name -notin $params) { $failures.Add("`$KitArgumentRanges has a row for $key, and $name is not a parameter") }
+    elseif ($command -and ($command -notin $commands -or $name -notin $script:KitCommandFlags[$command])) { $failures.Add("`$KitArgumentRanges has a row for $key, but $command does not take -$name") }
+    foreach ($never in [double]::NaN, [double]::PositiveInfinity, [double]::NegativeInfinity) {
+        if (Test-KitNumberInRange $never $script:KitArgumentRanges[$key]) { $failures.Add("$never is in range for $key") }
+    }
+}
+foreach ($case in @(
+        @('MinCoverage', 0, $true), @('MinCoverage', 100, $true), @('MinCoverage', 100.1, $false), @('MinCoverage', -0.1, $false),
+        @('MaxChangedPercent', -1, $true), @('MaxChangedPercent', -0.5, $false), @('MaxAllocBytesPerFrame', -1, $true), @('MaxAllocBytesPerFrame', -2, $false),
+        @('Seconds', 0, $false), @('Seconds', 0.1, $true), @('Seconds', 1e300, $false), @('StopGraceSeconds', 1e300, $false), @('clip/Seconds', 0.5, $false), @('clip/Seconds', 30, $true),
+        @('HotspotCell', 0, $true), @('playtest/HotspotCell', 0, $false), @('PeakDb', 0, $true), @('PeakDb', 0.1, $false), @('TargetLufs', 18, $false))) {
+    if ((Test-KitNumberInRange $case[1] $script:KitArgumentRanges[$case[0]]) -ne $case[2]) { $failures.Add("$($case[0]) $($case[1]) should be $(if ($case[2]) { 'in' } else { 'out of' }) range") }
+}
+foreach ($good in '1x1', '1920x1080', '16384x16384') { if (-not (Test-KitResolution $good)) { $failures.Add("the size $good should be accepted") } }
+foreach ($bad in '0x0', '1920x0', '16385x1', '1920', '1920x1080x1', '-5x5', '99999999999x1', "1920x1080`n") { if (Test-KitResolution $bad) { $failures.Add("the size '$bad' should be refused") } }
+foreach ($good in '4.8', '4.8.0', '4.7.2', '4.8-rc1', '4.8.1-rc2', '4.7.0-rc.1', '4.9-dev3', '4.9-beta1', '4.8-stable', '4.8.0-dev', '4.8-custom') { if (-not (Test-KitGodotVersion $good)) { $failures.Add("the version $good should be accepted") } }
+foreach ($bad in 'banana', '4', 'v4.8', '4.8-', '4.8-RC1', '4.8/../x', "4.8`n") { if (Test-KitGodotVersion $bad) { $failures.Add("the version '$bad' should be refused") } }
+
 if ($failures.Count) { $failures | ForEach-Object { Write-Host "FAIL $_" -ForegroundColor Red }; exit 1 }
-Write-Host "Every parameter belongs to the commands that read it ($($script:KitCommandFlags.Count) commands, $($params.Count) parameters); $scanned written invocations pass; a flag given to the wrong command is refused"
+Write-Host "Every parameter belongs to the commands that read it ($($script:KitCommandFlags.Count) commands, $($params.Count) parameters); $scanned written invocations pass; a flag given to the wrong command is refused; $($script:KitArgumentRanges.Keys.Count) number ranges hold"
 exit 0
