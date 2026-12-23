@@ -28,6 +28,13 @@ try {
     foreach ($dir in $keep, $report, $notes) { Set-Content -LiteralPath (Join-Path $dir 'thesis.txt') -Value 'thesis' }
     Set-Content -LiteralPath (Join-Path $report 'summary.json') -Value '{ "title": "mine" }'
     Set-Content -LiteralPath (Join-Path $notes 'summary.json') -Value 'not JSON'
+    # The kit's own detect -Json has runners and godotVersion as a summary has; an array is no summary, whatever is in it.
+    $detected = Join-Path $work 'detected'; $list = Join-Path $work 'list'
+    New-Item -ItemType Directory -Force $detected, $list | Out-Null
+    foreach ($dir in $detected, $list) { Set-Content -LiteralPath (Join-Path $dir 'thesis.txt') -Value 'thesis' }
+    & pwsh -NoProfile -NonInteractive -File $kit detect -Project $project -Json 2>$null | Set-Content -LiteralPath (Join-Path $detected 'summary.json')
+    if (-not (Get-Content -LiteralPath (Join-Path $detected 'summary.json') -Raw | ConvertFrom-Json).runners) { $failures += 'detect -Json gave no runners, so the case of a saved one checks nothing' }
+    Set-Content -LiteralPath (Join-Path $list 'summary.json') -Value '[{ "runners": [], "godotVersion": "4.8.0", "minCoverage": 0 }]'
     $hidden = Join-Path $work 'hidden'; New-Item -ItemType Directory -Force $hidden | Out-Null
     $secret = New-Item -ItemType File (Join-Path $hidden '.env')
     if ($IsWindows) { $secret.Attributes = 'Hidden' }
@@ -36,6 +43,8 @@ try {
         @{ Name = 'a folder outside the project with files the kit did not make'; Results = $keep }
         @{ Name = 'a folder with another tool''s summary.json'; Results = $report }
         @{ Name = 'a folder in the project with a summary.json that is not JSON'; Results = $notes }
+        @{ Name = 'a folder with a saved detect -Json as summary.json'; Results = $detected }
+        @{ Name = 'a folder with an array as summary.json'; Results = $list }
         @{ Name = 'a folder with only a hidden file'; Results = $hidden }
         @{ Name = 'the project'; Results = $project }
         @{ Name = 'the current folder'; Results = '.' }
@@ -45,7 +54,7 @@ try {
         if ($d.ok -or $d.error.code -ne 'unsafe-results-dir') { $failures += "$($case.Name): should be refused with unsafe-results-dir, got $($d | ConvertTo-Json -Depth 3 -Compress)" }
     }
     if (-not (Test-Path -LiteralPath $secret.FullName)) { $failures += 'a refused -Results deleted a hidden file' }
-    foreach ($dir in $keep, $report, $notes) { if (-not (Test-Path -LiteralPath (Join-Path $dir 'thesis.txt'))) { $failures += "a refused -Results deleted the files in $dir" } }
+    foreach ($dir in $keep, $report, $notes, $detected, $list) { if (-not (Test-Path -LiteralPath (Join-Path $dir 'thesis.txt'))) { $failures += "a refused -Results deleted the files in $dir" } }
     if (-not (Test-Path -LiteralPath (Join-Path $project 'test/test_score.gd'))) { $failures += 'a refused -Results deleted the project''s tests' }
 
     if (-not $NoGodot) {

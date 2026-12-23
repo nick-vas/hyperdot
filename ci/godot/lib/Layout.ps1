@@ -63,7 +63,7 @@ function ConvertFrom-LayoutLog([string[]]$Lines, $Config) {
     }
     $cases = @(foreach ($name in $byProfile.Keys) {
         if ($byProfile[$name].Count -eq 0) { @{ Name = $name; Failure = '' } }
-        foreach ($where in $byProfile[$name].Keys) { @{ Name = "$name $where"; Failure = ($byProfile[$name][$where] -join '; ') } }
+        foreach ($where in $byProfile[$name].Keys) { @{ Name = "$name $where"; Failure = ($byProfile[$name][$where] -join '; '); Problems = @($byProfile[$name][$where]).Count } }
     })
     return [pscustomobject]@{ Cases = $cases; Errors = $errors.ToArray(); Checked = $checked; Warnings = $warnings.ToArray() }
 }

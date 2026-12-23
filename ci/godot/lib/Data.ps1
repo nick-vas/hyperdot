@@ -600,9 +600,13 @@ function Get-DataCases([string]$ProjectDir) {
             foreach ($problem in $checked.Problems) { $problems.Add($problem) }
             $warnings += @($checked.Warnings)
         }
-        $cases.Add(@{ Name = "table $name"; Failure = (@($problems) | Select-Object -First 50) -join "`n"; Warnings = $warnings })
+        $case = New-ListCase "table $name" $problems.ToArray()
+        $case['Warnings'] = $warnings
+        $cases.Add($case)
     }
-    if ($config.Contains('names')) { $cases.Add(@{ Name = 'names'; Failure = (@(Test-DataNames $ProjectDir $config['names'] $loaded $tables) | Select-Object -First 50) -join "`n" }) }
+    if ($config -and $config.Contains('names')) {
+        $cases.Add((New-ListCase 'names' @(Test-DataNames $ProjectDir $config['names'] $loaded $tables)))
+    }
     return $cases.ToArray()
 }
 
