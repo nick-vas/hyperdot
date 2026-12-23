@@ -1,0 +1,1 @@
+Added: each Self-test run lists its jobs' times and longest steps in its summary, and warns about a job over 20 minutes or over two thirds of its time limit (#523), so it is split before it blocks a merge.
