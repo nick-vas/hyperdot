@@ -37,7 +37,7 @@ if ([GodotCi.SfxRandom]::SeedOf('1', $true) -eq [GodotCi.SfxRandom]::SeedOf('1',
 $project = Join-Path ([System.IO.Path]::GetTempPath()) "sfx-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
 New-Item -ItemType Directory -Force $project | Out-Null
 Set-Content -LiteralPath (Join-Path $project 'project.godot') "config_version=5`n`n[application]`n`nconfig/name=`"Sfx`"`n"
-Set-Content -LiteralPath (Join-Path $project 'assets.json') '{ "assets": [ { "path": "art/**", "source": "own", "licence": "own" } ] }'
+Set-Content -LiteralPath (Join-Path $project 'assets.json') '{ "assets": [ { "path": "art/**", "source": "own", "licence": "own", "note": "2026-01-01T10:00:00+02:00" } ] }'
 function Invoke-Sfx([string[]]$Arguments) {
     $json = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') sfx -Project $project -Json @Arguments 2>$null
     return ($json | Out-String | ConvertFrom-Json)
@@ -72,6 +72,8 @@ else {
 
     $manifest = Get-Content -LiteralPath (Join-Path $project 'assets.json') -Raw | ConvertFrom-Json -AsHashtable
     $entries = @($manifest['assets'] | Where-Object { $_['path'] -eq 'sounds/sfx/**' })
+    # The rest of the file is written back as it was, text that looks like a date included (#529).
+    if ((Get-Content -LiteralPath (Join-Path $project 'assets.json') -Raw) -notmatch '"note": "2026-01-01T10:00:00\+02:00"') { $failures += "sfx changed another entry's text in assets.json: $(Get-Content -LiteralPath (Join-Path $project 'assets.json') -Raw)" }
     if ($entries.Count -ne 1 -or $entries[0]['licence'] -ne 'own' -or $entries[0]['placeholder'] -ne $true -or @($manifest['assets']).Count -ne 2) { $failures += "assets.json should gain one sounds/sfx/** entry, marked as a placeholder: $($manifest | ConvertTo-Json -Depth 4 -Compress)" }
     # plan's beta.placeholders gate reads it (#353).
     . (Join-Path $root 'ci/godot/lib/Common.ps1'); . (Join-Path $root 'ci/godot/lib/Plan.ps1'); . (Join-Path $root 'ci/godot/lib/Assets.ps1')

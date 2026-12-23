@@ -7,7 +7,8 @@
 # A field is required unless "optional": true. "type": string, int, number or bool; "min"/"max" for numbers; "enum";
 # "pattern" (a regular expression); "ref": another table, whose ids the value must name; "list": several values (a JSON
 # array, or ";" between them in a CSV cell). Columns not listed fail, so a typo in a header is found ("extra": "allow" to
-# permit them). A JSON table is an array of objects, or an object keyed by id. One JUnit case per table.
+# permit them). A JSON table is an array of objects, or an object keyed by id; a key written twice in one object fails. One
+# JUnit case per table.
 # Godot imports every .csv as a translation unless told otherwise, and then the file itself is not exported: a CSV table
 # needs its .import committed with importer="keep" (Import dock: Import As > Keep File).
 # "totals" on a table: what its rows add up to per group must reach a number or another table's field, as the quests of a
@@ -28,8 +29,43 @@
 # "kind": "softlock" on a JSON table: levels as areas, passages, pickups, supplies and goals, searched for soft-locks as
 # Example.Core's SoftLockCheck does (see "Soft-lock levels" below).
 # "economy": { "currency": "<field>", "rate": "<field>" } on a table of money flows: every currency needs a sink.
+# A key or type data.json misspells fails (Test-DataConfig), or the rule would be dropped and the table pass; keys starting
+# with "$" are comments. No table listed fails too, and a table without rows is a warning (table-empty).
 
-function Read-DataTable([string]$Path) {
+# The keys a JSON text writes more than once in one object, which most readers drop without a word (the last value wins):
+# Key, Path (as "x.price" or "[0].price"), Depth (1 for the outermost object) and Line, once per key.
+function Get-RepeatedJsonKeys([string]$Text) {
+    # ConvertFrom-Json's own parser, so it takes what that takes. It stops at the first repeat, so clean files stay fast.
+    $newReader = {
+        $r = [Newtonsoft.Json.JsonTextReader]::new([System.IO.StringReader]::new($Text))
+        $r.DateParseHandling = [Newtonsoft.Json.DateParseHandling]::None
+        $r.MaxDepth = 1024
+        $r
+    }
+    $settings = [Newtonsoft.Json.Linq.JsonLoadSettings]::new()
+    $settings.DuplicatePropertyNameHandling = [Newtonsoft.Json.Linq.DuplicatePropertyNameHandling]::Error
+    try { $null = [Newtonsoft.Json.Linq.JToken]::Load((& $newReader), $settings); return @() }
+    catch [Newtonsoft.Json.JsonReaderException] { Write-Verbose "repeated key: $($_.Exception.Message)" }
+    $reader = & $newReader
+    $open = [System.Collections.Generic.Stack[object]]::new()
+    $reported = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    return @(while ($reader.Read()) {
+        switch ("$($reader.TokenType)") {
+            'StartObject' { $open.Push([System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)) }
+            'EndObject' { [void]$open.Pop() }
+            'PropertyName' {
+                if (-not $open.Peek().Add("$($reader.Value)") -and $reported.Add($reader.Path)) {
+                    [pscustomobject]@{ Key = "$($reader.Value)"; Path = $reader.Path; Depth = $open.Count; Line = $reader.LineNumber }
+                }
+            }
+        }
+    })
+}
+
+function Format-RepeatedKey($Repeat) { return "$($Repeat.Path) is written twice (again on line $($Repeat.Line)), and only the last one is read" }
+
+# The rows of a table. What the reading itself finds wrong (an id or key written twice) is added to $Problems.
+function Read-DataTable([string]$Path, [System.Collections.Generic.List[string]]$Problems) {
     if ($Path -match '\.csv$') {
         $rows = ConvertFrom-TranslationCsv (Get-Content -LiteralPath $Path -Raw)   # already an array of rows
         if ($rows.Count -eq 0) { return , @() }
@@ -42,7 +78,13 @@ function Read-DataTable([string]$Path) {
         })
         return , $records
     }
-    $json = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable -NoEnumerate
+    # Text that looks like a date stays the text the file has: it is a string to the game too.
+    $text = Get-Content -LiteralPath $Path -Raw
+    $json = $text | ConvertFrom-Json -AsHashtable -NoEnumerate -DateKind String
+    $keyed = $json -is [System.Collections.IDictionary]
+    foreach ($repeat in @(Get-RepeatedJsonKeys $text)) {
+        $Problems.Add($(if ($keyed -and $repeat.Depth -eq 1) { "'$($repeat.Key)' appears twice (again on line $($repeat.Line))" } else { Format-RepeatedKey $repeat }))
+    }
     if ($json -is [System.Collections.IDictionary]) {
         # Keyed by id: { "sword": { ... } }
         $records = @(foreach ($key in $json.Keys) { $r = [ordered]@{ '@key' = $key }; foreach ($k in $json[$key].Keys) { $r[$k] = $json[$key][$k] }; $r })
@@ -259,6 +301,10 @@ function Test-DataValue($Value, $Rule, [bool]$FromCsv) {
         'int' {
             if ($Value -is [long] -or $Value -is [int]) { $number = [double]$Value }
             elseif ($FromCsv -and "$Value" -match '^-?\d+$') { $number = [double]$Value }
+            elseif ($Value -is [double] -and [double]::IsFinite($Value) -and $Value -eq [Math]::Floor($Value)) {
+                # System.Text.Json throws on 3.0 and 1e3 for an int.
+                return "is written with a decimal point or an exponent, which C# does not read as an int: $(if ([Math]::Abs($Value) -lt 1e15) { "write $([long]$Value)" } else { "'$Value'" })"
+            }
             else { return "is not a whole number: '$Value'" }
         }
         'number' {
@@ -315,6 +361,11 @@ function Test-DataValue($Value, $Rule, [bool]$FromCsv) {
             }
         }
     }
+    # Bounds on a field without a type: the value must be a number all the same (in a CSV cell, text that is one).
+    if ($null -eq $number -and ($Rule.Contains('min') -or $Rule.Contains('max'))) {
+        $number = if ($FromCsv -or $Value -isnot [string]) { ConvertTo-DataNumber $Value } else { $null }
+        if ($null -eq $number) { return "is not a number, which its min or max needs: '$Value'" }
+    }
     if ($null -ne $number) {
         if ($Rule.Contains('min') -and $number -lt [double]$Rule['min']) { return "is $number, below the minimum $($Rule['min'])" }
         if ($Rule.Contains('max') -and $number -gt [double]$Rule['max']) { return "is $number, above the maximum $($Rule['max'])" }
@@ -364,22 +415,101 @@ function Find-DataCycles([System.Collections.IDictionary]$Edges) {
     return $cycles.ToArray()
 }
 
+# The keys data.json may use, per kind of object, and the types of a field. A key read anywhere in this file belongs here.
+$script:DataKeys = @{
+    top = 'tables', 'names'; names = 'table', 'field', 'files', 'allow'
+    table = 'file', 'id', 'fields', 'extra', 'kind', 'facts', 'voiced', 'locales', 'totals', 'economy'
+    field = 'type', 'min', 'max', 'enum', 'pattern', 'ref', 'list', 'optional', 'acyclic'
+    totals = 'sum', 'by', 'atLeast'; economy = 'currency', 'rate'
+}
+$script:DataTypes = 'string', 'int', 'number', 'bool', 'criteria', 'line', 'followup', 'remember'
+
+# "a, b and c, or the near one": what a misspelt key or type should have been. A name written out in full ("integer",
+# "minimum") is too many edits away for Get-ClosestName, so a known name it starts with counts as near.
+function Format-DataKnown([string]$Has, [string]$Typed, [string[]]$Known) {
+    $near = Format-DidYouMean $Typed $Known
+    if (-not $near) {
+        $start = @($Known | Where-Object { $Typed.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) })
+        if ($start.Count) { $near = "; did you mean '$($start[0])'?" }
+    }
+    return "($Has $($Known[0..($Known.Count - 2)] -join ', ') and $($Known[-1]))$near"
+}
+
+# The mistakes in data.json itself that would leave a rule unchecked, as text naming the table and the field. A part that
+# cannot be used is taken out of $Config once reported, so the checks after this one can rely on its shape.
+function Test-DataConfig([System.Collections.IDictionary]$Config) {
+    $problems = [System.Collections.Generic.List[string]]::new()
+    $checkKeys = {
+        param([string]$Where, $Object, [string]$Kind, [string]$Has)
+        foreach ($key in $Object.Keys) {
+            if ($key -cnotin $script:DataKeys[$Kind] -and -not "$key".StartsWith('$')) { $problems.Add("$Where has '$key' $(Format-DataKnown $Has $key $script:DataKeys[$Kind])") }
+        }
+    }
+    & $checkKeys 'data.json' $Config 'top' 'data.json has'
+    if ($Config.Contains('names')) {
+        if ($Config['names'] -is [System.Collections.IDictionary]) { & $checkKeys 'names' $Config['names'] 'names' 'names has' }
+        else { $problems.Add("names is not an object: '$($Config['names'])'"); $Config.Remove('names') }
+    }
+    # Among tables and fields a "$" key is a comment only when it holds no object: a table or field may be named so.
+    $dropComments = {
+        param($Object)
+        foreach ($key in @($Object.Keys)) { if ("$key".StartsWith('$') -and $Object[$key] -isnot [System.Collections.IDictionary]) { $Object.Remove($key) } }
+    }
+    $tables = $Config['tables']
+    if ($tables -is [System.Collections.IDictionary]) { & $dropComments $tables }
+    if ($tables -isnot [System.Collections.IDictionary] -or $tables.Count -eq 0) {
+        # Without the key at all it may be the game's own file that happens to have this name.
+        $own = if ($Config.Contains('tables')) { '' } else { "; data.json is the configuration of the kit's data runner, so a data file of the game's own needs another name" }
+        $problems.Add("data.json lists no tables, so nothing is checked$own")
+        $Config['tables'] = [ordered]@{}
+        return $problems.ToArray()
+    }
+    foreach ($name in @($tables.Keys)) {
+        $spec = $tables[$name]
+        if ($spec -isnot [System.Collections.IDictionary]) { $problems.Add("table '$name' is not an object: '$spec'"); $tables.Remove($name); continue }
+        & $checkKeys "table '$name'" $spec 'table' 'a table has'
+        foreach ($total in @($spec['totals'])) { if ($total -is [System.Collections.IDictionary]) { & $checkKeys "table '$name' totals" $total 'totals' 'a total has' } }
+        if ($spec['economy'] -is [System.Collections.IDictionary]) { & $checkKeys "table '$name' economy" $spec['economy'] 'economy' 'economy has' }
+        # A table that lists no fields still has its ids checked.
+        $fields = $spec['fields']
+        if ($null -eq $fields -or ($fields -is [array] -and $fields.Count -eq 0)) { $spec['fields'] = [ordered]@{}; continue }
+        if ($fields -isnot [System.Collections.IDictionary]) { $problems.Add("table '$name' fields is not an object of fields"); $spec['fields'] = [ordered]@{}; continue }
+        & $dropComments $fields
+        foreach ($field in @($fields.Keys)) {
+            $rule = $fields[$field]; $where = "table '$name' field '$field'"
+            if ($rule -isnot [System.Collections.IDictionary]) { $problems.Add("$where is not an object of rules: '$rule'"); $fields[$field] = [ordered]@{}; continue }
+            & $checkKeys $where $rule 'field' 'a field has'
+            $type = $rule['type']
+            $knownType = "$type" -in $script:DataTypes
+            if ($rule.Contains('type') -and -not $knownType) { $problems.Add("$where has type '$type' $(Format-DataKnown 'the types are' "$type" $script:DataTypes)") }
+            foreach ($bound in 'min', 'max') {
+                if (-not $rule.Contains($bound)) { continue }
+                if ($knownType -and $type -notin 'int', 'number') { $problems.Add("$where has $bound, which needs type int or number, not '$type'") }
+                elseif ($null -eq (ConvertTo-DataNumber $rule[$bound])) { $problems.Add("$where $bound is not a number: '$($rule[$bound])'") }
+                else { continue }
+                $rule.Remove($bound)
+            }
+        }
+    }
+    return $problems.ToArray()
+}
+
 function Get-DataCases([string]$ProjectDir) {
     $configFile = Join-Path $ProjectDir 'data.json'
     $cases = [System.Collections.Generic.List[object]]::new()
-    try { $config = Get-Content -LiteralPath $configFile -Raw | ConvertFrom-Json -AsHashtable }
+    try { $config = Get-Content -LiteralPath $configFile -Raw | ConvertFrom-Json -AsHashtable -DateKind String }
     catch { return @(@{ Name = 'data.json'; Failure = "data.json is not valid JSON: $($_.Exception.Message)" }) }
-    $tables = if ($config -and $config.Contains('tables')) { $config['tables'] } else { @{} }
+    if ($config -isnot [System.Collections.IDictionary]) { return @(@{ Name = 'data.json'; Failure = 'data.json is not an object with tables' }) }
+    $configProblems = @(Test-DataConfig $config)
+    $tables = $config['tables']
 
     # Read every table first: references between them need all the ids.
-    $loaded = [ordered]@{}; $configProblems = @()
+    $loaded = [ordered]@{}
     # A responses table (ResponseSystem's rules) gets its columns predefined; fields it lists are added or override them.
     # A soft-lock table (levels for SoftLockCheck) likewise; its rows' structure is checked by Test-SoftLockTable.
     $responses = [System.Collections.Generic.List[string]]::new(); $softlocks = [System.Collections.Generic.List[string]]::new()
     foreach ($name in $tables.Keys) {
         $spec = $tables[$name]
-        # A table that lists no fields still has its ids checked.
-        if (-not $spec.Contains('fields') -or -not $spec['fields']) { $spec['fields'] = [ordered]@{} }
         if (-not $spec.Contains('kind')) { continue }
         $kind = $spec['kind']
         if ($kind -cnotin 'responses', 'softlock') { $configProblems += "table '$name': kind '$kind' is unknown (the kinds are responses and softlock)$(Format-DidYouMean "$kind" @('responses', 'softlock'))"; continue }
@@ -399,15 +529,20 @@ function Get-DataCases([string]$ProjectDir) {
                 everyItemCanBeLost = @{ type = 'bool'; optional = $true }; maxStates = @{ type = 'int'; min = 1; optional = $true }
             }
         }
-        if ($spec.Contains('fields') -and $spec['fields']) { foreach ($f in $spec['fields'].Keys) { $fields[$f] = $spec['fields'][$f] } }
+        foreach ($f in $spec['fields'].Keys) { $fields[$f] = $spec['fields'][$f] }
         $spec['fields'] = $fields
         if ($kind -ceq 'responses') { $responses.Add($name) } else { $softlocks.Add($name) }
     }
+    # A table or rule written twice would drop the first without a word.
+    foreach ($repeat in @(Get-RepeatedJsonKeys (Get-Content -LiteralPath $configFile -Raw))) { $configProblems += Format-RepeatedKey $repeat }
+    $readProblems = @{}
     foreach ($name in $tables.Keys) {
         $spec = $tables[$name]
+        if (-not $spec['file']) { $configProblems += "table '$name' names no file"; continue }
         $file = Join-Path $ProjectDir (($spec['file'] -replace '^res://', ''))
         if (-not (Test-Path -LiteralPath $file)) { $configProblems += "table '$name': $($spec['file']) does not exist"; continue }
-        try { $loaded[$name] = Read-DataTable $file }
+        $readProblems[$name] = [System.Collections.Generic.List[string]]::new()
+        try { $loaded[$name] = Read-DataTable $file $readProblems[$name] }
         catch { $configProblems += "table '$name': $($spec['file']) cannot be read: $($_.Exception.Message)"; continue }
     }
     foreach ($name in $tables.Keys) {
@@ -455,7 +590,7 @@ function Get-DataCases([string]$ProjectDir) {
         $fromCsv = $spec['file'] -match '\.csv$'
         $fields = $spec['fields']; $idField = $spec['id']
         $allowExtra = $spec.Contains('extra') -and $spec['extra'] -eq 'allow'
-        $problems = [System.Collections.Generic.List[string]]::new()
+        $problems = [System.Collections.Generic.List[string]]::new($readProblems[$name])
         $seen = @{}
         $edges = [ordered]@{}   # id -> ids it names in acyclic fields
         if ($fromCsv) {
@@ -505,11 +640,13 @@ function Get-DataCases([string]$ProjectDir) {
         foreach ($problem in @(Test-DataTotals $name $spec $loaded $tables)) { $problems.Add($problem) }
         foreach ($problem in @(Test-DataEconomy $name $spec $loaded $tables)) { $problems.Add($problem) }
         if ($softlocks.Contains($name)) { foreach ($problem in @(Test-SoftLockTable $spec $loaded[$name])) { $problems.Add($problem) } }
-        $warnings = @()
+        $warnings = @(if ($loaded[$name].Count -eq 0) {
+            [ordered]@{ rule = 'table-empty'; severity = 'warning'; file = "$($spec['file'])"; line = $null; message = "table '$name' has no rows, so nothing in it was checked" }
+        })
         if ($responses.Contains($name)) {
             $checked = Test-ResponseTable $ProjectDir $spec $loaded[$name] $conceptWho $remembered
             foreach ($problem in $checked.Problems) { $problems.Add($problem) }
-            $warnings = @($checked.Warnings)
+            $warnings += @($checked.Warnings)
         }
         $case = New-ListCase "table $name" $problems.ToArray()
         $case['Warnings'] = $warnings
@@ -620,6 +757,7 @@ function Test-DataEconomy([string]$Name, $Spec, $Loaded, $Tables) {
 function Test-DataNames([string]$ProjectDir, $Spec, $Loaded, $Tables) {
     $table = $Spec['table']
     if (-not $table -or -not $Tables.Contains($table)) { return @("names: table '$table' is not in data.json$(Format-DidYouMean "$table" @($Tables.Keys))") }
+    if (@($Spec['files'] | Where-Object { $_ }).Count -eq 0) { return @('names: files lists nothing, so nothing is checked') }
     if (-not $Loaded.Contains($table)) { return @() }
     $field = if ($Spec.Contains('field')) { $Spec['field'] } else { $Tables[$table]['id'] }
     $canonical = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -903,7 +1041,7 @@ function Invoke-DataRunner([string]$ProjectDir, [string]$ResultsDir) {
     $cases = @(Get-DataCases $ProjectDir)
     Write-JUnitCases (Join-Path $ResultsDir 'data.junit.xml') 'data' $cases
     foreach ($case in $cases | Where-Object { $_.Failure }) { Write-CiLog "data $($case.Name): $(($case.Failure -split "`n").Count) problem(s)" }
-    # Findings that do not fail the run (facts a responses table reads but nothing writes), as the textsize runner's.
+    # Findings that do not fail the run (a table without rows, facts a responses table reads but nothing writes), as the textsize runner's.
     $warnings = @(foreach ($case in $cases) { if ($case.Contains('Warnings')) { $case['Warnings'] } })
     ConvertTo-Json -InputObject @($warnings) -Depth 4 | Set-Content -LiteralPath (Join-Path $ResultsDir 'findings.json') -Encoding utf8
     foreach ($w in $warnings) { Write-CiLog "data warning $($w['file']): $($w['message'])" }
