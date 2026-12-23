@@ -103,7 +103,14 @@ canonical name, with the file and line (a comic and the game spelled one charact
 edit up to six letters, two up to nine; a swap of two letters is one edit). Columns not listed fail unless the table
 says `"extra": "allow"`. A JSON table is an array of
 objects or an object keyed by id. A CSV table without `importer="keep"` in its committed `.import` fails, since it would
-not ship. Numbers in CSV cells are parsed with the invariant culture. One JUnit case per table;
+not ship. Numbers in CSV cells are parsed with the invariant culture.
+
+`data.json` itself is checked first, in the case `data.json`: an unknown key or `type` fails with the table, the field and
+the near name (`table 'items' field 'price' has 'minimum' (...); did you mean 'min'?`), since the rule would otherwise be
+dropped and the table pass. Keys that start with `$` (`"$comment"`) are comments; among
+the tables and fields only when they hold no object, so a field may be named `$x`. `min` and `max` need numbers: on a field
+of another `type` they fail there, and with no `type` a value that is not a number fails in its table. A `data.json` that
+lists no table fails (a data file of the game's own needs another name), and a table without rows is a warning, `table-empty`. One JUnit case per table;
 `tests/Test-Data.ps1` checks it against `tests/data-fixture`.
 
 ### Dialogue tables (`"kind": "responses"`)
