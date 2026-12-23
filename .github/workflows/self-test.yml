@@ -170,6 +170,10 @@ jobs:
         if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-SelectJobs.ps1
+      - name: A Self-test job that nears its time limit gets a warning, a short or skipped one does not, and no answer from GitHub is a notice
+        if: matrix.part == 3
+        shell: pwsh
+        run: ./tests/Test-JobTimes.ps1
       - name: The Evals and Token benchmark workflows sign in with the chosen secret only, a subscription token or an API key, and name what is missing
         if: matrix.part == 3
         shell: pwsh
@@ -618,6 +622,9 @@ jobs:
       - name: test -Retry reports tests that passed on a retry; quarantine.json excuses only its own test, until its date
         shell: pwsh
         run: ./tests/Test-Flaky.ps1
+      - name: The playtest tracker's tests leave the game's files alone when the tracker does not compile
+        shell: pwsh
+        run: ./tests/Test-PlaytestTracker.ps1
       - name: A suite of skipped tests fails, and status and the Stop hook take a run only for the files it started on
         shell: pwsh
         run: ./tests/Test-Evidence.ps1
@@ -835,7 +842,9 @@ jobs:
       # its tests that set no renderer run on Forward+ where there is a Vulkan.
       - name: Software Vulkan (Mesa's lavapipe)
         if: matrix.part == 'rendering' || matrix.part == 'screens'
-        run: sudo apt-get update -q && sudo apt-get install -y -q mesa-vulkan-drivers
+        uses: ./.github/actions/apt
+        with:
+          packages: mesa-vulkan-drivers
       - name: The lighting skill's GI choices draw under Forward+ (software Vulkan) and are ignored under Compatibility
         if: matrix.part == 'rendering'
         shell: pwsh
@@ -1408,8 +1417,21 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # actions: read for the times of this run's jobs (Show-JobTimes.ps1).
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # Here because this job waits for all the others; its own time is not in the table.
+      - name: How long each job took, with a warning for one that nears its time limit
+        # It only reports: GitHub not answering must not cost the coverage below.
+        continue-on-error: true
+        timeout-minutes: 2
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./.github/scripts/Show-JobTimes.ps1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: coverage-*

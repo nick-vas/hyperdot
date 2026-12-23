@@ -1,20 +1,26 @@
 extends GutTest
 ## PlaytestTracker (playtest/playtest_tracker.gd) with a fake clock: the same cases as the C# example's PlaytestTests.
 
+const FOLDER_PREFIX := "user://playtests-test-"
+
 var _now := 0.0
 var _tracker: PlaytestTracker
 var _folder := ""
 
 
 func before_each() -> void:
+	_folder = FOLDER_PREFIX + str(randi())
 	_now = 0.0
 	# 4-unit cells, 120 s stall, 30 s stay, 8-unit radius, 10 s away.
 	_tracker = PlaytestTracker.new(func() -> float: return _now, PackedStringArray(["hub", "cave"]), "1.0.0")
 	_tracker.set_consent(PlaytestTracker.Consent.GRANTED)
-	_folder = "user://playtests-test-%d" % randi()
 
 
 func after_each() -> void:
+	# GUT calls this even when before_each stopped at an error. An empty _folder would mean the project folder, and the
+	# loop below would delete the game's own files.
+	if not _folder.begins_with(FOLDER_PREFIX):
+		return
 	var folder := ProjectSettings.globalize_path(_folder)
 	if DirAccess.dir_exists_absolute(folder):
 		for file in DirAccess.get_files_at(folder):
