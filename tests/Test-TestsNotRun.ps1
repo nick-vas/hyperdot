@@ -141,6 +141,10 @@ try {
             @('apksigner could not sign it', @("WARNING: Code Signing: 'apksigner' returned with error #1", 'WARNING: Code Signing: output: ', $failed)),
             @('Cannot export project with preset "Android" due to configuration errors: Unable to find Android SDK build-tools'' apksigner command. Please check in the Android SDK directory',
                 @("`e[1;31mERROR:`e[0;91m Cannot export project with preset `"Android`" due to configuration errors:`e[0m", 'Unable to find Android SDK build-tools'' apksigner command.', 'Please check in the Android SDK directory.', '', $failed)),
+            @('apksigner could not sign it: keystore password was incorrect', @('SCRIPT ERROR: Parse Error: Identifier "x" not declared in the current scope.', "WARNING: Code Signing: 'apksigner' returned with error #2",
+                    'WARNING: Code Signing: output: java.io.IOException: keystore password was incorrect', $failed)),
+            @('Cannot export project with preset "Android" due to configuration errors: Unable to find Android SDK package', @('ERROR: Failed loading resource: res://x.png.',
+                    'ERROR: Cannot export project with preset "Android" due to configuration errors:', 'Unable to find Android SDK package.', $failed)),
             @('Export: Could not unzip temporary unaligned APK', @('ERROR: Export: Could not unzip temporary unaligned APK.', $failed)),
             @('', @($failed)))) {
         Set-Content -LiteralPath $exportLog -Value $case[1]

@@ -873,28 +873,24 @@ function Get-MissingExportKeystore([string]$LogFile) {
     return $hit.Success ? $hit.Groups['kind'].Value.ToLowerInvariant() : $null
 }
 
-# Why an export failed, in Godot's own words, or $null when its log says no more than that it failed: the first error that is
-# not only "Project export for preset ... failed", with the configuration errors under it, or what apksigner said, which Godot
-# prints as a warning: "Code Signing: 'apksigner' returned with error #2", then its output, a Java stack trace. Of that, the
-# first exception's message ("keystore password was incorrect").
+# Why an export failed, in Godot's own words, or $null when its log says no more than that it failed. First the configuration
+# errors, which stop an export; then what apksigner said, which Godot prints as a warning ("Code Signing: 'apksigner' returned
+# with error #2", then its output, a Java stack trace: the first exception's message, "keystore password was incorrect"); then
+# the first other error, as a broken script or image prints one too and does not stop an export.
 function Get-ExportFailureReason([string]$LogFile) {
     $lines = @(Get-Content -LiteralPath $LogFile | ForEach-Object { $_ -replace "`e\[[0-9;]*m", '' })
-    $reason = $null
-    foreach ($d in @(Get-GodotErrorDetails $lines)) {
-        if ($d.Text -match 'Project export for preset .* failed' -or $d.Text -match "Code Signing: 'apksigner' returned") { continue }
-        $reason = $d.Text -replace '^\s*(USER |SCRIPT |SHADER )?ERROR:\s*', ''
-        break
+    $errors = @(Get-GodotErrorDetails $lines | Where-Object { $_.Text -match '^(USER |SCRIPT |SHADER )?ERROR:' -and $_.Text -notmatch 'Project export for preset .* failed' })
+    $configuration = @($errors | Where-Object { $_.Text -match 'due to configuration errors:' })
+    $signing = @($lines | Select-String -Pattern "Code Signing: 'apksigner' returned with error" | Select-Object -First 1)
+    if ($configuration.Count) { $reason = $configuration[0].Text }
+    elseif ($signing.Count) {
+        $said = @($lines | Select-Object -Skip $signing[0].LineNumber | ForEach-Object { $_ -replace '^WARNING: Code Signing: output:\s*', '' } |
+                Where-Object { $_ -match '^\s*([\w$]+\.)+\w*(Exception|Error): \S' } | Select-Object -First 1)
+        $reason = "apksigner could not sign it$(if ($said.Count) { ': ' + ($said[0].Trim() -replace '^\S+?: ', '') })"
     }
-    if (-not $reason) {
-        for ($i = 0; $i -lt $lines.Count; $i++) {
-            if ($lines[$i] -notmatch "Code Signing: 'apksigner' returned with error") { continue }
-            $said = @($lines | Select-Object -Skip ($i + 1) | Where-Object { $_ -match '^\s*([\w$]+\.)+\w*(Exception|Error): \S' } | Select-Object -First 1)
-            $reason = "apksigner could not sign it$(if ($said.Count) { ': ' + ($said[0].Trim() -replace '^\S+?: ', '') })"
-            break
-        }
-    }
-    if (-not $reason) { return $null }
-    $reason = ($reason -replace '\s+', ' ').Trim().TrimEnd('.')
+    elseif ($errors.Count) { $reason = $errors[0].Text }
+    else { return $null }
+    $reason = ($reason -replace '^(USER |SCRIPT |SHADER )?ERROR:\s*', '' -replace '\s+', ' ').Trim().TrimEnd('.')
     return $reason.Length -gt 400 ? "$($reason.Substring(0, 400))..." : $reason
 }
 
