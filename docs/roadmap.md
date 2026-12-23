@@ -156,10 +156,6 @@ Each needs the owner: paste the text, save the pages and attach them, or allow t
   `Test-GpuValidation.ps1` fails on it (the clean `export -Run` is not affected). To do: find out whether newer Godot or the
   layer fixes it, or whether the check should ignore these messages by text (`HYPERDOT_IGNORE_ERRORS` matches a VUID, and
   these carry none), then move the job back.
-- **Windows and macOS image versions in the input hash.** `Get-InputHash.ps1 -RunnerByJob` takes a label for the jobs that run
-  elsewhere (`windows-latest`, set in `self-test.yml`), which does not move when the hosted image does. Reading
-  `ImageVersion` on those runners needs a step on them (the exports inside `csharp` run in `godot.yml`): to do, if the cache
-  ever skips those jobs (stage 1 or later).
 - **`try` of the canary has no token**, so `Update-Versions.ps1` and `Update-AddonStatus.ps1` call the GitHub API without
   one (60 requests an hour per address on a hosted runner). If the weekly run hits that limit, give `try` a token with
   `contents: read` only, as the one exception.
@@ -192,13 +188,9 @@ Each needs the owner: paste the text, save the pages and attach them, or allow t
   "things AI agents break in Godot" built from real failures Hyperdot caught. Social proof (users, runs) waits for real
   numbers; none is invented.
 - **Measurements postponed: done**, except the game-making label rating (above).
-- **A cache keyed by a hash of the inputs, for CI** (same origin; `telemetry` exists now, and reports the hit rates of this cache once it exists, from the same history). A job's inputs (the project
-  files it reads, the Godot version, the kit version) are hashed, and a job whose hash has already passed is skipped,
-  where `Select-Jobs.ps1` now selects by the paths a change touches. Open question first: a result may be reused
-  only for tests that do not flake on runners (the C# soak's memory growth has failed there twice), so each job needs a
-  note on whether its result is deterministic.
-  **Design written, awaiting the owner's decision:** [ci-cache.md](ci-cache.md) (the key, where results live, a verdict
-  per job, the risks, a staged plan from measurement only, and the questions for the owner). **Stage 0 is built** (the owner's go of 2026-10-27, measure only, nothing skipped): after about two weeks of runs, read the `cache-observations` artifacts (hit rate by job, event and `run_attempt`; runner-minutes from the jobs' durations) and put the numbers to the owner with questions 2 to 6 of the page.
+- **A cache keyed by a hash of the inputs, for CI: dropped** (owner's decision of 2026-12-22). It would skip a job whose inputs
+  had already passed. On the runs of 15 to 22 December it would have saved about 6% of the runner-minutes on pull requests.
+  The numbers, the design and what would be worth measuring first another time: [ci-cache.md](ci-cache.md), section 7.
 
 ### From the label and the adversarial review (2026-10-23)
 
