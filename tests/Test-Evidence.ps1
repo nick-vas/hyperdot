@@ -1,5 +1,6 @@
 #!/usr/bin/env pwsh
-# Self-test of what a test run proves (#484, #485): a runner whose tests were all skipped fails and says so; status calls a
+# Self-test of what a test run proves (#484, #485, #531): a runner whose tests were all skipped fails and says so, and so does
+# GUT when no test asserted anything (one such test among others is a test-without-assert warning); status calls a
 # feature tested and passing only after a passing full run on the game as it is now, with none of its tagged tests skipped,
 # quarantined or flaky, and a build-only run (`-Runners none`) hides nothing. The first part is synthetic (JUnit, TRX and run
 # history written by hand; git, no Godot). The second runs the kit on a small GUT game and needs Godot (GODOT_BIN, or the kit
@@ -52,6 +53,28 @@ try {
     $mixed = [pscustomobject]@{ Runner = 'gut'; Ok = $false; Total = 3; Passed = 0; Failed = 1; Skipped = 2; ExitCode = 1; Failures = @([pscustomobject]@{ Name = 'a'; Message = '' }); FailedNames = @('a') }
     $mixed = Set-RunQuarantine $mixed @([pscustomobject]@{ Runner = 'gut'; Name = 'a'; Owner = 'sam'; Until = '2099-01-01'; Reason = ''; Expired = $false })
     Assert-True (-not $mixed.Ok) 'one quarantined failure and the rest skipped: nothing passed, so it fails'
+
+    # --- GUT tests that assert nothing (#531), as GUT 9.7.1 writes them: status "no asserts", assertions 0 --------------
+    $risky = '<testcase name="test_x" assertions="0" status="no asserts" classname="test/test_a.gd" time="0.1"></testcase>'
+    $asserted = '<testcase name="test_y" assertions="1" status="pass" classname="test/test_a.gd" time="0.1"></testcase>'
+    $later = '<testcase name="test_z" assertions="0" status="pending" classname="test/test_a.gd" time="0.1"><skipped message="pending"><![CDATA[later]]></skipped></testcase>'
+    function Get-GutRun([string[]]$Cases, [int]$ExitCode = 0) {
+        Set-Content -LiteralPath $junit "<testsuites><testsuite name=`"s`">$($Cases -join '')</testsuite></testsuites>"
+        return Write-TestSummary 'gut' $results $ExitCode
+    }
+    Remove-Item -LiteralPath (Join-Path $results 'dotnet.trx')
+    $run = Get-GutRun @($risky)
+    Assert-True (-not $run.Ok -and $run.Reason -eq 'no test asserted anything (1 without an assert), so nothing was tested') "only a test without an assert fails: $($run.Reason)"
+    $run = Get-GutRun @($risky, $later)
+    Assert-True (-not $run.Ok -and $run.Reason -match '\(1 without an assert, 1 skipped\)') "one without an assert and one skipped fails: $($run.Reason)"
+    $run = Get-GutRun @($risky, $asserted)
+    Assert-True ($run.Ok -and $null -eq $run.Reason -and $run.Passed -eq 2) 'one without an assert among others: passes'
+    $run = Get-GutRun @($later)
+    Assert-True ($run.Reason -match '^every test was skipped \(1\)') "a pending test is skipped, not one without an assert: $($run.Reason)"
+    $broken = '<testcase name="test_w" assertions="1" status="fail" classname="test/test_a.gd" time="0.1"><failure message="failed">no</failure></testcase>'
+    $held = @([pscustomobject]@{ Runner = 'gut'; Name = 'test/test_a.gd.test_w'; Owner = 'sam'; Until = '2099-01-01'; Reason = ''; Expired = $false })
+    Assert-True (-not (Set-RunQuarantine (Get-GutRun @($risky, $broken) 1) $held).Ok) 'one quarantined failure and the rest without an assert: fails'
+    Assert-True (Set-RunQuarantine (Get-GutRun @($risky, $asserted, $broken) 1) $held).Ok 'a quarantined failure, one without an assert and one that asserts: passes'
 
     # --- Which test ids belong to a tagged file -----------------------------------------------------------------------
     $src = Join-Path $temp 'ids'
@@ -122,6 +145,26 @@ try {
         $gut = @($r.runnerResults)[0]
         Assert-True (-not $r.ok -and $r.error.code -eq 'tests-failed' -and $gut.passed -eq 0 -and $gut.reason -match 'every test was skipped' -and
             "$($gut.skippedTests)" -match 'test_jump') "a suite of pending() tests is red: $($r.error.message)"
+        # Tests that assert nothing (#531). GUT itself calls three of these risky: not the pending one, pass_test() or a
+        # parameterised test of which one set of values asserted.
+        Set-Text 'test/test_jump.gd' $passing
+        Set-Text 'test/test_empty.gd' (@('extends GutTest', '', 'func test_nothing():', "`tpass", '', 'func test_later():', "`tpending('later')", '',
+            'func test_no_crash():', "`tpass_test('got here')", '', 'func test_each(p = use_parameters([1, 2])):', "`tif p == 2:", "`t`tassert_eq(p, 2)", '',
+            'func test_none(_p = use_parameters([1, 2])):', "`tpass", '', 'class TestInner:', "`textends GutTest", "`tfunc test_inside():", "`t`tpass", '') -join "`n")
+        $r = Invoke-Kit (@('test', '-Runners', 'gut') + $results)
+        $gut = @($r.runnerResults)[0]
+        $unasserted = @($gut.warnings | Where-Object { $_.rule -eq 'test-without-assert' })
+        $named = @($unasserted | ForEach-Object { $_.message -replace ' .*$' } | Sort-Object) -join ','
+        Assert-True ([bool]$r.ok -and $gut.passed -eq 6 -and $gut.skipped -eq 1) "a suite with some tests that assert nothing passes ($($gut.passed) passed, $($gut.skipped) skipped)"
+        Assert-True ($named -eq 'test_inside,test_none,test_nothing' -and @($unasserted | Where-Object { $_.file -ne 'res://test/test_empty.gd' }).Count -eq 0) "each has a test-without-assert warning with its name and file: $named"
+        $log = Get-Content -LiteralPath (Join-Path $temp 'test-results/gut/gut.log') -Raw
+        Assert-True ($log -match 'Risky/Pending\s+4\b') "GUT's own count agrees: three risky and one pending"
+        Assert-True ((Get-Content -LiteralPath (Join-Path $temp 'test-results/summary.md') -Raw) -match 'test-without-assert.*test_nothing') 'the pull request comment names the test'
+        $r = Invoke-Kit (@('test', '-Runners', 'gut', '-Filter', 'test_nothing') + $results)
+        $gut = @($r.runnerResults)[0]
+        Assert-True (-not $r.ok -and $r.error.code -eq 'tests-failed' -and $gut.reason -match '^no test asserted anything \(1 ' -and @($gut.warnings).Count -eq 1) "a run of only such a test is red: $($r.error.message)"
+        Remove-Item -LiteralPath (Join-Path $game 'test/test_empty.gd')
+        if (Test-Path -LiteralPath (Join-Path $game 'test/test_empty.gd.uid')) { Remove-Item -LiteralPath (Join-Path $game 'test/test_empty.gd.uid') }
         Set-Text 'test/test_jump.gd' $failing
         $r = Invoke-Kit (@('test') + $results)
         Assert-True (-not $r.ok) 'a failing tagged test'

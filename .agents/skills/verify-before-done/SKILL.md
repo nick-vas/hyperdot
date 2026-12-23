@@ -28,6 +28,7 @@ the last edit; it says nothing about whether the design or the code is good.
 2. **Read** `ok`, `error.code` and every `runnerResults[]` entry. `ok: false` is not done, whatever else is true.
 3. **Check what ran.** `detect -Json` lists `runners`; the runner that covers your change must be in `runnerResults` with `passed > 0`.
    Name every skipped test (`skippedTests`, `failureDelta.newlySkipped`) in your report: a skipped test checked nothing.
+   Nor did one with a `test-without-assert` warning (GUT): give it an assert.
    A UI or scene change needs `validate` and `flows`/`smoke`, not only unit tests.
 4. **Check the release path** when you touched csproj, `project.godot`, export presets or autoloads:
    `doctor -Json` has no `FAIL`, and `export -Json -Quiet -Run` passes for each shipped preset (the `godot-verifier` subagent can run it).
