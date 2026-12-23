@@ -45,6 +45,7 @@ Branch on `error.code`; `message` can change.
 | `invalid-quarantine` | `test`: the project's `quarantine.json` is not valid JSON, or an entry lacks a known `runner`, `name`, `owner` or a `yyyy-MM-dd` `until`, or names a runner failure such as `(runner)` | `error.message` |
 | `coverage-below-minimum` | Line coverage under `-MinCoverage` | `coverage` |
 | `no-coverage` | `-MinCoverage` set but nothing was collected | - |
+| `coverage-tool-failed` | `test -Coverage` or `-MinCoverage`: the tests passed, but reportgenerator could not be installed or started, or failed, so there is no coverage report. When a runner failed too the code is `tests-failed`, and `coverage.error` still says why there is no report | `coverage.error`, `runnerResults[]` |
 | `export-failed`, `no-presets`, `preset-not-found` | Export problems | `exports[]` (completed so far) |
 | `export-run-skipped` | `export -Run`: every preset was exported, but this machine can launch none of them (a Windows or Linux build needs its own system; a macOS, Android or iOS build is never launched), so nothing shows that a build starts. When some were launched, the run passes and `warnings[]` names the others | `exports[]`, `exports[].run` |
 | `export-no-path` | A preset to export has an empty `export_path`; found before anything is built or downloaded | |
@@ -149,7 +150,7 @@ under it), `line`, `key` (the error key, see the run history below).
 
 **test**: `resultsDir`, `junitDir` (every runner's results as JUnit, `<results>/junit/<runner>-<file>.junit.xml`: JUnit
 copied, TRX converted, failed `-Retry` attempts left out; for CI systems that read JUnit only; absent when no runner wrote a
-report), `coverage` (`linePercent`, `minimum`), `fixedFps` (with `-FixedFps` above 0 only: `fps`, `physicsTicksPerSecond` from
+report), `coverage` (`linePercent`, `minimum`, `error`: why the report could not be made, else `null`), `fixedFps` (with `-FixedFps` above 0 only: `fps`, `physicsTicksPerSecond` from
 project.godot, `runners`, the selected runners it reaches (smoke, dotnet, gdunit4; empty with a warning when none runs), `warning` when the two differ, else `null`), `runnerResults[]` (`reason` says why a runner failed with no failing test: it reported no test results, or exited non-zero and recorded no failure; null otherwise, and the `tests-failed` message names it):
 
 ```json

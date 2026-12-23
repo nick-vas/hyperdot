@@ -329,13 +329,27 @@ function Invoke-TestRunner {
                 # The editor runs the Debug build; an ExportRelease folder left by an export must not be used.
                 $bin = Join-Path $project '.godot/mono/temp/bin/Debug'
                 if (-not (Test-Path -LiteralPath $bin)) { Stop-GodotCi "godottest: no Debug build in $bin" }
-                $coverlet = Get-DotnetTool 'coverlet.console' 'coverlet'
+                $tool = Invoke-CoverageStep { Get-DotnetTool 'coverlet.console' 'coverlet' }
                 New-Item -ItemType Directory -Force (Join-Path $ResultsDir 'coverage') | Out-Null
-                # coverlet hands --targetargs to Godot as one string, so quote the path.
-                $targetArgs = (($testArgs + '--coverage') | ForEach-Object { if ($_ -match '\s') { """$_""" } else { $_ } }) -join ' '
-                $code = Invoke-Logged $coverlet @($bin, '--target', $godot, '--targetargs', $targetArgs,
-                    '--format', 'cobertura', '--output', (Join-Path $ResultsDir 'coverage/godottest.cobertura.xml'),
-                    '--exclude-by-file', '**/test/**/*.cs', '--exclude-assemblies-without-sources', 'MissingAll') $log
+                if ($tool.Error) {
+                    # No test ran: this runner fails, and the results of the others are kept (#541).
+                    Set-Content -LiteralPath $log -Value "coverlet, which runs GoDotTest for -Coverage, could not be installed: $($tool.Error)"
+                    $code = 1
+                } else {
+                    $target = $godot; $targetArgs = @($testArgs) + '--coverage'
+                    $environment = Get-DotnetToolEnvironment
+                    # DOTNET_ROOT is for coverlet alone: Godot reads it too, and could load another .NET than without -Coverage. On Windows
+                    # nothing plain takes it out again, so it is set only where Program Files has no .NET, which Godot would load first.
+                    if ($environment.Count -gt 0) {
+                        if (-not $IsWindows) { $target = '/usr/bin/env'; $targetArgs = @('-u', 'DOTNET_ROOT', $godot) + $targetArgs }
+                        elseif (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'dotnet/host/fxr')) { $environment = @{} }
+                    }
+                    # coverlet hands --targetargs to its target as one string, so quote the paths.
+                    $targetArgs = ($targetArgs | ForEach-Object { if ($_ -match '\s') { """$_""" } else { $_ } }) -join ' '
+                    $code = Invoke-Logged $tool.Value @($bin, '--target', $target, '--targetargs', $targetArgs,
+                        '--format', 'cobertura', '--output', (Join-Path $ResultsDir 'coverage/godottest.cobertura.xml'),
+                        '--exclude-by-file', '**/test/**/*.cs', '--exclude-assemblies-without-sources', 'MissingAll') $log -Environment $environment
+                }
             } else {
                 $code = Invoke-Logged $godot $testArgs $log -DoneLine $script:GoDotTestDoneLine
             }
