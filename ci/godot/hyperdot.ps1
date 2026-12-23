@@ -950,7 +950,13 @@ $commandResultsDir = [System.IO.Path]::GetFullPath($(
         elseif ($commandDefaults.ContainsKey($Command) -and -not $PSBoundParameters.ContainsKey('Results')) { $commandDefaults[$Command] }
         else { $Results }))
 if ($Command -in 'setup', 'build', 'test', 'export', 'bench', 'shot', 'audio', 'soak', 'credits', 'deck', 'clip') {
-    Start-RunLog (Join-Path $commandResultsDir 'hyperdot.log') -TestResults:($Command -eq 'test')
+    # Before the log is opened, which would empty the other run's.
+    if (Enter-ResultsLock $commandResultsDir) { Start-RunLog (Join-Path $commandResultsDir 'hyperdot.log') -TestResults:($Command -eq 'test') }
+    elseif ($Command -eq 'setup') { Write-CiLog "Another run is using $commandResultsDir, so this setup keeps no log there" }
+    else {
+        $folderFlag = if ($Command -in 'shot', 'clip') { '-Output' } else { '-Results' }
+        Stop-GodotCi "Another run is using the results folder $commandResultsDir. Wait for it to finish, or give this one a folder of its own: $folderFlag <folder>" 'results-busy'
+    }
     if ($Command -ne 'setup') { Start-RunHistory $Command $info.ProjectDir }
     # export's history line says whether builds were launched and which passed, from the start: a build or template
     # failure before any preset is a failed -Run too. plan's export-run gate reads it; a preset this machine cannot
@@ -1072,5 +1078,6 @@ switch ($Command) {
 Add-RunHistory $true ''
 if ($Command -eq 'test' -or ($Command -eq 'export' -and $Run)) { $null = Start-PlanPhaseAfterRun $info }
 Write-JsonResult
+Exit-ResultsLock
 # Succeeded: say so, rather than leave the exit code of the last program the run called (git, dotnet) to the caller.
 exit 0

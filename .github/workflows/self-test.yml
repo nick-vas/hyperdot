@@ -217,6 +217,10 @@ jobs:
         if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-InstallLock.ps1
+      - name: Two runs in one results folder - the second stops with results-busy and leaves the first one's files alone
+        if: matrix.part == 2
+        shell: pwsh
+        run: ./tests/Test-ResultsLock.ps1
       - name: Initialize-HyperdotGame looks for local copies of the kit and Godot first, lists several to choose from, and changes nothing when it refuses
         if: matrix.part == 3
         shell: pwsh
