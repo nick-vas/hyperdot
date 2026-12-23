@@ -1,6 +1,11 @@
 # Installs the .NET SDK (when missing), the Godot .NET editor and, on request, export templates.
 # Windows for local runs; Linux for GitHub runners and Claude Code cloud sessions; macOS for macOS and iOS exports.
 
+# Whether a failed request was answered with 404.
+function Test-NotFoundResponse($Exception) {
+    return $Exception -is [Microsoft.PowerShell.Commands.HttpResponseException] -and [int]$Exception.Response.StatusCode -eq 404
+}
+
 function Save-Download([string]$Url, [string]$Destination) {
     Write-CiLog "Downloading $Url"
     $ProgressPreference = 'SilentlyContinue'   # the progress bar slows Invoke-WebRequest down a lot
@@ -13,17 +18,24 @@ function Save-Download([string]$Url, [string]$Destination) {
             Move-Item -Force -LiteralPath "$Destination.$PID.part" -Destination $Destination
             return
         } catch {
-            if ($attempt -ge 4) { throw }
+            # A file that is not there stays that way: only other failures are worth another attempt.
+            if ($attempt -ge 4 -or (Test-NotFoundResponse $_.Exception)) { throw }
             Start-Sleep -Seconds ([math]::Pow(2, $attempt))
         }
     }
 }
 
 # Godot and its templates exist only behind this download. When it gives up, the failure is the network's or the
-# server's, not the project's: its own code tells an agent to retry rather than change the game.
+# server's, not the project's: its own code tells an agent to retry rather than change the game. A 404 is the opposite: the
+# version asked for does not exist, and no retry finds it.
 function Save-RequiredDownload([string]$Url, [string]$Destination) {
     try { Save-Download $Url $Destination }
-    catch { Stop-GodotCi "Could not download $Url after 4 attempts ($($_.Exception.Message.TrimEnd("."))). Retry later or check the network; the project is not at fault." 'download-failed' }
+    catch {
+        if (Test-NotFoundResponse $_.Exception) {
+            Stop-GodotCi "Godot publishes no such file: $Url (HTTP 404). Is there a Godot of that version for this system? It comes from -GodotVersion, else Godot.NET.Sdk in the .csproj, GODOT_VERSION or config/features in project.godot." 'unknown-godot-version'
+        }
+        Stop-GodotCi "Could not download $Url after 4 attempts ($($_.Exception.Message.TrimEnd("."))). Retry later or check the network; the project is not at fault." 'download-failed'
+    }
 }
 
 # Godot publishes a SHA512-SUMS.txt beside each release (godot-builds). A download is compared with it before it is unpacked:

@@ -436,7 +436,7 @@ function Set-KitLocationSetting([string]$Root, [string]$KitRoot) {
     $file = Join-Path $Root '.claude/settings.local.json'
     $settings = [ordered]@{}
     if (Test-Path -LiteralPath $file) {
-        try { $settings = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable }
+        try { $settings = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable -DateKind String }
         catch { Write-InitStep skipped ".claude/settings.local.json is not valid JSON, so HYPERDOT_KIT was not added: add `"env`": { `"HYPERDOT_KIT`": `"$kit`" }"; return }
         if ($settings -isnot [System.Collections.IDictionary]) { Write-InitStep skipped '.claude/settings.local.json is not an object, so HYPERDOT_KIT was not added'; return }
     }
@@ -466,7 +466,7 @@ function Get-KitRepository {
 # existing file is backed up first. A game that already enables the plugin from the other source keeps it unless -PluginSource is given.
 function Add-PluginSettings([string]$Root, [string]$SuiteRoot, [string]$Source = 'github', [bool]$SourceChosen = $false) {
     $file = Join-Path $Root '.claude/settings.json'
-    $settings = if (Test-Path -LiteralPath $file) { Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable } else { [ordered]@{} }
+    $settings = if (Test-Path -LiteralPath $file) { Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable -DateKind String } else { [ordered]@{} }
     if (-not $settings) { $settings = [ordered]@{} }
     $marketplaces = if ($settings.Contains('extraKnownMarketplaces')) { $settings['extraKnownMarketplaces'] } else { [ordered]@{} }
     $enabled = if ($settings.Contains('enabledPlugins')) { $settings['enabledPlugins'] } else { [ordered]@{} }
@@ -548,7 +548,7 @@ function Add-McpConfig($Info, [string]$Server, [bool]$Diagnostics, [string]$Asep
     $file = Join-Path $root '.mcp.json'
     $config = [ordered]@{ mcpServers = [ordered]@{} }
     if (Test-Path -LiteralPath $file) {
-        try { $config = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable -Depth 10 }
+        try { $config = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable -DateKind String -Depth 10 }
         catch { Stop-GodotCi ".mcp.json is not valid JSON; fix it or remove it first ($($_.Exception.Message))" 'invalid-mcp-config' }
         if (-not $config.Contains('mcpServers')) { $config['mcpServers'] = [ordered]@{} }
     }
