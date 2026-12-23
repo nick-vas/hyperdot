@@ -985,14 +985,14 @@ function Set-EngineErrors([object[]]$Details) {
     Set-JsonField engineErrors @($Details | Select-Object -First 30 | ForEach-Object { [ordered]@{ message = $_.Text; file = $_.File; line = $_.Line; key = $_.Key } })
 }
 
-# -Expected: error lines that are known to be harmless in this run (compared after trimming).
-function Assert-GodotLogClean([string]$LogFile, [string]$What, [string[]]$Expected = @()) {
+# -Expected: error lines that are known to be harmless in this run (compared after trimming). -Hint ends the message.
+function Assert-GodotLogClean([string]$LogFile, [string]$What, [string[]]$Expected = @(), [string]$Hint = '') {
     $errors = @(Get-GodotLogErrors $LogFile | Where-Object { $_.Trim() -notin $Expected })
     if ($errors.Count -gt 0) {
         Write-Console '[hyperdot] Godot reported errors:' -ForegroundColor Red
         $errors | Select-Object -First 30 | ForEach-Object { Write-Console "  $_" }
         Set-EngineErrors @(Get-GodotErrorDetails @(Get-Content -LiteralPath $LogFile) | Where-Object { $_.Text -notin $Expected })
-        Stop-GodotCi "$What produced errors (set HYPERDOT_IGNORE_ERRORS to ignore a known message)" 'engine-errors'
+        Stop-GodotCi "$What produced errors (set HYPERDOT_IGNORE_ERRORS to ignore a known message)$Hint" 'engine-errors'
     }
 }
 

@@ -692,8 +692,28 @@ function Invoke-Export {
     }
 }
 
+# Godot keeps each scene and resource it converts for an export in .godot/exported, and prints what is wrong with one only
+# while it converts it: the next export would take it from there and pass with the same broken scene (#544). Without its
+# index (file_cache) Godot converts them all again, so a failed export fails the same way until its cause is fixed.
+function Clear-ExportCache([string]$ProjectDir) {
+    $cache = Join-Path $ProjectDir '.godot/exported'
+    if (-not (Test-Path -LiteralPath $cache)) { return }
+    foreach ($index in @(Get-ChildItem -LiteralPath $cache -Recurse -File -Filter 'file_cache')) { Remove-Item -LiteralPath $index.FullName -Force }
+}
+
+# The exclude_filter line that leaves GUT and the GUT tests out of a preset that packs GUT; nothing for any other preset.
+# A preset that exports chosen scenes or resources packs only what those use.
+function Get-GutExcludeFilter([string]$ProjectDir, $Preset) {
+    if (-not (Test-Path -LiteralPath (Join-Path $ProjectDir 'addons/gut/gut_cmdln.gd'))) { return }
+    if ($Preset.ExportFilter -in 'scenes', 'resources' -or (Test-ExportFilterMatch 'addons/gut/gut_loader_the_scene.tscn' $Preset.ExcludeFilter)) { return }
+    $folders = @(Get-GutTestFiles $ProjectDir | ForEach-Object { [System.IO.Path]::GetRelativePath($ProjectDir, $_.FullName) -replace '\\', '/' } |
+        Where-Object { $_.Contains('/') -and -not (Test-ExportFilterMatch $_ $Preset.ExcludeFilter) } | ForEach-Object { "$(($_ -split '/')[0])/*" } | Sort-Object -Unique)
+    return "exclude_filter=`"$(@(@($Preset.ExcludeFilter.Trim().TrimEnd(',')) + 'addons/gut/*' + $folders | Where-Object { $_ }) -join ', ')`""
+}
+
 function Invoke-ExportPresets {
     $exports = @()
+    $warnings = [System.Collections.Generic.List[string]]::new()
     $details = Get-ExportPresetDetails $info.ProjectDir
     $bakerPresets = @(Get-ShaderBakerPresets $info.ProjectDir)
     # A web export's icons or a whole previous build would be packed into the next export.
@@ -705,6 +725,12 @@ function Invoke-ExportPresets {
         $dir = Join-Path ([System.IO.Path]::GetFullPath($Output)) (ConvertTo-SafeName $name)
         New-Item -ItemType Directory -Force $dir | Out-Null
         $file = Join-Path $dir (Split-Path $presetInfo.ExportPath -Leaf)
+        $withoutGut = Get-GutExcludeFilter $info.ProjectDir $presetInfo
+        if ($withoutGut) {
+            $warnings.Add("Export '$name' packs addons/gut, the test framework; leave it out with this line in export_presets.cfg: $withoutGut")
+            Write-CiLog "WARNING: $($warnings[-1])"
+            Set-JsonField warnings $warnings.ToArray()
+        }
 
         Start-LogGroup "Export '$name' -> $file"
         $log = [System.IO.Path]::GetTempFileName()
@@ -738,6 +764,8 @@ function Invoke-ExportPresets {
         }
         $code = $godotRun.Code
         Stop-LogGroup
+        $errors = @(Get-GodotLogErrors $log)
+        if ($errors.Count -gt 0) { Clear-ExportCache $info.ProjectDir }
         if ($code -ne 0) {
             Set-EngineErrors @(Get-GodotErrorDetails @(Get-Content -LiteralPath $log))
             $template = Get-MissingExportTemplate $log
@@ -747,7 +775,11 @@ function Invoke-ExportPresets {
             Stop-GodotCi "Export '$name' exited with $code$(if ($godotRun.Retries) { " after $($godotRun.Retries) retries of a crash" })" 'export-failed'
         }
         if (-not (Test-Path -LiteralPath $file)) { Stop-GodotCi "Export '$name' finished but $file was not created" 'export-failed' }
-        Assert-GodotLogClean $log "Export '$name'"
+        # GUT 9.7.1 has a scene (gut_loader_the_scene.tscn) with a plain Resource for a script, and Godot says so without naming it.
+        $hint = if ($withoutGut -and "$errors" -match 'Cannot set object script') {
+            "; GUT's own gut_loader_the_scene.tscn causes this one, and the preset packs addons/gut: set $withoutGut in export_presets.cfg. If it stays, a scene of the game causes it too"
+        } else { '' }
+        Assert-GodotLogClean $log "Export '$name'" -Hint $hint
         # A C# export that could not build its code still exits 0 (Godot 4.7.2 with no .sln: "completed with
         # warnings"), and the game ships without its C#. On desktop the code sits in data_<Name>_<platform>_<arch>/.
         if ($info.IsCSharp -and $presetInfo.Platform -in 'Windows Desktop', 'Linux', 'Linux/X11' -and
@@ -797,7 +829,8 @@ function Invoke-ExportPresets {
         Stop-GodotCi "-Run launched none of the exported builds: $named. The exports are done, but nothing shows that they start; leave out -Run to only export" 'export-run-skipped'
     }
     $message = "Exported but not launched: $named"
-    Set-JsonField warnings @($message)
+    $warnings.Add($message)
+    Set-JsonField warnings $warnings.ToArray()
     Write-CiLog "WARNING: $message"
 }
 

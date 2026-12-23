@@ -1206,6 +1206,9 @@ jobs:
       - name: export -Run fails when it launched nothing, and names what it did not launch
         shell: pwsh
         run: ./tests/Test-ExportRun.ps1
+      - name: export fails each time on the same engine error, and says how to leave GUT out of a preset that packs it
+        shell: pwsh
+        run: ./tests/Test-ExportGut.ps1
       # Here because the export templates are already installed; Vulkan is Mesa's lavapipe under Xvfb.
       - name: -GpuValidation catches a Vulkan misuse in bench, shot and export -Run, and refuses runs it cannot validate
         shell: pwsh
