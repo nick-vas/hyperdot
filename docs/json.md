@@ -31,6 +31,7 @@ in-process (`& ./hyperdot.ps1`) will not capture it in a variable.
 | `ok` | bool | The verdict |
 | `error` | object, when `ok` is false | `{ "code": "<stable-code>", "message": "<for people>" }` |
 | `log` | string, for `setup`, `build`, `test`, `export`, `bench`, `shot`, `audio`, `soak`, `credits`, `deck` | Path of the full run log, `hyperdot.log` in the command's results folder: `-Results` (default `test-results`; `bench-results`, `soak-results`, `audio-results` and `deck-results` for those commands), or `-Output` for `shot` (default `screenshots`). Search it; don't read it whole |
+| `godotFallback` | object, for `detect`, `doctor` and the commands that set Godot up; absent otherwise | The project names a Godot minor (`config/features`) the kit has no version for, so the kit's own is used: `project` (that minor), `used`, `warning`. Absent when the version was chosen (`-GodotVersion`, `GODOT_VERSION`, `GODOT_BIN`), comes from the csproj or is covered ([reference.md](reference.md)); an `export` that finds no templates for your `GODOT_BIN` installs the kit's Godot, so it does report it |
 
 Branch on `error.code`; `message` can change.
 

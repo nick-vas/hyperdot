@@ -1073,9 +1073,12 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
             # patch release of that minor: Godot 4.7.2 reports 4.7.2.stable.
             $isMinorPin = $version -match '^\d+\.\d+$'
             $patchOk = $isMinorPin -and $reported -and $reported -match ('^' + [regex]::Escape($version) + '\.\d+\.' + [regex]::Escape($release ? $release : 'stable') + '(\.|$)')
+            # A minor the kit has no version for (GodotFallback): your own Godot of that minor is the right one.
+            $ownMinorOk = $Info.GodotFallback -and $reported -and $reported -match ('^' + [regex]::Escape($Info.GodotFallback.project) + '\.')
             if ($answer.TimedOut) { Add-PartialStep 'Godot version' "$env:GODOT_BIN --version" }
-            elseif (-not $reported -or -not ($reported.StartsWith($wanted) -or $patchOk)) {
-                Add-Check FAIL "GODOT_BIN is Godot $reported, but the project needs $($Info.GodotVersion)" "Point GODOT_BIN at Godot $($Info.GodotVersion)$(if ($isCSharp) { ' (.NET)' })"
+            elseif (-not $reported -or -not ($reported.StartsWith($wanted) -or $patchOk -or $ownMinorOk)) {
+                $needs = $Info.GodotFallback ? $Info.GodotFallback.project : $Info.GodotVersion
+                Add-Check FAIL "GODOT_BIN is Godot $reported, but the project needs $needs" "Point GODOT_BIN at Godot $needs$(if ($isCSharp) { ' (.NET)' })"
             } elseif ($isCSharp -and $reported -notmatch '\.mono\.') {
                 Add-Check FAIL "GODOT_BIN is not the .NET (mono) build of Godot, which C# projects need: $env:GODOT_BIN" 'Use the Godot .NET download'
             } elseif ($IsWindows -and $env:GODOT_BIN -notmatch '_console\.exe$') {
@@ -1094,7 +1097,14 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     }
 
     # --- Project ----------------------------------------------------------------------------------
-    Add-Check OK "Project $project (Godot $($Info.GodotVersion))"
+    if (-not $Info.GodotFallback) { Add-Check OK "Project $project (Godot $($Info.GodotVersion))" }
+    else {
+        Add-Check OK "Project $project (saved by Godot $($Info.GodotFallback.project))"
+        if (-not (Test-OwnGodotBin)) {
+            Set-JsonField godotFallback $Info.GodotFallback
+            Add-Check WARN $Info.GodotFallback.warning "Pass -GodotVersion with a Godot $($Info.GodotFallback.project) release, or open and save the project in Godot $($Info.GodotFallback.used) if you mean to move it"
+        }
+    }
     if ($projectGodot -notmatch '(?m)^run/main_scene=') {
         Add-Check WARN 'No main scene set, so the smoke run is skipped' 'Project Settings > Application > Run > Main Scene'
     }

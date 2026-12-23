@@ -106,7 +106,9 @@ found and changes nothing; `doctor -Project <game>` checks the machine and the p
 ## Prerequisites
 
 - [PowerShell 7.6+](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows) (`winget install Microsoft.PowerShell`) and Git.
-- Godot: the kit downloads the version your project needs into `~/.hyperdot` on the first run. Set `GODOT_BIN` to use your own.
+- Godot: the kit downloads the version your project needs into `~/.hyperdot` on the first run: the one a C#
+  game's `Godot.NET.Sdk` names, else the one that saved it, Godot 4.4 to 4.8. A game saved by any other gets the kit's own
+  Godot and a warning: choose one with `-GodotVersion`. Set `GODOT_BIN` to use your own.
 - For C# projects, the [.NET 10 SDK](https://dotnet.microsoft.com/download) (the kit's Godot; `detect` names the one a game on an older Godot needs).
 
 <details>

@@ -171,7 +171,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Credits.ps1` | 6/10 | `Test-Credits.ps1`, `Test-ErrorCodes.ps1` |
 | `Data.ps1` | 0/20 | `Test-Data.ps1`, `Test-FailureProblems.ps1` |
 | `Deck.ps1` | 3/5 | `Test-Deck.ps1` |
-| `Detect.ps1` | 11/17 | `Test-Addons.ps1`, `Test-BuildSize.ps1`, `Test-Plan.ps1`, `Test-Steam.ps1`, `Test-BenchmarkRepin.ps1`, `Test-Detect.ps1`, `Test-EngineClaims.ps1`, `Test-GodotNames.ps1` and 50 more |
+| `Detect.ps1` | 11/20 | `Test-Addons.ps1`, `Test-BuildSize.ps1`, `Test-DoctorFixture.ps1`, `Test-Plan.ps1`, `Test-Steam.ps1`, `Test-BenchmarkRepin.ps1`, `Test-Detect.ps1`, `Test-EngineClaims.ps1` and 50 more |
 | `Doctor.ps1` | 13/29 | `Test-DoctorFixture.ps1`, `Test-Addons.ps1`, `Test-RepoHygiene.ps1`, `Test-Steam.ps1`, `Test-EngineClaims.ps1`, `Test-SelectJobs.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1` and 9 more |
 | `Help.ps1` | 9/11 | `Test-Help.ps1`, `Test-ErrorCodes.ps1` |
 | `Init.ps1` | 13/17 | `Test-Promo.ps1`, `Test-KitPaths.ps1`, `Test-UpdatePins.ps1`, `Test-Plan.ps1`, `Test-ErrorCodes.ps1`, `Test-OldState.ps1` |
@@ -188,7 +188,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Promo.ps1` | 27/27 | `Test-Promo.ps1` |
 | `Report.ps1` | 29/37 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Telemetry.ps1`, `Test-Calendar.ps1`, `Test-ArchitectureFixtures.ps1` and 31 more |
 | `Runners.ps1` | 7/16 | `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-StaleTres.ps1`, `Test-Detect.ps1`, `Test-FailureProblems.ps1`, `Test-FixedFps.ps1`, `Test-SelectJobs.ps1`, `Test-TestsNotRun.ps1` and 12 more |
-| `Setup.ps1` | 11/16 | `Test-DownloadFailed.ps1`, `Test-BenchSweep.ps1`, `Test-Flows.ps1`, `Test-InstallLock.ps1`, `Test-Art.ps1`, `Test-GameVersion.ps1`, `Test-InstallAddon.ps1`, `Test-ReportPins.ps1` and 38 more |
+| `Setup.ps1` | 11/16 | `Test-DownloadFailed.ps1`, `Test-BenchSweep.ps1`, `Test-Flows.ps1`, `Test-InstallLock.ps1`, `Test-Art.ps1`, `Test-Detect.ps1`, `Test-GameVersion.ps1`, `Test-InstallAddon.ps1` and 39 more |
 | `Sfx.ps1` | 5/6 | `Test-SelectJobs.ps1`, `Test-Sfx.ps1` |
 | `ShotCompare.ps1` | 0/11 | `Test-ShotChanged.ps1` |
 | `Soak.ps1` | 6/14 | `Test-Soak.ps1` |
