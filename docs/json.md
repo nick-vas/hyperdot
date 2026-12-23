@@ -79,6 +79,7 @@ Branch on `error.code`; `message` can change.
 | `web-run-failed` | `export -Run`: a Web build did not start in a browser, or printed a page error, failed request, console error or Godot `ERROR`/`SCRIPT ERROR` | `webRuns[]` |
 | `no-browser` | `export -Run` of a Web preset: Node.js, the playwright package or the browser is missing | `webRuns[].errors` |
 | `shot-changed` | `shot -Baseline -MaxChangedPercent <n>`: a picture differs from its baseline by more than n% of pixels, or changed size. With `shot-tolerances.json` in the `-Baseline` folder, a picture has more pixels in a band than its rule allows (or, with no rule, any pixel 3 or more off, or `-MaxChangedPercent` when given); the message names the picture, the band and the rule's `reason` ([shot-tolerances.md](shot-tolerances.md)) | `shots[].compare.tolerance` |
+| `shot-no-baseline` | `shot -Baseline` with `-MaxChangedPercent` or a `shot-tolerances.json` in the folder: no picture of the run has a baseline there (an empty or wrong folder, a renamed scene or shot step, or baselines taken with `-NameBySize` and compared without it or at another size), so nothing was compared; the message names the pictures looked for and those the folder has. When only some have none, the run is judged on the others and `warnings[]` names them. [shot-tolerances.md](shot-tolerances.md) says how to make the baselines | `shots[].compare.baseline` |
 | `shot-size` | `shot -Resolution <WxH> -RequireResolution`: a picture is not that size; the message names the cause of each (a scene that set the window or content scale, the size carried over from it, the window at startup, or the stretch aspect keep rendering at the base size) | `shots[].requested`, `shots[].sizeMatches`, `shots[].sizeCause`, `shots[].window` |
 | `shot-expect-unmet` | `shot -Expect monitor:<name>=<number>` (or `=option` with `-Options`): as a picture was taken, the game's Performance monitor read another number, or was never registered: the game did not act on its flag, and the picture is of something else. Checked after the pictures' size and before what they show | `shots[].expect[]` |
 | `shot-text` | `shot -Locale`/`-Pseudo` found text that is cut off, off screen or missing glyphs | `shots[].text` |
@@ -511,7 +512,8 @@ also has `compare`: `baseline` (the earlier PNG with the same name, or `null` wh
 differ at quarter resolution, `null` without a baseline), `sizeChanged`, `image` (`<name>.compare.png`: before, after, and the
 changes in red) and `bands` (pixels counted at full resolution by their largest channel difference, 0 to 255: `"1"` to `"15"`,
 `"16-31"`, `"32-63"`, `"64-127"` and `"128+"`, non-empty ones only; absent when the size changed); `-MaxChangedPercent <n>` turns
-it into a check that fails with `shot-changed`, and a shot with no baseline picture is new, not changed. With
+it into a check that fails with `shot-changed`. Under a limit (that, or `shot-tolerances.json`) a shot with no baseline picture is
+new, not changed: `warnings[]` (texts, absent without any) names it, and when no shot has one the run fails with `shot-no-baseline`. With
 `shot-tolerances.json` in the `-Baseline` folder each compared shot also has `compare.tolerance`: `by` (`rule`,
 `max-changed-percent` or `strict`), `rule` (`index`, `shot`, `method`, `device`; `null` without one), `reason`, `bands[]`
 (`band`, `pixels`, `allowed`, `over`: the headroom; `other 3+` for differences no band names), `ok` and `failure`; and the

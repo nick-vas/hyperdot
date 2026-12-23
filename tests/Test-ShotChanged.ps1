@@ -3,7 +3,8 @@
 # swatch repainted fails with shot-changed, -MaxChangedPercent without -Baseline is refused, and scenes that share a name in
 # different folders get a picture each. With shot-tolerances.json beside the baselines, a noisy scene passes under its own
 # rule while one bright pixel in a strict one fails (shot-changed); a rule for another device is ignored, a rule for a removed
-# scene is stale, and a malformed file is refused (invalid-arguments). Needs Godot (GODOT_BIN, or the kit installs it) and a display (Xvfb :99, DISPLAY=:99).
+# scene is stale, and a malformed file is refused (invalid-arguments). A limit that compared no picture fails (shot-no-baseline),
+# and one that compared only some names the others in warnings. Needs Godot (GODOT_BIN, or the kit installs it) and a display (Xvfb :99, DISPLAY=:99).
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -34,6 +35,31 @@ $plainAgain = Invoke-KitShot @('-Output', (Join-Path $temp 'plain-again'))
 if ((Split-Path -Leaf @($plainAgain.shots)[0].file) -ne 'swatches.png') { $failures += "without -NameBySize the names are as before: $(Split-Path -Leaf @($plainAgain.shots)[0].file)" }
 $notShot = & pwsh -NoProfile -NonInteractive -File $kit doctor -Project $project -NameBySize -Json 2>$null | Out-String | ConvertFrom-Json
 if ($notShot.ok -or $notShot.error.code -ne 'invalid-arguments') { $failures += "-NameBySize on another command should be refused: $($notShot.error.code)" }
+# A limit that had nothing to compare fails (issue 533): an empty folder, one whose pictures have other names (-NameBySize on one side
+# only) and one with only rules in it. Without a limit -Baseline reports and passes; one new picture beside a compared one is a warning.
+function Get-KitOutcome($Result) { if ($Result.ok) { 'passed' } else { "$($Result.error.code) $($Result.error.message)" } }
+function Get-KitWarnings($Result) { if ($Result.PSObject.Properties['warnings']) { $Result.warnings } }
+function Assert-NoBaseline($Result, [string]$Picture, [string]$What) {
+    if ($Result.ok -or $Result.error.code -ne 'shot-no-baseline' -or $Result.error.message -notmatch [regex]::Escape($Picture) -or $null -ne @($Result.shots)[0].compare.baseline) {
+        $script:failures += "$What should fail with shot-no-baseline and name ${Picture}: $(Get-KitOutcome $Result)"
+    }
+}
+$empty = Join-Path $temp 'empty'
+New-Item -ItemType Directory -Force $empty | Out-Null
+Assert-NoBaseline (Invoke-KitShot @('-Output', (Join-Path $temp 'none'), '-Baseline', $empty, '-MaxChangedPercent', '0')) 'swatches.png' 'a limit with an empty -Baseline folder'
+$report = Invoke-KitShot @('-Output', (Join-Path $temp 'report'), '-Baseline', $empty)
+if (-not $report.ok -or @(Get-KitWarnings $report).Count) { $failures += "without a limit an empty -Baseline folder is only reported: $(Get-KitOutcome $report)" }
+Assert-NoBaseline (Invoke-KitShot @('-Output', (Join-Path $temp 'unsized'), '-Baseline', $sizedDir, '-MaxChangedPercent', '0')) 'swatches.640x360.png' 'baselines taken with -NameBySize and compared without it'
+'{ "rules": [] }' | Set-Content -LiteralPath (Join-Path $empty 'shot-tolerances.json')
+Assert-NoBaseline (Invoke-KitShot @('-Output', (Join-Path $temp 'rules-only'), '-Baseline', $empty)) 'swatches.png' 'a -Baseline folder with only shot-tolerances.json'
+# The first run, as the docs give it: -Output to that folder without -Baseline keeps the rules, and the next run compares.
+$made = Invoke-KitShot @('-Output', $empty)
+$then = Invoke-KitShot @('-Output', (Join-Path $temp 'then'), '-Baseline', $empty)
+if (-not $made.ok -or -not $then.ok -or -not $then.shotTolerances.file -or -not @($then.shots)[0].compare.tolerance.ok -or @(Get-KitWarnings $then).Count) { $failures += "baselines made with -Output beside the rules should be compared by them: $(Get-KitOutcome $made), then $(Get-KitOutcome $then)" }
+# A locale pass with no baseline of its own beside the project's own language, which has one.
+$pseudo = Invoke-KitShot @('-Output', (Join-Path $temp 'pseudo'), '-Baseline', $before, '-MaxChangedPercent', '0.5', '-Pseudo')
+$pseudoWarned = @(Get-KitWarnings $pseudo)
+if (-not $pseudo.ok -or $pseudoWarned.Count -ne 1 -or $pseudoWarned[0] -notmatch 'swatches\.pseudo\.png' -or $pseudoWarned[0] -match 'swatches\.png') { $failures += "a new locale should pass with a warning naming its picture alone: $(Get-KitOutcome $pseudo) $($pseudoWarned -join '|')" }
 $scene = Join-Path $project 'swatches.tscn'
 (Get-Content -LiteralPath $scene -Raw) -replace 'color = Color\(0\.784314, 0\.27451, 0\.0627451, 1\)', 'color = Color(0.1, 0.2, 0.9, 1)' | Set-Content -LiteralPath $scene -NoNewline
 $changed = Invoke-KitShot @('-Output', (Join-Path $temp 'changed'), '-Baseline', $before, '-MaxChangedPercent', '0.5')
@@ -131,6 +157,18 @@ elseif ($noisy.compare.tolerance.by -ne 'rule' -or $noisy.compare.tolerance.rule
 elseif ($stable.compare.tolerance.by -ne 'strict') { $failures += "a rule for another device should not apply; the stable scene stays strict: $($stable.compare.tolerance | ConvertTo-Json -Depth 5 -Compress)" }
 elseif (@($noisy.compare.bands.PSObject.Properties).Count -eq 0) { $failures += 'the unseeded particles should move some pixels (compare.bands)' }
 if ($again.ok -and (@($again.shotTolerances.stale) -join '|') -notmatch "rule 3 \(shot 'gone'\)" -or $again.ok -and @($again.shotTolerances.stale).Count -ne 1) { $failures += "only the rule for the removed scene is stale: $(@($again.shotTolerances.stale) -join '|')" }
+# One new scene beside compared ones passes, with a warning that names it (issue 533), under a limit and under the rules.
+$oneNew = Join-Path $tol 'one-new'
+Copy-Item -LiteralPath $base -Destination $oneNew -Recurse
+Remove-Item -LiteralPath (Join-Path $oneNew 'noisy.png')
+$byRules = Invoke-TolShot @('-Output', (Join-Path $tol 'new-rules'), '-Baseline', $oneNew)
+Remove-Item -LiteralPath (Join-Path $oneNew 'shot-tolerances.json')
+$byLimit = Invoke-TolShot @('-Output', (Join-Path $tol 'new-limit'), '-Baseline', $oneNew, '-MaxChangedPercent', '0')
+foreach ($case in @(@('shot-tolerances.json', $byRules), @('-MaxChangedPercent', $byLimit))) {
+    $warned = @(Get-KitWarnings $case[1])
+    if (-not $case[1].ok -or $warned.Count -ne 1 -or $warned[0] -notmatch 'noisy\.png' -or $warned[0] -match 'swatches\.png') { $failures += "$($case[0]): a new scene beside a compared one should pass with a warning naming it: $(Get-KitOutcome $case[1]) $($warned -join '|')" }
+}
+if (@(Get-KitWarnings $again).Count) { $failures += "no warning when every picture has a baseline: $(@(Get-KitWarnings $again) -join '|')" }
 # One bright pixel in the stable scene.
 Add-Content -LiteralPath (Join-Path $tolGame 'swatches.tscn') -Value "`n[node name=""Speck"" type=""ColorRect"" parent="".""]`noffset_left = 300.0`noffset_top = 20.0`noffset_right = 301.0`noffset_bottom = 21.0`ncolor = Color(1, 0, 0, 1)"
 $quarter = Invoke-TolShot @('-Output', (Join-Path $tol 'quarter'), '-Baseline', $plainBase, '-MaxChangedPercent', '5')
@@ -161,5 +199,5 @@ if ((@((Get-ShotBands $h).Keys) -join ',') -ne '1,2,9,128+') { $failures += "ban
 
 Remove-Item -Recurse -Force $temp
 if ($failures) { $failures | ForEach-Object { Write-Host "FAIL $_" -ForegroundColor Red }; exit 1 }
-Write-Host "shot -MaxChangedPercent passes an unchanged scene, fails a repainted one with shot-changed ($(@($changed.shots)[0].compare.changedPercent)% changed), and needs -Baseline; shot-tolerances.json lets a noisy scene pass while one bright pixel fails a strict one"
+Write-Host "shot -MaxChangedPercent passes an unchanged scene, fails a repainted one with shot-changed ($(@($changed.shots)[0].compare.changedPercent)% changed), and needs -Baseline; shot-tolerances.json lets a noisy scene pass while one bright pixel fails a strict one; a limit with no baseline picture fails with shot-no-baseline"
 exit 0

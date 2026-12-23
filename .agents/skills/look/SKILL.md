@@ -127,7 +127,8 @@ Each shot gets `compare.changedPercent` (at quarter size), `compare.bands` (pixe
 then ask one multiple-choice question: **Keep before**, **Take after**, or one or two **named tweaks** you can see would help.
 Put the comparison image's path and a one-line description of what changed in the question, so the user can open it. A comparison
 with empty `bands` means the edit did not reach that screen; say so instead of asking. For regression checks,
-`shot-tolerances.json` in the baseline folder sets each picture's allowance with a reason (docs/shot-tolerances.md).
+`shot-tolerances.json` in the baseline folder sets each picture's allowance with a reason (docs/shot-tolerances.md);
+`shot-no-baseline` means no picture had a baseline there: make them with `-Output <that folder>` and no `-Baseline`.
 
 Revert or keep the change as chosen, and add the decision under "Choices" in `docs/STYLE.md`
 (`yyyy-mm-dd, screen: what was chosen and why`), so later critiques respect it.

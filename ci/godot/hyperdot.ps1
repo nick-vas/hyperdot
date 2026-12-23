@@ -158,7 +158,7 @@ param(
     # audio -Mix: an earlier run's results (or its audio.json); the mix is compared with it window by window.
     [string]$Baseline,
     # shot -Baseline: fail (shot-changed) when a picture differs from its baseline by more than this share of pixels, or
-    # changed size. Without it, -Baseline only reports.
+    # changed size, and (shot-no-baseline) when no picture has a baseline. Without it, -Baseline only reports.
     [double]$MaxChangedPercent = -1,
     # shot: also take each scene in these locales (e.g. fr,ar,ja; each picture is named scene.<locale>.png) and report text
     # that is cut off, off screen or missing glyphs. -Pseudo adds a pseudolocalized pass: accented, 40% longer, in [brackets].

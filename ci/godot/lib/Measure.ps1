@@ -1108,6 +1108,15 @@ function Invoke-Shot {
     $rendering = Get-RenderingInfo @(Get-Content -LiteralPath $log)
     Set-JsonField renderer $rendering
     if ($tolerances.File) { Set-ShotTolerances $shots $tolerances $histograms $rendering $baselineDir $MaxChangedPercent }
+    # A limit (-MaxChangedPercent or shot-tolerances.json) judges only pictures that have a baseline (issue 533): the others are
+    # named here, and when that is all of them the limit has compared nothing and fails below.
+    $limited = $baselineDir -and ($tolerances.File -or $MaxChangedPercent -ge 0)
+    $unbased = @(if ($limited) { Get-ShotsWithoutBaseline $shots })
+    if ($unbased.Count -and $unbased.Count -lt $shots.Count) {
+        $message = "No baseline picture for $($unbased -join ', '): not compared; add $(if ($unbased.Count -eq 1) { 'it' } else { 'them' }) to -Baseline once the look is right"
+        Set-JsonField warnings @($message)
+        Write-CiLog "WARN: $message"
+    }
     if ($rendering.fallbackFromVulkan) {
         Write-CiLog 'This machine has no Vulkan, so Godot drew these pictures with OpenGL 3 (the Compatibility renderer): colours, lighting and anti-aliasing can differ from the project''s own renderer. Compare them only with pictures taken the same way.'
     }
@@ -1163,7 +1172,8 @@ function Invoke-Shot {
         Stop-GodotCi "$($textProblems.Count) text problem(s) in the screenshots: cut off, off screen or missing glyphs (see shots[].text)" 'shot-text'
     }
     # A visual regression: more of the picture changed than allowed, or its size changed. A shot with no baseline picture is
-    # new, not changed.
+    # new, not changed (a warning above), but with no baseline picture at all nothing was compared.
+    if ($unbased.Count -and $unbased.Count -eq $shots.Count) { Stop-GodotCi (Format-ShotNoBaseline $unbased $baselineDir) 'shot-no-baseline' }
     if ($tolerances.File) {
         $changed = @(foreach ($shot in $shots) {
             if (-not $shot.Contains('compare') -or -not $shot.compare.image) { continue }
