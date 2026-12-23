@@ -118,7 +118,7 @@ function Invoke-Sfx {
         $entry = [ordered]@{ path = "$relative/**"; source = 'generated with hyperdot sfx (bfxr synth)'; licence = 'own'; placeholder = $true }
         $manifest = Join-Path $project 'assets.json'
         if (Test-Path -LiteralPath $manifest) {
-            $json = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json -AsHashtable
+            $json = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json -AsHashtable -DateKind String   # written back below
             $assets = @(if ($json.Contains('assets')) { $json['assets'] })
             $existing = @($assets | Where-Object { $_ -is [System.Collections.IDictionary] -and $_['path'] -eq $entry.path })
             if (-not $existing) {

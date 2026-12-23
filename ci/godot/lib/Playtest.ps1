@@ -25,7 +25,7 @@ function Test-PlaytestNumber($Value) {
 # An event schema: the template, or the game's own (-Schema). Checked here so that a broken file says what is wrong instead
 # of every event failing to fit it. Returns the parsed schema (ordered: events in the file's order).
 function Read-PlaytestSchema([string]$File) {
-    try { $json = Get-Content -LiteralPath $File -Raw | ConvertFrom-Json -AsHashtable }
+    try { $json = Get-Content -LiteralPath $File -Raw | ConvertFrom-Json -AsHashtable -DateKind String }
     catch { Stop-GodotCi "${File}: not valid JSON: $($_.Exception.Message -replace '\s+', ' ')" 'invalid-playtest-schema' }
     if ($json -isnot [System.Collections.IDictionary] -or -not $json.Contains('events') -or $json['events'] -isnot [System.Collections.IDictionary] -or $json['events'].Count -eq 0) {
         Stop-GodotCi "${File}: expected an object with events: event name -> { v, fields } (as templates/playtest-events.json)" 'invalid-playtest-schema'
@@ -131,7 +131,7 @@ function Read-PlaytestBatches([string]$Dir) {
         foreach ($text in $texts) {
             $line++
             $where = if ($f.Extension -eq '.jsonl') { "${relative}:$line" } else { $relative }
-            try { $parsed = $text | ConvertFrom-Json -AsHashtable -NoEnumerate }
+            try { $parsed = $text | ConvertFrom-Json -AsHashtable -NoEnumerate -DateKind String }   # a session or build named by its time is text
             catch { $result.Skipped.Add([ordered]@{ file = $where; reason = "not valid JSON: $($_.Exception.Message -replace '\s+', ' ')" }); continue }
             # A log line that is one event with its session ({session, build, event, v, seq, t, fields}) is a batch of one.
             if ($parsed -is [System.Collections.IDictionary] -and -not $parsed.Contains('events') -and $parsed.Contains('event') -and $parsed['session'] -is [string]) {

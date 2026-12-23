@@ -609,7 +609,7 @@ function Read-Quarantine([string]$ProjectDir, [datetime]$Today = [datetime]::Tod
     $problems = [System.Collections.Generic.List[string]]::new()
     if (-not (Test-Path -LiteralPath $file)) { return [pscustomobject]@{ File = $null; Entries = @(); Problems = @() } }
     $doc = $null
-    try { $doc = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable } catch { $problems.Add("not valid JSON: $($_.Exception.Message)") }
+    try { $doc = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable -DateKind String } catch { $problems.Add("not valid JSON: $($_.Exception.Message)") }
     if ($doc -and ($doc -isnot [System.Collections.IDictionary] -or -not $doc.Contains('tests') -or $doc['tests'] -isnot [System.Collections.IList])) {
         $problems.Add('needs "tests": [ { "runner", "name", "owner", "until" } ]')
     } elseif ($doc) {
