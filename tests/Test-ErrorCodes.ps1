@@ -106,6 +106,34 @@ try {
     Assert-Code 'preset-not-found' @('export', '-Project', $early, '-Preset', 'typo') $standIn
     Assert-True ($clock.Elapsed.TotalSeconds -lt 90) "export -Preset typo fails before any download ($([int]$clock.Elapsed.TotalSeconds) s)"
 
+    # Values no command can use (#536): numbers out of range, NaN (every comparison with it is false, so a limit of NaN passes
+    # anything), sizes no window can have, versions no Godot can have. Each is refused before Godot, naming the parameter and the value.
+    $shots = New-Item -ItemType Directory -Force (Join-Path $temp 'shots') | ForEach-Object FullName
+    $blank = Join-Path $temp 'blank.txt'
+    [IO.File]::WriteAllText($blank, '')
+    $briefDir = New-Item -ItemType Directory -Force (Join-Path $temp 'brief') | ForEach-Object FullName
+    foreach ($case in @(
+            @{ Args = @('test', '-MinCoverage', '-5'); Says = '-MinCoverage must be a percentage from 0 (off) to 100, not -5' },
+            @{ Args = @('test', '-Runners', 'validate', '-MinCoverage', '200'); Says = '-MinCoverage must be a percentage from 0 (off) to 100, not 200' },
+            @{ Args = @('test', '-MinCoverage', 'NaN'); Says = 'not NaN' },
+            @{ Args = @('shot', '-Baseline', $shots, '-MaxChangedPercent', '-3'); Says = '-MaxChangedPercent must be a percentage of pixels, 0 to 100 (or -1, off), not -3' },
+            @{ Args = @('bench', '-BudgetMs', '-5'); Says = '-BudgetMs must be 0 (no budget) or more milliseconds, not -5' },
+            @{ Args = @('bench', '-Seconds', 'NaN'); Says = '-Seconds must be above 0 and at most 604800 (a week), not NaN' },
+            @{ Args = @('clip', '-Seconds', '31'); Says = '-Seconds must be 1 to 30 for clip, not 31' },
+            @{ Args = @('shot', '-Resolution', '0x0'); Says = "-Resolution must be <width>x<height>, each 1 to 16384, like 1920x1080, not '0x0'" },
+            @{ Args = @('shot', '-Resolution', '99999999999x1'); Says = "not '99999999999x1'" },
+            @{ Args = @('status', '-TimeoutSec', '-1'); Says = '-TimeoutSec must be 0 (no limit) to 86400 seconds, not -1' },
+            @{ Args = @('init', '-PluginSource', 'nowhere'); Says = '-PluginSource nowhere is not one of: github, local' },
+            @{ Args = @('test', '-GodotVersion', 'banana'); Says = "-GodotVersion must be a Godot release, like 4.7.2 or 4.8-rc1, not 'banana'" },
+            @{ Args = @('brief', '-Do', 'start', '-TextFile', $blank); Says = "-TextFile $blank is empty"; Project = $briefDir })) {
+        $r = Invoke-Kit (@($case.Args) + @('-Project', ($case['Project'] ?? $gd))) $standIn
+        $problem = if ($r.Doc -and $r.Doc.PSObject.Properties['error']) { $r.Doc.error } else { [pscustomobject]@{ code = '(no JSON error)'; message = '' } }
+        Assert-True ($r.Exit -eq 1 -and $problem.code -eq 'invalid-arguments' -and $problem.message.Contains($case.Says)) "invalid-arguments  <- $($case.Args -join ' ')  (exit $($r.Exit), $($problem.code): $($problem.message))"
+    }
+    # An empty version or size is one not given: a workflow passes its empty input on.
+    $r = Invoke-Kit @('detect', '-Project', $gd, '-GodotVersion', '')
+    Assert-True ($r.Exit -eq 0 -and $r.Doc.ok) 'an empty -GodotVersion is one not given'
+
     # audio measures with ffmpeg: a PATH without it.
     $audio = Copy-Example 'audio'
     Assert-Code 'no-ffmpeg' @('audio', '-Project', $audio, '-Results', (Join-Path $temp 'audio-results')) @{ PATH = (New-Item -ItemType Directory -Force (Join-Path $temp 'bin') | ForEach-Object FullName) }

@@ -95,10 +95,26 @@ foreach ($case in @(
         @('{ "profiles": ["fold:1812x2176@374:toch"] }', '^invalid-arguments: layout\.json: profile ''fold:1812x2176@374:toch'' has the part ''toch'''),
         @('{ "profiles": ["fold:1812x2176@374:touch:insets=0,top,0,48"] }', 'has the part ''insets=0,top,0,48'''),
         @('{ "profiles": ["phone_portrait", "fold:1812x2176@374:touch:insets=0,96,0,48", "desktop:1920x1080@96"], "minTouchDp": 48, "minPointerPx": 24.5, "minControlDp": "75", "checks": ["small-control"], "autoloads": true }', '^accepted$'),
+        @('{ "checks": ["small-target"], "minTouchDp": 0, "profiles": ["phone_portrait", "fold:1812x2176@374:touch"] }', '\(small-target\) leaves nothing to check on phone_portrait, fold'),
+        @('{ "checks": ["small-control"], "minControlDp": 75, "profiles": ["ultrawide"] }', '\(small-control\) leaves nothing to check on ultrawide'),
+        @('{ "checks": ["unsafe-area"], "profiles": ["ultrawide", "fold:1812x2176@374:touch:insets=0,0,0,0"] }', '\(unsafe-area\) leaves nothing to check'),
+        @('{ "checks": ["small-target"], "minTouchDp": 0, "profiles": ["phone_portrait", "ultrawide"] }', '^accepted$'),
+        @('{ "checks": ["small-target"], "minPointerPx": 0, "profiles": ["fold:1812x2176@374:touch"] }', '^accepted$'),
+        @('{ "checks": ["unsafe-area"], "profiles": ["fold:1812x2176@374:insets=0,96,0,0"] }', '^accepted$'),
+        @('{ "_note": "x" }', "unknown setting '_note'"),
+        @('["profiles"]', '^invalid-arguments: layout\.json must be an object'),
+        @('{ "$comment": "x", "profiles": [" phone_portrait", "fold:1812x2176@374:touch "] }', '^accepted$'),
+        @('{ "profiles": "phone_portrait;fold:1812x2176@374:touch;tablet" }', '^accepted$'),
         @('{ "minControlDp": 0, "minTouchDp": 0 }', '^accepted$'))) {
     $got = Get-ConfigRefusal $case[0]
     Assert-True ($got -match $case[1]) "layout.json $($case[0]) -> $got"
 }
+# Which built-in profiles are touch screens and have insets is written in layout.gd; Layout.ps1 must say the same.
+$tool = [regex]::Matches((Get-Content -LiteralPath (Join-Path $root 'ci/godot/tools/layout.gd') -Raw), '(?m)^\t"(?<name>\w+)": \{"size".*"touch": (?<touch>true|false), "insets": \[(?<insets>[\d, ]+)\]')
+$touch = @($tool | Where-Object { $_.Groups['touch'].Value -eq 'true' } | ForEach-Object { $_.Groups['name'].Value })
+$inset = @($tool | Where-Object { $_.Groups['insets'].Value -match '[1-9]' } | ForEach-Object { $_.Groups['name'].Value })
+$plain = @($tool | Where-Object { $_.Groups['touch'].Value -eq 'false' } | ForEach-Object { $_.Groups['name'].Value })
+Assert-True (($touch -join ',') -eq ($script:LayoutTouchProfiles -join ',') -and ($inset -join ',') -eq ($touch -join ',') -and ($plain -join ',') -eq ($script:LayoutPointerProfiles -join ',')) "the built-in profiles are layout.gd's: touch and insets $($touch -join ', '); neither $($plain -join ', ')"
 Set-Content -LiteralPath (Join-Path $copy 'layout.json') -Value '{ "scenes": ["res://ui/menu.tscn"], "checks": [] }'
 $bad = Invoke-Layout $copy
 Assert-True (-not $bad.Ok -and $bad.Code -eq 'invalid-arguments') "a run with no checks fails instead of passing: $($bad.Code)"

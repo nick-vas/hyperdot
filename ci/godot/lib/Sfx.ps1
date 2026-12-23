@@ -57,9 +57,6 @@ function Write-SfxSound([string]$Dir, [string]$Name, $Params, [double]$RenderSee
 function Invoke-Sfx {
     param($Info, [string[]]$Sound, [int]$Count = 1, [string]$Seed = '1', [string]$Vary, [double]$Amount = 0.05,
         [double]$PeakDb = -6, [string]$OutputDir)
-    if ($Count -lt 1) { Stop-GodotCi '-Count must be 1 or more' 'invalid-arguments' }
-    if ($PeakDb -gt 0) { Stop-GodotCi '-PeakDb must be 0 or less (dBFS)' 'invalid-arguments' }
-    if ($Amount -le 0 -or $Amount -gt 1) { Stop-GodotCi '-Amount must be above 0 and at most 1 (a share of each range)' 'invalid-arguments' }
     Import-Sfxr
     New-Item -ItemType Directory -Force $OutputDir | Out-Null
     $files = [System.Collections.Generic.List[object]]::new()
@@ -121,7 +118,7 @@ function Invoke-Sfx {
         $entry = [ordered]@{ path = "$relative/**"; source = 'generated with hyperdot sfx (bfxr synth)'; licence = 'own'; placeholder = $true }
         $manifest = Join-Path $project 'assets.json'
         if (Test-Path -LiteralPath $manifest) {
-            $json = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json -AsHashtable
+            $json = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json -AsHashtable -DateKind String   # written back below
             $assets = @(if ($json.Contains('assets')) { $json['assets'] })
             $existing = @($assets | Where-Object { $_ -is [System.Collections.IDictionary] -and $_['path'] -eq $entry.path })
             if (-not $existing) {

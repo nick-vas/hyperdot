@@ -4,6 +4,7 @@
 # studio, commissioned work under a credit licence, MPL-2.0 with its source URL, and four errors), then the `credits` command end to end on its
 # clean sub-project, which reads the engine's notices from Godot (needs Godot). A file of the same name that the kit did not
 # write stops the command before anything is written (#539); its own files, also those from before the mark, are updated.
+# Asset files with no entry in assets.json are named as warnings (#538).
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -58,6 +59,24 @@ try {
     Assert-True ($engine -match 'Godot Engine contributors' -and $engine -match 'FreeType') 'the command includes the engine''s real notices'
     $bad = pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') credits -Json -Project $fixture -Output (Join-Path $out 'bad') 2>$null | ConvertFrom-Json
     Assert-True (-not $bad.ok -and $bad.error.code -eq 'credits-invalid' -and @($bad.credits.errors).Count -eq 4) 'the command fails with credits-invalid and lists the problems'
+
+    # A file nobody listed is the usual way a credit goes missing: a warning names each (#538), in a game that otherwise passes.
+    $game = Join-Path $out 'unlisted'
+    Copy-Item -Recurse -LiteralPath $clean -Destination $game
+    function Invoke-GameCredits { return pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') credits -Json -Project $game 2>$null | ConvertFrom-Json -AsHashtable }
+    function Get-UnlistedPaths($Doc) { return @($Doc['credits']['warnings'] | Where-Object { $_['code'] -eq 'asset-not-listed' } | ForEach-Object { $_['path'] }) }
+    foreach ($file in 'art/a.png', 'fonts/f.ttf', 'art/own/b.png', 'raw/c.png', 'addons/kit/icon.png') { $null = New-Item -ItemType File -Force -Path (Join-Path $game $file) }
+    $null = New-Item -ItemType File -Path (Join-Path $game 'raw/.gdignore')
+    Set-Content -LiteralPath (Join-Path $game 'assets.json') -Value '{ "assets": [ { "path": "art/own/**", "source": "own", "licence": "own" } ] }'
+    $d = Invoke-GameCredits
+    Assert-True ($d['ok'] -and $d['credits']['unlisted'] -eq 2 -and (@(Get-UnlistedPaths $d) -join ' ') -ceq 'art/a.png fonts/f.ttf') "a picture and a font with no entry are named, and only those: $($d['credits'] | ConvertTo-Json -Depth 4 -Compress)"
+    Set-Content -LiteralPath (Join-Path $game 'assets.json') -Value '{ "assets": [ { "path": "**", "source": "own", "licence": "own" } ] }'
+    $d = Invoke-GameCredits
+    Assert-True ($d['ok'] -and $d['credits']['unlisted'] -eq 0 -and @(Get-UnlistedPaths $d).Count -eq 0) 'no warning when every file has an entry'
+    foreach ($i in 1..60) { $null = New-Item -ItemType File -Force -Path (Join-Path $game "art/many/$i.png") }
+    Set-Content -LiteralPath (Join-Path $game 'assets.json') -Value '{ "assets": [] }'
+    $d = Invoke-GameCredits
+    Assert-True ($d['ok'] -and $d['credits']['unlisted'] -eq 63 -and @(Get-UnlistedPaths $d).Count -eq 50) 'an empty assets.json: 50 files are named, all 63 are counted'
 
     # A file someone wrote by hand is never replaced (#539): credits-not-generated names it, and none of the three is written.
     function Invoke-CleanCredits([string]$Folder) {

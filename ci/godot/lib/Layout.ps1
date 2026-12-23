@@ -13,6 +13,9 @@
 
 # Settings a command forces over layout.json for one run (deck: the steam_deck profile, off-screen only), by name.
 $script:LayoutOverride = @{}
+# The built-in profiles of layout.gd (tests/Test-Layout.ps1 holds them to it): touch screens, all with insets, and the others, with none.
+$script:LayoutTouchProfiles = 'phone_portrait', 'phone_landscape', 'tablet'
+$script:LayoutPointerProfiles = 'ultrawide', 'steam_deck'
 function Get-LayoutConfig([string]$ProjectDir) {
     $config = [ordered]@{ scenes = @(); profiles = @('phone_portrait', 'phone_landscape', 'tablet', 'ultrawide'); minTouchDp = 48.0
         minPointerPx = 24.0; minControlDp = 0.0; checks = @('off-screen', 'unsafe-area', 'small-target', 'small-control'); autoloads = $true }
@@ -20,6 +23,8 @@ function Get-LayoutConfig([string]$ProjectDir) {
     if (Test-Path -LiteralPath $file) {
         try { $custom = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable }
         catch { Stop-GodotCi "layout.json is not valid JSON: $($_.Exception.Message)" 'invalid-arguments' }
+        if ($custom -isnot [System.Collections.IDictionary]) { Stop-GodotCi 'layout.json must be an object with settings such as "scenes"' 'invalid-arguments' }
+        Remove-CommentKeys $custom
         foreach ($key in @($custom.Keys)) {
             if (-not $config.Contains($key)) { Stop-GodotCi "layout.json: unknown setting '$key' (settings: $($config.Keys -join ', '))" 'invalid-arguments' }
             $config[$key] = $custom[$key]
@@ -32,19 +37,35 @@ function Get-LayoutConfig([string]$ProjectDir) {
         # Case-sensitive, as layout.gd compares them: "Off-Screen" would check nothing.
         if ("$check" -cnotin 'off-screen', 'unsafe-area', 'small-target', 'small-control') { Stop-GodotCi "layout.json: unknown check '$check' (off-screen, unsafe-area, small-target, small-control)" 'invalid-arguments' }
     }
-    # A size check whose limits are 0 finds nothing; one of the others must be left.
-    $live = @($config.checks | Where-Object { -not ($_ -eq 'small-control' -and $config.minControlDp -eq 0) -and -not ($_ -eq 'small-target' -and $config.minTouchDp -eq 0 -and $config.minPointerPx -eq 0) })
-    if ($live.Count -eq 0) { Stop-GodotCi 'layout.json: "checks" leaves nothing to check: small-control needs "minControlDp" above 0, small-target "minTouchDp" or "minPointerPx"' 'invalid-arguments' }
     $config.autoloads = ConvertTo-AutoloadArgument $config.autoloads 'layout.json'
-    if (@($config.profiles).Count -eq 0) { Stop-GodotCi 'layout.json: "profiles" is empty' 'invalid-arguments' }
+    # As layout.gd takes them: joined with ";", and the spaces around each dropped.
+    $config.profiles = @(foreach ($text in @($config.profiles)) { "$text" -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ } })
+    if ($config.profiles.Count -eq 0) { Stop-GodotCi 'layout.json: "profiles" is empty' 'invalid-arguments' }
     # layout.gd refuses a profile whose name or size it cannot read, but skips a part it does not know (no "touch": judged as a
     # mouse screen) and reads an inset that is not a number as 0.
-    foreach ($profileText in @($config.profiles)) {
-        foreach ($part in @("$profileText" -split ':' | Select-Object -Skip 2)) {
+    $touch = $pointer = $insets = $false
+    foreach ($profileText in $config.profiles) {
+        $parts = @("$profileText" -split ':' | Select-Object -Skip 2)
+        foreach ($part in $parts) {
             if ($part -cnotmatch '^(touch|insets=\s*\d+(\.\d+)?\s*(,\s*\d+(\.\d+)?\s*){3})$') {
                 Stop-GodotCi "layout.json: profile '$profileText' has the part '$part', which is neither touch nor insets=LEFT,TOP,RIGHT,BOTTOM in pixels" 'invalid-arguments'
             }
         }
+        if ($script:LayoutTouchProfiles -ccontains $profileText) { $touch = $insets = $true }
+        elseif ($script:LayoutPointerProfiles -ccontains $profileText) { $pointer = $true }
+        elseif ($profileText -notmatch ':') { $touch = $pointer = $insets = $true }   # no such profile: layout.gd says so
+        else {
+            if ($parts -ccontains 'touch') { $touch = $true } else { $pointer = $true }
+            if (@($parts | Where-Object { $_ -match '^insets=.*[1-9]' }).Count) { $insets = $true }
+        }
+    }
+    # A check that cannot find anything on these profiles with these limits; one of the others must be left.
+    $live = @(foreach ($check in @($config.checks)) {
+        if ($check -eq 'off-screen' -or ($check -eq 'unsafe-area' -and $insets) -or ($check -eq 'small-control' -and $touch -and $config.minControlDp -gt 0) -or
+            ($check -eq 'small-target' -and (($touch -and $config.minTouchDp -gt 0) -or ($pointer -and $config.minPointerPx -gt 0)))) { $check }
+    })
+    if ($live.Count -eq 0) {
+        Stop-GodotCi "layout.json: ""checks"" ($(@($config.checks) -join ', ')) leaves nothing to check on $($config.profiles -join ', '): small-target needs ""minTouchDp"" above 0 and a touch profile, or ""minPointerPx"" above 0 and one without touch; small-control ""minControlDp"" above 0 and a touch profile; unsafe-area a profile with insets" 'invalid-arguments'
     }
     return $config
 }

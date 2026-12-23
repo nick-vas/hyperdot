@@ -23,6 +23,8 @@ function Get-TextSizeConfig([string]$ProjectDir) {
     if (Test-Path -LiteralPath $file) {
         try { $custom = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable }
         catch { Stop-GodotCi "textsize.json is not valid JSON: $($_.Exception.Message)" 'invalid-arguments' }
+        if ($custom -isnot [System.Collections.IDictionary]) { Stop-GodotCi 'textsize.json must be an object with settings such as "scenes"' 'invalid-arguments' }
+        Remove-CommentKeys $custom
         foreach ($key in @($custom.Keys)) {
             if (-not $config.Contains($key)) { Stop-GodotCi "textsize.json: unknown setting '$key' (settings: $($config.Keys -join ', '))" 'invalid-arguments' }
             $config[$key] = $custom[$key]

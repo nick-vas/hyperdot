@@ -197,7 +197,8 @@ in `architecture.json`.
   `shapes`, `icons`, and `textures` (the texture inventory, section 6). A node's theme override goes with its kind:
   colours, fonts or shapes.
 - **`exceptions`**: globs a rule skips, by rule name (`palette` for colours in scenes and resources, `source` for source
-  images, `wholeScale`, `import`, `filter`, `font`, `override`, `shape`, `icons`, `environment`, `budget`, `density`, `scale`, `material`, `albedo`, `lineup`).
+  images, `wholeScale`, `import`, `filter`, `font`, `override`, `shape`, `icons`, `environment`, `budget`, `density`, `scale`, `material`, `albedo`, `lineup`). A name that is no rule is a
+  problem, so a typo does not silently do nothing.
 - **`strict`**: only for a game without `plan.json` (section 5).
 - **`foreground`**: the node group `shot` measures against its surround (#333; default `hyperdot_foreground`).
 

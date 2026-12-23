@@ -75,10 +75,30 @@ foreach ($case in @(
         @('{ "simulation": null }', '"simulation" has an entry that names no folder'),
         @('{ "rules": { "parent-path": "error", "per-frame-alloc": "off" }, "maxAutoloads": 6, "simulation": ["sim", "src/Rules"], "colourOwner": ["style/colours.gd"] }', '^accepted$'),
         @('{ "simulation": "res://sim/", "colourOwner": [], "maxAutoloads": 0, "rules": {} }', '^accepted$'),
+        @('{ "simulation": ["./"] }', '"simulation" has an entry that names no folder'),
+        @('{ "rules": { "_note": "x" } }', "unknown rule '_note'"), @('{ "_note": "x" }', "unknown setting '_note'"),
+        @('{ "$comment": "x", "rules": { "$why": "old code", "parent-path": "off" } }', '^accepted$'),
         @('{ "simulation": [] }', '^accepted$'), @('{ "simulation": ["*"] }', '^accepted$'), @('{}', '^accepted$'))) {
     $got = Get-ConfigRefusal $case[0]
     if ($got -notmatch $case[1]) { Write-Host "CONFIG   $($case[0]) -> $got, expected $($case[1])" -ForegroundColor Red; $failed++ }
     else { Write-Host "config   $($case[0]) -> $got" }
+}
+# A simulation entry that matches no script is a warning, also when the rule is an error; "./" in front of a folder is fine.
+[void](New-Item -ItemType Directory (Join-Path $strict 'sim') -Force)
+Set-Content -LiteralPath (Join-Path $strict 'sim/dice.gd') -Value "extends Node`nfunc roll() -> int:`n`treturn randi()"
+foreach ($case in @(
+        @('{ "simulation": ["./sim"], "rules": { "nondeterministic-sim": "error" } }', 'error res://sim/dice.gd', 'nondeterministic-sim'),
+        @('{ "simulation": ["sim", "smi"] }', 'warning architecture.json; warning res://sim/dice.gd', ''),
+        @('{ "simulation": ["smi"], "rules": { "nondeterministic-sim": "error" } }', 'warning architecture.json', ''),
+        @('{ "simulation": ["smi"], "rules": { "nondeterministic-sim": "off" } }', '', ''),
+        @('{ "simulation": ["*"] }', 'warning res://sim/dice.gd', ''))) {
+    Set-Content -LiteralPath (Join-Path $strict 'architecture.json') -Value $case[0]
+    [void](Invoke-ArchitectureRunner $strict $results)
+    $found = @(Get-Content -LiteralPath (Join-Path $results 'findings.json') -Raw | ConvertFrom-Json | Where-Object rule -eq 'nondeterministic-sim' | ForEach-Object { "$($_.severity) $($_.file)" }) -join '; '
+    [xml]$junit = Get-Content -LiteralPath (Join-Path $results 'architecture.junit.xml') -Raw
+    $failedCases = @($junit.SelectNodes('//testcase[failure]') | ForEach-Object { $_.GetAttribute('name') } | Where-Object { $_ -eq 'nondeterministic-sim' }) -join ','
+    if ($found -ne $case[1] -or $failedCases -ne $case[2]) { Write-Host "SIMULATION $($case[0]) -> '$found', failed '$failedCases'; expected '$($case[1])', failed '$($case[2])'" -ForegroundColor Red; $failed++ }
+    else { Write-Host "simulation $($case[0]) -> '$found', failed '$failedCases'" }
 }
 Remove-Item -Recurse -Force $strict
 

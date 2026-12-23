@@ -2,7 +2,7 @@
 # Self-test for the juice runner's log check, without Godot: feedback in time passes, late or missing feedback fails, an
 # event that never happens fails, an event at the very end of the run is not held against the game, and "frames": 0 is
 # refused; several runs per juice.json are read, named and checked, and their mistakes refused, as are an empty feedback, a
-# window that is not a number and an unknown setting.
+# window that is not a number and an unknown setting; status and doctor warn about such a file and answer in full.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
 $root = Split-Path $PSScriptRoot
@@ -82,6 +82,26 @@ try {
             @('{ "seed": 1, "runs": [ { "rules": [ { "event": "hit", "feedback": ["flash"] } ] } ] }', "unknown setting 'seed' in the top level", 'an unknown key beside runs'))) {
         $message = Get-JuiceRefusal $case[0]
         Assert-True ($message -match $case[1]) "refused: $($case[2]) -> $message"
+    }
+    Assert-True ((Get-JuiceRefusal '{ "_note": "x", "rules": [ { "event": "hit", "feedback": ["flash"] } ] }') -match "unknown setting '_note'") 'a note without the $ is refused'
+    $noted = Read-JuiceJson '{ "$comment": "x", "runs": [ { "$comment": "x", "rules": [ { "$why": "x", "event": "hit", "feedback": ["flash"] } ] } ] }'
+    Assert-True ((Get-JuiceRuleCount $noted) -eq 1) 'keys that start with $ are comments, at the top, in a run and in a rule'
+    [void](Read-JuiceJson '{ "$comment": "x", "rules": [ { "event": "hit", "feedback": ["flash"] } ] }')
+
+    # status and doctor only report: a juice.json the runner refuses is a warning there, with everything else answered.
+    $game = Join-Path $temp 'game'
+    Copy-Item -Recurse -LiteralPath (Join-Path $PSScriptRoot 'juice-fixture') -Destination $game
+    $good = '{ "$comment": "x", "rules": [ { "event": "hit", "feedback": ["flash"] } ] }'
+    foreach ($case in @(@($good, ''), @('{ "_note": "x", "rules": [ { "event": "hit", "feedback": ["flash"] } ] }', "unknown setting '_note'"),
+            @('{ "rules": [ { "event": "hit", "feedback": [] } ] }', '"feedback" is empty'), @('{ "rules": [] }', 'needs "rules"'), @('{ broken', 'is not valid JSON'))) {
+        Set-Content -LiteralPath (Join-Path $game 'juice.json') $case[0]
+        foreach ($command in 'status', 'doctor') {
+            $doc = pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') $command -Json -Project $game 2>$null | ConvertFrom-Json -AsHashtable
+            $said = @(if ($command -eq 'status') { $doc['warnings'] } else { @($doc['checks']) | Where-Object { $_ -and $_.status -eq 'WARN' } | ForEach-Object { $_.message } }) | Where-Object { $_ -match 'juice\.json' }
+            $full = if ($command -eq 'status') { $doc.Contains('suggestedCommands') -and $doc['look'].juiceRules -eq $(if ($case[1]) { $null } else { 1 }) -and [bool]$doc['look'].juiceProblem -eq [bool]$case[1] } else { @($doc['checks']).Count -gt 3 }
+            $right = if ($case[1]) { @($said).Count -eq 1 -and "$said" -match $case[1] } else { @($said).Count -eq 0 }
+            Assert-True (-not $doc.Contains('error') -and $full -and $right) "$command answers in full on juice.json $($case[0]): '$said'"
+        }
     }
 } finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
 # Godot crashing in its shutdown after every rule was judged is a warning; a crash before that, or an engine error, still fails.

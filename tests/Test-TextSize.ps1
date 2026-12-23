@@ -81,6 +81,9 @@ foreach ($case in @(
         @('{ "subtitleMinPx": false }', '"subtitleMinPx" must be a number, 0 or more, not false'),
         @('{ "subtitleWantPx": "big" }', '"subtitleWantPx" must be a number'),
         @('{ "resolutions": [] }', '^invalid-arguments: textsize\.json: "resolutions" is empty'),
+        @('{ "_note": "x" }', "unknown setting '_note'"),
+        @('["scenes"]', '^invalid-arguments: textsize\.json must be an object'),
+        @('{ "$comment": "sizes agreed with the artist", "minPx": 9 }', '^accepted$'),
         @('{ "scenes": [], "resolutions": "1280x800", "minPx": 9.5, "wantPx": "12", "subtitleGroup": "subtitles", "subtitleMinPx": 28, "subtitleWantPx": 0, "autoloads": true }', '^accepted$'))) {
     $got = Get-ConfigRefusal $case[0]
     Assert-True ($got -match $case[1]) "textsize.json $($case[0]) -> $got"

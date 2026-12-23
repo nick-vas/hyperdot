@@ -19,10 +19,12 @@ function Test-JuiceKeys($Table, [string[]]$Known, [string]$Where) {
 # One run of juice.json, checked: its rules, frames (default 1800) and args. $Where names it in error messages.
 function Get-JuiceRun($Run, [string]$Name, [string]$Where) {
     if ($Run -isnot [System.Collections.IDictionary]) { Stop-GodotCi "juice.json $Where must be an object with ""rules""" 'invalid-arguments' }
+    Remove-CommentKeys $Run
     Test-JuiceKeys $Run @('name', 'args', 'frames', 'rules') $Where
     if (-not $Run.Contains('rules') -or @($Run.rules).Count -eq 0) { Stop-GodotCi "juice.json $Where needs ""rules"": [ { ""event"", ""feedback"", ""withinMs"" } ]" 'invalid-arguments' }
     foreach ($rule in $Run.rules) {
         if ($rule -isnot [System.Collections.IDictionary] -or -not $rule.Contains('event') -or -not $rule.Contains('feedback')) { Stop-GodotCi "Each juice.json rule needs ""event"" and ""feedback"" ($Where)" 'invalid-arguments' }
+        Remove-CommentKeys $rule
         Test-JuiceKeys $rule @('event', 'feedback', 'withinMs') "rule '$($rule.event)' ($Where)"
         # A rule without feedback makes no case: it passes even when its event never happens.
         if (@($rule.feedback).Count -eq 0 -or @($rule.feedback | Where-Object { [string]::IsNullOrWhiteSpace("$_") }).Count) {
@@ -47,6 +49,7 @@ function Get-JuiceConfig([string]$ProjectDir) {
     try { $config = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable }
     catch { Stop-GodotCi "juice.json is not valid JSON: $($_.Exception.Message)" 'invalid-arguments' }
     if ($config -isnot [System.Collections.IDictionary]) { Stop-GodotCi 'juice.json must be an object with "rules" or "runs"' 'invalid-arguments' }
+    Remove-CommentKeys $config
     if (-not $config.Contains('runs')) { return [ordered]@{ runs = @(Get-JuiceRun $config '' 'the top level') } }
     Test-JuiceKeys $config @('runs', 'name', 'args', 'frames', 'rules') 'the top level'
     foreach ($key in 'rules', 'frames', 'args') {
@@ -64,6 +67,16 @@ function Get-JuiceConfig([string]$ProjectDir) {
         $runs.Add((Get-JuiceRun $run $name "run '$name'"))
     }
     return [ordered]@{ runs = @($runs) }
+}
+
+# juice.json for the commands that only report on the game (status, doctor): the config, or what is wrong with it as text.
+# The juice runner stops on the same problem.
+function Read-JuiceConfig([string]$ProjectDir) {
+    $before = $script:CatchStops
+    $script:CatchStops = $true
+    try { return [pscustomobject]@{ Config = (Get-JuiceConfig $ProjectDir); Problem = '' } }
+    catch { return [pscustomobject]@{ Config = $null; Problem = $_.Exception.Message } }
+    finally { $script:CatchStops = $before }
 }
 
 # How many rules juice.json holds, over all its runs (status's look.juiceRules).

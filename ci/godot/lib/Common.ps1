@@ -35,13 +35,32 @@ function Start-KitCoverage([string]$Command) {
         $process = try { $process.Parent } catch { $null }
     }
     if ($env:GITHUB_JOB) { Add-KitCoverage "job:$env:GITHUB_JOB" }
-    $sources = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' -File) + @(Get-Item -LiteralPath (Join-Path (Split-Path $PSScriptRoot) 'hyperdot.ps1'))
-    $names = foreach ($source in $sources) {
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile($source.FullName, [ref]$null, [ref]$null)
+    $names = @(Get-KitFunctionNames)
+    if ($names.Count) { Set-PSBreakpoint -Command $names -Action { Add-KitCoverage "function:$($_.Command)" } | Out-Null }
+}
+# The names of the kit's functions. Parsing every lib file takes seconds and a CI job starts the kit hundreds of times, so
+# the first start writes the names to the coverage folder and later ones read them. The file is named after the hash of
+# what was parsed, so a changed copy of the kit gets a list of its own; it is not a .txt, which would count as a record.
+function Get-KitFunctionNames {
+    $sources = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' -File | Sort-Object Name) + @(Get-Item -LiteralPath (Join-Path (Split-Path $PSScriptRoot) 'hyperdot.ps1'))
+    $hash = [System.Security.Cryptography.IncrementalHash]::CreateHash([System.Security.Cryptography.HashAlgorithmName]::SHA256)
+    $texts = foreach ($source in $sources) {
+        $bytes = [System.IO.File]::ReadAllBytes($source.FullName)
+        $hash.AppendData($bytes)
+        [System.Text.Encoding]::UTF8.GetString($bytes)
+    }
+    $list = Join-Path ([System.IO.Path]::GetFullPath($env:HYPERDOT_COVERAGE, $PWD.ProviderPath)) "functions-$([Convert]::ToHexString($hash.GetHashAndReset()).Substring(0, 32)).list"
+    if ([System.IO.File]::Exists($list)) { return [System.IO.File]::ReadAllLines($list) }
+    $names = foreach ($text in $texts) {
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$null, [ref]$null)
         $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name }
     }
-    $names = @($names | Where-Object { $_ -notin 'Start-KitCoverage', 'Add-KitCoverage' } | Sort-Object -Unique)
-    if ($names.Count) { Set-PSBreakpoint -Command $names -Action { Add-KitCoverage "function:$($_.Command)" } | Out-Null }
+    $names = [string[]]@($names | Where-Object { $_ -notin 'Start-KitCoverage', 'Add-KitCoverage', 'Get-KitFunctionNames' } | Sort-Object -Unique)
+    # Written whole under another name and then moved: tests start the kit several times at once. Losing that race is fine.
+    $part = "$list.$PID.part"
+    [System.IO.File]::WriteAllLines($part, $names)
+    try { [System.IO.File]::Move($part, $list) } catch { Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue }
+    return $names
 }
 function Add-KitCoverage([string]$Entry) {
     if ($script:CoverageFile -and $script:CoverageSeen.Add($Entry)) { Add-Content -LiteralPath $script:CoverageFile -Value $Entry }
@@ -96,10 +115,13 @@ function Test-TestSummary([string]$File) {
         return $read -is [System.Collections.IDictionary] -and @('runners', 'godotVersion', 'minCoverage' | Where-Object { -not $read.Contains($_) }).Count -eq 0
     } catch [System.ArgumentException], [System.IO.IOException], [System.UnauthorizedAccessException] { return $false }
 }
-# What a wipe of $Dir would delete that is not from a test run (the kit's own log aside).
+# Files that are nobody's work: the wipe keeps a .gdignore (it keeps Godot out of the folder), and systems leave the others.
+$script:NobodysFiles = '.gdignore', '.DS_Store', 'Thumbs.db', 'desktop.ini'
+
+# What a wipe of $Dir would delete that is not from a test run (the kit's own log and $NobodysFiles aside).
 function Get-ForeignResultItems([string]$Dir) {
     if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return @() }
-    $items = @(Get-ChildItem -LiteralPath $Dir -Force | Where-Object { $_.Name -ne 'hyperdot.log' })
+    $items = @(Get-ChildItem -LiteralPath $Dir -Force | Where-Object { $_.Name -ne 'hyperdot.log' -and ($_.PSIsContainer -or $_.Name -notin $script:NobodysFiles) })
     if ($items.Count -eq 0 -or (Test-TestResultsLog (Join-Path $Dir 'hyperdot.log')) -or (Test-TestSummary (Join-Path $Dir 'summary.json'))) { return @() }
     return $items
 }
@@ -290,6 +312,11 @@ function Stop-GodotCi([string]$Message, [string]$Code = 'failed') {
         Write-JsonResult
     }
     exit 1
+}
+
+# Takes the comments out of an object of a game's config file: keys that start with "$" ("$comment"), as in data.json.
+function Remove-CommentKeys([System.Collections.IDictionary]$Table) {
+    foreach ($key in @($Table.Keys)) { if ("$key".StartsWith('$')) { $Table.Remove($key) } }
 }
 
 # A number setting of a game's config file as a double: 0 or more, plain or in quotes ("9"). Anything else stops with the file
@@ -700,13 +727,14 @@ function Get-ShutdownCrashVerdict([int]$Code, [string[]]$Lines, [bool]$JudgedAll
 # repeat, so a file left by the crashed run is never mistaken for the repeat's. Returns the last exit code and how many
 # repeats ran.
 function Invoke-GodotRetried {
-    param([string[]]$ArgumentList, [string]$LogFile, [string]$What, [string]$Output, [string]$FilePath = $env:GODOT_BIN)
+    param([string[]]$ArgumentList, [string]$LogFile, [string]$What, [string]$Output, [string]$FilePath = $env:GODOT_BIN, [scriptblock]$BeforeRetry)
     $code = Invoke-Logged $FilePath $ArgumentList $LogFile
     $retries = 0
     while (($code -ge 128 -or $code -lt 0) -and $retries -lt 2) {
         $retries++
         Write-CiLog "Godot crashed during $What (exit $code); retry $retries of 2"
         if ($Output -and (Test-Path -LiteralPath $Output)) { Remove-Item -LiteralPath $Output -Recurse -Force }
+        if ($BeforeRetry) { & $BeforeRetry }
         $code = Invoke-Logged $FilePath $ArgumentList $LogFile
     }
     return [pscustomobject]@{ Code = $code; Retries = $retries }
@@ -995,14 +1023,14 @@ function Set-EngineErrors([object[]]$Details) {
     Set-JsonField engineErrors @($Details | Select-Object -First 30 | ForEach-Object { [ordered]@{ message = $_.Text; file = $_.File; line = $_.Line; key = $_.Key } })
 }
 
-# -Expected: error lines that are known to be harmless in this run (compared after trimming).
-function Assert-GodotLogClean([string]$LogFile, [string]$What, [string[]]$Expected = @()) {
+# -Expected: error lines that are known to be harmless in this run (compared after trimming). -Hint ends the message.
+function Assert-GodotLogClean([string]$LogFile, [string]$What, [string[]]$Expected = @(), [string]$Hint = '') {
     $errors = @(Get-GodotLogErrors $LogFile | Where-Object { $_.Trim() -notin $Expected })
     if ($errors.Count -gt 0) {
         Write-Console '[hyperdot] Godot reported errors:' -ForegroundColor Red
         $errors | Select-Object -First 30 | ForEach-Object { Write-Console "  $_" }
         Set-EngineErrors @(Get-GodotErrorDetails @(Get-Content -LiteralPath $LogFile) | Where-Object { $_.Text -notin $Expected })
-        Stop-GodotCi "$What produced errors (set HYPERDOT_IGNORE_ERRORS to ignore a known message)" 'engine-errors'
+        Stop-GodotCi "$What produced errors (set HYPERDOT_IGNORE_ERRORS to ignore a known message)$Hint" 'engine-errors'
     }
 }
 
@@ -1359,6 +1387,94 @@ function Assert-KitCommandFlags($ParamBlock, [string]$Command, [hashtable]$Bound
         $takers = @($script:KitCommandFlags.Keys | Where-Object { $name -in $script:KitCommandFlags[$_] })
         $hint = if ($script:KitFlagHints.ContainsKey($name)) { $script:KitFlagHints[$name] } else { '' }
         Stop-GodotCi "-$(Get-KitFlagName $p) is for $($takers -join ', '), not $Command$hint" 'invalid-arguments'
+    }
+}
+
+# The numbers each int and double parameter of hyperdot.ps1 takes, by variable name; a key <command>/<name> is that
+# command's own range. Min and Max are included unless AboveMin; Off is a value outside them that turns the check off, as the
+# default does. Is finishes "-<flag> must be ". NaN and infinity are never in range: every comparison with NaN is false, so a
+# limit of NaN would pass anything. The table has a row named Count, so count the rows with .Keys.Count. tests/Test-CommandFlags.ps1 holds the table to the param block.
+$script:KitArgumentRanges = @{
+    TimeoutSec            = @{ Min = 0; Max = 86400; Is = '0 (no limit) to 86400 seconds' }
+    MinCoverage           = @{ Min = 0; Max = 100; Is = 'a percentage from 0 (off) to 100' }
+    # Godot's --quit-after 0 never quits, so neither -Frames nor -Seconds may be 0.
+    Frames                = @{ Min = 1; Is = '1 or more' }
+    FixedFps              = @{ Min = 0; Is = "a rate of game frames per second (the game's physics tick rate), or 0 for real time" }
+    Seconds               = @{ Min = 0; AboveMin = $true; Max = 604800; Is = 'above 0 and at most 604800 (a week)' }
+    'clip/Seconds'        = @{ Min = 1; Max = 30; Is = '1 to 30 for clip' }
+    Warmup                = @{ Min = 0; Max = 604800; Is = '0 to 604800 seconds' }
+    BudgetMs              = @{ Min = 0; Is = '0 (no budget) or more milliseconds' }
+    MaxDrawCalls          = @{ Min = 0; Is = '0 (no limit) or more' }
+    MaxLoadMs             = @{ Min = 0; Is = '0 (no limit) or more milliseconds' }
+    # Unlike -MaxDrawCalls and -MaxLoadMs, 0 is a limit here.
+    MaxAllocBytesPerFrame = @{ Min = 0; Off = -1; Is = '-1 (off), 0 (no allocation at all) or more' }
+    HotspotCell           = @{ Min = 0; Is = 'a size above 0 (or 0 for the default)' }
+    'playtest/HotspotCell' = @{ Min = 0; AboveMin = $true; Is = "a size above 0 (leave it out for playtest.json's cell or the default)" }
+    Rounds                = @{ Min = 1; Max = 20; Is = '1 to 20' }
+    MaxFps                = @{ Min = 0; Is = '0 (no cap) or more' }
+    MaxChangedPercent     = @{ Min = 0; Max = 100; Off = -1; Is = 'a percentage of pixels, 0 to 100 (or -1, off)' }
+    MaxOffPalettePercent  = @{ Min = 0; Max = 100; Off = -1; Is = 'a percentage of pixels, 0 to 100 (or -1, off)' }
+    PaletteTolerance      = @{ Min = 0.5; Max = 50; Is = 'a CIEDE2000 distance from 0.5 to 50' }
+    MinOptionDifference   = @{ Min = 0; Max = 100; Is = 'a percentage from 0 to 100' }
+    MinSubjectPercent     = @{ Min = 0; Max = 100; Is = 'a percentage from 0 to 100' }
+    RampTolerance         = @{ Min = 0; Max = 100; Is = 'in CIE L*, 0 to 100' }
+    Wait                  = @{ Min = 0; Max = 600; Is = '0 to 600 seconds of real time after the frames' }
+    Skip                  = @{ Min = 0; Max = 30; Is = '0 to 30 seconds' }
+    Clients               = @{ Min = 1; Is = '1 or more' }
+    PlayersPerClient      = @{ Min = 1; Is = '1 or more' }
+    JunkPps               = @{ Min = 0; Is = '0 (no flood) or more' }
+    MaxGrowthMbPerHour    = @{ Min = 0; Is = '0 (report only) or more' }
+    StopGraceSeconds      = @{ Min = 0; Max = 604800; Is = '0 to 604800 seconds' }
+    Count                 = @{ Min = 1; Is = '1 or more' }
+    Amount                = @{ Min = 0; AboveMin = $true; Max = 1; Is = 'above 0 and at most 1 (a share of each range)' }
+    PeakDb                = @{ Max = 0; Is = '0 or less (dBFS)' }
+    # -70 LUFS is the gate below which loudness is not measured (ITU-R BS.1770).
+    TargetLufs            = @{ Min = -70; Max = 0; Is = '-70 to 0 LUFS' }
+    MaxOnsetMs            = @{ Min = 0; Is = '0 milliseconds or more' }
+    Last                  = @{ Min = 1; Is = 'at least 1' }
+    Days                  = @{ Min = 1; Max = 1095; Is = '1 to 1095 (how far ahead to list events)' }
+}
+# The largest side of an image in Godot (its Image class: "16384x16384 pixels due to graphics hardware limitations").
+$script:KitMaxResolution = 16384
+
+function Test-KitNumberInRange([double]$Value, [hashtable]$Range) {
+    if (-not [double]::IsFinite($Value)) { return $false }
+    if ($Range.ContainsKey('Off') -and $Value -eq $Range['Off']) { return $true }
+    if ($Range.ContainsKey('Min') -and ($Value -lt $Range['Min'] -or ($Range['AboveMin'] -and $Value -eq $Range['Min']))) { return $false }
+    return -not ($Range.ContainsKey('Max') -and $Value -gt $Range['Max'])
+}
+
+# Whether text is a window size Godot can open: two whole numbers from 1 to $KitMaxResolution.
+function Test-KitResolution([string]$Text) {
+    $m = [regex]::Match($Text, '\A(?<w>[0-9]{1,5})x(?<h>[0-9]{1,5})\z')
+    if (-not $m.Success) { return $false }
+    foreach ($side in 'w', 'h') { if ([int]$m.Groups[$side].Value -lt 1 -or [int]$m.Groups[$side].Value -gt $script:KitMaxResolution) { return $false } }
+    return $true
+}
+
+# Whether text is written like a Godot version: 4.8, 4.8.1, 4.8-rc1, Godot.NET.Sdk's 4.8.0-rc.1, the release tag 4.8-stable, or
+# a build of one's own (4.8-custom, with GODOT_BIN); the suffixes Get-GodotVersionFromProject reads from a .csproj.
+function Test-KitGodotVersion([string]$Text) {
+    return $Text -cmatch '\A[0-9]{1,4}\.[0-9]{1,4}(\.[0-9]{1,4})?(-[a-z]+\.?[0-9]{0,4})?\z'
+}
+
+# The values that belong to no set: numbers out of range, a size no window can have, a version no Godot can have. Checked
+# before a project is looked for, so nothing is installed, built or started for them. An empty -Resolution or -GodotVersion is
+# one not given (a workflow passes its empty input on).
+function Assert-KitArgumentValues($ParamBlock, [string]$Command, [hashtable]$Bound) {
+    foreach ($p in $ParamBlock.Parameters) {
+        $name = $p.Name.VariablePath.UserPath
+        if (-not $Bound.ContainsKey($name)) { continue }
+        $range = $script:KitArgumentRanges["$Command/$name"] ?? $script:KitArgumentRanges[$name]
+        if ($range -and -not (Test-KitNumberInRange $Bound[$name] $range)) { Stop-GodotCi "-$(Get-KitFlagName $p) must be $($range['Is']), not $($Bound[$name])" 'invalid-arguments' }
+    }
+    $resolution = "$($Bound['Resolution'])"
+    if ($resolution -and -not (Test-KitResolution $resolution)) {
+        Stop-GodotCi "-Resolution must be <width>x<height>, each 1 to $script:KitMaxResolution, like 1920x1080, not '$resolution'" 'invalid-arguments'
+    }
+    $version = "$($Bound['GodotVersion'])"
+    if ($version -and -not (Test-KitGodotVersion $version)) {
+        Stop-GodotCi "-GodotVersion must be a Godot release, like 4.7.2 or 4.8-rc1, not '$version'" 'invalid-arguments'
     }
 }
 

@@ -16,7 +16,7 @@ function Get-GitignoreFiles([string]$ProjectDir) {
 # Godot export filters are comma-separated wildcards, matched against the path in the project and against the file name.
 function Test-ExportFilterMatch([string]$Path, [string]$Filter) {
     foreach ($pattern in $Filter -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) {
-        if ($Path -like $pattern -or (Split-Path $Path -Leaf) -like $pattern) { return $true }
+        if ($Path -like $pattern -or "res://$Path" -like $pattern -or (Split-Path $Path -Leaf) -like $pattern) { return $true }
     }
     return $false
 }
@@ -1109,7 +1109,9 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     # A project that keeps its aspect ratio renders the same layout, with bars, in any other window shape: a wider or squarer target in
     # docs/STYLE.md shows nothing new, and shot returns the base-size picture for it (six look rounds never judged 21:9 and 4:3 that way).
     $stretch = Get-StretchSetting $Info
-    $targets = @((Get-LookSetup $Info).resolutions)
+    $look = Get-LookSetup $Info
+    if ($look.juiceProblem) { Add-Check WARN "The juice runner cannot use juice.json: $($look.juiceProblem)" 'Fix it as docs/reference.md shows; test stops on it' }
+    $targets = @($look.resolutions)
     if ($stretch.mode -ne 'disabled' -and $stretch.aspect -in 'keep', 'ignore' -and $targets.Count -gt 0) {
         $base = if ($stretch.baseSize) { $stretch.baseSize } else { '1152x648' }      # Godot's default viewport
         $baseRatio = [double]($base -split 'x')[0] / [double]($base -split 'x')[1]
