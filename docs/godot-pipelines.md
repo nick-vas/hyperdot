@@ -35,7 +35,7 @@ WAT (~310 stars) only supports Godot 3.
 | `gut` | a `.gd` file `extends GutTest` | `.gutconfig.json` if present, else `test_*.gd` in those folders | test name | – |
 | `flows` | a `*.flow.json` file exists | plays each UI flow in the real engine, headless: presses, input actions (also held across steps), window resizes, waits, asserts on node properties; one case per flow ([format](../.agents/skills/ui-flows/SKILL.md)) | path contains the text | – |
 | `smoke` | `project.godot` has a main scene | the main scene for N frames | – | – |
-| `validate` | always | loads every script, scene and resource (outside `addons/`) and instantiates each scene; one test case per file | – | – |
+| `validate` | always | loads every script, scene and resource (outside `addons/`) and instantiates each scene; one test case per file. Fails a file that still holds a value its script no longer has (a renamed export), in a resource, a sub-resource or a scripted node; silent for a script with `_set` and for keys with a `/` in nodes and sub-resources | – | – |
 
 The `dotnet` runner already covers gdUnit4Net suites, so `gdunit4` is only useful to run engine tests on
 their own.

@@ -1,0 +1,11 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://mover.gd" id="1"]
+
+[node name="Base" type="Node2D"]
+script = ExtResource("1")
+max_speed = 6.0
+
+[node name="Arm" type="Node2D" parent="."]
+script = ExtResource("1")
+max_speed = 7.0
