@@ -10,7 +10,7 @@ reusable workflow games call is [godot.yml](godot-pipelines.md). To see which se
 | Event | What runs |
 |---|---|
 | Pull request into `main` | The jobs the change needs (below). A new push to the branch cancels the run of the older commit. |
-| Push to `main` (a merge) | Every job, the steps kept for it and the coverage floors. Of the staged programme, the sample of three pairs and the pairs whose game changed since the last commit of `main` with a green run (`.github/scripts/Get-PushBase.ps1`); every pair when there is no such commit, and while a release is pending: from the merge of the release pull request until its version has a tag, so no commit is released on a sample. Each merge keeps its own run. |
+| Push to `main` (a merge) | Every job, the steps kept for it and the coverage floors. Of the staged programme, the sample of three pairs and the pairs whose game changed since the last commit of `main` with a green run (`.github/scripts/Get-PushBase.ps1`); every pair when there is no such commit, and while a release is pending: from the merge of the release pull request until its version has a tag, so no commit is released on a sample. One run at a time: the run in progress finishes, and of the merges made meanwhile only the newest waits for it, so a failure may have to be traced through several merges. The merge of the release pull request (a commit called `Release x.y.z`) runs at once, in a group of its own. Re-running an old push run joins the queue too and takes the place of a newer merge that waits; then re-run that one. A commit whose run was dropped has no green run, so `release.yml` cannot release it until its run is run again. |
 | Nightly (02:23 UTC), and `workflow_dispatch` | Everything: the same as a push to `main`, with every pair of the staged programme. The nightly run also catches what a pull request's filter let past. GitHub often starts it hours late; a nightly run of a commit that another nightly or manual run tested in the last 12 hours (queued, running or green) cancels itself (`.github/scripts/Stop-CoveredNightly.ps1`). A push run does not count, since it checks a sample of the pairs. |
 
 | Push to any other branch | Nothing: the pull request tests it. |
@@ -342,8 +342,9 @@ request, and the run page says: "Actor is not allowed to trigger Actions workflo
 '.github/workflows/self-test.yml'" (run 45500756564, for 0.2.1). That is an Actions policy of this repository's account,
 not the workflow file: a workflow execution protection that restricts actors (Settings > Actions > Policies,
 "Restrict actors") lets only the actors on its list start workflows, and `github-actions[bot]` is not on it. Dependabot's
-pull requests stop the same way (#252): GitHub's documentation says `dependabot[bot]` "must be added as an allowed actor"
-for workflows it should start ([control workflow execution](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution)).
+pull requests stopped the same way (#250) until `dependabot[bot]` was added to that list, which GitHub's documentation asks for
+([control workflow execution](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution)); since then their
+`Self-test` starts (#591, 2026-12-23).
 Merge the release pull request anyway: it changes only `CHANGELOG.md` and `changelog.d/`, `Self-test` runs in full on
 the push the merge makes, and nothing is tagged before it passes. Allowing `github-actions[bot]` in that policy would
 not be enough for real checks there either, since GitHub starts no workflow for most events the workflow's own token

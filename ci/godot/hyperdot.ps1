@@ -863,7 +863,7 @@ function Test-WebExport([string]$Name, $Preset, [string]$ReleaseDir, [string]$De
         if ($code -ne 0) { Stop-GodotCi "Debug export of '$Name' exited with $code" 'export-failed' }
     }
     $threads = "$($Preset.Options['variant/thread_support'])" -eq 'true'
-    $runs = Invoke-WebSmoke $debugDir @($Browser | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) $threads (Join-Path $debugDir 'screenshot')
+    $runs = Invoke-WebSmoke $debugDir (Split-Path $Preset.ExportPath -Leaf) @($Browser | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) $threads (Join-Path $debugDir 'screenshot')
     $all = @($script:JsonDoc['webRuns'] | Where-Object { $_ }) + @(foreach ($r in $runs) { $r.preset = $Name; $r })
     Set-JsonField webRuns $all
     foreach ($r in $runs) {
