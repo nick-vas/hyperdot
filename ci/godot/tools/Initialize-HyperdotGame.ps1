@@ -406,7 +406,7 @@ function Set-LocalGodotSetting([string]$Folder, [string]$Path) {
     if ($DryRun) { Write-Host "   [dry-run] write env.GODOT_BIN=$Path to $file and exclude it from Git" -ForegroundColor DarkYellow; return }
     $settings = @{}
     if (Test-Path -LiteralPath $file) {
-        try { $settings = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable } catch { Stop-Setup "$file is not plain JSON; add \"env\": {\"GODOT_BIN\": \"$Path\"} to it by hand." }
+        try { $settings = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable -DateKind String } catch { Stop-Setup "$file is not plain JSON; add \"env\": {\"GODOT_BIN\": \"$Path\"} to it by hand." }
         if ($null -eq $settings) { $settings = @{} }
     }
     if (-not $settings.ContainsKey('env')) { $settings['env'] = @{} }

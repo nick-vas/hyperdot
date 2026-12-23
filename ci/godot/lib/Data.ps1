@@ -30,7 +30,7 @@
 # Example.Core's SoftLockCheck does (see "Soft-lock levels" below).
 # "economy": { "currency": "<field>", "rate": "<field>" } on a table of money flows: every currency needs a sink.
 
-# The keys a JSON text writes more than once in one object, which every reader drops without a word (the last value wins):
+# The keys a JSON text writes more than once in one object, which most readers drop without a word (the last value wins):
 # Key, Path (as "x.price" or "[0].price"), Depth (1 for the outermost object) and Line, once per key.
 function Get-RepeatedJsonKeys([string]$Text) {
     # ConvertFrom-Json's own parser, so it takes what that takes. It stops at the first repeat, so clean files stay fast.
@@ -299,9 +299,9 @@ function Test-DataValue($Value, $Rule, [bool]$FromCsv) {
         'int' {
             if ($Value -is [long] -or $Value -is [int]) { $number = [double]$Value }
             elseif ($FromCsv -and "$Value" -match '^-?\d+$') { $number = [double]$Value }
-            elseif ($Value -is [double] -and [Math]::Abs($Value) -lt 1e15 -and $Value -eq [Math]::Floor($Value)) {
+            elseif ($Value -is [double] -and [double]::IsFinite($Value) -and $Value -eq [Math]::Floor($Value)) {
                 # System.Text.Json throws on 3.0 and 1e3 for an int.
-                return "is written with a decimal point or an exponent, which C# does not read as an int: write $([long]$Value)"
+                return "is written with a decimal point or an exponent, which C# does not read as an int: $(if ([Math]::Abs($Value) -lt 1e15) { "write $([long]$Value)" } else { "'$Value'" })"
             }
             else { return "is not a whole number: '$Value'" }
         }

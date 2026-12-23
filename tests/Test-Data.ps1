@@ -205,8 +205,8 @@ $writtenCases = @(
     @((Get-WrittenConfig '{ "type": "int" }'), '{ "x": { "a": 1, "a": 2 }, "y": { "a": 1 } }', @('table t: x.a is written twice (again on line 1), and only the last one is read')),
     # The same key in two objects is no repeat, and comments and a trailing comma are read as before.
     @((Get-WrittenConfig '{ "type": "int" }'), "[{ `"id`": `"x`", `"a`": 1 }, // first`n{ `"id`": `"y`", `"a`": 1 },]", @()),
-    @((Get-WrittenConfig '{ "type": "int" }'), '[{ "id": "x", "a": 3.0 }, { "id": "y", "a": -1e3 }, { "id": "z", "a": 3.5 }]',
-        @("table t: 'x' a $fraction 3", "table t: 'y' a $fraction -1000", "table t: 'z' a is not a whole number: '3.5'")),
+    @((Get-WrittenConfig '{ "type": "int" }'), '[{ "id": "x", "a": 3.0 }, { "id": "y", "a": -1e3 }, { "id": "z", "a": 3.5 }, { "id": "big", "a": 1e15 }]',
+        @("table t: 'x' a $fraction 3", "table t: 'y' a $fraction -1000", "table t: 'z' a is not a whole number: '3.5'", "table t: 'big' a $($fraction -replace ' write$') '1E+15'")),
     @((Get-WrittenConfig '{ "type": "number" }'), '[{ "id": "x", "a": 3.0 }]', @()),
     @((Get-WrittenConfig '{ "type": "int", "type": "string" }'), '[{ "id": "x", "a": "b" }]', @('data.json: tables.t.fields.a.type is written twice (again on line 1), and only the last one is read'))
 )
