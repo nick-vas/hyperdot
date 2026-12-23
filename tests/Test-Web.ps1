@@ -40,7 +40,7 @@ try {
     Assert-True ($named.Ok -and $named.Runs.Count -gt 0 -and $named.Runs[0].started -and (Test-Path -LiteralPath (Join-Path $output 'Web/my game.html'))) "a page not called index.html is the one opened: $($named.Message)"
     . (Join-Path $root 'ci/godot/lib/Common.ps1')
     . (Join-Path $root 'ci/godot/lib/Web.ps1')
-    $absent = @(Invoke-WebSmoke (Join-Path $output 'Web') 'absent.html' @($Browser[0]) $false (Join-Path $work 'absent'))[0]
+    $absent = (Invoke-WebSmoke (Join-Path $output 'Web') 'absent.html' @($Browser[0]) $false (Join-Path $work 'absent'))[0]   # the function returns its array whole, so no @()
     Assert-True (-not $absent.ok -and -not $absent.started -and $absent.errors[0] -eq '[not loaded] absent.html answered 404') "a page that is not there is not started, with its status: $($absent | ConvertTo-Json -Depth 5 -Compress)"
 
     $threads = Invoke-WebExport 'WebThreads'
