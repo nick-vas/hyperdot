@@ -75,15 +75,17 @@ try {
     # frames has none, however few or many they are (#532). Only the build quits: the export itself runs the editor.
     $mainFile = Join-Path $game 'main.gd'
     $main = Get-Content -LiteralPath $mainFile -Raw
-    foreach ($frames in '1', '5', '600') {
+    # 5 divides the 2 s of sleep evenly and 600 does not; 120 is the default.
+    foreach ($frames in '1', '5', '120', '600') {
         $r = Invoke-Export @('-Preset', $own, '-Run', '-Frames', $frames)
-        Assert-True ($r.ok -and @($r.exports)[0].run.launched -and $null -eq @($r.exports)[0].run.warning -and -not $r.PSObject.Properties['warnings']) "a build that plays its $frames frames: no warning ($(Get-Code $r), $(@($r.exports)[0].run | ConvertTo-Json -Compress))"
+        Assert-True ($r.ok -and @($r.exports)[0].run.launched -and $null -eq @($r.exports)[0].run.warning -and -not $r.PSObject.Properties['warnings']) "a build that plays its $frames frames: no warning ($(Get-Code $r), $(@($r.exports)[0].run | ConvertTo-Json -Depth 4 -Compress))"
     }
     Set-Content -LiteralPath $mainFile -Value "$main`nfunc _enter_tree() -> void:`n`tif OS.has_feature(`"template`"): get_tree().quit()"
     $r = Invoke-Export @('-Preset', "$other,$own", '-Run')
     $runs = @{}; foreach ($e in @($r.exports)) { $runs[$e.preset] = $e.run }
-    Assert-True ($r.ok -and $runs[$own].launched -and $runs[$own].warning -match "'$own' build quit by itself" -and $null -eq $runs[$other].warning) "a build that quits at the start: $(Get-Code $r), $($runs[$own] | ConvertTo-Json -Compress)"
-    Assert-True (@($r.warnings).Count -eq 2 -and @($r.warnings) -contains $runs[$own].warning) "both warnings are named, the early quit and the build not launched: $($r.warnings -join ' | ')"
+    Assert-True ($r.ok -and $runs[$own].launched -and $runs[$own].warning -match "'$own' build quit by itself" -and $null -eq $runs[$other].warning) "a build that quits at the start: $(Get-Code $r), $($runs[$own] | ConvertTo-Json -Depth 4 -Compress)"
+    $told = @($r.PSObject.Properties['warnings'] ? $r.warnings : @())
+    Assert-True ($told.Count -eq 2 -and $told -contains $runs[$own].warning) "both warnings are named, the early quit and the build not launched: $($told -join ' | ')"
     Set-Content -LiteralPath $mainFile -Value "$main`nfunc _enter_tree() -> void:`n`tif OS.has_feature(`"template`"):`n`t`tprint(`"[Run] quit by design`")`n`t`tget_tree().quit()"
     $r = Invoke-Export @('-Preset', $own, '-Run')
     Assert-True ($r.ok -and $null -eq @($r.exports)[0].run.warning -and -not $r.PSObject.Properties['warnings']) "a build that says it quits by design: no warning ($(Get-Code $r))"

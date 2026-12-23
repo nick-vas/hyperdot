@@ -855,7 +855,7 @@ function Test-ExportedBuild([string]$Name, [string]$Platform, [string]$File, $En
     # Nor does anything say that it quit before that frame. But with --frame-delay Godot sleeps after every frame, so a build that played
     # them all cannot have ended sooner than those sleeps add up to, on any machine: a slow one only takes longer, and may hide an early
     # quit. About 2 s in all, at least 5 ms a frame (a headless Godot sleeps 7 ms anyway) and at most 100 (#532).
-    $delayMs = [int][math]::Clamp([math]::Ceiling(2000 / $Frames), 5, 100)
+    $delayMs = [math]::Clamp([int][math]::Ceiling(2000 / $Frames), 5, 100)
     $leastSec = 0.8 * ($Frames - 1) * $delayMs / 1000   # the last frame left out, and a sleep that a coarse timer cuts short
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     $code = Invoke-Logged $File (@($launch) + @('--frame-delay', "$delayMs") + $(if ($GameArgs) { @('--') + $GameArgs })) $log -TimeoutSec $limit
@@ -868,7 +868,7 @@ function Test-ExportedBuild([string]$Name, [string]$Platform, [string]$File, $En
     Assert-GodotLogClean $log "The exported '$Name' build" -Expected $(if ($validation) { $validation.Lines } else { @() })
     # A warning, not a failure: whether an early quit is seen depends on how fast the machine starts the build.
     if ($ranSec -lt $leastSec -and -not (Test-QuitByDesign $log)) {
-        $Entry.run.warning = [string]::Create([cultureinfo]::InvariantCulture, "The exported '$Name' build quit by itself after $([math]::Round($ranSec, 1)) s, before its $Frames frames: a failed start-up check, or a relaunch through a store's client? A game that ends on purpose prints '$($script:QuitByDesignLine)' before it quits")
+        $Entry.run.warning = "The exported '$Name' build quit by itself after $([math]::Round($ranSec, 1)) s, before its $Frames frames: a failed start-up check, or a relaunch through a store's client? A game that ends on purpose prints '$($script:QuitByDesignLine)' before it quits"
         Write-CiLog "WARNING: $($Entry.run.warning)"
     } else { Write-CiLog "Exported '$Name' build ran without errors ($Frames frames at most)" }
     $script:HistoryExtra.launched.Add($Name)

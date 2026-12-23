@@ -222,6 +222,7 @@ func _ready() -> void:
     $plain = Invoke-Kit @('bench', '-Project', $fine, '-Headless', '-Seconds', '1', '-Warmup', '0', '-Results', (Join-Path $temp 'fine-bench'))
     if (-not $plain.Result.ok -or $null -ne $plain.Result.lateExit) { $failures.Add("bench of a game that exits should report lateExit null: $($plain.Result.lateExit | ConvertTo-Json -Depth 4 -Compress)") }
     $plainTest = Invoke-Kit @('test', '-Project', $fine, '-Runners', 'smoke,validate', '-Results', (Join-Path $temp 'fine-results'))
+    if (-not $plainTest.Result.PSObject.Properties['runnerResults']) { throw "test of a game that exits ran nothing: $($plainTest.Result.error | ConvertTo-Json -Depth 4 -Compress)" }
     $plainLate = @($plainTest.Result.runnerResults | ForEach-Object { $_.warnings } | Where-Object { $_ -and $_.rule -eq 'late-exit' })
     if (-not $plainTest.Result.ok -or $plainLate.Count -gt 0) { $failures.Add("smoke and validate of a game that exits should pass with no late-exit warning: $($plainTest.Result.runnerResults | ConvertTo-Json -Depth 4 -Compress)") }
 
@@ -238,6 +239,7 @@ func _ready() -> void:
         Copy-Item -LiteralPath $fine -Destination $game -Recurse
         Add-Content -LiteralPath (Join-Path $game 'play.gd') -Value "`n`n$($quit.Code)"
         $run = Invoke-Kit (@('test', '-Project', $game, '-Runners', $quit.Runners, '-Results', (Join-Path $temp "quit-$($quit.Name)-results")) + $quit.Args)
+        if (-not $run.Result.PSObject.Properties['runnerResults']) { $failures.Add("quit-$($quit.Name): the kit ran nothing: $($run.Result.error | ConvertTo-Json -Depth 4 -Compress)"); continue }
         foreach ($name in $quit.Runners -split ',') {
             $r = @($run.Result.runnerResults | Where-Object { $_.runner -eq $name })
             if ($r.Count -eq 0) { $failures.Add("quit-$($quit.Name): no result for $name"); continue }
