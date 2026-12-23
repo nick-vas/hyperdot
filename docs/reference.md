@@ -303,7 +303,9 @@ unless its `licence` asks for one. The rules: `legal` section 4 and [gdc/contrac
 **`credits`** builds the game's credits from `assets.json`: `CREDITS.md`, `credits.json` (for a credits screen) and
 `THIRD-PARTY-NOTICES.txt` (each asset's copyright line and licence text, Godot's MIT text and its third-party components read
 from the engine, and the .NET runtime's notices for a C# game). It fails (`credits-invalid`) when an entry lacks what its
-licence asks for. A file of one of those names that the kit did not write is never replaced: `credits` stops
+licence asks for. A picture, sound, model, font or shader that no entry covers does not fail it, since the game's own work may
+not be listed yet: each is a warning (`asset-not-listed`), and `credits.unlisted` counts them. `doctor` reports the same files, and
+add-ons with a licence file and no entry. A file of one of those names that the kit did not write is never replaced: `credits` stops
 (`credits-not-generated`) before it writes anything. Optional fields help: `title`, `copyright` (the original copyright line), `modified` (what you changed),
 `licenceFile` and `noticeFile` (paths of the upstream licence and NOTICE files). Licence texts for MIT, ISC, BSD-2-Clause,
 BSD-3-Clause, Apache-2.0, MPL-2.0, OFL-1.1 and Zlib come with the kit (`ci/godot/templates/licences`). `export` copies
