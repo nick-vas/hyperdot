@@ -219,6 +219,9 @@ More on each framework, the five most popular Godot test projects, and how to se
 { "rules": { "parent-path": "error", "per-frame-alloc": "off" }, "maxAutoloads": 6, "simulation": ["sim", "src/Rules"], "colourOwner": ["style/colours.gd"] }
 ```
 
+An unknown setting or rule, a `maxAutoloads` that is not a number, and a `simulation` entry that names no folder (`res://` alone; `*` means
+every script) are `invalid-arguments`.
+
 | Rule | Warns when |
 |---|---|
 | `parent-path` | a node path climbs two or more levels (`../..`, `GetParent().GetParent()`) |
@@ -334,7 +337,8 @@ by each `feedback` within `withinMs` (default 100) of game time:
 
 The game prints `[juice] event <name> <ms>` and `[juice] feedback <name> <ms>`, with `<ms>` its game time in milliseconds. A
 rule fails when an event went unanswered, or never happened (the bot did not reach it). Events too close to the end of the run
-to be answered are ignored. `tests/juice-fixture` is a minimal example (`-GameArgs --late` makes it fail).
+to be answered are ignored. An empty `feedback`, a `withinMs` that is not a number and an unknown setting are
+`invalid-arguments`. `tests/juice-fixture` is a minimal example (`-GameArgs --late` makes it fail).
 
 When the events happen on different stages, `runs` lists several runs instead, each played and judged on its own with its
 own `args` (plus `-GameArgs`), `frames` (default 1800) and `rules`; `name` (letters, digits, `.`, `-`, `_`; default `run1`,
@@ -384,7 +388,8 @@ given at 1080p and scaled with each window's height: a font size under `subtitle
 warns (`subtitle-below-recommended`). The numbers come from two GDC talks ([docs/gdc/subtitles-are-changing.md](gdc/subtitles-are-changing.md)).
 The game's autoloads (a HUD, a pause menu, a subtitle box) are checked with
 the scenes, unless `autoloads` is `false` or lists the names to check. A listed screen that starts hidden fails, since nothing of it was checked: list a scene that shows it, also when it shows itself after a timer.
-`-Runners textsize` runs it without the file, with the defaults.
+`-Runners textsize` runs it without the file, with the defaults. A size of 0 turns that limit off; one that is not a number, or is below
+0, an empty `resolutions` and an unknown setting are `invalid-arguments`.
 
 ```json
 { "scenes": ["res://ui/menu.tscn", "res://ui/hud.tscn"], "resolutions": ["1280x800", "1280x720"], "minPx": 9, "wantPx": 12,
@@ -400,7 +405,9 @@ pointer targets, since the Deck is played with its controls and trackpads), or
 bottom)`, each profile's insets are passed to it first, so the game's own safe-area handling is measured. `checks` limits what is
 reported. The game's autoloads (a HUD, a pause menu, a subtitle box) are checked with
 the scenes, unless `autoloads` is `false` or lists the names to check. A listed screen that starts hidden fails, since nothing of it was checked: list a scene that shows it, also when it shows itself after a timer.
-`-Runners layout` runs it without the file, with the defaults.
+`-Runners layout` runs it without the file, with the defaults. A size of 0 turns that limit off (`minControlDp`, for `small-control`, is 0 by
+default). A size that is not a number or is below 0, `checks` that are empty or leave nothing to check (`small-control` alone without
+`minControlDp`), a part of a profile that is neither `touch` nor four insets, and an unknown setting are `invalid-arguments`.
 
 ```json
 { "scenes": ["res://ui/menu.tscn"], "profiles": ["phone_portrait", "tablet", "foldable:1812x2176@374:touch:insets=0,96,0,48"],

@@ -26,11 +26,26 @@ function Get-LayoutConfig([string]$ProjectDir) {
         }
     }
     foreach ($key in @($script:LayoutOverride.Keys)) { $config[$key] = $script:LayoutOverride[$key] }
+    foreach ($key in 'minTouchDp', 'minPointerPx', 'minControlDp') { $config[$key] = ConvertTo-SettingNumber $config[$key] 'layout.json' $key }
+    if (@($config.checks).Count -eq 0) { Stop-GodotCi 'layout.json: "checks" is empty, so nothing would be checked: list at least one of off-screen, unsafe-area, small-target, small-control, or leave it out for all' 'invalid-arguments' }
     foreach ($check in @($config.checks)) {
-        if ("$check" -notin 'off-screen', 'unsafe-area', 'small-target', 'small-control') { Stop-GodotCi "layout.json: unknown check '$check' (off-screen, unsafe-area, small-target, small-control)" 'invalid-arguments' }
+        # Case-sensitive, as layout.gd compares them: "Off-Screen" would check nothing.
+        if ("$check" -cnotin 'off-screen', 'unsafe-area', 'small-target', 'small-control') { Stop-GodotCi "layout.json: unknown check '$check' (off-screen, unsafe-area, small-target, small-control)" 'invalid-arguments' }
     }
+    # A size check whose limits are 0 finds nothing; one of the others must be left.
+    $live = @($config.checks | Where-Object { -not ($_ -eq 'small-control' -and $config.minControlDp -eq 0) -and -not ($_ -eq 'small-target' -and $config.minTouchDp -eq 0 -and $config.minPointerPx -eq 0) })
+    if ($live.Count -eq 0) { Stop-GodotCi 'layout.json: "checks" leaves nothing to check: small-control needs "minControlDp" above 0, small-target "minTouchDp" or "minPointerPx"' 'invalid-arguments' }
     $config.autoloads = ConvertTo-AutoloadArgument $config.autoloads 'layout.json'
     if (@($config.profiles).Count -eq 0) { Stop-GodotCi 'layout.json: "profiles" is empty' 'invalid-arguments' }
+    # layout.gd refuses a profile whose name or size it cannot read, but skips a part it does not know (no "touch": judged as a
+    # mouse screen) and reads an inset that is not a number as 0.
+    foreach ($profileText in @($config.profiles)) {
+        foreach ($part in @("$profileText" -split ':' | Select-Object -Skip 2)) {
+            if ($part -cnotmatch '^(touch|insets=\s*\d+(\.\d+)?\s*(,\s*\d+(\.\d+)?\s*){3})$') {
+                Stop-GodotCi "layout.json: profile '$profileText' has the part '$part', which is neither touch nor insets=LEFT,TOP,RIGHT,BOTTOM in pixels" 'invalid-arguments'
+            }
+        }
+    }
     return $config
 }
 

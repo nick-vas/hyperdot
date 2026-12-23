@@ -1,6 +1,7 @@
 #Requires -Version 7.6
 # Self-test for the architecture runner's rules: each fixture project must trigger its rule, the clean project must trigger
-# none, and a rule set to "error" must fail its JUnit case. Runs without Godot.
+# none, a rule set to "error" must fail its JUnit case, and an architecture.json setting the runner cannot use is refused.
+# Runs without Godot.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
 $root = Split-Path $PSScriptRoot
@@ -53,6 +54,32 @@ $results = Join-Path $strict 'results'; New-Item -ItemType Directory $results | 
 $failedCases = @($junit.SelectNodes('//testcase[failure]') | ForEach-Object { $_.GetAttribute('name') })
 if (($failedCases -join ',') -ne 'parent-path') { Write-Host "SEVERITY expected only parent-path to fail, got: $($failedCases -join ', ')" -ForegroundColor Red; $failed++ }
 else { Write-Host 'severity error fails the case' }
+
+# A setting the runner would ignore is refused, with the file and the setting in the message (#530); documented forms are not.
+function Get-ConfigRefusal([string]$Json) {
+    Set-Content -LiteralPath (Join-Path $strict 'architecture.json') -Value $Json
+    $script:CatchStops = $true
+    try { [void](Get-ArchitectureConfig $strict); return 'accepted' }
+    catch { return "$($_.Exception.Data['HyperdotCode']): $($_.Exception.Message)" }
+    finally { $script:CatchStops = $false }
+}
+foreach ($case in @(
+        @('{ "rule": { "parent-path": "error" } }', "^invalid-arguments: architecture\.json: unknown setting 'rule' \(settings: maxAutoloads, rules, simulation, colourOwner\)"),
+        @('{ "Rules": { "parent-path": "error" } }', "unknown setting 'Rules'"),
+        @('"rules"', '^invalid-arguments: architecture\.json must be an object'),
+        @('{ "rules": ["parent-path"] }', '^invalid-arguments: architecture\.json: "rules" must be an object'),
+        @('{ "rules": { "parent-path": true } }', "^invalid-arguments: architecture\.json: rule 'parent-path' must be warning, error or off"),
+        @('{ "maxAutoloads": "many" }', '^invalid-arguments: architecture\.json: "maxAutoloads" must be a number, 0 or more, not "many"'),
+        @('{ "maxAutoloads": null }', '"maxAutoloads" must be a number'),
+        @('{ "simulation": ["res://"] }', '^invalid-arguments: architecture\.json: "simulation" has an entry that names no folder'),
+        @('{ "simulation": null }', '"simulation" has an entry that names no folder'),
+        @('{ "rules": { "parent-path": "error", "per-frame-alloc": "off" }, "maxAutoloads": 6, "simulation": ["sim", "src/Rules"], "colourOwner": ["style/colours.gd"] }', '^accepted$'),
+        @('{ "simulation": "res://sim/", "colourOwner": [], "maxAutoloads": 0, "rules": {} }', '^accepted$'),
+        @('{ "simulation": [] }', '^accepted$'), @('{ "simulation": ["*"] }', '^accepted$'), @('{}', '^accepted$'))) {
+    $got = Get-ConfigRefusal $case[0]
+    if ($got -notmatch $case[1]) { Write-Host "CONFIG   $($case[0]) -> $got, expected $($case[1])" -ForegroundColor Red; $failed++ }
+    else { Write-Host "config   $($case[0]) -> $got" }
+}
 Remove-Item -Recurse -Force $strict
 
 exit ($failed -gt 0 ? 1 : 0)

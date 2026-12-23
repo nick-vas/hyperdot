@@ -4,7 +4,7 @@
 # with touch-sized buttons passes everywhere (the runner hands the profile's insets to the SafeArea autoload). A mouse
 # profile (ultrawide) judges targets in CSS pixels, not dp. A game HUD of TouchScreenButtons (Node2D, not Control) and a
 # stick Control in the group "touch_control" is measured too: at 40 and 60 dp it fails minControlDp 75 on a portrait
-# phone, resized past 80 dp it passes. Needs Godot (GODOT_BIN, or the kit installs it).
+# phone, resized past 80 dp it passes. Settings that would switch the check off unseen are refused. Needs Godot (GODOT_BIN, or the kit installs it).
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -70,6 +70,38 @@ Assert-True ($messages -match 'Jump: small-target' -and $messages -notmatch 'sma
 Set-Content -LiteralPath (Join-Path $copy 'layout.json') -Value '{ "profile": ["phone_portrait"] }'
 $bad = Invoke-Layout $copy
 Assert-True ($bad.Code -eq 'invalid-arguments') "an unknown setting in layout.json is refused: $($bad.Code)"
+
+# Settings that would switch the check off unseen are refused, with the file and the setting in the message (#530).
+. (Join-Path $root 'ci/godot/lib/Common.ps1')
+. (Join-Path $root 'ci/godot/lib/TextSize.ps1')
+. (Join-Path $root 'ci/godot/lib/Layout.ps1')
+function Get-ConfigRefusal([string]$Json) {
+    Set-Content -LiteralPath (Join-Path $copy 'layout.json') -Value $Json
+    $script:CatchStops = $true
+    try { [void](Get-LayoutConfig $copy); return 'accepted' }
+    catch { return "$($_.Exception.Data['HyperdotCode']): $($_.Exception.Message)" }
+    finally { $script:CatchStops = $false }
+}
+foreach ($case in @(
+        @('{ "checks": [] }', '^invalid-arguments: layout\.json: "checks" is empty'),
+        @('{ "checks": null }', '^invalid-arguments: layout\.json: '),
+        @('{ "checks": ["Off-Screen"] }', '^invalid-arguments: layout\.json: unknown check ''Off-Screen'''),
+        @('{ "checks": ["small-control"] }', '^invalid-arguments: layout\.json: "checks" leaves nothing to check.*minControlDp'),
+        @('{ "checks": ["small-target"], "minTouchDp": 0, "minPointerPx": 0 }', '"checks" leaves nothing to check'),
+        @('{ "minTouchDp": "large" }', '^invalid-arguments: layout\.json: "minTouchDp" must be a number, 0 or more, not "large"'),
+        @('{ "minPointerPx": null }', '"minPointerPx" must be a number, 0 or more, not null'),
+        @('{ "minControlDp": true }', '"minControlDp" must be a number, 0 or more, not true'),
+        @('{ "minControlDp": -75 }', '"minControlDp" must be a number, 0 or more, not -75'),
+        @('{ "profiles": ["fold:1812x2176@374:toch"] }', '^invalid-arguments: layout\.json: profile ''fold:1812x2176@374:toch'' has the part ''toch'''),
+        @('{ "profiles": ["fold:1812x2176@374:touch:insets=0,top,0,48"] }', 'has the part ''insets=0,top,0,48'''),
+        @('{ "profiles": ["phone_portrait", "fold:1812x2176@374:touch:insets=0,96,0,48", "desktop:1920x1080@96"], "minTouchDp": 48, "minPointerPx": 24.5, "minControlDp": "75", "checks": ["small-control"], "autoloads": true }', '^accepted$'),
+        @('{ "minControlDp": 0, "minTouchDp": 0 }', '^accepted$'))) {
+    $got = Get-ConfigRefusal $case[0]
+    Assert-True ($got -match $case[1]) "layout.json $($case[0]) -> $got"
+}
+Set-Content -LiteralPath (Join-Path $copy 'layout.json') -Value '{ "scenes": ["res://ui/menu.tscn"], "checks": [] }'
+$bad = Invoke-Layout $copy
+Assert-True (-not $bad.Ok -and $bad.Code -eq 'invalid-arguments') "a run with no checks fails instead of passing: $($bad.Code)"
 Remove-Item -Recurse -Force $copy
 
 if ($failures.Count) { throw "$($failures.Count) layout check(s) failed" }

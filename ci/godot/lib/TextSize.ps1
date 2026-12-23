@@ -31,6 +31,8 @@ function Get-TextSizeConfig([string]$ProjectDir) {
     foreach ($key in @($script:TextSizeOverride.Keys)) { $config[$key] = $script:TextSizeOverride[$key] }
     if ("$($config.subtitleGroup)" -notmatch '^[^\s,]+$') { Stop-GodotCi "textsize.json: subtitleGroup '$($config.subtitleGroup)' is not a node group name" 'invalid-arguments' }
     $config.autoloads = ConvertTo-AutoloadArgument $config.autoloads 'textsize.json'
+    foreach ($key in 'minPx', 'wantPx', 'subtitleMinPx', 'subtitleWantPx') { $config[$key] = ConvertTo-SettingNumber $config[$key] 'textsize.json' $key }
+    if (@($config.resolutions).Count -eq 0) { Stop-GodotCi 'textsize.json: "resolutions" is empty' 'invalid-arguments' }
     foreach ($res in @($config.resolutions)) {
         if ("$res" -notmatch '^\d+x\d+$') { Stop-GodotCi "textsize.json: resolution '$res' is not WIDTHxHEIGHT" 'invalid-arguments' }
     }

@@ -3,7 +3,8 @@
 # 8 px and fails, Godot's default 16 is 10.67 px with 8 px capitals and warns, a hidden label is skipped) and the same menu
 # with integer scaling (drawn 1:1 and cut off); and subtitles (tests/textsize-fixture/subtitles): labels in the
 # "subtitles" group under 28 px at 1080p fail, under 46 px warn, both scaled with the window's height, also when hidden or
-# inside a grouped container, under a group name set in textsize.json too. Needs Godot (GODOT_BIN, or the kit installs it).
+# inside a grouped container, under a group name set in textsize.json too.
+# Settings that would switch the check off unseen are refused. Needs Godot (GODOT_BIN, or the kit installs it).
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -15,8 +16,9 @@ function Assert-True([bool]$Condition, [string]$What) {
 function Invoke-TextSize([string]$Project) {
     $results = Join-Path ([IO.Path]::GetTempPath()) "textsize-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     $json = pwsh -NoProfile -NonInteractive -File $kit test -Json -Project $Project -Runners textsize -Results $results 2>$null | ConvertFrom-Json
-    $runner = @($json.runnerResults | Where-Object runner -eq 'textsize')[0]
-    return [pscustomobject]@{ Ok = $json.ok; Failures = @($runner.failures); Warnings = @($runner.warnings) }
+    $runner = @(if ($json.PSObject.Properties['runnerResults']) { $json.runnerResults | Where-Object runner -eq 'textsize' })
+    return [pscustomobject]@{ Ok = $json.ok; Code = $(if ($json.PSObject.Properties['error']) { $json.error.code } else { '' })
+        Failures = @(if ($runner.Count) { $runner[0].failures }); Warnings = @(if ($runner.Count) { $runner[0].warnings }) }
 }
 
 $fixture = Join-Path $PSScriptRoot 'textsize-fixture'
@@ -56,6 +58,37 @@ try {
     Set-Content -LiteralPath (Join-Path $renamed 'textsize.json') -Value '{ "resolutions": ["1920x1080", "1280x800"], "subtitleGroup": "captions" }'
     Test-Subtitles (Invoke-TextSize $renamed) 'subtitleGroup "captions"'
 } finally { Remove-Item -LiteralPath $renamed -Recurse -Force }
+
+# Settings that would switch the check off unseen are refused, with the file and the setting in the message (#530).
+. (Join-Path $root 'ci/godot/lib/Common.ps1')
+. (Join-Path $root 'ci/godot/lib/TextSize.ps1')
+$bad = Join-Path ([IO.Path]::GetTempPath()) "textsize-bad-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+Copy-Item -Recurse -LiteralPath $fixture -Destination $bad
+function Get-ConfigRefusal([string]$Json) {
+    Set-Content -LiteralPath (Join-Path $bad 'textsize.json') -Value $Json
+    $script:CatchStops = $true
+    try { [void](Get-TextSizeConfig $bad); return 'accepted' }
+    catch { return "$($_.Exception.Data['HyperdotCode']): $($_.Exception.Message)" }
+    finally { $script:CatchStops = $false }
+}
+foreach ($case in @(
+        @('{ "minPx": "nine" }', '^invalid-arguments: textsize\.json: "minPx" must be a number, 0 or more, not "nine"'),
+        @('{ "minPx": null }', '"minPx" must be a number, 0 or more, not null'),
+        @('{ "minPx": [9] }', '"minPx" must be a number, 0 or more, not \[9\]'),
+        @('{ "minPx": -9 }', '"minPx" must be a number, 0 or more, not -9'),
+        @('{ "wantPx": "12px" }', '"wantPx" must be a number'),
+        @('{ "wantPx": "9,5" }', '"wantPx" must be a number'),
+        @('{ "subtitleMinPx": false }', '"subtitleMinPx" must be a number, 0 or more, not false'),
+        @('{ "subtitleWantPx": "big" }', '"subtitleWantPx" must be a number'),
+        @('{ "resolutions": [] }', '^invalid-arguments: textsize\.json: "resolutions" is empty'),
+        @('{ "scenes": [], "resolutions": "1280x800", "minPx": 9.5, "wantPx": "12", "subtitleGroup": "subtitles", "subtitleMinPx": 28, "subtitleWantPx": 0, "autoloads": true }', '^accepted$'))) {
+    $got = Get-ConfigRefusal $case[0]
+    Assert-True ($got -match $case[1]) "textsize.json $($case[0]) -> $got"
+}
+Set-Content -LiteralPath (Join-Path $bad 'textsize.json') -Value '{ "minPx": "nine" }'
+$run = Invoke-TextSize $bad
+Assert-True (-not $run.Ok -and $run.Code -eq 'invalid-arguments') "a minimum that is not a number fails the run: $($run.Code)"
+Remove-Item -LiteralPath $bad -Recurse -Force
 
 if ($failures.Count) { throw "$($failures.Count) textsize check(s) failed" }
 Write-Host 'textsize self-test passed'

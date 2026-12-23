@@ -39,13 +39,22 @@ function Get-ArchitectureConfig([string]$ProjectDir) {
     if (Test-Path -LiteralPath $file) {
         try { $custom = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable }
         catch { Stop-GodotCi "architecture.json is not valid JSON: $($_.Exception.Message)" 'invalid-arguments' }
-        if ($custom.Contains('maxAutoloads')) { $config.maxAutoloads = [int]$custom.maxAutoloads }
+        if ($custom -isnot [System.Collections.IDictionary]) { Stop-GodotCi 'architecture.json must be an object with settings such as "rules"' 'invalid-arguments' }
+        foreach ($key in @($custom.Keys)) {
+            if ($key -cnotin @($config.Keys)) { Stop-GodotCi "architecture.json: unknown setting '$key' (settings: $($config.Keys -join ', '))" 'invalid-arguments' }
+        }
+        if ($custom.Contains('maxAutoloads')) { $config.maxAutoloads = ConvertTo-SettingNumber $custom.maxAutoloads 'architecture.json' 'maxAutoloads' }
         if ($custom.Contains('colourOwner')) {
             $config.colourOwner = @($custom.colourOwner | ForEach-Object { ("$_" -replace '^res://', '' -replace '\\', '/').Trim('/') } | Where-Object { $_ })
             if ($config.rules['colour-literal'] -eq 'off') { $config.rules['colour-literal'] = 'warning' }
         }
+        # "res://" alone names no folder, and dropping it would leave nondeterministic-sim with nothing to check.
+        if ($custom.Contains('simulation') -and @($custom.simulation | Where-Object { -not ("$_" -replace '^res://', '' -replace '\\', '/').Trim('/') }).Count) {
+            Stop-GodotCi 'architecture.json: "simulation" has an entry that names no folder; name folders (sim) or globs (* for every script)' 'invalid-arguments'
+        }
         if ($custom.Contains('simulation')) { $config.simulation = @($custom.simulation | ForEach-Object { ("$_" -replace '^res://', '' -replace '\\', '/').Trim('/') } | Where-Object { $_ }) }
         if ($custom.Contains('rules')) {
+            if ($custom.rules -isnot [System.Collections.IDictionary]) { Stop-GodotCi 'architecture.json: "rules" must be an object: { "<rule>": "warning", "error" or "off" }' 'invalid-arguments' }
             foreach ($rule in $custom.rules.Keys) {
                 if (-not $script:ArchitectureRules.Contains($rule)) { Stop-GodotCi "architecture.json: unknown rule '$rule' (rules: $($script:ArchitectureRules.Keys -join ', '))" 'invalid-arguments' }
                 if ($custom.rules[$rule] -notin 'warning', 'error', 'off') { Stop-GodotCi "architecture.json: rule '$rule' must be warning, error or off" 'invalid-arguments' }
