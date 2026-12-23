@@ -694,6 +694,7 @@ function Invoke-Export {
 
 function Invoke-ExportPresets {
     $exports = @()
+    $warnings = [System.Collections.Generic.List[string]]::new()
     $details = Get-ExportPresetDetails $info.ProjectDir
     $bakerPresets = @(Get-ShaderBakerPresets $info.ProjectDir)
     # A web export's icons or a whole previous build would be packed into the next export.
@@ -744,7 +745,8 @@ function Invoke-ExportPresets {
             if ($template) { Stop-GodotCi "Export '$name' has no export template at $template; install Godot's export templates for this version and platform" 'export-template-missing' }
             $keystore = Get-MissingExportKeystore $log
             if ($keystore) { Stop-GodotCi (Get-KeystoreHint $name $keystore) 'export-no-keystore' }
-            Stop-GodotCi "Export '$name' exited with $code$(if ($godotRun.Retries) { " after $($godotRun.Retries) retries of a crash" })" 'export-failed'
+            $reason = Get-ExportFailureReason $log
+            Stop-GodotCi "Export '$name' exited with $code$(if ($godotRun.Retries) { " after $($godotRun.Retries) retries of a crash" })$(if ($reason) { ": $reason" })" 'export-failed'
         }
         if (-not (Test-Path -LiteralPath $file)) { Stop-GodotCi "Export '$name' finished but $file was not created" 'export-failed' }
         Assert-GodotLogClean $log "Export '$name'"
@@ -753,6 +755,12 @@ function Invoke-ExportPresets {
         if ($info.IsCSharp -and $presetInfo.Platform -in 'Windows Desktop', 'Linux', 'Linux/X11' -and
             -not @(Get-ChildItem -LiteralPath $dir -Directory -Filter 'data_*' | Where-Object { @(Get-ChildItem -LiteralPath $_.FullName -Filter '*.dll').Count -gt 0 }).Count) {
             Stop-GodotCi "Export '$name' has no data_* folder with the game's C# assembly: the build would run without its code" 'export-failed'
+        }
+        $unsigned = Get-UnsignedAndroidWarning $presetInfo
+        if ($unsigned) {
+            $warnings.Add($unsigned)
+            Set-JsonField warnings $warnings.ToArray()
+            Write-CiLog "WARNING: $unsigned"
         }
         # The licence notices the game must ship (credits command), next to the executable.
         $notices = Join-Path $info.ProjectDir 'THIRD-PARTY-NOTICES.txt'
@@ -797,7 +805,8 @@ function Invoke-ExportPresets {
         Stop-GodotCi "-Run launched none of the exported builds: $named. The exports are done, but nothing shows that they start; leave out -Run to only export" 'export-run-skipped'
     }
     $message = "Exported but not launched: $named"
-    Set-JsonField warnings @($message)
+    $warnings.Add($message)
+    Set-JsonField warnings $warnings.ToArray()
     Write-CiLog "WARNING: $message"
 }
 

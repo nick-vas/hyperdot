@@ -131,6 +131,25 @@ try {
     if ((Get-MissingExportKeystore $exportLog) -ne 'debug') { $failures += "a missing debug keystore should be read through colour codes, got '$(Get-MissingExportKeystore $exportLog)'" }
     $hint = Get-KeystoreHint 'Android' 'debug'
     if ($hint -notmatch 'GODOT_ANDROID_KEYSTORE_DEBUG_PATH' -or $hint -match '-DebugBuild') { $failures += "the debug keystore hint should name the debug variables and not offer -DebugBuild, got '$hint'" }
+    # Why an export failed (#577), as Godot 4.8.0 logs it: apksigner's words come as a warning, a configuration error as an error.
+    $failed = 'ERROR: Project export for preset "Android" failed.'
+    foreach ($case in @(
+            @('apksigner could not sign it: keystore password was incorrect', @('java.io.IOException: printed by apksigner as it ran', "WARNING: Code Signing: 'apksigner' returned with error #2",
+                    '     at: add_message (./editor/export/editor_export_platform.h:274)', 'WARNING: Code Signing: output: ', 'Picked up JAVA_TOOL_OPTIONS: -Dhttps.proxyPort=1',
+                    'Failed to load signer "signer #1"', 'java.io.IOException: keystore password was incorrect', "`tat java.base/sun.security.pkcs12.PKCS12KeyStore.engineLoad(PKCS12KeyStore.java:2112)",
+                    'Caused by: java.security.UnrecoverableKeyException: failed to decrypt safe contents entry', $failed)),
+            @('apksigner could not sign it', @("WARNING: Code Signing: 'apksigner' returned with error #1", 'WARNING: Code Signing: output: ', $failed)),
+            @('Cannot export project with preset "Android" due to configuration errors: Unable to find Android SDK build-tools'' apksigner command. Please check in the Android SDK directory',
+                @("`e[1;31mERROR:`e[0;91m Cannot export project with preset `"Android`" due to configuration errors:`e[0m", 'Unable to find Android SDK build-tools'' apksigner command.', 'Please check in the Android SDK directory.', '', $failed)),
+            @('Export: Could not unzip temporary unaligned APK', @('ERROR: Export: Could not unzip temporary unaligned APK.', $failed)),
+            @('', @($failed)))) {
+        Set-Content -LiteralPath $exportLog -Value $case[1]
+        if ("$(Get-ExportFailureReason $exportLog)" -cne $case[0]) { $failures += "the reason of a failed export should be '$($case[0])', got '$(Get-ExportFailureReason $exportLog)'" }
+    }
+    foreach ($case in @(@('Android', 'false', $true), @('Android', 'true', $false), @('Android', $null, $false), @('Linux', 'false', $false))) {
+        $signing = [pscustomobject]@{ Name = 'A'; Platform = $case[0]; Options = $(if ($null -ne $case[1]) { @{ 'package/signed' = $case[1] } } else { @{} }) }
+        if (($null -ne (Get-UnsignedAndroidWarning $signing)) -ne $case[2]) { $failures += "a $($case[0]) preset with package/signed '$($case[1])' should $(if ($case[2]) { 'warn' } else { 'not warn' }) that it is unsigned" }
+    }
     # An error under an autoload names where it happened.
     $located = @(Get-GodotErrorsLocated @("SCRIPT ERROR: Invalid access to property or key 'x' on a base object of type 'null instance'.", '          at: _ready (res://addons/ggt-core/ggt.gd:20)'))
     if ($located.Count -ne 1 -or $located[0] -notmatch 'at res://addons/ggt-core/ggt\.gd:20$') { $failures += "an error should carry its place, got '$located'" }
