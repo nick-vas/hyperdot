@@ -789,9 +789,9 @@ function Invoke-ExportPresets {
         elseif ($Run) { Test-ExportedBuild $name $presetInfo.Platform $file $entry }
         if ($Run -and $script:HistoryExtra.launched.Contains($name)) { $entry.run.launched = $true; $entry.run.reason = $null }
     }
-    # -Run asks whether the builds start: a skipped launch must not read as a passed one.
     $warnings = @($exports | Where-Object { $Run -and $_.run.warning } | ForEach-Object { $_.run.warning })
     if ($warnings.Count) { Set-JsonField warnings $warnings }
+    # -Run asks whether the builds start: a skipped launch must not read as a passed one.
     $skipped = @($exports | Where-Object { $Run -and -not $_.run.launched })
     if ($skipped.Count -eq 0) { return }
     $named = @($skipped | ForEach-Object { "'$($_.preset)' ($($_.run.reason))" }) -join ', '
