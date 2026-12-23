@@ -20,6 +20,14 @@ public partial class Watcher : Node2D
         GD.Print($"GetNode {_count}");
         /* GetNode("X");
            GetNodeOrNull("X"); */
+        GD.Print($"{new Vector2 { X = GetNode<Node2D>("C").Position.X }}"); // flagged
+        GD.Print($$"""{ {{GetNode<Label>("A").Text}} }"""); // flagged
+        GD.Print($"""
+            GetNode {{
+            {GetNode("A")} // flagged
+            """);
+        GD.Print($@"GetNode
+            {GetNode("A")}"); // flagged
         FindChild("B"); // flagged
     }
 

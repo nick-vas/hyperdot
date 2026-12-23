@@ -56,10 +56,13 @@ function Get-ArchitectureConfig([string]$ProjectDir) {
     return $config
 }
 
-# What is text rather than code in a script: comments (c), strings (s) and C#'s interpolated strings (i), whose holes are code.
-$script:GdTextPattern = [regex]::new('(?<c>#[^\n]*)|(?<s>"""[\s\S]*?"""|\x27\x27\x27[\s\S]*?\x27\x27\x27|"(?:\\.|[^"\\\n])*"|\x27(?:\\.|[^\x27\\\n])*\x27)')
-$script:CsTextPattern = [regex]::new('(?<c>//[^\n]*|/\*[\s\S]*?(?:\*/|\z))|(?<i>\$+"""[\s\S]*?"""|(?:\$@|@\$)"(?:""|\{\{|\{[^{}]*\}|[^"{])*"|\$"(?:\\.|\{\{|\{[^{}]*\}|[^"\\\n{])*")|' +
-    '(?<s>"""[\s\S]*?"""|@"(?:""|[^"])*"|"(?:\\.|[^"\\\n])*"|\x27(?:\\[^\x27\n]+|\\\x27|[^\x27\\\n])\x27)')
+# What is text rather than code in a script: comments (c), strings (s) and C#'s interpolated strings (i), whose holes are
+# code. A GDScript string may go on over several lines. In a hole, braces balance and strings are skipped.
+$script:CsHole = '(?>[^{}"]|"(?:\\.|[^"\\\n])*"|(?<o>\{)|(?<-o>\}))*(?(o)(?!))'
+$script:GdTextPattern = [regex]::new('(?<c>#[^\n]*)|(?<s>"""[\s\S]*?"""|\x27\x27\x27[\s\S]*?\x27\x27\x27|"(?:\\[\s\S]|[^"\\])*"|\x27(?:\\[\s\S]|[^\x27\\])*\x27)')
+$script:CsTextPattern = [regex]::new('(?<c>//[^\n]*|/\*[\s\S]*?(?:\*/|\z))|' +
+    "(?<i>\`$+(?<q>`"{3,})[\s\S]*?\k<q>|(?:\`$@|@\`$)`"(?:`"`"|\{\{|\{$script:CsHole\}|[^`"{])*`"|\`$`"(?:\\.|\{\{|\{$script:CsHole\}|[^`"\\\n{])*`")|" +
+    '(?<s>(?<r>"{3,})[\s\S]*?\k<r>|@"(?:""|[^"])*"|"(?:\\.|[^"\\\n])*"|\x27(?:\\[^\x27\n]+|\\\x27|[^\x27\\\n])\x27)')
 
 # A script without its comments and, unless -KeepStrings, with every string emptied (the code in the holes of an
 # interpolated string stays). Line breaks are kept, so line N of the result is line N of the script.
@@ -69,33 +72,57 @@ function Get-ScriptCode([string]$Text, [bool]$IsCSharp, [switch]$KeepStrings) {
         param($m)
         $isComment = $m.Groups['c'].Success
         if ($KeepStrings -and -not $isComment) { return $m.Value }
-        $breaks = "`n" * ($m.Value.Split("`n").Count - 1)
-        if ($isComment) { return " $breaks" }
-        $holes = if ($m.Groups['i'].Success) {
-            foreach ($hole in [regex]::Matches($m.Value.Replace('{{', ''), '\{([^{}]*)\}')) { "($(Get-ScriptCode $hole.Groups[1].Value.Replace("`n", ' ') $true))" }
+        $inside = [System.Text.StringBuilder]::new()
+        $from = 0
+        if ($m.Groups['i'].Success) {
+            # In a raw string as many braces open a hole as it has "$"; in the others "{{" is a brace.
+            $dollars = if ($m.Groups['q'].Success) { $m.Value.IndexOf('"') } else { 1 }
+            $escaped = if ($m.Groups['q'].Success) { '' } else { '\{\{|' }
+            foreach ($hole in [regex]::Matches($m.Value, "$escaped\{{$dollars}(?!\{)(?<h>$script:CsHole)\}{$dollars}")) {
+                if (-not $hole.Groups['h'].Success) { continue }
+                [void]$inside.Append("`n" * ($m.Value.Substring($from, $hole.Index - $from).Split("`n").Count - 1))
+                [void]$inside.Append("($(Get-ScriptCode $hole.Groups['h'].Value $true))")
+                $from = $hole.Index + $hole.Length
+            }
         }
-        # What follows a string of several lines is indented, so that Get-PerFrameLines does not take it for the end of a body.
-        return "`"`"$(@($holes) -join '')$breaks$(if ($breaks) { "`t" * 20 })"
+        [void]$inside.Append("`n" * ($m.Value.Substring($from).Split("`n").Count - 1))
+        if ($isComment) { return " $inside" }
+        # The last line of a string of several is indented, so that Get-PerFrameLines does not take it for the end of a body.
+        return "`"$inside$(if ($m.Value.Contains("`n")) { "`t" * 20 })`""
     })
 }
 
-# True when code line $Index (0-based) of a GDScript file looks up a scene-unique node (%Name). The same sign is the modulo
-# and the format operator after a value (i %count, "%d" %score), so it counts only where a value can start.
-function Test-UniqueNodeLookup([string[]]$Code, [int]$Index) {
-    $line = $Code[$Index]
-    if ($line -match '([(\[{,=:<>!&|+\-*/~^;]|\b(return|if|elif|while|in|and|or|not|await|else|match|when|assert)\b)\s*%["\w]') { return $true }
-    if ($line -notmatch '^\s*%["\w]') { return $false }
-    # At the start of a line it is an operator when the expression of the line before goes on: after a "\", or in open brackets.
-    $before = $Index - 1
-    while ($before -ge 0 -and -not $Code[$before].Trim()) { $before-- }
-    if ($before -lt 0) { return $true }
-    $last = $Code[$before].TrimEnd()
-    $goesOn = $last.EndsWith('\')
-    if (-not $goesOn) {
-        $above = $Code[0..$before] -join "`n"
-        $goesOn = [regex]::Count($above, '[(\[{]') -gt [regex]::Count($above, '[)\]}]')
+# The lines (0-based) of a GDScript file that look up a scene-unique node (%Name). The same sign is the modulo and the format
+# operator after a value (i %count, "%d" %score), so it counts only where a value can start.
+function Get-UniqueNodeLines([string]$Code) {
+    $found = [System.Collections.Generic.HashSet[int]]::new()
+    if ($Code -notmatch '%["\w]') { return , $found }
+    $open = [System.Collections.Generic.Stack[int]]::new()
+    $line = 0; $at = 0
+    foreach ($m in [regex]::Matches($Code, '[(\[{]|[)\]}]|\n|%(?=["\w])')) {
+        switch -Regex ($m.Value) {
+            '\n' { $line++; break }
+            '[(\[{]' { $open.Push($m.Index); break }
+            '[)\]}]' { if ($open.Count) { [void]$open.Pop() }; break }
+            '%' {
+                # Back to what stands before it. A line break ends the expression, except after a "\" or in open brackets,
+                # and there it does when it is in the body of a lambda.
+                $at = $m.Index - 1; $broken = $false
+                while ($at -ge 0) {
+                    if ($Code[$at] -eq "`n") { if ($at -gt 0 -and $Code[$at - 1] -eq '\') { $at-- } else { $broken = $true } }
+                    elseif (-not [char]::IsWhiteSpace($Code[$at])) { break }
+                    $at--
+                }
+                $start = [Math]::Max(0, $at - 11)
+                $afterValue = $at -ge 0 -and $Code.Substring($start, $at + 1 - $start) -cmatch '[\w)\]}"]\z(?<!(?<!\w)(return|if|elif|while|in|and|or|not|await|else|match|when|assert))'
+                if ($broken -and $afterValue) {
+                    $afterValue = $open.Count -gt 0 -and $Code.Substring($open.Peek(), $m.Index - $open.Peek()) -cnotmatch '\bfunc\b[^\n]*:[ \t]*\n'
+                }
+                if (-not $afterValue) { [void]$found.Add($line) }
+            }
+        }
     }
-    return -not ($goesOn -and $last.TrimEnd('\').TrimEnd() -match '[\w)\]}"]$' -and $last -notmatch '\b(return|if|elif|while|in|and|or|not|await|else)\s*\\?$')
+    return , $found
 }
 
 # Line numbers (1-based) of the bodies of _Process/_PhysicsProcess (C#) or _process/_physics_process (GDScript);
@@ -247,6 +274,7 @@ function Get-ArchitectureFindings([string]$ProjectDir, $Config, [string]$GodotVe
         $lines = @(Get-Content -LiteralPath $file.FullName)
         $text = $lines -join "`n"
         $code = [string[]]((Get-ScriptCode $text $isCSharp) -split "`n")
+        $uniqueNodes = Get-UniqueNodeLines $(if ($isCSharp) { '' } else { $code -join "`n" })
         $uncommented = [string[]]((Get-ScriptCode $text $isCSharp -KeepStrings) -split "`n")
         $comment = if ($isCSharp) { '^\s*//' } else { '^\s*#' }
         $isUi = $relative -match '(?i)/(ui|hud|menus?)/' -or
@@ -319,7 +347,7 @@ function Get-ArchitectureFindings([string]$ProjectDir, $Config, [string]$GodotVe
             }
             if ($perFrame.Contains($n)) {
                 $lookup = if ($isCSharp) { '\bGetNode(OrNull)?\b|\bFindChild(ren)?\b|\bGet(Nodes|FirstNode)InGroup\b' } else { '\bget_node(_or_null)?\b|\bfind_child(ren)?\b|\bget_(nodes|first_node)_in_group\b|\$["\w%/]' }
-                if ($code[$i] -match $lookup -or (-not $isCSharp -and (Test-UniqueNodeLookup $code $i))) {
+                if ($code[$i] -match $lookup -or $uniqueNodes.Contains($i)) {
                     & $add 'per-frame-lookup' $relative $n $line.Trim()
                 }
                 if ($isCSharp -and $line -match 'new\s+(List|Dictionary|HashSet|Queue|Stack)<|new\s+Godot\.Collections\.|new\s+(StringName|NodePath)\s*\(|\b(IsAction\w*|GetAction\w*|GetAxis|GetVector)\s*\(\s*"|\$"|string\.Format\s*\(|\.(Where|Select|OrderBy|ToList|ToArray)\s*\(') {

@@ -36,6 +36,22 @@ get_node("X")
 	var help := """
 %Label
 """.dedent()
+	var padded := """
+%d
+""" %score
+	var plain := "Controls (
+WASD"
+	print("a
+b", get_node("A").name, "c") # flagged
+	print(plain)
+	%Label.text = help # flagged
+	_hud.connect("ready", func():
+		print(padded)
+		%Label.text = "late") # flagged
+	print(score
+		%count)
+	print("in", score
+		if %Label.visible else %count) # flagged
 	score = score %count
 	score = (score + 1) %count
 	score %=count

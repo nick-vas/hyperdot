@@ -7,7 +7,11 @@
   "res://Watcher.cs:15",
   "res://Watcher.cs:16",
   "res://Watcher.cs:23",
-  "res://Watcher.cs:26",
+  "res://Watcher.cs:24",
+  "res://Watcher.cs:27",
+  "res://Watcher.cs:30",
+  "res://Watcher.cs:31",
+  "res://Watcher.cs:34",
   "res://player.gd:12",
   "res://player.gd:13",
   "res://player.gd:14",
@@ -24,6 +28,10 @@
   "res://player.gd:25",
   "res://player.gd:27",
   "res://player.gd:28",
-  "res://player.gd:48",
-  "res://player.gd:50"
+  "res://player.gd:45",
+  "res://player.gd:47",
+  "res://player.gd:50",
+  "res://player.gd:54",
+  "res://player.gd:64",
+  "res://player.gd:66"
 ]
