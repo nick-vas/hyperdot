@@ -15,19 +15,20 @@ this machine at the Deck's resolution, not a Deck's speed.
 Each command takes only the parameters it reads: one given to another command is refused with `invalid-arguments`,
 naming the commands that take it (`soak -BudgetMs`: "-BudgetMs is for bench, deck, not soak"), rather than ignored.
 `-Results` and `-Output`, which only say where files go, are taken by every command. The table is `$KitCommandFlags` in
-`ci/godot/lib/Common.ps1`.
+`ci/godot/lib/Common.ps1`. A number outside its range (a negative limit, a percentage above 100, `NaN`) is refused the same
+way, before Godot starts; the ranges are `$KitArgumentRanges` in the same file.
 
 | Parameter | Default | |
 |---|---|---|
 | `-Project` | detected | Folder with `project.godot` |
 | `-Solution` | nearest `.sln` or `.slnx` at or above the project (no higher than the git root, if there is one) that lists its `.csproj`, else the `.csproj` | What `dotnet build` / `dotnet test` run on |
-| `-GodotVersion` | from csproj, else the minor in `config/features`, else `4.8.0` | e.g. `4.7.2`, `4.8-rc1` |
+| `-GodotVersion` | from csproj, else the minor in `config/features`, else `4.8.0` | A release, e.g. `4.7.2`, `4.8-rc1`; anything else is `invalid-arguments`, and one Godot never published is `unknown-godot-version` |
 | `-Runners` | detected | `validate`, `architecture`, `dotnet`, `gdunit4`, `godottest`, `gut`, `flows`, `smoke`, `juice`, `playthrough`, `l10n`, `data`, `textsize`, `layout`, `placement`, `art`; `none` to only build |
 | `-Filter` | | Passed to each runner's filter |
 | `-Retry` | `0` (off) | `test`: run a runner that failed again, up to this many times (at most 5); a test that passes only on a retry passes but is listed in `flaky[]`, `summary.md` and the run history. Tests in the project's `quarantine.json` (owner and end date each) run but do not fail the run ([json.md](json.md)) |
 | `-TimeoutSec` | `120` for `status`, `doctor` and a plain `plan`, none for `plan -Do sync`/`move`/... | `status`, `plan`, `doctor`: a time limit in seconds for what can wait on something outside the script (git, a GitHub call, a long folder walk, for `doctor` also `GODOT_BIN --version`; not the `gh issue create` that `-ReportIssue` runs after a yes); `0` turns it off. When it runs out the result keeps what was gathered and `partial` lists each skipped step and what it waited for ([json.md](json.md)); a GitHub call of `plan -Do sync` that outlives it stops the command with `command-timeout`. Refused on other commands (`invalid-arguments`) |
 | `-Coverage` | off | One merged coverage report |
-| `-MinCoverage` | `0` (off) | Fail below this line coverage percentage |
+| `-MinCoverage` | `0` (off) | Fail below this line coverage percentage (0 to 100) |
 | `-Preset` | every preset | `export`: which presets |
 | `-Run` | off | `export`: launch builds this machine can run; Web builds open in a browser (a debug export of the preset, served on 127.0.0.1, with cross-origin isolation headers only for a threads build) |
 | `-DebugBuild` | off | `export`: a debug build (`--export-debug`) in place of a release build, marked `debug: true` in `exports[]`. Android signs it with the debug keystore, so a first run on a phone needs no release keystore; with `-Run`, a Web preset's browser run uses this build instead of making a second one |
@@ -65,7 +66,7 @@ naming the commands that take it (`soak -BudgetMs`: "-BudgetMs is for bench, dec
 | `-ReportIssue` | off | `doctor`: when files the kit wrote (`AGENTS.md`, `CLAUDE.md`, `docs/kit-help.md`, `.claude/settings.json` and the like) are not committed in the game's repository, shows the issue it would file in `nick-vas/hyperdot` (file names only, no contents, absolute paths or game name) and creates it with `gh` after a yes typed or piped in. Without the flag `doctor` only warns and posts nothing; with no `gh`, no login, an existing open issue or no yes, it prints the link or command instead |
 | `-Schema` | - | `playtest`: the game's own event schema, in the format of `ci/godot/templates/playtest-events.json` (events, their `v` and fields: `label` with optional `allowed`, `number` and `integer` with `min` and `max`, `flag`), to check the sessions against instead of the template; adds `playtest.byEvent` (counts, label shares and medians per event). A path, or one in the project (`res://` too) |
 | `-Sessions` | `<project>/playtests/sessions` | `playtest`: the folder of session files to read: the telemetry batches playtest builds wrote or sent (`.json`, one batch or an array; `.jsonl`, one batch, or one event with its `session`, a line), searched recursively |
-| `-Resolution` | project setting | `bench`, `shot`: window size, e.g. `1920x1080` |
+| `-Resolution` | project setting | `bench`, `shot`: window size, e.g. `1920x1080`; each side 1 to 16384 |
 | `-RequireResolution` | | `shot`: fail with `shot-size` when a picture is not the size asked for with `-Resolution` (a project whose stretch aspect is `keep` renders at its base size, with bars); without it that is a warning, and `shots[].requested` and `shots[].sizeMatches` say which |
 | `-NameBySize` | off | `shot`: put each picture's own size in its name (`main.1920x1080.png`, with a locale `main.fr.1920x1080.png`), so the pictures of one scene at several sizes sit side by side and a picture that is not the size asked for says so in its name. A `-Baseline` taken before the names carried the size is still found under its old name |
 | `-ForceResolution` | off | `shot`: put the `-Resolution` window size (windowed) and the project`s content scale back before each scene, after its first frame and just before the picture, when a scene or autoload changes them (a settings autoload restoring a saved resolution). Without it, `shot-size` and its warning name what changed the size |
