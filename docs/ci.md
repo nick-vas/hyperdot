@@ -340,8 +340,9 @@ request, and the run page says: "Actor is not allowed to trigger Actions workflo
 '.github/workflows/self-test.yml'" (run 45500756564, for 0.2.1). That is an Actions policy of this repository's account,
 not the workflow file: a workflow execution protection that restricts actors (Settings > Actions > Policies,
 "Restrict actors") lets only the actors on its list start workflows, and `github-actions[bot]` is not on it. Dependabot's
-pull requests stop the same way (#252): GitHub's documentation says `dependabot[bot]` "must be added as an allowed actor"
-for workflows it should start ([control workflow execution](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution)).
+pull requests stopped the same way (#250) until `dependabot[bot]` was added to that list, which GitHub's documentation asks for
+([control workflow execution](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution)); since then their
+`Self-test` starts (#591, 2026-12-23).
 Merge the release pull request anyway: it changes only `CHANGELOG.md` and `changelog.d/`, `Self-test` runs in full on
 the push the merge makes, and nothing is tagged before it passes. Allowing `github-actions[bot]` in that policy would
 not be enough for real checks there either, since GitHub starts no workflow for most events the workflow's own token
