@@ -1,6 +1,6 @@
 // Opens a Godot web export in a real browser and judges it, as `export -Run` does for desktop builds.
 //   node web-smoke.mjs <export folder> --browser=chromium|chrome|msedge|firefox|webkit [--timeout=60000]
-//        [--seconds=3] [--screenshot=<png>] [--coi]
+//        [--seconds=3] [--screenshot=<png>] [--coi] [--page=index.html]
 // It serves the folder itself on 127.0.0.1, with the Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy headers
 // only when --coi is given (a threads build needs them; itch.io and GitHub Pages send none). Passes when the engine
 // started (Godot's #status overlay is removed) and, after --seconds of play, no page error, failed request, console error
@@ -26,7 +26,6 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'applic
   '.json': 'application/json', '.pck': 'application/octet-stream', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-  if (p.endsWith('/')) p += 'index.html';
   const f = path.join(dir, path.normalize(p));
   if (!f.startsWith(dir) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end(); return; }
   const headers = { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' };
@@ -35,7 +34,8 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(f).pipe(res);
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
-const url = `http://127.0.0.1:${server.address().port}/`;
+const pageName = args.page || 'index.html';
+const url = `http://127.0.0.1:${server.address().port}/${encodeURIComponent(pageName)}`;
 
 // Headless Chromium draws WebGL 2 with SwiftShader when there is no GPU; Chrome 137+ wants this flag to keep doing so.
 // Headless Firefox on a GitHub runner (no GPU) reports WebGL 2 missing, even with webgl.force-enabled; HYPERDOT_WEB_HEADED=1
@@ -62,7 +62,9 @@ page.on('pageerror', e => result.errors.push(`[pageerror] ${e.message}`));
 page.on('requestfailed', r => result.errors.push(`[requestfailed] ${r.url()} ${r.failure()?.errorText ?? ''}`));
 const t0 = Date.now();
 try {
-  await page.goto(url, { waitUntil: 'load', timeout: timeoutMs });
+  const response = await page.goto(url, { waitUntil: 'load', timeout: timeoutMs });
+  // An error page has no #status either, and must not pass for a started game.
+  if (!response?.ok()) throw new Error(`[not loaded] ${pageName} answered ${response?.status() ?? 'nothing'}`);
   // Godot's page removes #status when the engine has started, or shows #status-notice when it cannot start.
   await page.waitForFunction(() => {
     const notice = document.getElementById('status-notice');
@@ -80,7 +82,8 @@ try {
   }));
   if (args.screenshot) await page.screenshot({ path: args.screenshot });
 } catch (e) {
-  result.errors.push(`[timeout] ${String(e.message).split('\n')[0]}`);
+  const why = String(e.message).split('\n')[0];
+  if (why.startsWith('[not loaded]')) result.errors.unshift(why); else result.errors.push(`[timeout] ${why}`);
 }
 result.ok = result.started && result.errors.length === 0;
 await browser.close();

@@ -46,8 +46,8 @@ function Find-Playwright {
     return $modules
 }
 
-# Opens a web export in each browser. Returns one result per browser (see tools/web-smoke.mjs).
-function Invoke-WebSmoke([string]$Dir, [string[]]$Browsers, [bool]$CrossOriginIsolation, [string]$ScreenshotPrefix) {
+# Opens a web export ($Page, the file the preset exports, in $Dir) in each browser. Returns one result per browser (see tools/web-smoke.mjs).
+function Invoke-WebSmoke([string]$Dir, [string]$Page, [string[]]$Browsers, [bool]$CrossOriginIsolation, [string]$ScreenshotPrefix) {
     $modules = Find-Playwright
     $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/web-smoke.mjs')).Path
     $previous = $env:NODE_PATH
@@ -55,7 +55,7 @@ function Invoke-WebSmoke([string]$Dir, [string[]]$Browsers, [bool]$CrossOriginIs
     try {
         return , @(foreach ($browser in $Browsers) {
             $log = [System.IO.Path]::GetTempFileName()
-            $smokeArgs = @($tool, $Dir, "--browser=$browser", "--screenshot=$ScreenshotPrefix-$browser.png") + $(if ($CrossOriginIsolation) { @('--coi') })
+            $smokeArgs = @($tool, $Dir, "--page=$Page", "--browser=$browser", "--screenshot=$ScreenshotPrefix-$browser.png") + $(if ($CrossOriginIsolation) { @('--coi') })
             $code = Invoke-Logged node $smokeArgs $log
             $line = @(Get-Content -LiteralPath $log | Where-Object { $_ -like '@@web *' } | Select-Object -Last 1)
             $result = if ($line.Count) { $line[0].Substring(6) | ConvertFrom-Json -AsHashtable }
