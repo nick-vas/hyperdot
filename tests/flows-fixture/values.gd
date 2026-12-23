@@ -17,6 +17,8 @@ var capped := 1:
 		capped = mini(value, 10)
 var ground := Plane(0, 1, 0, 2)
 var weights := PackedFloat32Array([0.5, 1])
+var fruit: Array[String] = ["banana", "kiwi"]
+var counts := PackedInt32Array([12, 30])
 var bag := { "gems": 3 }
 var frames := 0
 

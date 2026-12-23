@@ -122,6 +122,7 @@ committed yourself (no `.hyperdot-version` file) is never touched.
 | `tests-failed` | `runnerResults[].failures[]` (`name`, `message`, `file`, `line`) | fix the code under test, or the test |
 | `coverage-below-minimum` / `no-coverage` | `coverage` | add tests; for gdUnit4Net see `godot-pitfalls` |
 | `unsafe-results-dir` | - | pass a dedicated `-Results` folder |
+| `results-busy` | - | another run is using the folder: wait for it, or pass another `-Results`; runs started in parallel need one each |
 | `download-failed` | `error.message` (the URL) | the network or the server, not your code: retry later; never change the game for it |
 | `unknown-godot-version` | `error.message` (the URL) | no Godot of that version exists: correct `-GodotVersion` or the version the project names |
 | `unexpected-error` | `error.message` | usually a bad path or argument |
