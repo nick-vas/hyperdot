@@ -262,7 +262,7 @@ if ($Mix) {
     foreach ($case in @(@('6', 'mix-short'), @('1', ''))) {
         $d = Invoke-Kit @('audio', '-Mix', '-Seconds', $case[0], '-Scene', 'res://quit.tscn', '-Results', (Join-Path $game "mix-short-$($case[0])"))
         $short = @(if ($d -and $d.PSObject.Properties['audio']) { $d.audio.warnings | Where-Object { $_.PSObject.Properties['rule'] -and $_.rule -eq 'mix-short' } })
-        if (-not $d.ok -or (@($short | ForEach-Object rule) -join ',') -ne $case[1] -or ($short.Count -and $short[0].message -notmatch 'of the 6 s asked for')) { $failures += "a game quitting after 1 s of $($case[0]) should warn with '$($case[1])': $($d.audio.mix.seconds) s, $($short | ConvertTo-Json -Compress) $($d | Select-Object ok, error | ConvertTo-Json -Compress)" }
+        if (-not $d.ok -or (@($short | ForEach-Object rule) -join ',') -ne $case[1] -or ($short.Count -and $short[0].message -notmatch 'of the 6 s asked for')) { $failures += "a game quitting after 1 s of $($case[0]) should warn with '$($case[1])': $($d.audio.mix.seconds) s, $($short | ConvertTo-Json -Depth 4 -Compress) $($d | Select-Object ok, error | ConvertTo-Json -Depth 4 -Compress)" }
     }
     # Which scene the mix is of (#472): a title screen recorded without -Scene, and a level that sends the game to it.
     $theme = '[ext_resource type="AudioStream" path="res://music/theme.wav" id="1"]'
