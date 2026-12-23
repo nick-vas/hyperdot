@@ -97,3 +97,4 @@ try {
 
 if ($failures.Count) { Write-Host "`n$($failures.Count) check(s) failed" -ForegroundColor Red; exit 1 }
 Write-Host "`nAll playtest tracker checks passed"
+exit 0 # the last kit call failed, as it should; a workflow step would end with its exit code
