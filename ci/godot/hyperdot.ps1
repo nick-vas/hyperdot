@@ -778,7 +778,8 @@ function Invoke-ExportPresets {
             if ($template) { Stop-GodotCi "Export '$name' has no export template at $template; install Godot's export templates for this version and platform" 'export-template-missing' }
             $keystore = Get-MissingExportKeystore $log
             if ($keystore) { Stop-GodotCi (Get-KeystoreHint $name $keystore) 'export-no-keystore' }
-            Stop-GodotCi "Export '$name' exited with $code$(if ($godotRun.Retries) { " after $($godotRun.Retries) retries of a crash" })" 'export-failed'
+            $reason = Get-ExportFailureReason $log
+            Stop-GodotCi "Export '$name' exited with $code$(if ($godotRun.Retries) { " after $($godotRun.Retries) retries of a crash" })$(if ($reason) { ": $reason" })" 'export-failed'
         }
         if (-not (Test-Path -LiteralPath $file)) { Stop-GodotCi "Export '$name' finished but $file was not created" 'export-failed' }
         # GUT 9.7.1 has a scene (gut_loader_the_scene.tscn) with a plain Resource for a script, and Godot says so without naming it.
@@ -791,6 +792,12 @@ function Invoke-ExportPresets {
         if ($info.IsCSharp -and $presetInfo.Platform -in 'Windows Desktop', 'Linux', 'Linux/X11' -and
             -not @(Get-ChildItem -LiteralPath $dir -Directory -Filter 'data_*' | Where-Object { @(Get-ChildItem -LiteralPath $_.FullName -Filter '*.dll').Count -gt 0 }).Count) {
             Stop-GodotCi "Export '$name' has no data_* folder with the game's C# assembly: the build would run without its code" 'export-failed'
+        }
+        $unsigned = Get-UnsignedAndroidWarning $presetInfo
+        if ($unsigned) {
+            $warnings.Add($unsigned)
+            Set-JsonField warnings $warnings.ToArray()
+            Write-CiLog "WARNING: $unsigned"
         }
         # The licence notices the game must ship (credits command), next to the executable.
         $notices = Join-Path $info.ProjectDir 'THIRD-PARTY-NOTICES.txt'
@@ -856,7 +863,7 @@ function Test-WebExport([string]$Name, $Preset, [string]$ReleaseDir, [string]$De
         if ($code -ne 0) { Stop-GodotCi "Debug export of '$Name' exited with $code" 'export-failed' }
     }
     $threads = "$($Preset.Options['variant/thread_support'])" -eq 'true'
-    $runs = Invoke-WebSmoke $debugDir @($Browser | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) $threads (Join-Path $debugDir 'screenshot')
+    $runs = Invoke-WebSmoke $debugDir (Split-Path $Preset.ExportPath -Leaf) @($Browser | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) $threads (Join-Path $debugDir 'screenshot')
     $all = @($script:JsonDoc['webRuns'] | Where-Object { $_ }) + @(foreach ($r in $runs) { $r.preset = $Name; $r })
     Set-JsonField webRuns $all
     foreach ($r in $runs) {
