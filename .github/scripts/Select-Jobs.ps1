@@ -120,19 +120,25 @@ function Get-Committed([string]$Commit, [string]$File) {
 }
 
 # The workflow cut into its jobs, and '' for everything outside them. A comment at a job's own indent or less belongs to no
-# job and is left out; one deeper is kept, since it can be a line of a script's text.
+# job and is left out, as are the blank lines a block ends with; the rest is kept, since it can be a line of a script.
 function Split-Workflow([string]$Text) {
     $parts = @{ '' = [System.Text.StringBuilder]::new() }
     $part = ''; $inJobs = $false
     foreach ($line in $Text -split '\r?\n') {
-        if ($line -match '^( {0,2}#|\s*$)') { continue }
+        if ($line -match '^ {0,2}#') { continue }
         if ($line -match '^\S') { $inJobs = $line -match '^jobs:'; $part = '' }
-        elseif ($inJobs -and $line -match '^  (?<name>[^\s:]+):') { $part = $Matches.name; $parts[$part] = [System.Text.StringBuilder]::new() }
+        elseif ($inJobs -and $line -match '^  (?<name>[^\s:]+)\s*:') { $part = $Matches.name; $parts[$part] = [System.Text.StringBuilder]::new() }
         [void]$parts[$part].Append($line).Append("`n")
     }
     $jobs = @{}
-    foreach ($key in $parts.Keys) { $jobs[$key] = $parts[$key].ToString() }
+    foreach ($key in $parts.Keys) { $jobs[$key] = $parts[$key].ToString().TrimEnd() }
     return $jobs
+}
+
+# The skippable jobs a job's block names in `needs`, on one line or as a list.
+function Get-NeededJobs([string]$Block) {
+    $needs = [regex]::Match($Block, '(?m)^    needs\s*:.*(\n {4,}-.*|\n {5,}.*)*').Value
+    return @($gated | Where-Object { $needs -match "(?<![\w-])$_(?![\w-])" })
 }
 
 # What a change to the workflow runs: @{ every = every job and the sample of pairs; jobs = the gated jobs; pairs = the sample }.
@@ -141,10 +147,11 @@ function Get-WorkflowJobs {
     $after = Get-Committed 'HEAD' $workflowFile
     if (-not $before -or -not $after) { return @{ every = $true; jobs = $gated; pairs = $true } }
     $old = Split-Workflow $before; $new = Split-Workflow $after
-    $changedParts = @($new.Keys | Where-Object { -not $old.ContainsKey($_) -or $old[$_] -cne $new[$_] })
-    # lint, plan and coverage run on every pull request. An anchor or alias (&name, *name) ties a job to others.
+    $changedParts = @($new.Keys | Where-Object { -not $old.ContainsKey($_) -or -not [string]::Equals($old[$_], $new[$_], 'Ordinal') })
+    # lint, plan and coverage run on every pull request. An anchor or alias (&name, *name) ties a job to others, and a job
+    # that needs another skippable one is skipped with it.
     $known = $gated + 'lint', 'plan', 'coverage', 'game-programme'
-    $every = @($changedParts | Where-Object { $_ -notin $known -or "$($old[$_])$($new[$_])" -match '(?m)(:|-)\s+[&*][A-Za-z_]' }).Count -gt 0
+    $every = @($changedParts | Where-Object { $_ -notin $known -or "$($old[$_])`n$($new[$_])" -match '(?m)(^|[\s\[{,])[&*]\w' -or ($_ -ne 'coverage' -and (Get-NeededJobs $new[$_])) }).Count -gt 0
     if ($every) { return @{ every = $true; jobs = $gated; pairs = $true } }
     return @{ every = $false; jobs = @($gated | Where-Object { $_ -in $changedParts }); pairs = 'game-programme' -in $changedParts }
 }
@@ -154,7 +161,7 @@ function Get-TableJobs {
     $before = Get-Committed $Base $tableFile
     $old = try { if ($before) { $before | ConvertFrom-Json -AsHashtable } } catch { $null }
     if ($old -isnot [System.Collections.IDictionary]) { return $gated }
-    return @($gated | Where-Object { -not $old.ContainsKey($_) -or (@($old[$_]) -join "`n") -cne (@($patterns[$_]) -join "`n") })
+    return @($gated | Where-Object { -not $old.ContainsKey($_) -or -not [string]::Equals((@($old[$_]) -join "`n"), (@($patterns[$_]) -join "`n"), 'Ordinal') })
 }
 
 # The gated jobs one changed file (not documentation) runs. The field test follows the workflow and its scripts, not the rest

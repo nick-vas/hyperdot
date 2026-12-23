@@ -226,7 +226,7 @@ try {
     $table = [System.IO.File]::ReadAllText($tablePath)
     function Get-Edited([string]$Path, [string]$Text, [string]$Before = $base2) {
         git -C $temp reset -q --hard $Before
-        if ([System.IO.File]::ReadAllText($Path) -ceq $Text) { throw "the edit of $Path changed nothing: this test must follow the file" }
+        if ([string]::Equals([System.IO.File]::ReadAllText($Path), $Text, 'Ordinal')) { throw "the edit of $Path changed nothing: this test must follow the file" }
         [System.IO.File]::WriteAllText($Path, $Text)
         & $gitCommit 'edit' | Out-Null
         return Get-Selection -Base $Before -Where $temp -NoFiles
@@ -254,6 +254,21 @@ try {
     Assert-Runs (Get-Edited $flowPath ($flow.TrimEnd() + "`n`n  brand-new:`n    runs-on: ubuntu-latest`n    steps:`n      - run: 'true'`n")) $gated 2 'a job this script does not know runs everything'
     Assert-Runs (Get-Edited $flowPath (Add-ToJob 'web' '    env: &shared')) $gated 2 'an anchor in a changed job, which other jobs may use, runs everything'
     Assert-Runs (Get-Edited $flowPath ($flow.Replace("`n  web:", "`n  # A note about the next job.`n  web:"))) @() 0 'a comment between two jobs runs nothing'
+    Assert-Runs (Get-Edited $flowPath (Add-ToJob 'web' '    env: [&1 a]')) $gated 2 'so does an anchor in a list'
+    foreach ($needs in 'needs: [changes, init]', "needs:`n      - changes`n      - init", "needs:`n    - changes`n    - init") {
+        Assert-Runs (Get-Edited $flowPath ([regex]::Replace($flow, '(?m)(^  web:\s*?\n)    needs: changes$', "`$1    $needs"))) $gated 2 'a changed job that needs another skippable job, which would skip it, runs everything'
+    }
+    # Edits that keep the length, the case-folded text or the visible text, and lines a reader could take for layout.
+    $web = 'run: ./tests/Test-Web.ps1'
+    $scriptStep = "$step`n      - run: |`n          cat <<'X'`n          # one`n          X"
+    $withScript = Add-ToJob 'web' $scriptStep
+    foreach ($edit in @{ what = 'one letter for another'; from = $flow; to = $flow.Replace($web, 'run: ./tests/Test-Wob.ps1') }, @{ what = 'a letter in capitals'; from = $flow; to = $flow.Replace($web, 'run: ./tests/Test-WEB.ps1') },
+        @{ what = 'a character nobody sees'; from = $flow; to = $flow.Replace($web, "$web$([char]0x200B)") }, @{ what = 'the indent of a line'; from = $withScript; to = $withScript.Replace('          # one', '            # one') },
+        @{ what = 'a # line in a script'; from = $withScript; to = $withScript.Replace('# one', '# two') }, @{ what = 'a blank line in a script'; from = $withScript; to = $withScript.Replace("          # one`n", "          # one`n`n") }) {
+        git -C $temp reset -q --hard $base2
+        if ($edit.from -cne $flow) { [System.IO.File]::WriteAllText($flowPath, $edit.from); & $gitCommit 'from' | Out-Null }
+        Assert-Runs (Get-Edited $flowPath $edit.to (git -C $temp rev-parse HEAD).Trim()) @('web') 0 "$($edit.what) changed in web runs web"
+    }
     $block = [regex]::Match($flow, '(?ms)^  web:\s*?\n.*?(?=^  [a-z][a-z0-9-]*:\s*?$)').Value
     Assert-Runs (Get-Edited $flowPath ($flow.Replace($block, ''))) @() 0 'a job taken out runs nothing in its place'
     git -C $temp reset -q --hard $base2
@@ -271,6 +286,17 @@ try {
         $edited[$job] = @($edited[$job]) + '^some/new/file$'
         Assert-Runs (Get-Edited $tablePath ($edited | ConvertTo-Json -Depth 4)) @($job) 0 "a pattern added for $job runs $job alone, whatever the order of the entries"
     }
+    Assert-Runs (Get-Edited $tablePath $table.Replace('web-smoke', 'web-smoka')) @('web') 0 'a pattern changed for web, with the same length and number, runs web'
+    $edited = $table | ConvertFrom-Json -AsHashtable
+    $edited.Remove('web')
+    git -C $temp reset -q --hard $base2
+    [System.IO.File]::WriteAllText($tablePath, ($edited | ConvertTo-Json -Depth 4)); & $gitCommit 'no web entry' | Out-Null
+    Assert-Runs (Get-Edited $tablePath $table (git -C $temp rev-parse HEAD).Trim()) @('web') 0 'an entry the base does not have runs its job'
+    # As GitHub runs the step, with a base that has neither file: git's exit code must not become the step's.
+    $out = "$temp-output.txt"
+    pwsh -NoProfile -NonInteractive -Command "`$env:GITHUB_OUTPUT = '$out'; & '$script' -EventName pull_request -Base $bare -Root '$temp'; if (Test-Path variable:LASTEXITCODE) { exit `$LASTEXITCODE }" *> $null
+    Assert-True ($LASTEXITCODE -eq 0 -and (Get-Content -Raw -LiteralPath $out) -match '(?m)^web=true') "the step passes when the base lacks the workflow and the table (exit $LASTEXITCODE)"
+    Remove-Item -LiteralPath $out
     git -C $temp reset -q --hard $base2
     [System.IO.File]::WriteAllText($tablePath, 'not json'); & $gitCommit 'bad table' | Out-Null
     Assert-Runs (Get-Edited $tablePath $table (git -C $temp rev-parse HEAD).Trim()) $gated 0 'a base whose table cannot be read runs every job'
