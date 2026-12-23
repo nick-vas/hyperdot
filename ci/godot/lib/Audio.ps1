@@ -364,6 +364,13 @@ function Get-MixSceneWarning([object[]]$Scenes, [string]$Scene) {
     return [ordered]@{ file = $Scene; rule = 'mix-scene'; message = "played for only $([math]::Round($asked, 2)) of $([math]::Round($total, 2)) s of the recording: $list. The loudness is mostly another scene's" }
 }
 
+# A game that quits by itself ends the recording there, and the mix is judged on what there was (#574). Advice: a bot's run may
+# end by design. A twentieth short is the same figure for any use of it.
+function Get-MixShortWarning([double]$Recorded, [double]$Asked) {
+    if ($Recorded -ge 0.95 * $Asked) { return $null }
+    return [ordered]@{ file = 'mix'; rule = 'mix-short'; message = "the game quit by itself: $Recorded of the $([math]::Round($Asked, 2)) s asked for were recorded, and the loudness is of those alone. A failed start-up check, or a scene that ends early? Pass a shorter -Seconds when the run ends by design" }
+}
+
 # Each bus as tools/mix.gd measured it: its level in the mix per window (its capture times its fader and every fader on
 # its way to Master at that moment; muted is silent), its own fader per window, its kind and role, how much of the run it
 # played and its median level while playing; the order between kinds where both play; and the players heard.
@@ -705,6 +712,8 @@ function Invoke-Audio {
         $mixResult.scenes = $played
         $sceneWarning = Get-MixSceneWarning $played $Scene
         if ($sceneWarning) { $warnings.Add($sceneWarning) }
+        $shortWarning = Get-MixShortWarning $mixResult.seconds ($frames / 60)
+        if ($shortWarning) { $warnings.Add($shortWarning) }
         $declared = @($style.Levels | ForEach-Object { $_.over } | ForEach-Object { $_ })
         $buses = Measure-MixBuses @(Get-Content -LiteralPath $log) $(if ($declared.Count) { $declared } else { $script:MixOrder })
         $mixResult.buses = $buses.Buses
