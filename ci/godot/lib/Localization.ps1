@@ -395,14 +395,15 @@ function Get-TranslationCases([string]$ProjectDir) {
     $used = Get-UsedTranslationKeys $ProjectDir
     $missingKeys = @(foreach ($key in $used.Keys) { if (-not $known.Contains($key)) { "$($used[$key]): '$key' is in no translation table" } })
     $remapped = Get-RemapProblems $ProjectDir
-    $limit = { param($items) (@($items) | Select-Object -First 50) -join "`n" }
+    $audio = New-ListCase 'localized audio' $remapped.Audio
+    $audio['Skipped'] = $remapped.AudioSkipped
     return @(
-        @{ Name = 'duplicate keys'; Failure = & $limit $duplicates }
-        @{ Name = 'untranslated'; Failure = & $limit $untranslated }
-        @{ Name = 'missing keys'; Failure = & $limit $missingKeys }
-        @{ Name = 'too long'; Failure = & $limit $tooLong }
-        @{ Name = 'translation remaps'; Failure = & $limit $remapped.Remaps }
-        @{ Name = 'localized audio'; Failure = & $limit $remapped.Audio; Skipped = $remapped.AudioSkipped }
+        New-ListCase 'duplicate keys' $duplicates
+        New-ListCase 'untranslated' $untranslated
+        New-ListCase 'missing keys' $missingKeys
+        New-ListCase 'too long' $tooLong
+        New-ListCase 'translation remaps' $remapped.Remaps
+        $audio
     )
 }
 
@@ -585,7 +586,7 @@ function Invoke-GlyphCheck([string]$ProjectDir, [string]$ResultsDir) {
     elseif ($errors) { $problems += $errors }
     elseif ($result.Fonts -eq 0) { $problems += 'glyphs.gd named no font' }
     $report = [ordered]@{ checked = $codes.Count; fonts = $result.Report.fonts; missing = $result.Report.missing; systemFont = $result.Report.systemFont }
-    return [pscustomobject]@{ Case = @{ Name = 'missing glyphs'; Failure = (@($problems | Select-Object -First 50) -join "`n") }; Warnings = @($result.Warnings); Report = $report }
+    return [pscustomobject]@{ Case = New-ListCase 'missing glyphs' $problems; Warnings = @($result.Warnings); Report = $report }
 }
 
 function Invoke-LocalizationRunner([string]$ProjectDir, [string]$ResultsDir) {
