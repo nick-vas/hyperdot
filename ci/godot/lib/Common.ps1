@@ -923,6 +923,34 @@ function Get-MissingExportKeystore([string]$LogFile) {
     return $hit.Success ? $hit.Groups['kind'].Value.ToLowerInvariant() : $null
 }
 
+# Why an export failed, in Godot's own words, or $null when its log says no more than that it failed. First the configuration
+# errors, which stop an export; then what apksigner said, which Godot prints as a warning ("Code Signing: 'apksigner' returned
+# with error #2", then its output, a Java stack trace: the first exception's message, "keystore password was incorrect"); then
+# the first other error, as a broken script or image prints one too and does not stop an export.
+function Get-ExportFailureReason([string]$LogFile) {
+    $lines = @(Get-Content -LiteralPath $LogFile | ForEach-Object { $_ -replace "`e\[[0-9;]*m", '' })
+    $errors = @(Get-GodotErrorDetails $lines | Where-Object { $_.Text -match '^(USER |SCRIPT |SHADER )?ERROR:' -and $_.Text -notmatch 'Project export for preset .* failed' })
+    $configuration = @($errors | Where-Object { $_.Text -match 'due to configuration errors:' })
+    $signing = @($lines | Select-String -Pattern "Code Signing: 'apksigner' returned with error" | Select-Object -First 1)
+    if ($configuration.Count) { $reason = $configuration[0].Text }
+    elseif ($signing.Count) {
+        $said = @($lines | Select-Object -Skip $signing[0].LineNumber | ForEach-Object { $_ -replace '^WARNING: Code Signing: output:\s*', '' } |
+                Where-Object { $_ -match '^\s*([\w$]+\.)+\w*(Exception|Error): \S' } | Select-Object -First 1)
+        $reason = "apksigner could not sign it$(if ($said.Count) { ': ' + ($said[0].Trim() -replace '^\S+?: ', '') })"
+    }
+    elseif ($errors.Count) { $reason = $errors[0].Text }
+    else { return $null }
+    $reason = ($reason -replace '^(USER |SCRIPT |SHADER )?ERROR:\s*', '' -replace '\s+', ' ').Trim().TrimEnd('.')
+    return $reason.Length -gt 400 ? "$($reason.Substring(0, 400))..." : $reason
+}
+
+# The warning for an Android preset with signing switched off ("package/signed", on when the file does not say), or $null. Not a
+# failure: some pipelines sign afterwards.
+function Get-UnsignedAndroidWarning($Preset) {
+    if ($Preset.Platform -ne 'Android' -or "$($Preset.Options['package/signed'])" -ne 'false') { return $null }
+    return "Export '$($Preset.Name)' is not signed (package/signed=false in export_presets.cfg): no Android device installs it and Google Play does not take it until it is signed"
+}
+
 # The message for an export that has no keystore to sign with ($Kind from Get-MissingExportKeystore): the variables Godot
 # reads, and for a release build the debug build that needs none of them.
 function Get-KeystoreHint([string]$Preset, [string]$Kind) {

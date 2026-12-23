@@ -40,7 +40,7 @@ Each runs as `pwsh tests/<script>`. "Godot" means the kit downloads or finds God
 | `Test-Flaky.ps1` | `test -Retry` and `quarantine.json` (`flaky-fixture`, GUT) | Godot; `-NoGodot` for the synthetic part |
 | `Test-ErrorKeys.ps1` | error keys and `status`'s `recurringErrors` (`errorkeys-fixture`), and the Vulkan errors before a switch to OpenGL 3 (left out only with the switch in the log; the renderer reported) | Godot, git; `-NoGodot` for the synthetic part |
 | `Test-FailureProblems.ps1` | how many problems a failure has and whether `-Json` shows them all (`problems`, `truncated`, `report`), for the kit's own cases and GUT's log | - |
-| `Test-TestsNotRun.ps1` | the `dotnet` runner's guard against gdUnit4 tests found but not run (synthetic TRX) | - |
+| `Test-TestsNotRun.ps1` | the `dotnet` runner's guard against gdUnit4 tests found but not run (synthetic TRX), and what is read from an export's log: a missing template or keystore, why it failed | - |
 | `Test-DotnetTempDir.ps1` | the `dotnet` and `gdunit4` runners giving each `dotnet test` its own temp folder: two runs at once under one TMPDIR reach their own Godot over gdUnit4Net's pipe, also under a TMPDIR too long for a socket, and leave no folder behind (pwsh stands in for dotnet and Godot; passes with a note on Windows) | - |
 | `Test-FailureDelta.ps1` | `test`'s failure delta against the previous run (synthetic history) | - |
 | `Test-Workflow.ps1` | the "which command now" rules of `ci/godot/workflow.json` (never run, failed, file newer, older than; stage gates; a phase every shipped plan needs), `status`'s `suggestedCommands` in a temporary project, the content run suggested only when the Stop hook accepts it too, and `docs/workflow.md` holding every row | git |
