@@ -10,21 +10,27 @@
 #   plan        always: the plan's self-test (tests/Test-Plan.ps1), out of lint for its length.
 #   docs only   (docs/ except docs/json.md, Markdown outside the skills, subagents and templates, site/, the licence files)
 #               runs nothing else.
-#   shared core (the workflow, its actions and scripts, hyperdot.ps1, Common, Runners, Setup, Detect and Report, validate
+#   the workflow
+#               is compared with the base job by job: a changed or new job runs, and a change outside the jobs, to the
+#               changes job or to a job this script does not know runs every job. So does a base that cannot be read.
+#   job-patterns.json
+#               (the files each job exercises, beside this script) is compared the same way: a changed entry runs its job.
+#   shared core (the workflow's actions and scripts, hyperdot.ps1, Common, Runners, Setup, Detect and Report, validate
 #               and flows, the examples) runs every job but the field test, which follows the benchmark's code, its own
-#               tests and the workflow (the nightly run checks it against the rest).
-#   otherwise   each job runs for the files it exercises (the patterns below), for the tests it runs (read from the
+#               tests and the workflow's scripts (the nightly run checks it against the rest).
+#   otherwise   each job runs for the files it exercises (job-patterns.json), for the tests it runs (read from the
 #               workflow: tests/Test-X.ps1 for a job that names it, and a fixture folder or helper for the jobs of the
 #               tests that name it; a file no test names runs every job), and for nothing else.
 # The staged programme's pairs: a pair whose game folder changed runs (benchmark/games/<genre>/<language>/, or a file of the
 # genre outside both language folders that is not prose); a change to the check's own code (benchmark/templates/,
-# GameProgramme.ps1, game-programme.json, tests/Test-GameProgramme.ps1, this script) runs a sample of three pairs:
+# GameProgramme.ps1, game-programme.json, tests/Test-GameProgramme.ps1, its job in the workflow, this script) runs a sample of three pairs:
 # platformer in C# (it caught a git race on release-stage games), arena in GDScript (it caught an ENet race) and cards in
 # GDScript, a third genre. A push to main runs the sample and the pairs whose game changed since the last commit of main with
 # a green run (Get-PushBase.ps1). The nightly run checks every pair, and so does a push while a release is pending: that
 # script then gives no base, so nothing is released without them.
 #
-# -Files stands in for the changed files (the tests give them; the workflow lets git list them against -Base).
+# -Files stands in for the changed files (the tests give them; the workflow lets git list them against -Base). The workflow
+# and the table are still compared through git, HEAD against -Base.
 # -Json prints the result; otherwise it is appended to $GITHUB_OUTPUT, with a ::notice::.
 param(
     [string]$EventName = $env:GITHUB_EVENT_NAME,
@@ -44,29 +50,21 @@ $gated = 'zero-config', 'csharp', 'explicit-runners', 'action', 'local-windows',
 $ownScripts = 'Stop-CoveredNightly\.ps1|Get-ChangelogSection\.ps1|Test-MajorTagMove\.ps1|Update-ReleasePr\.ps1|Get-PendingRelease\.ps1|Get-BenchmarkMinutes\.ps1'
 
 $sample = @(@{ genre = 'platformer'; language = 'csharp' }, @{ genre = 'arena'; language = 'gdscript' }, @{ genre = 'cards'; language = 'gdscript' })
-$pairsCode = '^benchmark/templates/|^benchmark/(GameProgramme\.ps1|game-programme\.json)$|^tests/Test-GameProgramme\.ps1$|^\.github/(workflows/self-test\.yml|scripts/(?!' + $ownScripts + '))'
+$pairsCode = '^benchmark/templates/|^benchmark/(GameProgramme\.ps1|game-programme\.json)$|^tests/Test-GameProgramme\.ps1$|^\.github/scripts/(?!job-patterns\.json|' + $ownScripts + ')'
+
+# Compared with the base by content, so they are in neither list of patterns here (Get-WorkflowJobs, Get-TableJobs).
+$workflowFile = '.github/workflows/self-test.yml'
+$tableFile = '.github/scripts/job-patterns.json'
 
 # Used by every job, so a change to them runs every job. (The release workflow and its changelog script belong to no job:
 # a change to them runs lint, which holds their test.)
-$core = ('^\.github/(workflows/self-test\.yml|actions/|scripts/(?!' + $ownScripts + '))'), '^ci/godot/hyperdot\.ps1$',
+$core = ('^\.github/(actions/|scripts/(?!' + $ownScripts + '))'), '^ci/godot/hyperdot\.ps1$',
     '^ci/godot/lib/(Common|Runners|Setup|Detect|Report)\.ps1$', '^ci/godot/tools/(validate|validate_logger|flows|flow_player)\.gd$',
     '^examples/', '^\.gdignore$', '^ci/godot/\.gdignore$'
-function Get-LibPattern([string[]]$Names) { return '^ci/godot/lib/(' + ($Names -join '|') + ')\.ps1$' }
-$measureLibs = Get-LibPattern 'Measure', 'Audio', 'SoundUsage', 'SoundStyle', 'TextSize', 'Layout', 'Deck', 'Palette', 'ShotCompare', 'Playthrough', 'Soak', 'Credits', 'Localization', 'Clip', 'Art', 'Juice', 'Placement', 'Runners'
-# What a game's own checks and doctor reach: every lib except the ones for sounds, trailers, plans, the web and help.
-$gameLibs = Get-LibPattern 'Doctor', 'Context', 'Addons', 'Architecture', 'Assets', 'Juice', 'Playthrough', 'Placement', 'Soak', 'Platforms', 'Steam', 'Store', 'Audio', 'SoundUsage', 'SoundStyle', 'Localization', 'Data', 'Measure', 'Version', 'Art'
-$patterns = @{
-    'zero-config' = '^ci/godot/', '^\.github/workflows/godot\.yml$'
-    'init'        = '^ci/godot/', '^hooks/', '^agents/', '^\.agents/', '^\.claude-plugin/'
-    'measure'     = $measureLibs, '^ci/godot/tools/(bench|shot|textsize|text_fonts|layout|notices|glyphs|Palette|editcheck|meshes|mix|run|run_marker|stage|placement|styles|validate|flows|flow_player)\.(gd|cs)$', '^hooks/edit-check\.ps1$', '^docs/json\.md$', '^\.agents/skills/(materials|lighting|godot-shaders-vfx|performance|game-audio|look|world|asset-pipeline|procgen|physics)/', '^docs/addons\.md$', '^ci/godot/templates/(reflection|post|water|audio|world|geometry|atmosphere|foliage|physics)/'
-    'web'         = (Get-LibPattern 'Web', 'BuildSize', 'Measure', 'Platforms'), '^ci/godot/tools/(web-smoke\.mjs|bench\.gd|shot\.gd|stage\.gd)$'
-    'field-test'  = '^benchmark/(?!games/)'
-    'game-benchmark' = '^benchmark/(?!games/)', $gameLibs
-}
-$patterns['csharp'] = $patterns['zero-config']; $patterns['explicit-runners'] = $patterns['zero-config']
-$patterns['action'] = $patterns['zero-config']; $patterns['local-windows'] = $patterns['zero-config']
-# On a Mac only what differs there: installing Godot and the flows' user folder (Setup and Runners are in the shared core).
-$patterns['local-macos'] = @('^ci/godot/tools/(flows|flow_player|run|run_marker|stage)\.gd$')
+# The files each job exercises, as regular expressions. A lib or tool a job starts belongs in its entry; on a Mac only what
+# differs there: installing Godot and the flows' user folder (Setup and Runners are in the shared core).
+$patterns = Get-Content -Raw -LiteralPath (Join-Path $Root $tableFile) | ConvertFrom-Json -AsHashtable
+foreach ($job in $gated) { if (-not $patterns.ContainsKey($job)) { throw "$tableFile has no entry for the job $job" } }
 # The jobs that run the kit on the examples take any kit change; the others the libs and tools they exercise.
 
 function Test-Documentation([string]$File) {
@@ -113,11 +111,59 @@ function Get-TestJobs([string]$File) {
 }
 
 
+# One file of a commit, or $null when git does not have it. (The step ends with git's exit code otherwise.)
+function Get-Committed([string]$Commit, [string]$File) {
+    $lines = @(git -C $Root show "$($Commit):$File" 2>$null)
+    $found = $LASTEXITCODE -eq 0
+    $global:LASTEXITCODE = 0
+    if ($found) { return ($lines -join "`n") }
+}
+
+# The workflow cut into its jobs, and '' for everything outside them. A comment at a job's own indent or less belongs to no
+# job and is left out; one deeper is kept, since it can be a line of a script's text.
+function Split-Workflow([string]$Text) {
+    $parts = @{ '' = [System.Text.StringBuilder]::new() }
+    $part = ''; $inJobs = $false
+    foreach ($line in $Text -split '\r?\n') {
+        if ($line -match '^( {0,2}#|\s*$)') { continue }
+        if ($line -match '^\S') { $inJobs = $line -match '^jobs:'; $part = '' }
+        elseif ($inJobs -and $line -match '^  (?<name>[^\s:]+):') { $part = $Matches.name; $parts[$part] = [System.Text.StringBuilder]::new() }
+        [void]$parts[$part].Append($line).Append("`n")
+    }
+    $jobs = @{}
+    foreach ($key in $parts.Keys) { $jobs[$key] = $parts[$key].ToString() }
+    return $jobs
+}
+
+# What a change to the workflow runs: @{ every = every job and the sample of pairs; jobs = the gated jobs; pairs = the sample }.
+function Get-WorkflowJobs {
+    $before = Get-Committed $Base $workflowFile
+    $after = Get-Committed 'HEAD' $workflowFile
+    if (-not $before -or -not $after) { return @{ every = $true; jobs = $gated; pairs = $true } }
+    $old = Split-Workflow $before; $new = Split-Workflow $after
+    $changedParts = @($new.Keys | Where-Object { -not $old.ContainsKey($_) -or $old[$_] -cne $new[$_] })
+    # lint, plan and coverage run on every pull request. An anchor or alias (&name, *name) ties a job to others.
+    $known = $gated + 'lint', 'plan', 'coverage', 'game-programme'
+    $every = @($changedParts | Where-Object { $_ -notin $known -or "$($old[$_])$($new[$_])" -match '(?m)(:|-)\s+[&*][A-Za-z_]' }).Count -gt 0
+    if ($every) { return @{ every = $true; jobs = $gated; pairs = $true } }
+    return @{ every = $false; jobs = @($gated | Where-Object { $_ -in $changedParts }); pairs = 'game-programme' -in $changedParts }
+}
+
+# The gated jobs whose entry in the table changed; every job when the base has no table to compare with.
+function Get-TableJobs {
+    $before = Get-Committed $Base $tableFile
+    $old = try { if ($before) { $before | ConvertFrom-Json -AsHashtable } } catch { $null }
+    if ($old -isnot [System.Collections.IDictionary]) { return $gated }
+    return @($gated | Where-Object { -not $old.ContainsKey($_) -or (@($old[$_]) -join "`n") -cne (@($patterns[$_]) -join "`n") })
+}
+
 # The gated jobs one changed file (not documentation) runs. The field test follows the workflow and its scripts, not the rest
 # of the shared core: the nightly run checks it against the rest.
 function Get-FileJobs([string]$File) {
+    if ($File -ceq $workflowFile) { return $workflowChange.jobs }
+    if ($File -ceq $tableFile) { return Get-TableJobs }
     $shared = @($core | Where-Object { $File -match $_ }).Count -gt 0
-    $forFieldTest = $File -match ('^\.github/(workflows/self-test\.yml|scripts/(?!' + $ownScripts + '))')
+    $forFieldTest = $File -match ('^\.github/scripts/(?!' + $ownScripts + ')')
     $testJobs = if ($File -match '^tests/') { Get-TestJobs $File } else { @() }
     foreach ($job in $gated) {
         if ($shared -and ($job -ne 'field-test' -or $forFieldTest)) { $job; continue }
@@ -151,13 +197,15 @@ if (-not $allPairs) {
 
 $full = $push -or $allPairs
 
+$workflowChange = if (-not $full -and $changed -ccontains $workflowFile) { Get-WorkflowJobs } else { @{ every = $false; jobs = @(); pairs = $false } }
+
 $run = [ordered]@{}
 foreach ($job in $gated) { $run[$job] = $full }
 if (-not $full) {
     $code = @($changed | Where-Object { -not (Test-Documentation $_) })
     foreach ($file in $code) { foreach ($job in @(Get-FileJobs $file)) { $run[$job] = $true } }
 }
-$sampled = -not $allPairs -and ($push -or @($changed | Where-Object { $_ -match $pairsCode }).Count -gt 0)
+$sampled = -not $allPairs -and ($push -or $workflowChange.pairs -or @($changed | Where-Object { $_ -match $pairsCode }).Count -gt 0)
 $pairs = @(foreach ($p in $written) {
     # A pair changed when its language's folder did, or a file of the genre outside both languages that is not prose (its
     # DESIGN.md is read by people, not by the check).

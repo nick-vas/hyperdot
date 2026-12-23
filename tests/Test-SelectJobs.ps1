@@ -37,8 +37,9 @@ Assert-True (((Get-JobNames $s) -join ',') -eq 'measure') "docs/json.md runs the
 $s = Get-Selection -Files '.agents/skills/godot-testing/SKILL.md', 'agents/godot-verifier.md'
 Assert-True (((Get-JobNames $s) -join ',') -eq 'init') "a skill and a subagent run init ($((Get-JobNames $s) -join ', '))"
 
-# The shared core runs every job, but the field test only for the workflow and its scripts.
-foreach ($file in '.github/workflows/self-test.yml', '.github/actions/apt/action.yml', '.github/scripts/Select-Jobs.ps1', 'ci/godot/hyperdot.ps1', 'ci/godot/lib/Common.ps1', 'ci/godot/lib/Runners.ps1', 'ci/godot/lib/Setup.ps1', 'ci/godot/tools/validate.gd', 'examples/csharp/game/Main.cs') {
+# The shared core runs every job, but the field test only for the workflow and its scripts. (The workflow has no readable base
+# here, so nothing is known about which of its jobs changed; the cases with one are below, through git.)
+foreach ($file in '.github/workflows/self-test.yml', '.github/actions/apt/action.yml', '.github/scripts/Select-Jobs.ps1', '.github/scripts/job-patterns.json', 'ci/godot/hyperdot.ps1', 'ci/godot/lib/Common.ps1', 'ci/godot/lib/Runners.ps1', 'ci/godot/lib/Setup.ps1', 'ci/godot/tools/validate.gd', 'examples/csharp/game/Main.cs') {
     $s = Get-Selection -Files $file
     $names = @(Get-JobNames $s)
     $every = if ($file -match '^\.github/(workflows/self-test\.yml|scripts/)') { $gated } else { @($gated | Where-Object { $_ -ne 'field-test' }) }
@@ -92,6 +93,8 @@ foreach ($block in $jobs) {
     }
 }
 foreach ($job in $gated) { Assert-True ($text -match "(?m)^  $job`:\s*$") "the workflow has the job $job" }
+$table = Get-Content -Raw (Join-Path $root '.github/scripts/job-patterns.json') | ConvertFrom-Json -AsHashtable
+Assert-True ((@($table.Keys | Sort-Object) -join ',') -eq (@($gated | Sort-Object) -join ',')) "job-patterns.json has an entry for each skippable job and no other ($($table.Keys -join ', '))"
 
 # Docs and unrelated files: no pair.
 $s = Get-Selection -Files 'docs/ci.md', 'README.md', 'benchmark/games/arena/DESIGN.md'
@@ -169,7 +172,7 @@ try {
 $temp = Join-Path ([IO.Path]::GetTempPath()) "select-jobs-$PID"
 try {
     New-Item -ItemType Directory $temp | Out-Null
-    foreach ($file in 'benchmark/game-programme.json', '.github/workflows/self-test.yml') { New-Item -ItemType Directory -Force (Join-Path $temp (Split-Path $file)) | Out-Null; Copy-Item (Join-Path $root $file) (Join-Path $temp $file) }
+    foreach ($file in 'benchmark/game-programme.json', '.github/workflows/self-test.yml', '.github/scripts/job-patterns.json') { New-Item -ItemType Directory -Force (Join-Path $temp (Split-Path $file)) | Out-Null; Copy-Item (Join-Path $root $file) (Join-Path $temp $file) }
     New-Item -ItemType Directory -Force (Join-Path $temp 'benchmark/games/arena/gdscript'), (Join-Path $temp 'benchmark/games/platformer/csharp') | Out-Null
     Set-Content (Join-Path $temp 'benchmark/games/arena/gdscript/main.gd') 'extends Node'
     Set-Content (Join-Path $temp 'benchmark/games/platformer/csharp/Game.cs') 'class A {}'
@@ -215,6 +218,62 @@ try {
     & $gitCommit 'space' | Out-Null
     $s = Get-Selection -Base $base2 -Where $temp -NoFiles
     Assert-True ($s.'zero-config' -and -not $s.full) 'a changed file with a space in its name is selected'
+
+    # The workflow and the table of patterns are compared with the base by content (#519). Each case edits the real file.
+    $flowPath = Join-Path $temp '.github/workflows/self-test.yml'
+    $tablePath = Join-Path $temp '.github/scripts/job-patterns.json'
+    $flow = [System.IO.File]::ReadAllText($flowPath)
+    $table = [System.IO.File]::ReadAllText($tablePath)
+    function Get-Edited([string]$Path, [string]$Text, [string]$Before = $base2) {
+        git -C $temp reset -q --hard $Before
+        if ([System.IO.File]::ReadAllText($Path) -ceq $Text) { throw "the edit of $Path changed nothing: this test must follow the file" }
+        [System.IO.File]::WriteAllText($Path, $Text)
+        & $gitCommit 'edit' | Out-Null
+        return Get-Selection -Base $Before -Where $temp -NoFiles
+    }
+    # A line added at the end of a job's block (before the comments and blank lines that lead to the next job).
+    function Add-ToJob([string]$Job, [string]$Line) {
+        $block = [regex]::Match($flow, "(?ms)^  $Job`:\s*?\n.*?(?=^  [a-z][a-z0-9-]*:\s*?$|\z)").Value
+        if (-not $block) { throw "the workflow has no job $Job" }
+        $body = [regex]::Match($block, '(?s)\A.*\n(?= {4,}\S)[^\n]*\n').Value
+        return $flow.Replace($block, $body + $Line + "`n" + $block.Substring($body.Length))
+    }
+    function Assert-Runs($Selection, [string[]]$Jobs, [int]$Pairs, [string]$What) {
+        $ran = @(Get-JobNames $Selection)
+        Assert-True (($ran -join ',') -eq ($Jobs -join ',') -and @($Selection.pairs).Count -eq $Pairs -and -not $Selection.full) "$What ($($ran -join ', '); $(@($Selection.pairs).Count) pairs)"
+    }
+    $step = "      - name: One more test`n        shell: pwsh`n        run: ./tests/Test-Web.ps1"
+    # (This repository has two of the sample's three pairs: arena in GDScript and platformer in C#.)
+    foreach ($job in $gated | Where-Object { $_ -notin 'zero-config', 'csharp', 'explicit-runners' }) { Assert-Runs (Get-Edited $flowPath (Add-ToJob $job $step)) @($job) 0 "a step added to $job runs $job alone" }
+    foreach ($job in 'zero-config', 'csharp', 'explicit-runners') { Assert-Runs (Get-Edited $flowPath (Add-ToJob $job '      run-export: false')) @($job) 0 "an input added to $job runs $job alone" }
+    foreach ($job in 'lint', 'plan', 'coverage') { Assert-Runs (Get-Edited $flowPath (Add-ToJob $job $step)) @() 0 "a step added to $job, which always runs, adds no other job" }
+    Assert-Runs (Get-Edited $flowPath (Add-ToJob 'game-programme' $step)) @() 2 'a step added to game-programme runs the sample of pairs'
+    Assert-Runs (Get-Edited $flowPath (Add-ToJob 'changes' $step)) $gated 2 'a step added to the changes job runs everything'
+    Assert-Runs (Get-Edited $flowPath ([regex]::Replace($flow, '(?m)^env:\s*$', "env:`n  EXTRA: '1'", 'None'))) $gated 2 "a change to the workflow's env runs everything"
+    Assert-Runs (Get-Edited $flowPath ($flow + "defaults:`n  run:`n    shell: bash`n")) $gated 2 'a key added after the jobs runs everything'
+    Assert-Runs (Get-Edited $flowPath ($flow.TrimEnd() + "`n`n  brand-new:`n    runs-on: ubuntu-latest`n    steps:`n      - run: 'true'`n")) $gated 2 'a job this script does not know runs everything'
+    Assert-Runs (Get-Edited $flowPath (Add-ToJob 'web' '    env: &shared')) $gated 2 'an anchor in a changed job, which other jobs may use, runs everything'
+    Assert-Runs (Get-Edited $flowPath ($flow.Replace("`n  web:", "`n  # A note about the next job.`n  web:"))) @() 0 'a comment between two jobs runs nothing'
+    $block = [regex]::Match($flow, '(?ms)^  web:\s*?\n.*?(?=^  [a-z][a-z0-9-]*:\s*?$)').Value
+    Assert-Runs (Get-Edited $flowPath ($flow.Replace($block, ''))) @() 0 'a job taken out runs nothing in its place'
+    git -C $temp reset -q --hard $base2
+    [System.IO.File]::WriteAllText($flowPath, $flow.Replace($block, '')); & $gitCommit 'without web' | Out-Null
+    Assert-Runs (Get-Edited $flowPath $flow (git -C $temp rev-parse HEAD).Trim()) @('web') 0 'a job put in runs'
+    git -C $temp reset -q --hard $base2
+    git -C $temp rm -q .github/workflows/self-test.yml .github/scripts/job-patterns.json; & $gitCommit 'without either' | Out-Null
+    $bare = (git -C $temp rev-parse HEAD).Trim()
+    New-Item -ItemType Directory -Force (Split-Path $flowPath), (Split-Path $tablePath) | Out-Null   # git removed the empty folders
+    [System.IO.File]::WriteAllText($flowPath, $flow); [System.IO.File]::WriteAllText($tablePath, $table); & $gitCommit 'both' | Out-Null
+    Assert-Runs (Get-Selection -Base $bare -Where $temp -NoFiles) $gated 2 'a base without the workflow and the table runs everything'
+
+    foreach ($job in $gated) {
+        $edited = $table | ConvertFrom-Json -AsHashtable
+        $edited[$job] = @($edited[$job]) + '^some/new/file$'
+        Assert-Runs (Get-Edited $tablePath ($edited | ConvertTo-Json -Depth 4)) @($job) 0 "a pattern added for $job runs $job alone, whatever the order of the entries"
+    }
+    git -C $temp reset -q --hard $base2
+    [System.IO.File]::WriteAllText($tablePath, 'not json'); & $gitCommit 'bad table' | Out-Null
+    Assert-Runs (Get-Edited $tablePath $table (git -C $temp rev-parse HEAD).Trim()) $gated 0 'a base whose table cannot be read runs every job'
 } finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
 
 if ($failures.Count) { Write-Host "`n$($failures.Count) failed" -ForegroundColor Red; exit 1 }
