@@ -188,6 +188,37 @@ if ($breakout) { $failures += "examples/csharp/game/data.json reported: $(($brea
 $rule = @{ type = 'int'; min = 0; max = 9999 }
 if ($null -ne (Test-DataValue 9999 $rule $false)) { $failures += "a value equal to max should pass: '$(Test-DataValue 9999 $rule $false)'" }
 if ((Test-DataValue 10000 $rule $false) -ne 'is 10000, above the maximum 9999') { $failures += "a value above max should fail: '$(Test-DataValue 10000 $rule $false)'" }
+# JSON is read as written (#529): text that looks like a date stays text, a key written twice is reported, and a whole number
+# with a decimal point is refused for an int as C#'s reader refuses it. Each case: the config, the table, what is reported.
+$written = Join-Path ([System.IO.Path]::GetTempPath()) "hyperdot-data-$([guid]::NewGuid().ToString('N'))"
+[void](New-Item -ItemType Directory -Path $written)
+function Get-WrittenConfig([string]$Rule) { '{ "tables": { "t": { "file": "t.json", "id": "id", "fields": { "a": ' + $Rule + ' } } } }' }
+$fraction = 'is written with a decimal point or an exponent, which C# does not read as an int: write'
+$stamp = '2026-01-01T00:00:00+02:00'
+$writtenCases = @(
+    @((Get-WrittenConfig '{ "type": "string" }'), "[{ `"id`": `"x`", `"a`": `"$stamp`" }]", @()),
+    @((Get-WrittenConfig '{ "type": "string", "pattern": "^2026-01-01T00:00:00\\+02:00$" }'), "[{ `"id`": `"x`", `"a`": `"$stamp`" }]", @()),
+    @((Get-WrittenConfig "{ `"enum`": [`"$stamp`"] }"), "[{ `"id`": `"x`", `"a`": `"$stamp`" }]", @()),
+    @((Get-WrittenConfig "{ `"enum`": [`"$stamp`"] }"), '[{ "id": "x", "a": "2026-01-01T00:00:00Z" }]', @("table t: 'x' a is '2026-01-01T00:00:00Z', not one of: $stamp; did you mean '$stamp'?")),
+    @((Get-WrittenConfig '{ "type": "int" }'), "{ `"x`": { `"a`": 1 },`n`"x`": { `"a`": 2 },`n`"x`": { `"a`": 3 }, `"y`": { `"a`": 4 } }", @("table t: 'x' appears twice (again on line 2)")),
+    @((Get-WrittenConfig '{ "type": "int" }'), "[{ `"id`": `"x`", `"a`": 1,`n`"a`": 2 }]", @('table t: [0].a is written twice (again on line 2), and only the last one is read')),
+    @((Get-WrittenConfig '{ "type": "int" }'), '{ "x": { "a": 1, "a": 2 }, "y": { "a": 1 } }', @('table t: x.a is written twice (again on line 1), and only the last one is read')),
+    # The same key in two objects is no repeat, and comments and a trailing comma are read as before.
+    @((Get-WrittenConfig '{ "type": "int" }'), "[{ `"id`": `"x`", `"a`": 1 }, // first`n{ `"id`": `"y`", `"a`": 1 },]", @()),
+    @((Get-WrittenConfig '{ "type": "int" }'), '[{ "id": "x", "a": 3.0 }, { "id": "y", "a": -1e3 }, { "id": "z", "a": 3.5 }, { "id": "big", "a": 1e15 }]',
+        @("table t: 'x' a $fraction 3", "table t: 'y' a $fraction -1000", "table t: 'z' a is not a whole number: '3.5'", "table t: 'big' a $($fraction -replace ' write$') '1E+15'")),
+    @((Get-WrittenConfig '{ "type": "number" }'), '[{ "id": "x", "a": 3.0 }]', @()),
+    @((Get-WrittenConfig '{ "type": "int", "type": "string" }'), '[{ "id": "x", "a": "b" }]', @('data.json: tables.t.fields.a.type is written twice (again on line 1), and only the last one is read'))
+)
+try {
+    foreach ($c in $writtenCases) {
+        Set-Content -LiteralPath (Join-Path $written 'data.json') -Value $c[0]
+        Set-Content -LiteralPath (Join-Path $written 't.json') -Value $c[1]
+        $got = @(foreach ($case in Get-DataCases $written) { foreach ($line in @("$($case.Failure)" -split "`n" | Where-Object { $_ })) { "$($case.Name): $line" } })
+        if (($got -join "`n") -cne (@($c[2]) -join "`n")) { $failures += "$($c[0]) with $($c[1]) should report: $(@($c[2]) -join ' | ')`n  got: $($got -join ' | ')" }
+    }
+}
+finally { Remove-Item -LiteralPath $written -Recurse -Force }
 # An item's start may equal its max and no more.
 function New-SoftLockLevel($Start) { @{ id = 'edge'; areas = @('A', 'B'); goals = @('B'); items = @(@{ name = 'key'; max = 2; start = $Start }); pickups = @(); passages = @(@{ from = 'A'; to = 'B' }) } }
 $atMax = Read-SoftLockLevel (New-SoftLockLevel 2)

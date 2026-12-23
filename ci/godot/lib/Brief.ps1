@@ -308,7 +308,7 @@ function Invoke-Brief([string]$Dir, [string]$Action, [string]$Id, [string]$Value
             if (-not $TextFile) { Stop-GodotCi 'brief -Do start needs -TextFile <file>: the game described in the user''s own words, saved to a file' 'invalid-arguments' }
             if (-not (Test-Path -LiteralPath $TextFile -PathType Leaf)) { Stop-GodotCi "-TextFile $TextFile does not exist" 'invalid-arguments' }
             if (Test-Path -LiteralPath $path) { Stop-GodotCi "$path already exists; answer its questions (brief), or delete it to start over" 'brief-exists' }
-            $text = (Get-Content -LiteralPath $TextFile -Raw).Trim()
+            $text = "$(Get-Content -LiteralPath $TextFile -Raw)".Trim()   # an empty file reads as $null
             if (-not $text) { Stop-GodotCi "-TextFile $TextFile is empty: describe the game first" 'invalid-arguments' }
             Save-Brief $Dir ([ordered]@{ startedAt = [datetime]::UtcNow.ToString('o'); text = $text; answers = [ordered]@{} })
             Write-CiLog "Started $path from $TextFile ($($text.Length) characters)"
