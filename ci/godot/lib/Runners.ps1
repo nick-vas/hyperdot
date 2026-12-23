@@ -141,7 +141,9 @@ function ConvertFrom-ValidateLog([string]$LogFile, [string]$Marker = 'validate',
             $status = $line.Substring("@@$Marker end $current ".Length)
             $problems = @(& $select $buffer $current)
             if ($status -ne 'ok') { $problems = @($status) + $problems }
-            $cases += @{ Name = $current; Failure = ($problems -join "`n") }
+            # One mistake in a script is three lines: that it does not compile, why, and that it did not load. Only the why counts.
+            $causes = @($problems | Where-Object { $_ -notmatch '^\s*script does not compile$|Failed to load script' } | Select-Object -Unique)
+            $cases += @{ Name = $current; Failure = ($problems -join "`n"); Problems = [math]::Max(1, $causes.Count) }
             $current = $null
         } elseif ($current) {
             $since += $line
@@ -257,7 +259,7 @@ function Get-GutLoadFailures([string]$LogFile, [string]$ProjectDir) {
         $file = Join-Path $ProjectDir $res.Substring(6)
         $isTest = (Test-Path -LiteralPath $file) -and (Get-Content -LiteralPath $file -Raw) -match '(?m)^extends\s+GutTest\b'
         if (-not ($isTest -or $failedToLoad -or $why)) { continue }
-        @{ Name = $res; Failure = (@("$res does not load, so GUT skipped its tests") + $why) -join "`n" }
+        @{ Name = $res; Failure = (@("$res does not load, so GUT skipped its tests") + $why) -join "`n"; Problems = [math]::Max(1, @($why | Select-Object -Unique).Count) }
     }
 }
 
