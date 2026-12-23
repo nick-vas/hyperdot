@@ -59,7 +59,7 @@ function Get-KitFunctionNames {
     # Written whole under another name and then moved: tests start the kit several times at once. Losing that race is fine.
     $part = "$list.$PID.part"
     [System.IO.File]::WriteAllLines($part, $names)
-    try { [System.IO.File]::Move($part, $list) } catch [System.IO.IOException] { [System.IO.File]::Delete($part) }
+    try { [System.IO.File]::Move($part, $list) } catch { Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue }
     return $names
 }
 function Add-KitCoverage([string]$Entry) {

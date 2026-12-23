@@ -66,12 +66,9 @@ try {
     $seen = @((Read-Record @(Get-Records $planted)[0]) -split "`n" | Where-Object { $_ -like 'function:*' })
     if (($seen -join ',') -ne "function:$one") { $failures += "a start did not read the list that was there: it recorded $($seen.Count) functions" }
 
-    # The kit gains a function that every start calls; the file keeps its date, so only its text tells. The folder still
-    # holds the old list.
+    # The kit gains a function that every start calls. The folder still holds the old list.
     $common = Join-Path $kit 'ci/godot/lib/Common.ps1'
-    $written = [IO.File]::GetLastWriteTimeUtc($common)
     Add-Content -LiteralPath $common -Value "`nfunction Test-AddedLater { `$null = 1 }"
-    [IO.File]::SetLastWriteTimeUtc($common, $written)
     $text = [IO.File]::ReadAllText($script)
     $changed = $text.Replace('Start-KitCoverage $Command', "Start-KitCoverage `$Command`nTest-AddedLater")
     if ($changed -eq $text) { throw 'hyperdot.ps1 no longer calls Start-KitCoverage $Command: this test must follow it' }
@@ -81,6 +78,20 @@ try {
     $new = @(Get-Records $shared | Where-Object { $_.Name -notin $before })
     if ($new.Count -ne 1 -or (Read-Record $new[0]) -notmatch '(?m)^function:Test-AddedLater$') { $failures += 'a function added to the kit is not recorded where an older list exists' }
     if (@(Get-Lists $shared).Count -ne 2) { $failures += "a changed kit left $(@(Get-Lists $shared).Count) lists, not one of its own beside the old one" }
+
+    # A function of another lib file is renamed, with the file's length and date kept: only its text tells.
+    $lib = Join-Path $kit 'ci/godot/lib/Calendar.ps1'
+    $written = [IO.File]::GetLastWriteTimeUtc($lib)
+    $text = [IO.File]::ReadAllText($lib)
+    $old = [regex]::Match($text, '(?m)^function ([A-Za-z]+-[A-Za-z]+)').Groups[1].Value
+    if (-not $old) { throw 'Calendar.ps1 has no function to rename: this test must follow it' }
+    $renamed = $old.Substring(0, $old.Length - 1) + 'Q'
+    [IO.File]::WriteAllText($lib, $text.Replace("function $old", "function $renamed"))
+    [IO.File]::SetLastWriteTimeUtc($lib, $written)
+    $before = @(Get-Lists $shared | ForEach-Object Name)
+    Start-Kit $shared
+    $new = @(Get-Lists $shared | Where-Object { $_.Name -notin $before })
+    if ($new.Count -ne 1 -or $renamed -notin @(Get-Content -LiteralPath $new[0].FullName)) { $failures += "$old renamed to $renamed in Calendar.ps1, with its length and date kept, did not renew the list" }
 
     # Several first starts at once.
     $race = Join-Path $dir 'race'
