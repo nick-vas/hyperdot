@@ -356,7 +356,7 @@ A job of `self-test.yml` is a test itself (it lists what it runs); another workf
 | self-test.yml/web | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-BuildSize.ps1`, `Test-ExportGut.ps1`, `Test-ExportRun.ps1`, `Test-GpuValidation.ps1`, `Test-ShaderBaker.ps1`, `Test-Web.ps1` |
 | self-test.yml/action | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run) |
 | self-test.yml/local-windows | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-CrashRetry.ps1`, `Test-ProcessTimeout.ps1`, 7 step(s) of its own |
-| self-test.yml/local-macos | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-Flows.ps1`, 2 step(s) of its own |
+| self-test.yml/local-macos | itself (in the nightly run and when started by hand); runs `Test-Flows.ps1`, 2 step(s) of its own |
 | self-test.yml/coverage | itself (on every pull request, push to main and nightly run) |
 | token-benchmark.yml/plan | `Test-BenchmarkIsolation.ps1`, `Test-FieldTest.ps1`, `Test-GameBenchmark.ps1`, `Test-GameProgramme.ps1`, `Test-TokenBenchmark.ps1`; plans the matrix for the benchmark job; started by hand |
 | token-benchmark.yml/benchmark | `Test-BenchmarkIsolation.ps1`, `Test-ClaudeAuth.ps1`, `Test-FieldTest.ps1`, `Test-GameBenchmark.ps1`, `Test-GameProgramme.ps1`, `Test-SelectJobs.ps1`, `Test-TokenBenchmark.ps1`, `Test-WorkflowLint.ps1`; each real run costs money; `-DryRun` is what the self-test runs |
