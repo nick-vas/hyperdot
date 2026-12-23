@@ -1,7 +1,8 @@
 # A cache keyed by the inputs, for the kit's CI: a design
 
-Status: **stage 0 is built (owner's decision of 2026-10-27); nothing is skipped.** The rest is a design awaiting the owner's decisions
-(section 7). What stage 0 is: [Stage 0, as built](#stage-0-as-built), at the end.
+Status: **dropped (owner's decision of 2026-12-22).** Stage 0 measured what such a cache would have saved, about 6% of the
+runner-minutes on pull requests, and was then removed; nothing was ever skipped. The numbers and the reasons are in
+[section 7](#7-the-decision). Sections 1 to 6 are the design as it was written, kept for whoever takes the idea up again.
 It answers the roadmap entry "A cache keyed by a hash of the inputs, for CI" ([roadmap.md](roadmap.md), "After 0.1.0"),
 which asked first for a note on which jobs are deterministic. Every number below is quoted from [ci.md](ci.md), the
 workflows or the tests, with the file named; where the repository has no number, the page says so.
@@ -31,7 +32,7 @@ How much that could save, from what the repository records:
   single prizes are the `field-test` job (1031 s, about 17 minutes, `ci.md`) and the pairs (16 to 27 minutes each).
 - On **`main` and the nightly run** the bill is 513 minutes per run. That is where the money is, and it is exactly where this
   design, as asked ("main always runs everything as now"), saves nothing. Letting `main` reuse a green result is a
-  separate, bigger decision (section 6, stage 3, and the questions at the end).
+  separate, bigger decision (section 6, stage 3, and section 7).
 
 What the repository does **not** record, so the real saving is unknown:
 
@@ -208,46 +209,28 @@ Other workflows:
 | **2. More jobs** | `csharp`, `game-benchmark`, `web`, `local-windows`, and the `game-programme` pairs one at a time (not `arena`), each added only when the record shows no flake on its hash. | Remove a job from the list; each addition is one line. |
 | **3. (only if the owner wants it) Let `main` reuse** | `main` skips a job when a marker for its exact hash exists from a pull request run, with a nightly full run kept. Needs a store `main` can read (check run or results branch). Saves up to the 513 minutes of a merge, which is the real money, and carries the real risk. | Back to stage 2: `main` runs everything again. |
 
-## 7. Decision for the owner
+## 7. The decision
 
-1. **Is stage 0 enough for now?** It costs a little CI time, changes no behaviour, and replaces three missing numbers
-   (repeat rate, cancelled-but-green jobs, identical-input pushes) with measured ones. The alternative is to decide on the
-   estimates of section 1, which are only ceilings.
-2. **Which jobs may a green be reused for, and is the false-skip risk accepted for them?** The table proposes `lint`,
-   `zero-config`, `explicit-runners`, `action`, `init`, `field-test` first; `measure` never; the pairs only after their
-   races are fixed. Say if the list should be shorter, or if `csharp` (which posts the pull request comment) should wait.
-3. **Is it worth the complexity at 14 to 100 minutes per pull request?** On a pull request the ceiling is small, and
-   `Select-Jobs` already took the bill from 513. The case for the cache is stronger if `main` may use it (stage 3), which
-   is a separate risk decision, or if re-runs and incremental pushes turn out to be common (stage 0 will say). If neither,
-   "not now" is a sound answer, and this page stays as the record.
-4. **How should a job's file set be defined**: derived from `Select-Jobs` (smaller change, coarser) or a declared list
-   with a self-test (more precise, a second list to maintain)?
-5. **Opt-in for the model workflows** (`evals.yml`, `token-benchmark.yml`): never, or an input that is off by default?
-6. **Where would `main` read results from**, if stage 3 is wanted: a check run (needs `checks: write`) or a results
-   branch (needs `contents: write`)?
+Stage 0 ran from 27 October to 22 December 2026: each run hashed the inputs of every job, looked for a green result with the
+same hash and recorded what it found. These are its records for the runs from 15 to 22 December, first attempts only,
+with each job's own duration as its minutes (#522):
 
-## Stage 0, as built
+| | Selected jobs | Would have been skipped | Runner-minutes saved |
+|---|---|---|---|
+| Pull requests | 1,747 | 169 (10%) | 1,167 of 18,234 (6%) |
+| Pull requests, only the six jobs of stage 1 | 884 | 91 (10%) | 521 of 18,234 (3%) |
+| Pushes to `main` | 768 | 47 (6%) | 483 of 8,232 (6%) |
 
-The owner chose stage 0 on 2026-10-27, with the file set derived from `Select-Jobs.ps1` (way A of section 2). It measures; **no job's
-`if:` changed and nothing is skipped.**
+- `lint` and `plan` never hit on a pull request, since they are hashed over the whole tree. `measure`, the largest job, hit
+  in 3% of its runs, and the design leaves it out anyway.
+- The jobs that hit most were `web` (22%) and `field-test` (21%). `field-test` is 353 of the 521 minutes of stage 1, and
+  selecting jobs by the part of the workflow that changed (#519) should take much of that without a cache.
+- The staged programme's pairs were not hashed, so they are not in the table.
 
-| Piece | What it does |
-|---|---|
-| `Select-Jobs.ps1 -Inputs` | The decision "which jobs does a change to this file run" is now a function of one file (`Get-FileJobs`); the selection of a pull request calls it for each changed file, and `-Inputs` calls it for every tracked file that is not documentation and prints job -> files as JSON. `tests/Test-SelectJobs.ps1` holds the selection to the same rules as before. |
-| `Get-InputHash.ps1` | Per job, the sha256 of the job id, the event kind (pull request or not), the runner image (`ImageOS-ImageVersion`, or the label given in `-RunnerByJob` for a job on another runner), the PowerShell version and the git mode and object id of each file in the job's set, read from the commit's tree. `lint` and `plan` are hashed over the whole tree id. |
-| `changes` job | Computes the hashes and looks each one up with `actions/cache/restore` (`lookup-only`), key `ci-job-<job>-<hash>`. The outputs `hash-<job>` and `hit-<job>` go to `record`. |
-| `record` job | After every job (`if: always()`): writes `cache-observations.jsonl` (job, hash, hit, selected, result, event, run attempt, run id), uploads it as the `cache-observations` artifact (14 days), appends a table to the step summary and saves a one-line marker for each job that succeeded without a marker for its hash. A pull request from a fork saves none. |
-| `tests/Test-InputHash.ps1` | A temporary repository: a change moves the hash of the jobs that read the file; a documentation commit moves lint's and plan's alone; the event and the runner image move every hash, a runner label only its job's; names with a space, a non-ASCII character or only a different case are inputs; what `record` saves and what it does not. |
+So the cache was not worth its risk (a green result reused where it no longer holds) and its upkeep. The hash, lookup and
+marker steps, the `record` job, their two scripts and their self-test were removed.
 
-Not in stage 0: the `game-programme` pairs (a matrix job; keyed later, per game folder), `coverage`, and every `if:` that would skip.
-
-**Reading the result after two weeks.** For each `cache-observations` artifact (`gh run download`), a line with `hit: true`
-and `selected: true` is a job that would have been skipped. Group by job, `event` and `runAttempt`; the minutes are the
-jobs' own durations (`gh api repos/<repo>/actions/runs/<id>/jobs`, joined on `runId`). That answers the three gaps of section 1
-and the cache's scope and eviction rules. Markers are Actions cache entries, so a pull request run reads its own earlier
-runs' and the default branch's, not another branch's, which is the scope stage 1 would have.
-
-A row with `runAttempt` above 1 does not count for a hit rate: "Re-run failed jobs" does not run `changes` again, so its
-`hit-*` outputs keep the first attempt's lookups and the second attempt's rows understate the hits. Those rows say so with
-`hitStale: true`. A job on another runner than `changes` (`local-windows`, `local-macos`, the Windows and macOS exports in `csharp`) is keyed
-with a label of its runner (`-RunnerByJob`, set in `self-test.yml`), not an image version, which `changes` cannot read.
+**What it gives up.** Stage 3, `main` reusing a pull request's result, was the larger prize: for 19 of the 37 pull requests
+merged from 20 to 22 December and looked at, nothing else was merged between the start of their last run and their own
+merge, so `main` probably tested the same tree again. It needs a store `main` can read and wider permissions (section 3).
+Anyone who takes it up again should measure that case first.

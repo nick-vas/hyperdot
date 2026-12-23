@@ -294,8 +294,9 @@ function Test-GameResult($TaskSpec, $Game, [switch]$FirstReason) {
     }
     if ($FirstReason -and $reasons.Count) { return $reasons.ToArray() }
     # Kit commands the work must satisfy, such as `doctor` (no FAIL) or `export -Preset Linux -Run` (the build starts).
+    # In a folder of their own: soak leaves files that the suite's test, which wipes its folder, refuses to delete.
     foreach ($check in @(if ($rules.Contains('kit')) { $rules.kit })) {
-        $result = Invoke-KitCommand (Get-GameProjectDir $rules $Game.Dir) $check.command @(if ($check.Contains('args')) { $check.args }) "$($Game.Dir)-results"
+        $result = Invoke-KitCommand (Get-GameProjectDir $rules $Game.Dir) $check.command @(if ($check.Contains('args')) { $check.args }) "$($Game.Dir)-kit-results"
         $want = -not ($check.Contains('expect') -and $check.expect -eq 'fail')
         if ($result.Ok -ne $want) { $reasons.Add("$($check.command) $(@(if ($check.Contains('args')) { $check.args }) -join ' '): $(if ($want) { $result.Why } else { 'passed, expected to fail' })".Trim()) }
         if ($FirstReason -and $reasons.Count) { return $reasons.ToArray() }
