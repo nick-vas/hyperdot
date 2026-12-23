@@ -155,7 +155,7 @@ function Get-ExportPresetDetails([string]$ProjectDir) {
     $options = $null
     foreach ($line in Get-Content -LiteralPath $file) {
         if ($line -match '^\[preset\.(\d+)\]$') {
-            $current = [ordered]@{ Name = ''; Platform = ''; ExportPath = ''; CustomFeatures = ''; ExcludeFilter = ''; DedicatedServer = $false; Options = @{} }
+            $current = [ordered]@{ Name = ''; Platform = ''; ExportPath = ''; CustomFeatures = ''; ExportFilter = ''; ExcludeFilter = ''; DedicatedServer = $false; Options = @{} }
             $byIndex[$Matches[1]] = $current
             $options = $null
         } elseif ($line -match '^\[preset\.(\d+)\.options\]$') {
@@ -165,12 +165,13 @@ function Get-ExportPresetDetails([string]$ProjectDir) {
             $current = $null; $options = $null
         } elseif ($current -and $line -match '^dedicated_server=(?<value>\w+)\s*$') {
             $current.DedicatedServer = $Matches.value -eq 'true'
-        } elseif ($current -and $line -match '^(?<key>name|platform|export_path|custom_features|exclude_filter)="(?<value>.*)"$') {
+        } elseif ($current -and $line -match '^(?<key>name|platform|export_path|custom_features|export_filter|exclude_filter)="(?<value>.*)"$') {
             switch ($Matches.key) {
                 'name' { $current.Name = $Matches.value; $details[$Matches.value] = $current }
                 'platform' { $current.Platform = $Matches.value }
                 'export_path' { $current.ExportPath = $Matches.value }
                 'custom_features' { $current.CustomFeatures = $Matches.value }
+                'export_filter' { $current.ExportFilter = $Matches.value }
                 'exclude_filter' { $current.ExcludeFilter = $Matches.value }
             }
         } elseif ($null -ne $options -and $line -match '^(?<key>[^=\s]+)=(?<value>.*)$') {

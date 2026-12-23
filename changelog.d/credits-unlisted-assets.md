@@ -1,0 +1,1 @@
+Fixed: `credits` warns about each asset file outside `addons/` that no entry of `assets.json` covers (`asset-not-listed`) and counts them in `credits.unlisted`; a picture or font nobody listed used to pass without a word (#538).

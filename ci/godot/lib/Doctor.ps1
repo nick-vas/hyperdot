@@ -16,7 +16,7 @@ function Get-GitignoreFiles([string]$ProjectDir) {
 # Godot export filters are comma-separated wildcards, matched against the path in the project and against the file name.
 function Test-ExportFilterMatch([string]$Path, [string]$Filter) {
     foreach ($pattern in $Filter -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) {
-        if ($Path -like $pattern -or (Split-Path $Path -Leaf) -like $pattern) { return $true }
+        if ($Path -like $pattern -or "res://$Path" -like $pattern -or (Split-Path $Path -Leaf) -like $pattern) { return $true }
     }
     return $false
 }

@@ -177,7 +177,7 @@ and it works with no editor bridge, no plan and no GitHub Project. Everything un
 | Capability | Command | Result |
 |---|---|---|
 | **Have sounds on day one** | `sfx -Sound jump,coin,hit -Count 3` | placeholder WAVs from a seed (bfxr2's synth) and `.bfxr` files bfxr2 opens |
-| **Credit everyone** | `credits` | `CREDITS.md`, `credits.json` and `THIRD-PARTY-NOTICES.txt` from `assets.json`; fails when a credit or notice is missing |
+| **Credit everyone** | `credits` | `CREDITS.md`, `credits.json` and `THIRD-PARTY-NOTICES.txt` from `assets.json`; fails when an entry lacks the credit or notice its licence needs, warns about asset files with no entry |
 | **Ship** | `export -Preset X -Run` | exported and launched; Web presets open in real browsers (`-Browser chromium,firefox`). The workflow's `release` input zips the exports into a GitHub Release |
 
 `test` picks its runners from the project: `validate` and `architecture` always; `dotnet`, `godottest`, `gut`, `flows` and
