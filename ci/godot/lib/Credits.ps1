@@ -326,11 +326,11 @@ function Invoke-Credits($Info, [string]$OutputDir) {
         $result.warnings += [ordered]@{ code = 'dotnet-notices-missing'; path = ''; message = 'No .NET runtime pack in the NuGet cache: build or export once, then run credits again, so the .NET notices are included' }
     }
     Remove-Item -LiteralPath $engineJson -ErrorAction SilentlyContinue
-    # The usual way a credit goes missing: a file nobody listed (#538). doctor's search, so add-ons are left to its own check.
+    # The usual way a credit goes missing: a file nobody listed (#538). doctor's search, so addons/ is left out.
     $unlisted = @((Get-AssetManifestReport $Info.ProjectDir).uncovered)
     $result.unlisted = $unlisted.Count
     $result.warnings += @(foreach ($file in ($unlisted | Select-Object -First $script:MaxUnlistedWarnings)) {
-            [ordered]@{ code = 'asset-not-listed'; path = $file; message = 'no entry with path, source and licence in assets.json covers this file, so a credit or notice it needs is missing' }
+            [ordered]@{ code = 'asset-not-listed'; path = $file; message = 'no entry with path, source and licence in assets.json covers this file, so a credit or notice it may need can be missing' }
         })
     $result.folder = [System.IO.Path]::GetFullPath($OutputDir)
     Set-JsonField credits $result
