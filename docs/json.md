@@ -788,7 +788,7 @@ line) and `path`, the Markdown page it wrote (`.godot/kit-help.md` of the game g
 that is both a command and the skill built on it (`calendar`) gives the command as `entry` and the skill in `also[]`. A name
 help does not know, or a name given to another command, fails with `invalid-arguments`.
 
-**flows** is a runner like the others: it appears in `runnerResults[]`; each failure's `name` is the flow file and `message` is `step N (<step>): <reason>`. A key that a step or a condition does not take, one at the top of a flow that is close to a real key or belongs in a step, a key written twice in one object, or a value it cannot use (`"wait": "sixty"`), fails with the nearest key instead of being ignored. A `press` that did not press its button fails with why: hidden, disabled, outside the window, or what took the click.
+**flows** is a runner like the others: it appears in `runnerResults[]`; each failure's `name` is the flow file and `message` is `step N (<step>): <reason>`. A key that a step or a condition does not take, one at the top of a flow that is close to a real key or belongs in a step, a key written twice in one object, or a value it cannot use (`"wait": "sixty"`, `"seed": "abc"`), fails with the nearest key instead of being ignored. A `press` that did not press its button fails with why: hidden, disabled, outside the window, or what took the click.
 
 **plan**: `plan` (path), `currentPhase` (`id`, `name`, `goal`, `timeboxWeeks`, `elapsedWeeks`, `timeboxDays`, `elapsedDays`; a jam plan sizes phases in days, the other plan in weeks, and both are given), `nextActions[]`
 (`id`, `text`, `auto`, `check`, `optional`: an open optional gate does not hold the phase back; `detail`: for an
