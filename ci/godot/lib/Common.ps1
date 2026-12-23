@@ -690,13 +690,14 @@ function Get-ShutdownCrashVerdict([int]$Code, [string[]]$Lines, [bool]$JudgedAll
 # repeat, so a file left by the crashed run is never mistaken for the repeat's. Returns the last exit code and how many
 # repeats ran.
 function Invoke-GodotRetried {
-    param([string[]]$ArgumentList, [string]$LogFile, [string]$What, [string]$Output, [string]$FilePath = $env:GODOT_BIN)
+    param([string[]]$ArgumentList, [string]$LogFile, [string]$What, [string]$Output, [string]$FilePath = $env:GODOT_BIN, [scriptblock]$BeforeRetry)
     $code = Invoke-Logged $FilePath $ArgumentList $LogFile
     $retries = 0
     while (($code -ge 128 -or $code -lt 0) -and $retries -lt 2) {
         $retries++
         Write-CiLog "Godot crashed during $What (exit $code); retry $retries of 2"
         if ($Output -and (Test-Path -LiteralPath $Output)) { Remove-Item -LiteralPath $Output -Recurse -Force }
+        if ($BeforeRetry) { & $BeforeRetry }
         $code = Invoke-Logged $FilePath $ArgumentList $LogFile
     }
     return [pscustomobject]@{ Code = $code; Retries = $retries }
