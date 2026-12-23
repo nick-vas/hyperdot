@@ -2,7 +2,7 @@
 # How long the jobs of this Self-test run took, so that a job is split before it reaches its time limit and blocks a merge.
 # Run by the `coverage` job, which waits for all the others. Writes a table to the step summary, with each job's longest
 # steps, and a warning (never a failure) for each job that took more than -Minutes (20, the size at which docs/ci.md says
-# to split a part) or more than two thirds of its `timeout-minutes` in self-test.yml. Jobs that were skipped or have not
+# to split a part) or more than two thirds of its `timeout-minutes` in self-test.yml. Jobs that were skipped, got no runner or have not
 # ended (this one) are left out; a job of a reusable workflow (`csharp / Test`) has no limit in self-test.yml, so only the
 # first rule holds for it. When GitHub does not answer, a notice says so and the run goes on.
 #
@@ -30,6 +30,9 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "gh api ended with exit code $LASTEXITCODE" }
     }
     $jobs = @(($JobsJson | ConvertFrom-Json -DateKind Utc).jobs | Where-Object { Test-Ended $_ })
+    # A job GitHub found no runner for ends as cancelled with no step, and its times are the wait in the queue.
+    $never = @($jobs | Where-Object { $_.conclusion -eq 'cancelled' -and -not @($_.steps).Count })
+    $jobs = @($jobs | Where-Object { $_ -notin $never })
 
     # timeout-minutes of each job in the workflow, by its id.
     $limits = @{}
@@ -59,6 +62,7 @@ try {
         Write-Host "$((Format-Minutes $row.seconds).PadLeft(6)) min  $($row.name)"
         if ($row.why) { Write-Host "::warning title=$(Format-Title $row.name) is getting long::$($row.name) took $(Format-Minutes $row.seconds) minutes, $($row.why). Split it before it reaches the limit (docs/ci.md)." }
     }
+    foreach ($job in $never) { Write-Host "        -     $($job.name) got no runner" }
     Write-Host "$((Format-Minutes $sum).PadLeft(6)) min  in all, $(@($rows).Count) jobs"
 } catch {
     Write-Host "::notice::The job times of this run could not be read: $($_.Exception.Message -replace '\s+', ' ')"

@@ -45,10 +45,12 @@ try {
     Assert-True (([regex]::Matches($r.out, '(?m)^::warning')).Count -eq 4) 'no other warning'
 
     $steps = @((New-Timed 'one' 1), (New-Timed 'four | pipes' 4), (New-Timed 'two' 2), (New-Timed 'three' 3), (New-Timed 'never ran' 0 'skipped'))
-    $r = Get-Times @((New-Timed 'long' 10 'success' $steps), (New-Timed 'short' 11.9 'cancelled'), (New-Timed 'left out' 0 'skipped'), (New-Timed 'coverage' 0 '' @() 'in_progress'))
+    $r = Get-Times @((New-Timed 'long' 10 'success' $steps), (New-Timed 'short' 11.9 'cancelled' @(New-Timed 'cut off' 11.8 'cancelled')), (New-Timed 'queued only' 70 'cancelled'), (New-Timed 'left out' 0 'skipped'), (New-Timed 'coverage' 0 '' @() 'in_progress'))
     Assert-True ($r.summary -match '(?m)^\| long \| 10\.0 \| 60 \| four \\\| pipes \(4\.0\)<br>three \(3\.0\)<br>two \(2\.0\) \|$') "the summary has the job, its time, its limit and its three longest steps ($($r.summary))"
     Assert-True ((Test-Warned $r 'short') -and $r.summary -match '(?m)^\| short ⚠️ \| 11\.9 \|') 'a job GitHub stopped at its limit is in the table and warns'
     Assert-True ("$($r.summary)$($r.out)" -notmatch 'left out|coverage' -and $r.out -match '21\.9 min  in all, 2 jobs') 'skipped jobs and jobs still running are left out'
+
+    Assert-True (-not (Test-Warned $r 'queued only') -and $r.summary -notmatch 'queued only' -and $r.out -match 'queued only got no runner') 'a job that got no runner is named, not timed: its times are the wait in the queue'
 
     foreach ($bad in '<html></html>', '{"message":"no"}') {
         $r = Get-Times -Json $bad
