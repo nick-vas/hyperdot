@@ -5,7 +5,7 @@
 #
 # Everything runs (every job, every written pair, the steps kept for the nightly run) when the event is workflow_dispatch
 # or the nightly schedule, and when the base commit cannot be fetched or compared: rather skip nothing than
-# a check. A push to main runs every job, but of the pairs only the sample and the changed ones (below). On a pull request, from the files it changes against its base:
+# a check. A push to main runs every job but the Mac's, but of the pairs only the sample and the changed ones (below). On a pull request, from the files it changes against its base:
 #   lint        always: it holds every test that needs no Godot, and the tests that read the docs.
 #   plan        always: the plan's self-test (tests/Test-Plan.ps1), out of lint for its length.
 #   local-macos never, whatever changed, nor on a push to main: GitHub often has no free Mac. The workflow runs it nightly and by hand.
@@ -234,6 +234,6 @@ if ($env:GITHUB_OUTPUT) {
 }
 $skipped = @($gated | Where-Object { -not $run[$_] })
 $why = if ($full -and $allPairs) { 'everything: a nightly run, a release, a run started by hand, or a base that could not be compared' }
-    elseif ($full) { 'a push to main: every job, and of the staged programme a sample and the games that changed' }
+    elseif ($full) { 'a push to main: every job but the Mac''s, and of the staged programme a sample and the games that changed' }
     elseif ($sampled) { 'a sample of the staged programme, as only its own code changed' } else { 'what the changed files exercise' }
 Write-Host "::notice::Self-test runs $($gated.Count - $skipped.Count) of $($gated.Count) skippable jobs ($why)$(if ($skipped) { "; skipped: $($skipped -join ', ')" }) and $($pairs.Count) of $($written.Count) staged-programme pairs"

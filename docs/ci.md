@@ -40,7 +40,7 @@ runs; on a pull request it reports what was reached, since a skipped job's recor
 
 ### The Mac, nightly only
 
-`local-macos` runs only in the nightly run and when Self-test is started by hand (`workflow_dispatch`, on any branch). It takes 2 to 5 minutes, but GitHub often has no Mac free: on 23 December 2026 the jobs that got one waited up to 77 minutes, and others ended as cancelled after about 70 minutes without starting, which held up finished pull requests and the runs of `main`. So a fault that shows only on a Mac is found the next night, not on its pull request, and neither a merge nor a release waits for a Mac. For a change to what differs there (`Setup.ps1`, `Runners.ps1`, the flow tools), start Self-test by hand on its branch. A nightly run whose Mac never came ends as cancelled: run that job again.
+`local-macos` runs only in the nightly run and when Self-test is started by hand (`workflow_dispatch`, on any branch). It takes 2 to 5 minutes, but GitHub often has no Mac free: on 23 December 2026 the jobs that got one waited up to 77 minutes, and others ended as cancelled after about 70 minutes without starting, which held up finished pull requests and the runs of `main`. So a fault that shows only on a Mac is found the next night, not on its pull request, and neither a merge nor a release waits for a Mac. For a change to what differs there (`Setup.ps1`, `Runners.ps1`, the flow tools), start Self-test by hand on its branch; that runs everything, more than 500 runner-minutes with every staged pair, so not for each push. A nightly run whose Mac never came ends as cancelled: run that job again.
 
 ### Kept for the full runs
 
@@ -67,7 +67,7 @@ A full run before these changes (nick-vas/hyperdot#134, run 40360421024): 35 job
 | A kit lib (`Measure.ps1`) | 35 | 513 | `lint`, the 4 reusable-workflow jobs, `init`, `measure`, `web`, `game-benchmark`, `local-windows`, `coverage` | 65 |
 | The shared core (`Common.ps1`) | 35 | 513 | as a lib, plus `field-test` only if the workflow changed | 65 |
 | The nightly run | 35 | 513 | all | 513 |
-| A push to `main` | 35 | 513 | all, until December; since then every job, with 3 pairs or more instead of 20 | 513, then about 190 less |
+| A push to `main` | 35 | 513 | all, until December; since then every job but `local-macos`, with 3 pairs or more instead of 20 | 513, then about 190 less |
 
 Before, every push to a pull request branch also started a second run (`push` and `pull_request`), which the shared
 concurrency group cancelled after both had queued: in the 100 sampled runs, 47 were cancelled.
