@@ -128,6 +128,9 @@ try {
     Set-Content -LiteralPath (Join-Path $bad 'art.json') -Value '{ "tolerence": 2, "style": "painterly", "checks": { "colors": false }, "classes": { "x": { "lineup": true } }, "strict": "yes" }'
     $problems = @((Read-ArtConfig $bad).Problems)
     Assert-True ($problems.Count -eq 5 -and $problems[0] -match "'tolerence'.*did you mean 'tolerance'" -and ($problems -join ' ') -match 'painterly' -and ($problems -join ' ') -match "unknown check 'colors'" -and ($problems -join ' ') -match "class 'x' needs a ""glob""" -and ($problems -join ' ') -match '"strict" is true or false') "a wrong art.json gives one problem per mistake ($($problems -join ' | '))"
+    Set-Content -LiteralPath (Join-Path $bad 'art.json') -Value '{ "exceptions": { "pallete": ["ui/**"], "Palette": ["x/**"], "zzz": ["y/**"] } }'
+    $problems = @((Read-ArtConfig $bad).Problems)
+    Assert-True ($problems.Count -eq 2 -and $problems[0] -match "unknown rule 'pallete' in ""exceptions"" \(did you mean 'palette'\?\)" -and $problems[1] -match "unknown rule 'zzz'") "a rule name exceptions does not know is a problem ($($problems -join ' | '))"
     Set-Content -LiteralPath (Join-Path $bad 'art.json') -Value '{ nope'
     Assert-True (@((Read-ArtConfig $bad).Problems)[0] -match 'not valid JSON') 'art.json that is not JSON is a problem'
     Set-Content -LiteralPath (Join-Path $bad 'art.json') -Value '{}'
@@ -729,6 +732,37 @@ try {
     Assert-True (@($unread.materials).Count -eq 25 -and (@($unread.pixels) -join ',') -eq 'black.jpg' -and @(Get-Content -LiteralPath (Join-Path $bareResults 'art-notes.json') -Raw | ConvertFrom-Json | Where-Object { $_ -match 'in 25 file\(s\).* and 5 more \(all in art-unread\.json\)$' }).Count -eq 1) 'a note names 20 files, art-unread.json all'
     Assert-True (@('import', 'filter', 'source', 'lineup' | Where-Object { $cases[$_] -notmatch '^skipped: no (image|PNG|scene or model) is in a class' }).Count -eq 0) "rules whose class has no file are skipped ($(@('import', 'filter', 'source', 'lineup' | ForEach-Object { "${_}: $($cases[$_])" }) -join ' | '))"
     Assert-True ($cases['environment'] -match "^skipped: no Grading row of docs/STYLE\.md can be read: .*'perhaps'") "a Grading row that cannot be read is the reason, not a missing table ($($cases['environment']))"
+    # A rule that compared nothing is skipped, not passed (#576): a palette class without a Palette table, a Grading table without
+    # a scene to grade. A grid or a pixel-art style still judges the images, and a note names those whose colours were not.
+    $idle = Join-Path $temp 'idle'
+    New-Item -ItemType Directory -Force (Join-Path $idle 'art'), (Join-Path $idle 'docs') | Out-Null
+    Set-Content -LiteralPath (Join-Path $idle 'project.godot') -Value 'config_version=5'
+    New-TestPng (Join-Path $idle 'art/pink.png') 2 2 6 @(for ($y = 0; $y -lt 2; $y++) { , [byte[]]@(255, 0, 255, 255, 255, 0, 255, 255) })
+    $getIdle = {
+        param([string]$Classes, [string[]]$Style, [string]$More = '')
+        Set-Content -LiteralPath (Join-Path $idle 'art.json') -Value "{ $More `"classes`": { `"s`": { `"glob`": `"art/**`", $Classes } } }"
+        if ($Style) { Set-Content -LiteralPath (Join-Path $idle 'docs/STYLE.md') -Value $Style } else { Remove-Item -LiteralPath (Join-Path $idle 'docs/STYLE.md') -ErrorAction SilentlyContinue }
+        $result = Get-ArtFindings ([pscustomobject]@{ ProjectDir = $idle }) (Read-ArtConfig $idle).Config
+        [pscustomobject]@{ Source = "$($result.Skips['source'])"; Environment = "$($result.Skips['environment'])"; Found = @($result.Findings | Where-Object Rule -eq 'source').Count; Notes = @($result.Notes) -join ' | ' }
+    }
+    $palette = '## Palette', '', '| Role | Hex |', '|---|---|', '| Ink | #101010 |', ''
+    $grading = '## Grading', '', '| Setting | Allowed |', '|---|---|', '| Environment.glow_enabled | on |'
+    $got = & $getIdle '"palette": true' @()
+    Assert-True ($got.Source -match '^there is no docs/STYLE\.md, so no image' -and $got.Notes -match 'colours of 1 image.*art/pink\.png') "source is skipped with no STYLE.md to compare with ($($got | ConvertTo-Json -Depth 4 -Compress))"
+    $got = & $getIdle '"palette": true' $grading
+    Assert-True ($got.Source -match '^docs/STYLE\.md has no Palette table with colours' -and $got.Environment -match '^no scene has an Environment') "source is skipped with no Palette table, environment with no scene to grade ($($got | ConvertTo-Json -Depth 4 -Compress))"
+    $got = & $getIdle '"palette": true' $palette
+    Assert-True (-not $got.Source -and $got.Found -eq 1 -and $got.Notes -notmatch 'colours of') "with a palette the image is judged ($($got | ConvertTo-Json -Depth 4 -Compress))"
+    $got = & $getIdle '"palette": true, "grid": 16' @()
+    Assert-True (-not $got.Source -and $got.Found -eq 1 -and $got.Notes -match 'colours of 1 image') "a class with a grid is judged for it, and the colours left out are in a note ($($got | ConvertTo-Json -Depth 4 -Compress))"
+    $got = & $getIdle '"palette": true' @() '"style": "pixel",'
+    Assert-True (-not $got.Source -and $got.Notes -match 'colours of 1 image') "a pixel-art style is judged for soft edges ($($got | ConvertTo-Json -Depth 4 -Compress))"
+    Set-Content -LiteralPath (Join-Path $idle 'lamp.tscn') -Value "[gd_scene format=3]`n`n[node name=`"Lamp`" type=`"OmniLight3D`"]`n"
+    $got = & $getIdle '"palette": true' $grading
+    Assert-True ($got.Environment -eq 'no scene has a value that a Grading row is about') "environment is skipped when the scenes hold none of the rows' values ($($got | ConvertTo-Json -Depth 4 -Compress))"
+    Set-Content -LiteralPath (Join-Path $idle 'lamp.tscn') -Value "[gd_scene load_steps=2 format=3]`n`n[sub_resource type=`"Environment`" id=`"e`"]`nglow_enabled = true`n`n[node name=`"World`" type=`"WorldEnvironment`"]`nenvironment = SubResource(`"e`")`n"
+    $got = & $getIdle '"palette": true' $grading
+    Assert-True ($got.Environment -eq '') "environment passes once a value was compared ($($got | ConvertTo-Json -Depth 4 -Compress))"
     # A Godot that stops in the middle fails the case, before the art lock too.
     $crash = Join-Path $temp 'crash'
     New-Item -ItemType Directory -Force (Join-Path $crash 'props'), (Join-Path $crash 'docs') | Out-Null
