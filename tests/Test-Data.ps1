@@ -216,6 +216,7 @@ function Get-ConfigReport([string]$Config, [string]$Rows = '[]') {
 }
 function Get-FieldConfig([string]$Rule) { '{ "tables": { "t": { "file": "t.json", "id": "id", "fields": { "a": ' + $Rule + ' } } } }' }
 $none = 'data.json: data.json lists no tables, so nothing is checked'
+$noKey = "$none; data.json is the configuration of the kit's data runner, so a data file of the game's own needs another name"
 $configCases = @(
     @((Get-FieldConfig '{ "typ": "int", "minimum": 0 }'), '[{ "id": "x", "a": -5 }]',
         @("data.json: table 't' field 'a' has 'typ' ($fieldKeys); did you mean 'type'?", "data.json: table 't' field 'a' has 'minimum' ($fieldKeys); did you mean 'min'?")),
@@ -240,13 +241,21 @@ $configCases = @(
         '[{ "id": "x", "n": -1, "g": "g" }]', @("data.json: table 't' economy has 'rates' (economy has currency and rate); did you mean 'rate'?")),
     @('{ "tables": { "t": { "file": "t.json", "id": "id" } }, "names": { "table": "t", "files": [], "alow": [] } }', '[{ "id": "Belysra" }]',
         @("data.json: names has 'alow' (names has table, field, files and allow); did you mean 'allow'?", 'names: names: files lists nothing, so nothing is checked')),
-    @('{}', '[]', @($none)), @('{ "tables": {} }', '[]', @($none)), @('{ "tables": null }', '[]', @($none)),
-    @('{ "table": { "t": {} } }', '[]', @("data.json: data.json has 'table' (data.json has tables and names); did you mean 'tables'?", $none)),
+    @('{}', '[]', @($noKey)), @('{ "tables": {} }', '[]', @($none)), @('{ "tables": null }', '[]', @($none)),
+    @('{ "table": { "t": {} } }', '[]', @("data.json: data.json has 'table' (data.json has tables and names); did you mean 'tables'?", $noKey)),
+    # A game's own file of that name.
+    @('{ "version": 1 }', '[]', @("data.json: data.json has 'version' (data.json has tables and names)", $noKey)),
+    @('{ "tables": { "$comment": "all" } }', '[]', @($none)),
     @('[]', '[]', @('data.json: data.json is not an object with tables')), @('', '[]', @('data.json: data.json is not an object with tables')),
     @('{ "tables": { "t": { "file": "t.json", "id": "id" } } }', '[]', @("warning table-empty t.json: table 't' has no rows, so nothing in it was checked")),
     @((Get-FieldConfig '{ "type": "int" }'), '{}', @("warning table-empty t.json: table 't' has no rows, so nothing in it was checked")),
     # A type in capitals has always been read as its lower-case name.
     @((Get-FieldConfig '{ "type": "Int", "min": 1 }'), '[{ "id": "x", "a": 1 }]', @()),
+    # Comments among the tables and the fields; a field or table really named so has an object and is checked.
+    @('{ "tables": { "$comment": "all", "t": { "file": "t.json", "id": "id", "fields": { "$comment": "gold", "a": { "type": "int" } } } } }', '[{ "id": "x", "a": 1 }]', @()),
+    @('{ "tables": { "$t": { "file": "t.json", "id": "id", "fields": { "$a": { "type": "int" } } } } }', '[{ "id": "x", "$a": "z" }]', @("table `$t: 'x' `$a is not a whole number: 'z'")),
+    # An empty array of fields is no fields.
+    @('{ "tables": { "t": { "file": "t.json", "id": "id", "fields": [] } } }', '[{ "id": "x" }]', @()),
     # Valid: a comment key, every rule at once, and bounds without a type.
     @('{ "$schema": "x", "tables": { "t": { "$comment": "x", "file": "t.json", "id": "id", "fields": { "a": { "$comment": "x", "min": 1, "max": 3.5, "enum": [1, 2], "optional": true, "list": true } } } } }',
         '[{ "id": "x", "a": [1, 2] }]', @())

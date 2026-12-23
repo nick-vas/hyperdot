@@ -406,9 +406,17 @@ function Test-DataConfig([System.Collections.IDictionary]$Config) {
         if ($Config['names'] -is [System.Collections.IDictionary]) { & $checkKeys 'names' $Config['names'] 'names' 'names has' }
         else { $problems.Add("names is not an object: '$($Config['names'])'"); $Config.Remove('names') }
     }
+    # Among tables and fields a "$" key is a comment only when it holds no object: a table or field may be named so.
+    $dropComments = {
+        param($Object)
+        foreach ($key in @($Object.Keys)) { if ("$key".StartsWith('$') -and $Object[$key] -isnot [System.Collections.IDictionary]) { $Object.Remove($key) } }
+    }
     $tables = $Config['tables']
+    if ($tables -is [System.Collections.IDictionary]) { & $dropComments $tables }
     if ($tables -isnot [System.Collections.IDictionary] -or $tables.Count -eq 0) {
-        $problems.Add('data.json lists no tables, so nothing is checked')
+        # Without the key at all it may be the game's own file that happens to have this name.
+        $own = if ($Config.Contains('tables')) { '' } else { "; data.json is the configuration of the kit's data runner, so a data file of the game's own needs another name" }
+        $problems.Add("data.json lists no tables, so nothing is checked$own")
         $Config['tables'] = [ordered]@{}
         return $problems.ToArray()
     }
@@ -420,8 +428,9 @@ function Test-DataConfig([System.Collections.IDictionary]$Config) {
         if ($spec['economy'] -is [System.Collections.IDictionary]) { & $checkKeys "table '$name' economy" $spec['economy'] 'economy' 'economy has' }
         # A table that lists no fields still has its ids checked.
         $fields = $spec['fields']
-        if ($null -eq $fields) { $spec['fields'] = [ordered]@{}; continue }
+        if ($null -eq $fields -or ($fields -is [array] -and $fields.Count -eq 0)) { $spec['fields'] = [ordered]@{}; continue }
         if ($fields -isnot [System.Collections.IDictionary]) { $problems.Add("table '$name' fields is not an object of fields"); $spec['fields'] = [ordered]@{}; continue }
+        & $dropComments $fields
         foreach ($field in @($fields.Keys)) {
             $rule = $fields[$field]; $where = "table '$name' field '$field'"
             if ($rule -isnot [System.Collections.IDictionary]) { $problems.Add("$where is not an object of rules: '$rule'"); $fields[$field] = [ordered]@{}; continue }
