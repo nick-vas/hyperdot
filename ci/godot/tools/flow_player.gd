@@ -111,7 +111,9 @@ func play(path: String) -> void:
 		failure = "cannot load %s" % scene_path
 		return
 	# A fixed seed makes randomness repeatable, so a flow is a test and not a gamble.
-	seed(int(_number(flow.get("seed", 0))))
+	var chosen: Variant = flow.get("seed", 0)
+	# Text is read as an int where it is one: a float would round a seed past 2^53.
+	seed((chosen as String).to_int() if typeof(chosen) == TYPE_STRING and (chosen as String).is_valid_int() else int(_number(chosen)))
 	# Headless Godot opens a 64x64 window; start each flow at the size the game opens at, and undo the last flow's resize.
 	if root.size != size:
 		root.size = size
