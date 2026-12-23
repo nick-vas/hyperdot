@@ -35,7 +35,11 @@ function Edit-File([string]$Path, [string]$Find, [string]$Replace) {
 function Get-RootFiles([string]$Game) { @(Get-ChildItem -LiteralPath $Game -File | ForEach-Object Name | Sort-Object) -join ' ' }
 function Invoke-GameTest([string]$Game, [string]$Runners) {
     $out = & pwsh -NoProfile -NonInteractive -File $kit test -Json -Quiet -Project $Game -Runners $Runners -Results (Join-Path $work "results-$(Split-Path $Game -Leaf)") 2>$null
-    return ($out -join "`n") | ConvertFrom-Json
+    if (-not $out) { throw "the kit printed no JSON for $Game (exit code $LASTEXITCODE)" }
+    $result = ($out -join "`n") | ConvertFrom-Json
+    # Says why in the log when no runner had a result, for example when Godot was not found.
+    if (-not $result.PSObject.Properties['runnerResults']) { Write-Host "       the kit stopped before the runners: $($result | ConvertTo-Json -Compress -Depth 6)" }
+    return $result
 }
 # 'passed', 'failed', or 'missing' when the run stopped before that runner had a result (as when the game's files are gone).
 function Get-Verdict($Result, [string]$Name) {
@@ -68,6 +72,15 @@ try {
     Assert-True ((Get-Verdict $result 'gut') -eq 'failed') 'with a tracker that does not compile, gut fails'
     Assert-True ((Get-RootFiles $broken) -eq $before) "and every root file is still there (now: $(Get-RootFiles $broken))"
     Assert-True ((Get-Verdict $result 'flows') -eq 'passed' -and (Get-Verdict $result 'smoke') -eq 'passed') 'and flows and smoke, which do not use the tracker, still pass'
+
+    # The order on its own: the folder is set before anything can fail, so the clean-up has the right one without the guard.
+    $order = New-GameCopy 'order'
+    Edit-File (Join-Path $order $test) 'if not _folder.begins_with(FOLDER_PREFIX):' 'if false:'
+    Edit-File (Join-Path $order $tracker) 'get_datetime_string_from_system(true) + "Z"' 'get_datetime_string_from_system(true) - "Z"'
+    $before = Get-RootFiles $order
+    $result = Invoke-GameTest $order 'gut'
+    Assert-True ((Get-Verdict $result 'gut') -eq 'failed') 'without the guard, gut fails'
+    Assert-True ((Get-RootFiles $order) -eq $before) "and every root file is still there (now: $(Get-RootFiles $order))"
 
     # The guard on its own: a before_each that stops before it has set the folder.
     $unset = New-GameCopy 'unset'
