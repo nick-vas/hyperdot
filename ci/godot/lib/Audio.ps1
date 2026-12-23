@@ -368,7 +368,7 @@ function Get-MixSceneWarning([object[]]$Scenes, [string]$Scene) {
 # end by design. A twentieth short is the same figure for any use of it.
 function Get-MixShortWarning([double]$Recorded, [double]$Asked) {
     if ($Recorded -ge 0.95 * $Asked) { return $null }
-    return [ordered]@{ file = 'mix'; rule = 'mix-short'; message = "the game quit by itself: $Recorded of the $Asked s asked for were recorded, and the loudness is of those alone. A failed start-up check, or a scene that ends early? Pass a shorter -Seconds when the run ends by design" }
+    return [ordered]@{ file = 'mix'; rule = 'mix-short'; message = "the game quit by itself: $Recorded of the $([math]::Round($Asked, 2)) s asked for were recorded, and the loudness is of those alone. A failed start-up check, or a scene that ends early? Pass a shorter -Seconds when the run ends by design" }
 }
 
 # Each bus as tools/mix.gd measured it: its level in the mix per window (its capture times its fader and every fader on
