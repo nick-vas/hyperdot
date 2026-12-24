@@ -110,6 +110,7 @@ func _measure(scene: Node) -> Variant:
 				continue
 			var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] is PackedInt32Array else PackedInt32Array()
 			var corners := indices.size() if indices.size() > 0 else vertices.size()
+			@warning_ignore("integer_division")
 			var count := corners / 3 if primitive == Mesh.PRIMITIVE_TRIANGLES else maxi(corners - 2, 0)
 			triangles += count * copies
 			var material: Material = null

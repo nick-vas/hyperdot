@@ -253,6 +253,10 @@ jobs:
         if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-DotnetTempDir.ps1
+      - name: The coverage tools get the .NET in use, and one that fails is reported
+        if: matrix.part == 2
+        shell: pwsh
+        run: ./tests/Test-CoverageTool.ps1
       - name: The eval graders that need no model agree with real sessions from past Evals runs
         if: matrix.part == 1
         shell: pwsh
@@ -932,6 +936,10 @@ jobs:
         if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-EditCheck.ps1
+      - name: The kit's scripts, runners, shot and bench work in a game that treats every GDScript warning as an error
+        if: matrix.part == 'screens'
+        shell: pwsh
+        run: ./tests/Test-StrictWarnings.ps1
       - name: shot keeps its pictures and stops Godot a grace after the last one when the game never finishes quitting
         if: matrix.part == 'screens'
         shell: pwsh

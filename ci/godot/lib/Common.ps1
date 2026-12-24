@@ -126,6 +126,37 @@ function Get-ForeignResultItems([string]$Dir) {
     return $items
 }
 
+# deck, playtest and clip write into a folder that may hold somebody's own files (#551), and replace only what an earlier run wrote.
+# What $Dir holds besides the files named $Own; a file in the place of the folder counts too.
+function Get-ForeignItems([string]$Dir, [string[]]$Own) {
+    if (Test-Path -LiteralPath $Dir -PathType Leaf) { return @(Get-Item -LiteralPath $Dir -Force) }
+    if (-not (Test-Path -LiteralPath $Dir)) { return @() }
+    return @(Get-ChildItem -LiteralPath $Dir -Force | Where-Object { $_.PSIsContainer -or $_.Name -cnotin (@($Own) + $script:NobodysFiles) })
+}
+function Assert-NoForeignItems([object[]]$Items, [string]$Command, [string]$Advice) {
+    if (@($Items).Count -eq 0) { return }
+    Stop-GodotCi "$Command would replace $(@($Items).Count) item(s) that no earlier run of it made ($(@($Items | Select-Object -First 3 | ForEach-Object FullName) -join ', ')); move them away, or $Advice" 'unsafe-results-dir'
+}
+
+# Whether $File is the log of a Godot the kit ran: Godot's header, or the marks of the kit's tool $Tool where the game turns the header off
+# (application/run/print_header). A log's name alone proves nothing. An empty log is what a killed run leaves: its first lines were not
+# written yet, and nobody keeps an empty file.
+function Test-GodotRunLog([string]$File, [string]$Tool) {
+    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return $false }
+    return (Get-Item -LiteralPath $File -Force).Length -eq 0 -or [bool](Select-String -LiteralPath $File -Pattern "^(Godot Engine v|@@$Tool[ -])" -CaseSensitive -Quiet)
+}
+
+# A folder of its own for a raw recording, inside the results folder: a recording can be GBs, more than a /tmp in memory holds, and
+# under a fixed name it would replace somebody's file (#551), as would a short one that reads as a date (recording-20261224). The caller deletes it; one that a killed run left goes here, as the
+# results folder is locked while its command runs.
+function New-RecordingDir([string]$ResultsDir) {
+    foreach ($old in @(Get-ChildItem -LiteralPath $ResultsDir -Directory -Filter 'hyperdot-recording-*' | Where-Object Name -CMatch '^hyperdot-recording-[0-9a-f]{32}$')) {
+        $files = @(Get-ChildItem -LiteralPath $old.FullName -Force)
+        if ($files.Count -eq 0 -or ($files.Count -eq 1 -and -not $files[0].PSIsContainer -and $files[0].Extension -eq '.avi')) { Remove-Item -LiteralPath $old.FullName -Recurse -Force }
+    }
+    return (New-Item -ItemType Directory -Path (Join-Path $ResultsDir "hyperdot-recording-$([guid]::NewGuid().ToString('n'))")).FullName
+}
+
 # Two runs in one results folder at once would wipe each other's files and overwrite each other's log (#581), so a run holds an
 # exclusive lock for its folder. The system releases it when a run is killed. The lock file is in the kit's own folder, named
 # after the results folder: inside it, the wipe and the check for other people's files would need an exception. The path is
@@ -561,7 +592,7 @@ function Test-PartialStep([string]$Step) { return @($script:PartialSteps | Where
 function Get-PartialResult {
     if ($script:PartialSteps.Count -eq 0) { return $null }
     $share = $script:CommandDeadline.CallShare
-    $ranOut = "The time limit (-TimeoutSec $($script:CommandDeadline.Seconds)$(if ($share -lt 1) { "; one outside call may take $([int]($share * 100))% of it" })) ran out"
+    $ranOut = "The time limit (-TimeoutSec $($script:CommandDeadline.Seconds)$(if ($share -lt 1) { "; one outside call may take $([int]($share * 100))% of it, or 2 s" })) ran out"
     return [ordered]@{ reason = 'timeout'; timeoutSec = $script:CommandDeadline.Seconds
         skipped = @($script:PartialSteps); note = "${ranOut}: the facts below are what was gathered; raise -TimeoutSec, or run the command again once what it waited for answers" }
 }
@@ -586,7 +617,8 @@ function Invoke-ExternalBounded([string]$FilePath, [string[]]$ArgumentList = @()
     $err = $process.StandardError.ReadToEndAsync()
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $left = Get-DeadlineLeftMs
-    if ($null -ne $left) { $left = [Math]::Min($left, [long]($script:CommandDeadline.Seconds * 1000 * $script:CommandDeadline.CallShare)) }
+    # At least 2 s: a share of a short limit is less than a git that works takes on a busy machine.
+    if ($null -ne $left) { $left = [Math]::Min($left, [Math]::Max(2000, [long]($script:CommandDeadline.Seconds * 1000 * $script:CommandDeadline.CallShare))) }
     $exited = if ($null -eq $left) { $process.WaitForExit(); $true } else { $process.WaitForExit([int][Math]::Min([int]::MaxValue, $left)) }
     if (-not $exited) {
         try { $process.Kill($true) } catch [System.InvalidOperationException] { Write-Verbose 'It exited meanwhile.' }
@@ -616,7 +648,8 @@ function Invoke-GitBounded([string]$Dir, [string[]]$GitArgs, [string]$What) {
     $result = Invoke-ExternalBounded 'git' (@('-C', $Dir) + $GitArgs)
     if ($result.TimedOut) {
         Add-PartialStep $What "git $($GitArgs[0])"
-        $script:GitHung = $script:CommandDeadline.CallShare -lt 1
+        # One the limit itself cut short may have been about to answer; what follows is skipped for the limit.
+        $script:GitHung = $script:CommandDeadline.CallShare -lt 1 -and -not (Test-DeadlinePassed)
     }
     return $result
 }
@@ -663,6 +696,12 @@ function Get-RunQuitFrame([string]$Log) {
     foreach ($line in @(Get-Content -LiteralPath $Log)) { if ($line -match '^@@run done early (\d+)$') { return [int]$Matches[1] } }
     return $null
 }
+# A game that ends on purpose before -Frames (a bot's run) prints this line before it quits. The game says it, not a switch of the
+# kit's: a switch would also pass the failed start-up check that quits the same run (#532).
+$script:QuitByDesignLine = '[Run] quit by design'
+function Test-QuitByDesign([string]$Log) {
+    return @(Get-Content -LiteralPath $Log | Where-Object { $_.TrimStart().StartsWith($script:QuitByDesignLine, [StringComparison]::Ordinal) }).Count -gt 0
+}
 # What the late exit of a run came after, for Get-LateExit's message.
 function Get-RunEnd([string]$Log) {
     $frame = Get-RunQuitFrame $Log
@@ -687,8 +726,64 @@ function Get-RunWrapperArgs([string]$ProjectDir, [string]$Scene) {
     }
     # A member, not an _init: GDScript would skip the game's own _init for it, and super() does not parse when there is none.
     $file = Join-Path $ProjectDir '.godot/hyperdot-run-loop.gd'
-    Set-Content -LiteralPath $file -Encoding utf8NoBOM -Value @("extends $class", '', '@warning_ignore("unsafe_method_access")', "var _hyperdot_marker: Node = load(`"$(& $tool 'run_marker.gd')`").new().watch(root)")
+    Set-Content -LiteralPath $file -Encoding utf8NoBOM -Value @("extends $class", '', '@warning_ignore("unsafe_method_access", "unused_private_class_variable")', "var _hyperdot_marker: Node = load(`"$(& $tool 'run_marker.gd')`").new().watch(root)")
     return @('-s', ((Resolve-Path -LiteralPath $file).Path -replace '\\', '/')) + $(if (-not $Scene) { @($main) })
+}
+
+# The GDScript warnings Godot leaves off that the kit's own scripts would give: they leave types out where GDScript infers them.
+$script:KitScriptWarnings = @('untyped_declaration', 'inferred_declaration', 'unsafe_property_access', 'unsafe_method_access', 'unsafe_cast', 'unsafe_call_argument', 'return_value_discarded')
+
+$script:TempScripts = $null
+# The path of a script in tools/ to start Godot with. Godot holds it to the project's GDScript warnings, although it is not
+# in the project, so in a game that treats one of the warnings above as an error it would not compile (#599). Such a game
+# gets a copy of the kit's scripts that ignores the warnings it raised, in the kit's own folder and never in the game's.
+function Get-GodotTool([string]$Name, [string]$ProjectDir) {
+    # The placement runner's check is a template, because a game's own tests can copy it.
+    $files = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot '../tools') -Filter '*.gd' -File) + @(Get-Item -LiteralPath (Join-Path $PSScriptRoot '../templates/placement_check.gd'))
+    $tool = @($files | Where-Object Name -CEQ $Name)[0].FullName
+    $raised = @(foreach ($file in 'project.godot', 'override.cfg') {
+            $settings = Join-Path $ProjectDir $file
+            if (-not (Test-Path -LiteralPath $settings)) { continue }
+            foreach ($m in [regex]::Matches((Get-Content -LiteralPath $settings -Raw), '(?m)^gdscript/warnings/(?<name>\w+)(\.\w+)*\s*=\s*2\s*$')) { $m.Groups['name'].Value }
+        })
+    $ignored = @($script:KitScriptWarnings | Where-Object { $_ -in $raised })
+    if (-not $ignored.Count) { return $tool -replace '\\', '/' }
+    # Named after what is in it: another kit or other warnings get a folder of their own, and a folder in place is complete.
+    $line = "@warning_ignore_start(`"$($ignored -join '", "')`")"
+    $scripts = [ordered]@{}
+    foreach ($file in @($files | Sort-Object Name)) {
+        # In place of the first comment, so the line numbers in an error stay right.
+        $scripts[$file.Name] = [regex]::new('(?m)^#[^\r\n]*').Replace([System.IO.File]::ReadAllText($file.FullName), $line, 1)
+    }
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes(($scripts.Keys | ForEach-Object { "$_`n$($scripts[$_])" }) -join "`n")
+    $hash = [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes)).Substring(0, 16).ToLowerInvariant()
+    $dir = Join-Path (Get-ToolsDir) "scripts/$hash"
+    if (-not (Test-Path -LiteralPath $dir)) {
+        $new = "$dir-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+        try { [void][System.IO.Directory]::CreateDirectory($new) }
+        catch {
+            # The kit's folder cannot be written to: a copy for this run, which Remove-TempScripts deletes.
+            if (-not $script:TempScripts) { $script:TempScripts = Join-Path ([System.IO.Path]::GetTempPath()) "hyperdot-scripts-$([guid]::NewGuid().ToString('N'))" }
+            $dir = Join-Path $script:TempScripts $hash
+            $new = "$dir-new"
+            if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $new -Force) }
+        }
+    }
+    if (-not (Test-Path -LiteralPath $dir)) {
+        foreach ($file in $scripts.Keys) { [System.IO.File]::WriteAllText((Join-Path $new $file), $scripts[$file]) }
+        try { [System.IO.Directory]::Move($new, $dir) }
+        catch {
+            # Another run was first.
+            Remove-Item -LiteralPath $new -Recurse -Force
+            if (-not (Test-Path -LiteralPath $dir)) { throw }
+        }
+    }
+    return (Resolve-Path -LiteralPath (Join-Path $dir $Name)).Path -replace '\\', '/'
+}
+
+# At the end of a run: the copies it made because the kit's own folder cannot be written to.
+function Remove-TempScripts {
+    if ($script:TempScripts) { Remove-Item -LiteralPath $script:TempScripts -Recurse -Force -ErrorAction SilentlyContinue; $script:TempScripts = $null }
 }
 
 # The res:// path of the text scene whose header has this uid; '' when none has (a binary scene).
@@ -746,12 +841,19 @@ function Get-ShutdownCrashVerdict([int]$Code, [string[]]$Lines, [bool]$JudgedAll
     return [pscustomobject]@{ Failure = "Godot exited with $Code"; Warning = '' }
 }
 
+# Deletes the file a crashed job wrote. A folder of that name is the job's only when it is a macOS .app; any other is somebody's own (#551).
+function Remove-JobOutput([string]$Path) {
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return }
+    if ((Test-Path -LiteralPath $Path -PathType Container) -and [System.IO.Path]::GetExtension($Path) -ne '.app') { return }
+    Remove-Item -LiteralPath $Path -Recurse -Force
+}
+
 # Runs Godot for a job that is safe to repeat (an import, an export) and runs it again, up to twice, when Godot crashed:
 # an exit code of 128 and up is a signal (observed: 134, an abort, on 4.7.2 when the import cache is stale and, 4 times
 # in 23 headless runs, at shutdown after a finished export: `Parameter "singleton" is null`); on Windows a crash is a
 # negative NTSTATUS code (observed: -1073741819, an access violation). An ordinary failure is never repeated, and a
 # crash that happens every time still fails after the third run. -Output, the file the job writes, is deleted before a
-# repeat, so a file left by the crashed run is never mistaken for the repeat's. Returns the last exit code and how many
+# repeat, so a file left by the crashed run is never mistaken for the repeat's (Remove-JobOutput). Returns the last exit code and how many
 # repeats ran.
 function Invoke-GodotRetried {
     param([string[]]$ArgumentList, [string]$LogFile, [string]$What, [string]$Output, [string]$FilePath = $env:GODOT_BIN, [scriptblock]$BeforeRetry)
@@ -760,7 +862,7 @@ function Invoke-GodotRetried {
     while (($code -ge 128 -or $code -lt 0) -and $retries -lt 2) {
         $retries++
         Write-CiLog "Godot crashed during $What (exit $code); retry $retries of 2"
-        if ($Output -and (Test-Path -LiteralPath $Output)) { Remove-Item -LiteralPath $Output -Recurse -Force }
+        Remove-JobOutput $Output
         if ($BeforeRetry) { & $BeforeRetry }
         $code = Invoke-Logged $FilePath $ArgumentList $LogFile
     }
@@ -1223,7 +1325,7 @@ function Get-GitRoot([string]$Dir) {
     if ($script:CommandDeadline -and $script:CommandDeadline.CallShare -lt 1) {
         $git = if ($script:GitHung -or (Test-DeadlinePassed)) { $null } else { Invoke-ExternalBounded 'git' @('-C', $Dir, 'rev-parse', '--show-toplevel') }
         if (-not $git -or $git.TimedOut) {
-            if ($git) { $script:GitHung = $true }
+            if ($git -and -not (Test-DeadlinePassed)) { $script:GitHung = $true }
             $found = Find-GitFolderRoot $Dir
             if ($found) { $script:GitRootCache[$Dir] = $found }
             return $found

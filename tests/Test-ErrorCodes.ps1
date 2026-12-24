@@ -176,6 +176,39 @@ try {
     $covered = Copy-Example 'cov-cs' 'examples/csharp'
     git -C $covered init -q 2>$null
     Assert-Code 'coverage-below-minimum' @('test', '-Project', (Join-Path $covered 'game'), '-Runners', 'dotnet', '-Filter', 'FullyQualifiedName~RunState', '-MinCoverage', '99.9')
+    # A report tool that exits non-zero (#541): the results are kept, in the JSON, summary.json and the run history. With a failed
+    # test too, tests-failed is the code. The filtered tests are plain .NET, so a script stands in for Godot as well: only the import
+    # would start it, and Godot 4.8.0's .NET build sometimes aborts there, three times in a row too. Not on Windows, where a script
+    # cannot stand in for the .exe.
+    if (-not $IsWindows) {
+        $standIns = New-Item -ItemType Directory -Force (Join-Path $temp 'tools/tools') | ForEach-Object FullName
+        Set-Content -LiteralPath (Join-Path $standIns 'reportgenerator') -Value "#!/bin/sh`necho 'You must install .NET to run this application.'`nexit 131"
+        Set-Content -LiteralPath (Join-Path $standIns 'godot') -Value "#!/bin/sh`nexit 0"
+        & chmod +x (Join-Path $standIns 'reportgenerator') (Join-Path $standIns 'godot')
+        $standInRun = @{ GODOT_TOOLS_DIR = (Join-Path $temp 'tools'); GODOT_BIN = (Join-Path $standIns 'godot'); HYPERDOT_INSTALLED = $null }
+        # With a GODOT_BIN of its own the kit installs nothing, so a .NET that only the kit's folder has goes on the PATH here.
+        $kitDotnet = Join-Path ($env:GODOT_TOOLS_DIR ? $env:GODOT_TOOLS_DIR : (Join-Path $HOME '.hyperdot')) 'dotnet'
+        if (Test-Path -LiteralPath (Join-Path $kitDotnet 'dotnet')) { $standInRun.PATH = "$kitDotnet$([IO.Path]::PathSeparator)$env:PATH" }
+        $game = Join-Path $covered 'game'
+        $coverageRun = @('test', '-Project', $game, '-Runners', 'dotnet', '-Filter', 'FullyQualifiedName~RunState', '-MinCoverage', '1', '-Results', (Join-Path $temp 'coverage-results'))
+        $getField = { param($Object, [string]$Name) if ($Object -and $Object.PSObject.Properties[$Name]) { $Object.$Name } else { $null } }
+        foreach ($expected in 'coverage-tool-failed', 'tests-failed') {
+            if ($expected -eq 'tests-failed') {
+                Set-Content -LiteralPath (Join-Path $covered 'tests/Example.Core.Tests/RunStateBrokenTests.cs') -Value "public class RunStateBrokenTests { [Xunit.Fact] public void Fails() => Xunit.Assert.True(false); }"
+            }
+            $r = Invoke-Kit $coverageRun $standInRun
+            $code = & $getField (& $getField $r.Doc 'error') 'code'
+            Assert-True ($r.Exit -eq 1 -and $code -eq $expected) "$expected  <- test -MinCoverage with a report tool that exits with 131  (exit $($r.Exit), code $code)"
+            $results = @(& $getField $r.Doc 'runnerResults' | Where-Object { $_ })
+            Assert-True ($results.Count -eq 1 -and $results[0].passed -gt 0 -and $results[0].ok -eq ($expected -ne 'tests-failed')) "  and runnerResults has the dotnet runner's result"
+            $coverage = & $getField $r.Doc 'coverage'
+            Assert-True ("$(& $getField $coverage 'error')" -match '131' -and $null -eq (& $getField $coverage 'linePercent')) "  and coverage.error says why: $(& $getField $coverage 'error')"
+            $summaryFile = Join-Path $temp 'coverage-results/summary.json'
+            Assert-True ((Test-Path -LiteralPath $summaryFile) -and -not (Get-Content -LiteralPath $summaryFile -Raw | ConvertFrom-Json).ok) '  and summary.json is written, not ok'
+            $line = Get-Content -LiteralPath (Join-Path $game '.godot/hyperdot-history.jsonl') | Select-Object -Last 1 | ConvertFrom-Json
+            Assert-True ($line.code -eq $expected -and (& $getField $line 'scope') -and @(& $getField $line 'failedRunners' | Where-Object { $_ }).Count -eq [int]($expected -eq 'tests-failed')) '  and the run history has the runners'
+        }
+    }
 
     # bench and shot: a scene that does not exist, a budget nobody meets, and no display.
     $bench = Copy-Example 'bench'

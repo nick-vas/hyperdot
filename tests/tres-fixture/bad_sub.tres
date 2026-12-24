@@ -1,0 +1,16 @@
+[gd_resource type="Resource" load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://stats.gd" id="1"]
+[ext_resource type="Script" path="res://holder.gd" id="2"]
+
+[sub_resource type="Resource" id="Resource_inner"]
+script = ExtResource("1")
+spead = 3.0
+
+[sub_resource type="Resource" id="Resource_outer"]
+script = ExtResource("2")
+items = [SubResource("Resource_inner")]
+
+[resource]
+script = ExtResource("2")
+items = [SubResource("Resource_outer")]

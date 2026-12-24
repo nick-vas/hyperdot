@@ -1,0 +1,33 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://mover.gd" id="1"]
+[ext_resource type="Script" path="res://faster_mover.gd" id="2"]
+[ext_resource type="Script" path="res://stats.gd" id="3"]
+[ext_resource type="PackedScene" path="res://base.tscn" id="4"]
+
+[sub_resource type="Resource" id="Resource_stats"]
+script = ExtResource("3")
+spead = 3.0
+
+[node name="Level" type="Node2D"]
+script = ExtResource("1")
+speed = 100.0
+
+[node name="A" type="Node2D" parent="."]
+script = ExtResource("1")
+speed = 900.0
+max_speed = 3.0
+stats = SubResource("Resource_stats")
+
+[node name="Fast" type="Node2D" parent="A"]
+script = ExtResource("2")
+speed = 1.0
+boost = 3.0
+
+[node name="Placed" parent="." groups=["movers"] instance=ExtResource("4")]
+speed = 2.0
+
+[node name="Arm" parent="Placed" index="0"]
+speed = 3.0
+
+[editable path="Placed"]

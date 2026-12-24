@@ -297,7 +297,7 @@ function Invoke-Credits($Info, [string]$OutputDir) {
             if ((Test-Path -LiteralPath $file -PathType Leaf) -and -not (Test-GeneratedCredits $file)) { $name }
         })
     $engineJson = Join-Path ([System.IO.Path]::GetTempPath()) "engine-notices-$([guid]::NewGuid().ToString('N').Substring(0, 8)).json"
-    $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/notices.gd')).Path -replace '\\', '/'
+    $tool = Get-GodotTool 'notices.gd' $Info.ProjectDir
     $log = [System.IO.Path]::GetTempFileName()
     # After "@@notices done" (the file is written) Godot gets a short grace to exit (#471).
     $code = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $Info.ProjectDir, '-s', $tool, '--', $engineJson) $log -DoneLine '^@@notices done$'

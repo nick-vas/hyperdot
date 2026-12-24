@@ -1869,7 +1869,7 @@ function Get-ArtMeshFindings([string]$ProjectDir, $Config, [string]$ResultsDir, 
     $dir = if ($ResultsDir) { $ResultsDir } else { [System.IO.Path]::GetTempPath() }
     $list = Join-Path $dir 'art-meshes.txt'
     Set-Content -LiteralPath $list -Value @($paths | ForEach-Object { "res://$_" }) -Encoding utf8
-    $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/meshes.gd')).Path -replace '\\', '/'
+    $tool = Get-GodotTool 'meshes.gd' $ProjectDir
     $log = Join-Path $dir 'art-meshes.log'
     # A frame limit as a backstop: each model takes a frame or two, and a script error must not leave Godot running.
     # After "@@mesh done" Godot gets a short grace to exit (#471).
@@ -2090,7 +2090,7 @@ function Invoke-ArtStyleTool([string]$ProjectDir, [string[]]$Scenes, [string]$Re
     $dir = if ($ResultsDir) { $ResultsDir } else { [System.IO.Path]::GetTempPath() }
     $list = Join-Path $dir 'art-styles.txt'
     Set-Content -LiteralPath $list -Value @($Scenes | ForEach-Object { "res://$_" }) -Encoding utf8
-    $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/styles.gd')).Path -replace '\\', '/'
+    $tool = Get-GodotTool 'styles.gd' $ProjectDir
     $log = Join-Path $dir 'art-styles.log'
     # After "@@style done" Godot gets a short grace to exit (#471).
     $code = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $ProjectDir, '--quit-after', "$([math]::Max(600, $Scenes.Count * 30))", '-s', $tool, '--', "--art-list=$list") $log -DoneLine '^@@style done$'

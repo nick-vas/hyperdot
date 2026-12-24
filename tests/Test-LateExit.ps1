@@ -3,7 +3,8 @@
 # thread that never stops in _exit_tree, #471; Test-ShotLateExit.ps1 covers shot). Each run must return soon after its done line,
 # not at HYPERDOT_TIMEOUT; keep what it measured; and say that the game blocked its shutdown: lateExit for bench, audio -Mix,
 # clip and credits, a late-exit warning for each test runner (validate, flows, smoke, juice, playthrough, textsize, layout). And a
-# game that exits by itself reports none. Also a game that quits before its last frame, and one with a main loop of its own (#495). Needs Godot (GODOT_BIN, or the kit installs it), a display (Xvfb :99, DISPLAY=:99) and
+# game that exits by itself reports none. Also a game that quits before its last frame, and one with a main loop of its own (#495);
+# and `smoke` of a game that quits early and exits cleanly fails, unless it says it ends on purpose (#532). Needs Godot (GODOT_BIN, or the kit installs it), a display (Xvfb :99, DISPLAY=:99) and
 # ffmpeg.
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
@@ -221,8 +222,33 @@ func _ready() -> void:
     $plain = Invoke-Kit @('bench', '-Project', $fine, '-Headless', '-Seconds', '1', '-Warmup', '0', '-Results', (Join-Path $temp 'fine-bench'))
     if (-not $plain.Result.ok -or $null -ne $plain.Result.lateExit) { $failures.Add("bench of a game that exits should report lateExit null: $($plain.Result.lateExit | ConvertTo-Json -Depth 4 -Compress)") }
     $plainTest = Invoke-Kit @('test', '-Project', $fine, '-Runners', 'smoke,validate', '-Results', (Join-Path $temp 'fine-results'))
+    if (-not $plainTest.Result.PSObject.Properties['runnerResults']) { throw "test of a game that exits ran nothing: $($plainTest.Result.error | ConvertTo-Json -Depth 4 -Compress)" }
     $plainLate = @($plainTest.Result.runnerResults | ForEach-Object { $_.warnings } | Where-Object { $_ -and $_.rule -eq 'late-exit' })
     if (-not $plainTest.Result.ok -or $plainLate.Count -gt 0) { $failures.Add("smoke and validate of a game that exits should pass with no late-exit warning: $($plainTest.Result.runnerResults | ConvertTo-Json -Depth 4 -Compress)") }
+
+    # The same game quitting by itself with exit code 0 as its scene enters the tree, and in frame 30: smoke fails and says at which frame, unless the
+    # game says it ends on purpose or -Frames asks for no more; juice and playthrough judge their log as before (#532).
+    $quits = @(
+        @{ Name = 'start'; Code = "func _enter_tree() -> void:`n`tget_tree().quit()"; Runners = 'smoke,juice,playthrough'; Args = @(); Says = 'at frame 0, before the 120 frames' }
+        @{ Name = 'middle'; Code = "func _process(_delta: float) -> void:`n`tif Engine.get_process_frames() == 30:`n`t`tget_tree().quit()"; Runners = 'smoke'; Args = @(); Says = 'at frame 30, before the 120 frames' }
+        @{ Name = 'shorter'; Code = "func _process(_delta: float) -> void:`n`tif Engine.get_process_frames() == 30:`n`t`tget_tree().quit()"; Runners = 'smoke'; Args = @('-Frames', '20'); Says = '' }
+        @{ Name = 'design'; Code = "func _enter_tree() -> void:`n`tprint(`"[Run] quit by design: the bot is done`")`n`tget_tree().quit()"; Runners = 'smoke'; Args = @(); Says = '' }
+    )
+    foreach ($quit in $quits) {
+        $game = Join-Path $temp "quit-$($quit.Name)"
+        Copy-Item -LiteralPath $fine -Destination $game -Recurse
+        Add-Content -LiteralPath (Join-Path $game 'play.gd') -Value "`n`n$($quit.Code)"
+        $run = Invoke-Kit (@('test', '-Project', $game, '-Runners', $quit.Runners, '-Results', (Join-Path $temp "quit-$($quit.Name)-results")) + $quit.Args)
+        if (-not $run.Result.PSObject.Properties['runnerResults']) { $failures.Add("quit-$($quit.Name): the kit ran nothing: $($run.Result.error | ConvertTo-Json -Depth 4 -Compress)"); continue }
+        foreach ($name in $quit.Runners -split ',') {
+            $r = @($run.Result.runnerResults | Where-Object { $_.runner -eq $name })
+            if ($r.Count -eq 0) { $failures.Add("quit-$($quit.Name): no result for $name"); continue }
+            $said = @($r[0].failures | ForEach-Object { $_.message }) -join ' | '
+            $good = if ($name -eq 'smoke' -and $quit.Says) { -not $r[0].ok -and $said.Contains($quit.Says) -and $said.Contains("'[Run] quit by design'") } else { $r[0].ok }
+            if (-not $good) { $failures.Add("quit-$($quit.Name): $name $(if ($quit.Says) { "(smoke should fail with '$($quit.Says)')" } else { 'should pass' }): ok $($r[0].ok), $said") }
+        }
+        if ($quit.Name -eq 'design' -and $run.Log -notmatch 'quit by design at frame 0 of 120') { $failures.Add("quit-design: the log should say the run was short: $($run.Log)") }
+    }
 } finally {
     Remove-Item Env:HYPERDOT_TIMEOUT -ErrorAction SilentlyContinue
     # Godot of this run, should one outlive its kit.
@@ -234,5 +260,5 @@ if ($failures.Count) {
     foreach ($failure in $failures) { Write-Host "FAIL $failure" }
     exit 1
 }
-Write-Host "bench, audio -Mix, clip, credits and seven test runners kept their results a grace after a game that never finishes quitting, each with its late exit; a game that exits reports none"
+Write-Host "bench, audio -Mix, clip, credits and seven test runners kept their results a grace after a game that never finishes quitting, each with its late exit; a game that exits reports none, and smoke fails one that quits early without saying so"
 exit 0

@@ -4,3 +4,4 @@ extends Resource
 
 @export var speed := 1.0
 @export var health := 10
+var armour: int = 1  # no longer exported: the file's value still reaches it

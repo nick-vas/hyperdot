@@ -136,7 +136,7 @@ function Invoke-TextSizeRunner($Info, [string]$ResultsDir) {
         if (-not $main.Success) { Stop-GodotCi 'textsize runner: no scenes to measure (set a main scene, or "scenes" in textsize.json)' 'invalid-arguments' }
         $scenes = @($main.Groups[1].Value)
     }
-    $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/textsize.gd')).Path -replace '\\', '/'
+    $tool = Get-GodotTool 'textsize.gd' $Info.ProjectDir
     $log = Join-Path $ResultsDir 'textsize.log'
     Start-LogGroup "Text size at $(@($config.resolutions) -join ', ')"
     $code = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $Info.ProjectDir, '-s', $tool, '--',

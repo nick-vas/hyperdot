@@ -1,0 +1,2 @@
+Fixed: `validate` also fails a scene node or a sub-resource that keeps a value whose export was renamed or removed, and names it (`node A keeps speed, which mover.gd no longer has`); before, only the `[resource]` part of a `.tres` was read
+It says nothing where it cannot judge: a script with `_set`, keys with a `/`, a class whose extension is missing. A `.tres` no longer fails for a key its script takes in `_set`, or for a line inside a long text that looks like a key.
