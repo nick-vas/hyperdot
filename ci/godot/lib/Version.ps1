@@ -127,7 +127,11 @@ $script:VersionLockFile = '.godot/hyperdot-export-version.lock'
 # The lock, or $null while another run holds it.
 function Open-VersionLock([string]$ProjectDir) {
     try { return [System.IO.File]::Open((Join-Path $ProjectDir $script:VersionLockFile), [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None) }
-    catch [System.IO.IOException] { return $null }
+    catch [System.IO.IOException] {
+        # Held by another run: ERROR_SHARING_VIOLATION on Windows, EWOULDBLOCK on Linux and macOS. A read-only or full disk is neither.
+        if ($_.Exception.GetBaseException().HResult -in 0x80070020, 11, 35) { return $null }
+        throw
+    }
 }
 
 # Starts a change of the version, once no other export is in one: waits for it (HYPERDOT_TIMEOUT at most), then puts back
@@ -168,17 +172,40 @@ function Write-VersionChange($Change, [string]$Version, $Edits) {
         $path = Join-Path $Change.ProjectDir $edit.Name
         [pscustomobject]@{ Name = $edit.Name; Path = $path; Line = $edit.Line; Original = [System.IO.File]::ReadAllBytes($path); Written = [System.Text.UTF8Encoding]::new($false).GetBytes($edit.Text) }
     })
-    $state = [ordered]@{ version = $Version; files = @(foreach ($file in $Change.Files) {
+    $state = [ordered]@{ version = $Version; earlier = $Change.Earlier; files = @(foreach ($file in $Change.Files) {
         [ordered]@{ name = $file.Name; line = $file.Line; original = [Convert]::ToBase64String($file.Original); written = [Convert]::ToBase64String($file.Written) } }) }
     Write-VersionState $Change.ProjectDir (ConvertTo-Json -InputObject $state -Depth 5)
     foreach ($file in $Change.Files) { [System.IO.File]::WriteAllBytes($file.Path, $file.Written) }
 }
 
-# Puts the files back and lets the next export go. The originals stay saved when that fails, for the next command.
+# The bytes of a project.godot edited since the export wrote it, with the version line it had before, or without one; $null when
+# the export's line is not there once. Read as Latin-1, which keeps every byte.
+function Undo-ProjectVersionLine([byte[]]$Bytes, $File) {
+    $latin = [System.Text.Encoding]::Latin1
+    $text = $latin.GetString($Bytes)
+    if ((Get-LineCount $text $File.Line) -ne 1) { return $null }
+    $had = [regex]::Match($latin.GetString($File.Original), '(?m)^config/version=[^\r\n]*')
+    $line = [regex]"(?m)^$([regex]::Escape($File.Line))(?<end>\r?\n|\r?\z)"
+    return , $latin.GetBytes($line.Replace($text, { param($m) if ($had.Success) { $had.Value + $m.Groups['end'].Value } else { '' } }, 1))
+}
+
+# Puts the files back and lets the next export go. The originals stay saved when that fails, for the next command. An edit made
+# during the export is kept: in project.godot only the version line goes back, and another file is left for the next command to name.
 function Close-VersionChange($Change) {
     try {
-        foreach ($file in $Change.Files) { [System.IO.File]::WriteAllBytes($file.Path, $file.Original) }
-        if ($Change.Earlier) { Write-VersionState $Change.ProjectDir $Change.Earlier }
+        $left = @(foreach ($file in $Change.Files) {
+            if (-not [System.IO.File]::Exists($file.Path)) { continue }
+            $bytes = [System.IO.File]::ReadAllBytes($file.Path)
+            $now = [Convert]::ToBase64String($bytes)
+            if ($now -ceq [Convert]::ToBase64String($file.Original)) { continue }
+            if ($now -ceq [Convert]::ToBase64String($file.Written)) { [System.IO.File]::WriteAllBytes($file.Path, $file.Original); continue }
+            $undone = if ($file.Name -eq 'project.godot') { Undo-ProjectVersionLine $bytes $file } else { $null }
+            if ($null -eq $undone) { $file.Name; continue }
+            [System.IO.File]::WriteAllBytes($file.Path, $undone)
+            Write-CiLog "$($file.Name) was edited during the export: the edit is kept, and the version is as before"
+        })
+        if ($left.Count) { Write-CiLog "WARNING: $($left -join ' and ') was edited during the export, so it was left alone: the next command says what to put back" }
+        elseif ($Change.Earlier) { Write-VersionState $Change.ProjectDir $Change.Earlier }
         elseif ($Change.Files.Count -gt 0) { [System.IO.File]::Delete((Join-Path $Change.ProjectDir $script:VersionStateFile)) }
     } finally { $Change.Lock.Dispose() }
 }
@@ -200,6 +227,7 @@ function Restore-VersionFiles([string]$ProjectDir) {
     try {
         $state = ConvertFrom-Json $json -AsHashtable
         $version = $state['version']
+        $earlier = $state['earlier']
         $files = @(foreach ($file in $state['files']) {
             @{ Name = $file['name']; Line = $file['line']; Original = [Convert]::FromBase64String($file['original']); Written = $file['written'] } })
     } catch {
@@ -233,10 +261,17 @@ function Restore-VersionFiles([string]$ProjectDir) {
         $advice += "$($file.Name) was edited since, so it was left alone, and still has that export's $($file.Line): " +
             $(if ($had.Count) { "put back $($had -join ', ')" } else { "remove the line (there was no $key)" })
     }
-    if ($edited.Count -eq 0) { [System.IO.File]::Delete($stateFile) }
+    if ($edited.Count -eq 0) {
+        # A file edited after a kill before this one still has that export's version: its saved originals are next.
+        if ($earlier) { Write-VersionState $ProjectDir $earlier; $before = Restore-VersionFiles $ProjectDir } else { [System.IO.File]::Delete($stateFile); $before = $null }
+        if ($before) {
+            $before.restored = @(@($restored) + @($before.restored) | Select-Object -Unique)
+            return $before
+        }
+    }
     if ($restored.Count + $edited.Count -eq 0) { return $null }
     $parts = @(if ($restored.Count) { "$($restored -join ' and ') put back as before it" }) + $advice
-    $message = "An export -GameVersion $version was killed before it could undo its changes: $($parts -join '; ')"
+    $message = "An export -GameVersion $version could not undo its changes (it was killed, or a file was edited while it ran): $($parts -join '; ')"
     if ($edited.Count) { $message += ". To keep the version instead, delete $script:VersionStateFile" }
     Write-CiLog "$(if ($edited.Count) { 'WARNING: ' })$message"
     return [ordered]@{ version = $version; restored = $restored; edited = $edited; message = $message }

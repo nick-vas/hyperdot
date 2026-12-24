@@ -167,6 +167,59 @@ try {
     if (Test-Path -LiteralPath $temp) { Remove-Item -Recurse -Force -LiteralPath $temp }
 }
 
+# An edit made while the export runs is kept, and only the version goes back; two killed exports are both undone.
+$temp = Join-Path ([IO.Path]::GetTempPath()) "game-version-edit-$PID"
+New-Item -ItemType Directory -Force $temp | Out-Null
+try {
+    $projectFile = Join-Path $temp 'project.godot'
+    $presetsFile = Join-Path $temp 'export_presets.cfg'
+    $stateFile = Join-Path $temp '.godot/hyperdot-export-version.json'
+    $latin = [Text.Encoding]::Latin1
+    $presets = "[preset.0]`nplatform=`"Android`"`n[preset.0.options]`nversion/code=7`n"
+    function Start-Change([string]$Version) {
+        $change = Open-VersionChange $temp
+        $line = "config/version=`"$Version`""
+        Write-VersionChange $change $Version @(@{ Name = 'project.godot'; Line = $line; Text = (Set-ProjectVersionLine ([IO.File]::ReadAllText($projectFile)) $line) },
+            @{ Name = 'export_presets.cfg'; Line = 'version/code=9000000'; Text = (Set-AndroidVersionCode ([IO.File]::ReadAllText($presetsFile)) 9000000) })
+        return $change
+    }
+    foreach ($had in "config/version=`"1.2 `$& `u{e9}`"`r`n", '') {
+        [IO.File]::WriteAllText($projectFile, "[application]`r`n${had}config/name=`"x`"`r`n")
+        [IO.File]::WriteAllText($presetsFile, $presets)
+        $change = Start-Change '9.0.0'
+        # An edit with a byte that is not UTF-8.
+        [IO.File]::WriteAllBytes($projectFile, [byte[]]([IO.File]::ReadAllBytes($projectFile) + $latin.GetBytes("my/edit=`"`u{e9}`"")))
+        Close-VersionChange $change
+        $text = $latin.GetString([IO.File]::ReadAllBytes($projectFile))
+        $want = $latin.GetString([Text.Encoding]::UTF8.GetBytes($had))
+        if ($text -match '9\.0\.0' -or -not $text.EndsWith("my/edit=`"`u{e9}`"") -or ($had -and -not $text.Contains($want)) -or (-not $had -and $text -match 'config/version')) { $failures += "an edit during the export should be kept and the version '$($had.Trim())' put back: $text" }
+        if ([IO.File]::ReadAllText($presetsFile) -cne $presets -or (Test-Path -LiteralPath $stateFile)) { $failures += 'the file nobody edited should be as before, with nothing left saved' }
+    }
+    # Presets edited during the export: left alone, and named by the next command with what to put back.
+    $change = Start-Change '9.0.0'
+    [IO.File]::AppendAllText($presetsFile, "extra=1`n")
+    Close-VersionChange $change
+    $told = Restore-VersionFiles $temp
+    if ($null -eq $told -or $told.edited -notcontains 'export_presets.cfg' -or $told.message -notmatch 'version/code=7' -or [IO.File]::ReadAllText($presetsFile) -notmatch 'extra=1') { $failures += "presets edited during the export should be kept and named: $($told | ConvertTo-Json -Compress)" }
+    [IO.File]::Delete($stateFile)
+
+    # Killed, edited, killed again: the second kill does not lose what was said about the first.
+    [IO.File]::WriteAllText($projectFile, "[application]`nconfig/version=`"1.2`"`n")
+    [IO.File]::WriteAllText($presetsFile, $presets)
+    (Start-Change '7.7.7').Lock.Dispose()
+    [IO.File]::AppendAllText($projectFile, "my/edit=1`n")
+    (Start-Change '8.8.8').Lock.Dispose()
+    foreach ($time in 'first', 'second') {
+        $told = Restore-VersionFiles $temp
+        if ($null -eq $told -or $told.version -ne '7.7.7' -or (@($told.edited) -join ',') -ne 'project.godot' -or $told.message -notmatch 'config/version="1\.2"') { $failures += "after two kills the edited file should still be named ($time time): $($told | ConvertTo-Json -Compress)" }
+    }
+    if ([IO.File]::ReadAllText($projectFile) -notmatch '7\.7\.7[\s\S]*my/edit=1') { $failures += 'the second kill should be undone and the edit kept' }
+
+    # Only a lock that is held counts as another export: any other error is said as it is.
+    $said = try { $null = Open-VersionLock (Join-Path $temp 'missing'); 'nothing' } catch { $_.Exception.GetBaseException().GetType().Name }
+    if ($said -ne 'DirectoryNotFoundException') { $failures += "a lock file that cannot be made should be its own error, not 'busy': $said" }
+} finally { Remove-Item -Recurse -Force -LiteralPath $temp }
+
 # A killed export (#526): the next command puts both files back, byte for byte.
 if ($IsWindows) { Write-Host 'skipped: the killed export (its stand-in for Godot is a shell script)' } else {
     $temp = Join-Path ([IO.Path]::GetTempPath()) "game-version-kill-$PID"
