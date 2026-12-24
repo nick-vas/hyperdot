@@ -1,0 +1,13 @@
+{
+  "scene": "res://values.tscn",
+  "seed": 7,
+  "steps": [
+    { "assert": { "prop": "fruit", "contains": "banana" } },
+    { "assert": { "prop": "counts", "contains": 12 } },
+    { "assert": { "prop": "ids", "contains": 2 } },
+    { "assert": { "prop": "weights", "contains": 0.5 } },
+    { "assert": { "prop": "path", "contains": [1, 2] } },
+    { "assert": { "prop": "bag", "contains": "gems" } },
+    { "assert": { "prop": "label", "contains": "ne" } }
+  ]
+}

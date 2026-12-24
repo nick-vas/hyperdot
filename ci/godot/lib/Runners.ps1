@@ -294,6 +294,28 @@ function Get-FixedFpsWarning([string]$ProjectDir, [int]$FixedFps) {
     return "-FixedFps $FixedFps differs from the game's physics tick rate ($ticks per second, project.godot physics/common/physics_ticks_per_second): each frame runs $perFrame physics ticks$capped, so tests that wait for frames and tests that wait for ticks see different times. Use -FixedFps $ticks"
 }
 
+# A test run whose gdUnit4 tests waited for the wall clock: how -FixedFps would save that, as fixedFpsHint in the JSON, or $null (#583).
+# $RunnerSeconds: seconds per runner. Not with -Coverage, which gained 2 s of 89 on the C# example, nor with -Filter, where the
+# tests that ran may not be the ones that wait. A comment that names a frame wait is no wait.
+$script:FixedFpsHintSeconds = 10
+function Get-FixedFpsHint([string]$ProjectDir, $RunnerSeconds, [int]$FixedFps, [bool]$Coverage, [string]$Filter) {
+    if ($FixedFps -gt 0 -or $Coverage -or $Filter) { return $null }
+    $slow = @($RunnerSeconds.Keys | Where-Object { $_ -in 'dotnet', 'gdunit4' -and $RunnerSeconds[$_] -gt $script:FixedFpsHintSeconds } | Sort-Object { $RunnerSeconds[$_] } -Descending)
+    if ($slow.Count -eq 0) { return $null }
+    $waits = $false
+    foreach ($file in Find-ProjectFiles $ProjectDir '*.cs') {
+        $text = [System.IO.File]::ReadAllText($file.FullName)
+        if ($text -cmatch '\bGdUnit4\b|\[TestSuite\b' -and $text -cmatch '(?m)^(?!\s*(?://|/?\*)).*\b(?:SimulateFrames|PhysicsFrame)\b') { $waits = $true; break }
+    }
+    if (-not $waits) { return $null }
+    $ticks = Get-PhysicsTickRate $ProjectDir
+    $seconds = $RunnerSeconds[$slow[0]]
+    return [ordered]@{
+        fps = $ticks; runner = $slow[0]; seconds = $seconds
+        message = "$($slow[0]) took $($seconds.ToString([cultureinfo]::InvariantCulture)) s, and gdUnit4 tests here wait for frames on the wall clock: test -FixedFps $ticks (the game's physics tick rate) runs those as fast as the CPU allows. Tests tied to audio, the network or .NET timers can behave differently with it"
+    }
+}
+
 # GoDotTest's last line, once every test has run: Godot gets a short grace to exit after it (#471). Not with -Coverage: coverlet
 # writes its file only after Godot exits, which a stop would lose.
 $script:GoDotTestDoneLine = 'Test results: Passed: \d+ \| Failed: \d+'
