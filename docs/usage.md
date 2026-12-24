@@ -219,7 +219,8 @@ Tests that wait for physics ticks: `-FixedFps 60` (workflow input `fixed-fps: 60
 the C# example the gdUnit4 tests went from 36 s to 13 s and the whole run from 59 s to 36 s, with the same tests passing and
 planted bugs still caught ([research.md](research.md#test--fixedfps-on-the-c-example)). With `-Coverage` the gain was 2 s: coverage
 collection made the plain .NET tests the slowest part instead. Off by default, because audio, the network and .NET timers
-(`Task.Delay`, `Stopwatch`, `Time.GetTicksMsec`) still follow the wall clock: a test tied to them sees much less time pass.
+(`Task.Delay`, `Stopwatch`, `Time.GetTicksMsec`) still follow the wall clock: a test tied to them sees much less time pass. A passing
+`test` that would probably gain from it says so at its end (`fixedFpsHint` in the JSON).
 
 ### 10. Several games in one repository
 
