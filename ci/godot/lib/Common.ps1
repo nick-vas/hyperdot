@@ -561,7 +561,7 @@ function Test-PartialStep([string]$Step) { return @($script:PartialSteps | Where
 function Get-PartialResult {
     if ($script:PartialSteps.Count -eq 0) { return $null }
     $share = $script:CommandDeadline.CallShare
-    $ranOut = "The time limit (-TimeoutSec $($script:CommandDeadline.Seconds)$(if ($share -lt 1) { "; one outside call may take $([int]($share * 100))% of it" })) ran out"
+    $ranOut = "The time limit (-TimeoutSec $($script:CommandDeadline.Seconds)$(if ($share -lt 1) { "; one outside call may take $([int]($share * 100))% of it, or 2 s" })) ran out"
     return [ordered]@{ reason = 'timeout'; timeoutSec = $script:CommandDeadline.Seconds
         skipped = @($script:PartialSteps); note = "${ranOut}: the facts below are what was gathered; raise -TimeoutSec, or run the command again once what it waited for answers" }
 }
@@ -586,7 +586,8 @@ function Invoke-ExternalBounded([string]$FilePath, [string[]]$ArgumentList = @()
     $err = $process.StandardError.ReadToEndAsync()
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $left = Get-DeadlineLeftMs
-    if ($null -ne $left) { $left = [Math]::Min($left, [long]($script:CommandDeadline.Seconds * 1000 * $script:CommandDeadline.CallShare)) }
+    # At least 2 s: a share of a short limit is less than a git that works takes on a busy machine.
+    if ($null -ne $left) { $left = [Math]::Min($left, [Math]::Max(2000, [long]($script:CommandDeadline.Seconds * 1000 * $script:CommandDeadline.CallShare))) }
     $exited = if ($null -eq $left) { $process.WaitForExit(); $true } else { $process.WaitForExit([int][Math]::Min([int]::MaxValue, $left)) }
     if (-not $exited) {
         try { $process.Kill($true) } catch [System.InvalidOperationException] { Write-Verbose 'It exited meanwhile.' }
@@ -616,7 +617,8 @@ function Invoke-GitBounded([string]$Dir, [string[]]$GitArgs, [string]$What) {
     $result = Invoke-ExternalBounded 'git' (@('-C', $Dir) + $GitArgs)
     if ($result.TimedOut) {
         Add-PartialStep $What "git $($GitArgs[0])"
-        $script:GitHung = $script:CommandDeadline.CallShare -lt 1
+        # One the limit itself cut short may have been about to answer; what follows is skipped for the limit.
+        $script:GitHung = $script:CommandDeadline.CallShare -lt 1 -and -not (Test-DeadlinePassed)
     }
     return $result
 }
@@ -1223,7 +1225,7 @@ function Get-GitRoot([string]$Dir) {
     if ($script:CommandDeadline -and $script:CommandDeadline.CallShare -lt 1) {
         $git = if ($script:GitHung -or (Test-DeadlinePassed)) { $null } else { Invoke-ExternalBounded 'git' @('-C', $Dir, 'rev-parse', '--show-toplevel') }
         if (-not $git -or $git.TimedOut) {
-            if ($git) { $script:GitHung = $true }
+            if ($git -and -not (Test-DeadlinePassed)) { $script:GitHung = $true }
             $found = Find-GitFolderRoot $Dir
             if ($found) { $script:GitRootCache[$Dir] = $found }
             return $found
