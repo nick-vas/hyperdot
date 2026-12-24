@@ -75,15 +75,15 @@ try {
 
     Assert-True ($clip.content.frozen -ge 1.5 -and @($run.doc.warnings | Where-Object { $_ -match '^Nothing moves for 2 of the clip' }).Count -eq 1) "a clip in which nothing moves is a warning: $(@($run.doc.warnings) -join ' | ')"
 
-    # What a killed run leaves: an empty log beside the earlier clip, and its recording. Another recording of somebody's is kept.
-    foreach ($dir in 'recording-0123abcd', 'recording-mine', 'recording-89abcdef') { New-Item -ItemType Directory -Force (Join-Path $out $dir) | Out-Null; Set-Content -LiteralPath (Join-Path $out "$dir/a.avi") -Value 'x' }
-    Set-Content -LiteralPath (Join-Path $out 'recording-89abcdef/notes.txt') -Value 'mine'
+    # What a killed run leaves: an empty log beside the earlier clip, and its recording. Somebody's own recordings are kept, also in a folder named after a date.
+    foreach ($dir in 'hyperdot-recording-0123abcd0123abcd0123abcd0123abcd', 'recording-20261224', 'hyperdot-recording-89abcdef89abcdef89abcdef89abcdef') { New-Item -ItemType Directory -Force (Join-Path $out $dir) | Out-Null; Set-Content -LiteralPath (Join-Path $out "$dir/a.avi") -Value 'x' }
+    Set-Content -LiteralPath (Join-Path $out 'hyperdot-recording-89abcdef89abcdef89abcdef89abcdef/notes.txt') -Value 'mine'
     Clear-Content -LiteralPath (Join-Path $out 'red-storm.log')
     Rename-Item -LiteralPath (Join-Path $out 'clip.json') -NewName 'aside.json'
     $run = Invoke-Kit @('-Scene', 'res://red.tscn', '-Seconds', '1', '-Label', 'red storm', '-Output', $out)
     $left = @(Get-ChildItem -LiteralPath $out -Directory | Sort-Object Name | ForEach-Object Name) -join ','
-    Assert-True ($run.code -eq 0 -and $left -eq 'recording-89abcdef,recording-mine') "a clip after a killed run replaces it and removes its recording: $left $(if ($run.doc.PSObject.Properties['error']) { $run.doc.error.message })"
-    foreach ($dir in 'recording-mine', 'recording-89abcdef') { Remove-Item -LiteralPath (Join-Path $out $dir) -Recurse }
+    Assert-True ($run.code -eq 0 -and $left -eq 'hyperdot-recording-89abcdef89abcdef89abcdef89abcdef,recording-20261224') "a clip after a killed run replaces it and removes its recording: $left $(if ($run.doc.PSObject.Properties['error']) { $run.doc.error.message })"
+    foreach ($dir in 'recording-20261224', 'hyperdot-recording-89abcdef89abcdef89abcdef89abcdef') { Remove-Item -LiteralPath (Join-Path $out $dir) -Recurse }
     Remove-Item -LiteralPath (Join-Path $out 'aside.json')
 
     # The same clip again replaces the first, known by its log or, where *.log is not kept, by clip.json.

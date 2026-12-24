@@ -147,14 +147,14 @@ function Test-GodotRunLog([string]$File, [string]$Tool) {
 }
 
 # A folder of its own for a raw recording, inside the results folder: a recording can be GBs, more than a /tmp in memory holds, and
-# under a fixed name it would replace somebody's file (#551). The caller deletes it; one that a killed run left goes here, as the
+# under a fixed name it would replace somebody's file (#551), as would a short one that reads as a date (recording-20261224). The caller deletes it; one that a killed run left goes here, as the
 # results folder is locked while its command runs.
 function New-RecordingDir([string]$ResultsDir) {
-    foreach ($old in @(Get-ChildItem -LiteralPath $ResultsDir -Directory -Filter 'recording-*' | Where-Object Name -CMatch '^recording-[0-9a-f]{8}$')) {
+    foreach ($old in @(Get-ChildItem -LiteralPath $ResultsDir -Directory -Filter 'hyperdot-recording-*' | Where-Object Name -CMatch '^hyperdot-recording-[0-9a-f]{32}$')) {
         $files = @(Get-ChildItem -LiteralPath $old.FullName -Force)
         if ($files.Count -eq 0 -or ($files.Count -eq 1 -and -not $files[0].PSIsContainer -and $files[0].Extension -eq '.avi')) { Remove-Item -LiteralPath $old.FullName -Recurse -Force }
     }
-    return (New-Item -ItemType Directory -Path (Join-Path $ResultsDir "recording-$([guid]::NewGuid().ToString('n').Substring(0, 8))")).FullName
+    return (New-Item -ItemType Directory -Path (Join-Path $ResultsDir "hyperdot-recording-$([guid]::NewGuid().ToString('n'))")).FullName
 }
 
 # Two runs in one results folder at once would wipe each other's files and overwrite each other's log (#581), so a run holds an
