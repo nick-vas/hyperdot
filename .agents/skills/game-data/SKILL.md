@@ -99,7 +99,7 @@ every row without Godot and writes one JUnit case per table:
   (`table-empty`), so read the warnings.
 - Field rules: `type` (string, int, number, bool), `min`, `max`, `enum`, `pattern`, `ref`, `list` (`;` between values
   in a CSV cell), `optional`, `acyclic` (on a `ref` to its own table: prerequisites that loop, as in a tech tree,
-  `algorithms`); `"extra": "allow"` on a table permits unlisted columns.
+  `algorithms`), these three `true` or `false` without quotes; `"extra": "allow"` on a table permits unlisted columns.
 - Across rows: `"totals"` on a table (what a zone's quests give must reach its next level: `progression`) and
   `"names"` at the top level (misspelt proper nouns in dialogue, translations and scenes: `narrative`);
   `"economy": { "currency": ..., "rate": ... }` on a table of flows per hour fails a currency with no sink

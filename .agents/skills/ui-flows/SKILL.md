@@ -48,7 +48,8 @@ Put files anywhere outside `addons/`, named `*.flow.json` (convention: `test/flo
 
 Condition: `node` (path from the scene root, `.` for the root, or absolute `/root/...`), `prop` and one or more of `equals`, `not_equals`,
 `gt`, `ge`, `lt`, `le`, `contains`, which must all hold (`"gt": 0, "lt": 10`); or `node` with `exists: true|false`. A vector, colour or
-rectangle compares with a list of its numbers (`"equals": [3, 4]`), and `set` takes one. `seed` fixes the random generator so a flow is repeatable.
+rectangle compares with a list of its numbers (`"equals": [3, 4]`), and `set` takes one. `contains` finds a piece of a text,
+a whole member of a list (`"contains": "key"` is not met by `["monkey"]`) or a key of a dictionary. `seed`, a whole number, fixes the random generator so a flow is repeatable.
 
 Nothing a step says is ignored: steps written in one object run in the order they are written (`{ "press": "Buttons/Start", "assert": {...} }`;
 only `shot` stands alone, and a step that comes twice, such as assert, press, assert, needs an object of its own), and a key the step does not take fails with the nearest one (`action takes no "holdd"; did you mean "hold"?`).
