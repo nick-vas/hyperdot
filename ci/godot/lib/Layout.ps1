@@ -45,7 +45,7 @@ function Get-LayoutConfig([string]$ProjectDir) {
     # mouse screen) and reads an inset that is not a number as 0.
     $touch = $pointer = $insets = $false
     foreach ($profileText in $config.profiles) {
-        $parts = @("$profileText" -split ':' | Select-Object -Skip 2)
+        $parts = @("$profileText" -split ':' | Select-Object -Skip 2 | Where-Object { $_.Trim() })
         foreach ($part in $parts) {
             if ($part -cnotmatch '^(touch|insets=\s*\d+(\.\d+)?\s*(,\s*\d+(\.\d+)?\s*){3})$') {
                 Stop-GodotCi "layout.json: profile '$profileText' has the part '$part', which is neither touch nor insets=LEFT,TOP,RIGHT,BOTTOM in pixels" 'invalid-arguments'
