@@ -592,7 +592,7 @@ function Test-PartialStep([string]$Step) { return @($script:PartialSteps | Where
 function Get-PartialResult {
     if ($script:PartialSteps.Count -eq 0) { return $null }
     $share = $script:CommandDeadline.CallShare
-    $ranOut = "The time limit (-TimeoutSec $($script:CommandDeadline.Seconds)$(if ($share -lt 1) { "; one outside call may take $([int]($share * 100))% of it, or 2 s" })) ran out"
+    $ranOut = "The time limit (-TimeoutSec $($script:CommandDeadline.Seconds)$(if ($share -lt 1) { "; one outside call may take $([int]($share * 100))% of it, but at least 2 s, within the limit" })) ran out"
     return [ordered]@{ reason = 'timeout'; timeoutSec = $script:CommandDeadline.Seconds
         skipped = @($script:PartialSteps); note = "${ranOut}: the facts below are what was gathered; raise -TimeoutSec, or run the command again once what it waited for answers" }
 }
