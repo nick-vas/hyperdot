@@ -440,6 +440,8 @@ try {
     Assert-Equal ($stopped.error.code -eq 'invalid-playtest-config' -and (Test-Path -LiteralPath $gone)) $true 'a run that stops keeps the earlier maps'
     # What a system leaves in a folder is nobody's work.
     Set-Content -LiteralPath (Join-Path $second 'heatmaps/.DS_Store') -Value ''
+    # And Godot's import of a map, when the folder is in the project.
+    Set-Content -LiteralPath "$gone.import" -Value '[remap]'
     $r2 = Invoke-PlaytestCommand $fixture @('-Results', $second)
     $left = @(Get-ChildItem -LiteralPath (Join-Path $second 'heatmaps') -Force | Where-Object Name -ne '.DS_Store')
     Assert-Equal ($r2.ok -and -not (Test-Path -LiteralPath $gone) -and $left.Count -eq @($r2.playtest.heatmaps).Count) $true "a second run in the same folder replaces the first one's maps: $($left.Name -join ', ')"

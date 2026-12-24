@@ -959,14 +959,15 @@ $commandResultsDir = [System.IO.Path]::GetFullPath($(
         elseif ($Command -eq 'clip') { if ($PSBoundParameters.ContainsKey('Output')) { $Output } else { 'clips' } }
         elseif ($commandDefaults.ContainsKey($Command) -and -not $PSBoundParameters.ContainsKey('Results')) { $commandDefaults[$Command] }
         else { $Results }))
-if ($Command -eq 'deck') { Assert-DeckResultsDir $commandResultsDir }
 # From here to the end the run may hold the lock on its results folder. finally lets go of it on every way out, Ctrl+C in a
 # PowerShell that stays open included. (Not indented: the block is the rest of the script.)
 try {
 if ($Command -in 'setup', 'build', 'test', 'export', 'bench', 'shot', 'audio', 'soak', 'credits', 'deck', 'clip') {
     # Before the log is opened, which would empty the other run's.
-    if (Enter-ResultsLock $commandResultsDir) { Start-RunLog (Join-Path $commandResultsDir 'hyperdot.log') -TestResults:($Command -eq 'test') }
-    elseif ($Command -eq 'setup') { Write-CiLog "Another run is using $commandResultsDir, so this setup keeps no log there" }
+    if (Enter-ResultsLock $commandResultsDir) {
+        if ($Command -eq 'deck') { Assert-DeckResultsDir $commandResultsDir }
+        Start-RunLog (Join-Path $commandResultsDir 'hyperdot.log') -TestResults:($Command -eq 'test')
+    } elseif ($Command -eq 'setup') { Write-CiLog "Another run is using $commandResultsDir, so this setup keeps no log there" }
     else {
         $folderFlag = if ($Command -in 'shot', 'clip') { '-Output' } else { '-Results' }
         Stop-GodotCi "Another run is using the results folder $commandResultsDir. Wait for it to finish, or give this one a folder of its own: $folderFlag <folder>" 'results-busy'

@@ -139,14 +139,21 @@ function Assert-NoForeignItems([object[]]$Items, [string]$Command, [string]$Advi
 }
 
 # Whether $File is the log of a Godot the kit ran: Godot's header, or the marks of the kit's tool $Tool where the game turns the header off
-# (application/run/print_header). A log's name alone proves nothing.
+# (application/run/print_header). A log's name alone proves nothing. An empty log is what a killed run leaves: its first lines were not
+# written yet, and nobody keeps an empty file.
 function Test-GodotRunLog([string]$File, [string]$Tool) {
-    return (Test-Path -LiteralPath $File -PathType Leaf) -and [bool](Select-String -LiteralPath $File -Pattern "^(Godot Engine v|@@$Tool[ -])" -CaseSensitive -Quiet)
+    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return $false }
+    return (Get-Item -LiteralPath $File -Force).Length -eq 0 -or [bool](Select-String -LiteralPath $File -Pattern "^(Godot Engine v|@@$Tool[ -])" -CaseSensitive -Quiet)
 }
 
 # A folder of its own for a raw recording, inside the results folder: a recording can be GBs, more than a /tmp in memory holds, and
-# under a fixed name it would replace somebody's file (#551). The caller deletes it.
+# under a fixed name it would replace somebody's file (#551). The caller deletes it; one that a killed run left goes here, as the
+# results folder is locked while its command runs.
 function New-RecordingDir([string]$ResultsDir) {
+    foreach ($old in @(Get-ChildItem -LiteralPath $ResultsDir -Directory -Filter 'recording-*' | Where-Object Name -CMatch '^recording-[0-9a-f]{8}$')) {
+        $files = @(Get-ChildItem -LiteralPath $old.FullName -Force)
+        if ($files.Count -eq 0 -or ($files.Count -eq 1 -and -not $files[0].PSIsContainer -and $files[0].Extension -eq '.avi')) { Remove-Item -LiteralPath $old.FullName -Recurse -Force }
+    }
     return (New-Item -ItemType Directory -Path (Join-Path $ResultsDir "recording-$([guid]::NewGuid().ToString('n').Substring(0, 8))")).FullName
 }
 

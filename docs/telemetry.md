@@ -81,7 +81,7 @@ line, or one event with its `session` a line) and writes `playtest-results/`: pe
 any count as 0, so one tester stuck for ten minutes is not averaged away), the share of sessions that found each item, and
 one PNG heat map per level and event type, on a grid, alone or over a level screenshot that `playtest.json` places in the
 world ([reference.md](reference.md)). A second run in the same folder replaces the first one's maps; files of your own in `heatmaps/`
-stop it (`unsafe-results-dir`). A batch sent twice counts once (same session and `seq`); events that do not fit the
+stop it (`unsafe-results-dir`), and so do maps without the `playtest.json` that lists them. A batch sent twice counts once (same session and `seq`); events that do not fit the
 schema, and files that are not JSON, are listed and left out.
 
 A game whose events are not levels and positions (rooms, puzzles, rounds, votes) passes its own schema in the same format:

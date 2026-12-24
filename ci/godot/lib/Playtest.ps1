@@ -204,6 +204,8 @@ function Get-EarlierHeatmaps([string]$ResultsDir) {
     }
     $summary = Join-Path $ResultsDir 'playtest.md'
     if (-not $isReport -and (Test-Path -LiteralPath $summary)) { $foreign += Get-Item -LiteralPath $summary -Force }
+    # A Godot that opened the project put an .import file beside each map.
+    $names = @($names) + @($names | ForEach-Object { "$_.import" })
     $mapsDir = Join-Path $ResultsDir 'heatmaps'
     Assert-NoForeignItems @($foreign + @(Get-ForeignItems $mapsDir $names)) 'playtest' 'pass another -Results'
     return @($names | ForEach-Object { Join-Path $mapsDir $_ } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
@@ -357,6 +359,7 @@ function Invoke-Playtest {
     $ResultsDir = [System.IO.Path]::GetFullPath($ResultsDir)
     $mapsDir = Join-Path $ResultsDir 'heatmaps'
     $earlierMaps = @(Get-EarlierHeatmaps $ResultsDir)
+    Add-OutputGdignore $ResultsDir $Info.ProjectDir
     # The maps by file, written once every level is through and the report lists them: a run that stops before leaves the earlier
     # results whole, and one that is stopped later leaves no map the next run would not know as the kit's.
     $pictures = [ordered]@{}

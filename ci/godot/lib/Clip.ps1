@@ -113,8 +113,7 @@ function Get-ForeignClipFiles([string]$OutputDir, [string]$Name) {
     if (($clip -and $clip['name'] -ceq $Name) -or (Test-GodotRunLog (Join-Path $OutputDir "$Name.log") 'run')) { return }
     foreach ($kind in 'mp4', 'gif', 'log') {
         $file = Join-Path $OutputDir "$Name.$kind"
-        # An empty log is what a Godot that never started leaves.
-        if (Test-Path -LiteralPath $file) { Get-Item -LiteralPath $file -Force | Where-Object { $kind -ne 'log' -or $_.PSIsContainer -or $_.Length -gt 0 } }
+        if (Test-Path -LiteralPath $file) { Get-Item -LiteralPath $file -Force }
     }
 }
 
