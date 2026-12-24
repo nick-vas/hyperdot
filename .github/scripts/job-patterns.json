@@ -19,9 +19,6 @@
     "^ci/godot/",
     "^\\.github/workflows/godot\\.yml$"
   ],
-  "local-macos": [
-    "^ci/godot/tools/(flows|flow_player|run|run_marker|stage)\\.gd$"
-  ],
   "init": [
     "^ci/godot/",
     "^hooks/",

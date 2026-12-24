@@ -1,0 +1,7 @@
+{
+  "scene": "res://values.tscn",
+  "seed": "abc",
+  "steps": [
+    { "assert": { "prop": "label", "contains": "one" } }
+  ]
+}

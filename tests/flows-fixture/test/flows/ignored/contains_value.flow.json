@@ -1,0 +1,6 @@
+{
+  "scene": "res://values.tscn",
+  "steps": [
+    { "assert": { "prop": "bag", "contains": 3 } }
+  ]
+}

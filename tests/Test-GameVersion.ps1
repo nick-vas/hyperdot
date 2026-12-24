@@ -149,7 +149,7 @@ try {
         $saved[$name] = [Environment]::GetEnvironmentVariable($name)
         [Environment]::SetEnvironmentVariable($name, $null)
     }
-    # An empty tools folder: if the version check came after setup, Godot's download would start here.
+    # An empty tools folder (a run's lock on its results folder is all that may appear in it, #581): if the version check came after setup, Godot's download would start here.
     $env:GODOT_TOOLS_DIR = Join-Path $temp 'tools'
     try {
         $doc = & pwsh -NoProfile -NonInteractive -File $cli export -Json -Quiet -Project $shallow -GameVersion auto -Results (Join-Path $temp 'results') 2>$null | ConvertFrom-Json
@@ -159,7 +159,7 @@ try {
         $doc = & pwsh -NoProfile -NonInteractive -File $cli export -Json -Quiet -Project $repo -GameVersion 1.1000.0 -Results (Join-Path $temp 'results') 2>$null | ConvertFrom-Json
         if ($doc.error.code -ne 'invalid-arguments' -or $doc.error.message -notmatch "Android's version code") { $failures += "export -GameVersion 1.1000.0 with an Android preset: $($doc.error.code) $($doc.error.message)" }
         if ((Get-Content -LiteralPath (Join-Path $repo 'project.godot') -Raw) -ne $before) { $failures += 'project.godot changed after a failed version check' }
-        if (Test-Path -LiteralPath (Join-Path $temp 'tools')) { $failures += 'Godot setup started before the version was checked' }
+        if (@(Get-ChildItem -LiteralPath (Join-Path $temp 'tools') -Exclude 'locks' -ErrorAction Ignore).Count) { $failures += 'Godot setup started before the version was checked' }
     } finally {
         foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
     }
