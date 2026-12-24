@@ -341,6 +341,21 @@ function Stop-GodotCi([string]$Message, [string]$Code = 'failed') {
     exit 1
 }
 
+# Takes the comments out of an object of a game's config file: keys that start with "$" ("$comment"), as in data.json.
+function Remove-CommentKeys([System.Collections.IDictionary]$Table) {
+    foreach ($key in @($Table.Keys)) { if ("$key".StartsWith('$')) { $Table.Remove($key) } }
+}
+
+# A number setting of a game's config file as a double: 0 or more, plain or in quotes ("9"). Anything else stops with the file
+# and the setting named: the tools read a word or null as 0, which switches a limit off and passes (#530).
+function ConvertTo-SettingNumber($Value, [string]$File, [string]$Name) {
+    $number = 0.0
+    if (($Value -is [string] -or $Value -is [System.ValueType]) -and $Value -isnot [bool] -and
+        [double]::TryParse([string]::Format([cultureinfo]::InvariantCulture, '{0}', $Value), [System.Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture, [ref]$number) -and
+        [double]::IsFinite($number) -and $number -ge 0) { return $number }
+    Stop-GodotCi "${File}: ""$Name"" must be a number, 0 or more, not $(ConvertTo-Json -InputObject $Value -Depth 10 -Compress)" 'invalid-arguments'
+}
+
 # Collapsible log groups on GitHub Actions, plain headers elsewhere.
 function Start-LogGroup([string]$Title) {
     if ($script:QuietMode) { Write-RunLog "== $Title ==" }

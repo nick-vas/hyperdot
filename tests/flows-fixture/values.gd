@@ -12,6 +12,7 @@ var cell := Vector2i(1, 2)
 var none := Vector2.INF
 var big := 1000000
 var label := "one"
+var coins := "12 coins, -3 lives, 1.5x"
 var capped := 1:
 	set(value):
 		capped = mini(value, 10)

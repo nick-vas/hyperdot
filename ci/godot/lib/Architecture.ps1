@@ -30,6 +30,12 @@ $script:UiBaseTypes = 'Control|Container|BoxContainer|HBoxContainer|VBoxContaine
     'MenuButton|TextureButton|LinkButton|Label|RichTextLabel|LineEdit|TextEdit|TextureRect|ColorRect|NinePatchRect|' +
     'ProgressBar|TextureProgressBar|Slider|HSlider|VSlider|SpinBox|ItemList|Tree|CanvasLayer'
 
+# A folder, file or glob of architecture.json relative to the project: without res://, ./ and slashes around it; '' for the
+# project folder itself.
+function ConvertTo-ProjectPath([string]$Path) {
+    return ($Path.Trim() -replace '^res://', '' -replace '\\', '/' -replace '^(\.?/+)+', '' -replace '^\.$', '').Trim('/')
+}
+
 function Get-ArchitectureConfig([string]$ProjectDir) {
     $config = [ordered]@{ maxAutoloads = 8; rules = [ordered]@{}; simulation = @(); colourOwner = @() }
     foreach ($rule in $script:ArchitectureRules.Keys) { $config.rules[$rule] = 'warning' }
@@ -39,13 +45,24 @@ function Get-ArchitectureConfig([string]$ProjectDir) {
     if (Test-Path -LiteralPath $file) {
         try { $custom = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable }
         catch { Stop-GodotCi "architecture.json is not valid JSON: $($_.Exception.Message)" 'invalid-arguments' }
-        if ($custom.Contains('maxAutoloads')) { $config.maxAutoloads = [int]$custom.maxAutoloads }
+        if ($custom -isnot [System.Collections.IDictionary]) { Stop-GodotCi 'architecture.json must be an object with settings such as "rules"' 'invalid-arguments' }
+        Remove-CommentKeys $custom
+        foreach ($key in @($custom.Keys)) {
+            if ($key -cnotin @($config.Keys)) { Stop-GodotCi "architecture.json: unknown setting '$key' (settings: $($config.Keys -join ', '))" 'invalid-arguments' }
+        }
+        if ($custom.Contains('maxAutoloads')) { $config.maxAutoloads = ConvertTo-SettingNumber $custom.maxAutoloads 'architecture.json' 'maxAutoloads' }
         if ($custom.Contains('colourOwner')) {
-            $config.colourOwner = @($custom.colourOwner | ForEach-Object { ("$_" -replace '^res://', '' -replace '\\', '/').Trim('/') } | Where-Object { $_ })
+            $config.colourOwner = @($custom.colourOwner | ForEach-Object { ConvertTo-ProjectPath "$_" } | Where-Object { $_ })
             if ($config.rules['colour-literal'] -eq 'off') { $config.rules['colour-literal'] = 'warning' }
         }
-        if ($custom.Contains('simulation')) { $config.simulation = @($custom.simulation | ForEach-Object { ("$_" -replace '^res://', '' -replace '\\', '/').Trim('/') } | Where-Object { $_ }) }
+        # "res://" alone names no folder, and dropping it would leave nondeterministic-sim with nothing to check.
+        if ($custom.Contains('simulation') -and @($custom.simulation | Where-Object { -not (ConvertTo-ProjectPath "$_") }).Count) {
+            Stop-GodotCi 'architecture.json: "simulation" has an entry that names no folder; name folders (sim) or globs (* for every script)' 'invalid-arguments'
+        }
+        if ($custom.Contains('simulation')) { $config.simulation = @($custom.simulation | ForEach-Object { ConvertTo-ProjectPath "$_" }) }
         if ($custom.Contains('rules')) {
+            if ($custom.rules -isnot [System.Collections.IDictionary]) { Stop-GodotCi 'architecture.json: "rules" must be an object: { "<rule>": "warning", "error" or "off" }' 'invalid-arguments' }
+            Remove-CommentKeys $custom.rules
             foreach ($rule in $custom.rules.Keys) {
                 if (-not $script:ArchitectureRules.Contains($rule)) { Stop-GodotCi "architecture.json: unknown rule '$rule' (rules: $($script:ArchitectureRules.Keys -join ', '))" 'invalid-arguments' }
                 if ($custom.rules[$rule] -notin 'warning', 'error', 'off') { Stop-GodotCi "architecture.json: rule '$rule' must be warning, error or off" 'invalid-arguments' }
@@ -268,6 +285,14 @@ function Get-ArchitectureFindings([string]$ProjectDir, $Config, [string]$GodotVe
 
     $scripts = @(@(Find-ProjectFiles -Root $ProjectDir -Filter '*.gd') + @(Find-ProjectFiles -Root $ProjectDir -Filter '*.cs') |
         Where-Object { [System.IO.Path]::GetRelativePath($ProjectDir, $_.FullName) -notmatch '^(tests?|gdunit4_testadapter[^\\/]*)[\\/]|[\\/](tests?)[\\/]' })
+    # A warning also when the rule is an error: the game may not have the folder yet.
+    if ($Config.rules['nondeterministic-sim'] -ne 'off') {
+        foreach ($entry in $Config.simulation) {
+            if (@($scripts | Where-Object { Test-SimulationPath (ConvertTo-ResPath $ProjectDir $_.FullName) @($entry) }).Count) { continue }
+            $findings.Add([pscustomobject]@{ Rule = 'nondeterministic-sim'; Severity = 'warning'; File = 'architecture.json'; Line = $null
+                Message = "The ""simulation"" entry '$entry' matches no script outside the tests, so nothing is checked for it: fix the path, or ignore this until the folder has scripts" })
+        }
+    }
     foreach ($file in $scripts) {
         $isCSharp = $file.Extension -eq '.cs'
         $relative = ConvertTo-ResPath $ProjectDir $file.FullName
@@ -391,8 +416,8 @@ function Invoke-ArchitectureRunner([string]$ProjectDir, [string]$ResultsDir, [st
     $config = Get-ArchitectureConfig $ProjectDir
     $findings = @(Get-ArchitectureFindings $ProjectDir $config $GodotVersion)
     $cases = @(foreach ($rule in $script:ArchitectureRules.Keys) {
-        $hits = @($findings | Where-Object Rule -eq $rule)
-        $failure = if ($config.rules[$rule] -eq 'error' -and $hits.Count -gt 0) {
+        $hits = @($findings | Where-Object { $_.Rule -eq $rule -and $_.Severity -eq 'error' })
+        $failure = if ($hits.Count -gt 0) {
             ($hits | ForEach-Object { "$($_.File):$($_.Line) $($_.Message)" }) -join "`n"
         } else { '' }
         @{ Name = $rule; Failure = $failure }
