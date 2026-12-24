@@ -696,6 +696,12 @@ function Get-RunQuitFrame([string]$Log) {
     foreach ($line in @(Get-Content -LiteralPath $Log)) { if ($line -match '^@@run done early (\d+)$') { return [int]$Matches[1] } }
     return $null
 }
+# A game that ends on purpose before -Frames (a bot's run) prints this line before it quits. The game says it, not a switch of the
+# kit's: a switch would also pass the failed start-up check that quits the same run (#532).
+$script:QuitByDesignLine = '[Run] quit by design'
+function Test-QuitByDesign([string]$Log) {
+    return @(Get-Content -LiteralPath $Log | Where-Object { $_.TrimStart().StartsWith($script:QuitByDesignLine, [StringComparison]::Ordinal) }).Count -gt 0
+}
 # What the late exit of a run came after, for Get-LateExit's message.
 function Get-RunEnd([string]$Log) {
     $frame = Get-RunQuitFrame $Log

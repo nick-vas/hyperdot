@@ -22,8 +22,8 @@ WAT (~310 stars) only supports Godot 3.
   **gdUnit4Net** for scene and node tests. Add **GoDotTest** if you want tests inside the running game, or
   coverage of engine-only code.
 - **GDScript**: use **GUT**.
-- **Every project**: the **smoke** runner plays the main scene for 120 frames and fails on any error, with no
-  tests to write.
+- **Every project**: the **smoke** runner plays the main scene for 120 frames and fails on any error, or when the
+  game quits by itself before that, with no tests to write.
 
 ### Runners
 
@@ -98,6 +98,9 @@ script`. `export` warns about such a preset and gives the `exclude_filter` line 
 - Builds, exports and smoke runs fail on any `ERROR:` or `SCRIPT ERROR:` Godot prints. A short list of
   engine-internal messages is ignored (`$KnownNoise` in [`lib/Common.ps1`](../ci/godot/lib/Common.ps1)). To
   ignore more, set the `HYPERDOT_IGNORE_ERRORS` environment variable to a regex.
+- A game that ends on purpose within a smoke run or `export -Run` (a bot that finishes, a tool scene) says so: it prints
+  `[Run] quit by design` before it quits. Otherwise `smoke` fails, and `export -Run` warns when the build ends almost at once,
+  since a failed start-up check quits the same way. The `juice` and `playthrough` runners judge their own log and need no such line.
 - Every program the kit runs (Godot, dotnet, the setup scripts) is stopped, with its child processes, if it is still
   running after 30 minutes. It then counts as a failure with exit code 124, and its log says so, so a deadlocked game or
   an `await` that never resumes fails the run instead of stalling it. Set `HYPERDOT_TIMEOUT` to another number of
