@@ -200,7 +200,7 @@ try {
     [IO.File]::AppendAllText($presetsFile, "extra=1`n")
     Close-VersionChange $change
     $told = Restore-VersionFiles $temp
-    if ($null -eq $told -or $told.edited -notcontains 'export_presets.cfg' -or $told.message -notmatch 'version/code=7' -or [IO.File]::ReadAllText($presetsFile) -notmatch 'extra=1') { $failures += "presets edited during the export should be kept and named: $($told | ConvertTo-Json -Compress)" }
+    if ($null -eq $told -or $told.edited -notcontains 'export_presets.cfg' -or $told.message -notmatch 'version/code=7' -or [IO.File]::ReadAllText($presetsFile) -notmatch 'extra=1') { $failures += "presets edited during the export should be kept and named: $($told | ConvertTo-Json -Depth 5 -Compress)" }
     [IO.File]::Delete($stateFile)
 
     # Killed, edited, killed again: the second kill does not lose what was said about the first.
@@ -211,7 +211,7 @@ try {
     (Start-Change '8.8.8').Lock.Dispose()
     foreach ($time in 'first', 'second') {
         $told = Restore-VersionFiles $temp
-        if ($null -eq $told -or $told.version -ne '7.7.7' -or (@($told.edited) -join ',') -ne 'project.godot' -or $told.message -notmatch 'config/version="1\.2"') { $failures += "after two kills the edited file should still be named ($time time): $($told | ConvertTo-Json -Compress)" }
+        if ($null -eq $told -or $told.version -ne '7.7.7' -or (@($told.edited) -join ',') -ne 'project.godot' -or $told.message -notmatch 'config/version="1\.2"') { $failures += "after two kills the edited file should still be named ($time time): $($told | ConvertTo-Json -Depth 5 -Compress)" }
     }
     if ([IO.File]::ReadAllText($projectFile) -notmatch '7\.7\.7[\s\S]*my/edit=1') { $failures += 'the second kill should be undone and the edit kept' }
 
