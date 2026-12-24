@@ -59,6 +59,13 @@ try {
         if ($errors.Count) { $failures.Add("$path does not compile with every warning as an error: $(@($errors | Select-Object -First 5) -join ' | ')") }
     }
     if ($paths.Count -lt 20) { $failures.Add("only $($paths.Count) scripts were checked") }
+    # A kit folder that cannot be made: a copy in the temporary folder.
+    Set-Content -LiteralPath (Join-Path $temp 'file') -Value ''
+    $env:GODOT_TOOLS_DIR = Join-Path $temp 'file'
+    $fallback = Get-GodotTool 'shot.gd' $game
+    if ((Get-Content -LiteralPath $fallback -Raw) -cne (Get-Content -LiteralPath $copy -Raw) -or $fallback -cne (Get-GodotTool 'shot.gd' $game)) { $failures.Add("without a kit folder the copy should be in the temporary folder: $fallback") }
+    Remove-TempScripts
+    if (Test-Path -LiteralPath $fallback) { $failures.Add('the temporary copy should be removed at the end of a run') }
     $env:GODOT_TOOLS_DIR = $oldTools
 
     $doc = Invoke-Kit @('test', '-Runners', 'validate,flows,textsize,layout,smoke', '-Results', (Join-Path $temp 'test'))
@@ -67,6 +74,11 @@ try {
     if (-not $doc['ok'] -or -not @(Get-ChildItem -LiteralPath (Join-Path $temp 'shot') -Filter '*.png' -ErrorAction Ignore).Count) { $failures.Add("shot should take its picture: $($doc | ConvertTo-Json -Depth 8 -Compress)") }
     $doc = Invoke-Kit @('bench', '-Scene', 'res://main.tscn', '-Seconds', '2', '-Results', (Join-Path $temp 'bench'))
     if (-not $doc['ok']) { $failures.Add("bench should measure: $($doc | ConvertTo-Json -Depth 8 -Compress)") }
+    # A game with a main loop of its own, which the kit extends.
+    Set-Content -LiteralPath (Join-Path $game 'my_loop.gd') -Value "class_name MyLoop`nextends SceneTree"
+    (Get-Content -LiteralPath (Join-Path $game 'project.godot') -Raw) -replace '(?m)^\[application\]$', "[application]`n`nrun/main_loop_type=`"MyLoop`"" | Set-Content -LiteralPath (Join-Path $game 'project.godot')
+    $doc = Invoke-Kit @('test', '-Runners', 'smoke', '-Results', (Join-Path $temp 'loop'))
+    if (-not $doc['ok'] -or -not (Test-Path -LiteralPath (Join-Path $game '.godot/hyperdot-run-loop.gd'))) { $failures.Add("smoke should pass with the game's own main loop: $($doc | ConvertTo-Json -Depth 8 -Compress)") }
 }
 finally {
     $env:GODOT_TOOLS_DIR = $oldTools

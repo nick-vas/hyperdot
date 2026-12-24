@@ -672,17 +672,17 @@ function Get-RunWrapperArgs([string]$ProjectDir, [string]$Scene) {
     }
     # A member, not an _init: GDScript would skip the game's own _init for it, and super() does not parse when there is none.
     $file = Join-Path $ProjectDir '.godot/hyperdot-run-loop.gd'
-    Set-Content -LiteralPath $file -Encoding utf8NoBOM -Value @("extends $class", '', '@warning_ignore("unsafe_method_access")', "var _hyperdot_marker: Node = load(`"$(& $tool 'run_marker.gd')`").new().watch(root)")
+    Set-Content -LiteralPath $file -Encoding utf8NoBOM -Value @("extends $class", '', '@warning_ignore("unsafe_method_access", "unused_private_class_variable")', "var _hyperdot_marker: Node = load(`"$(& $tool 'run_marker.gd')`").new().watch(root)")
     return @('-s', ((Resolve-Path -LiteralPath $file).Path -replace '\\', '/')) + $(if (-not $Scene) { @($main) })
 }
 
 # The GDScript warnings Godot leaves off that the kit's own scripts would give: they leave types out where GDScript infers them.
-$script:KitScriptWarnings = @('untyped_declaration', 'inferred_declaration', 'unsafe_property_access', 'unsafe_method_access', 'unsafe_cast', 'unsafe_call_argument', 'return_value_discarded', 'missing_await')
+$script:KitScriptWarnings = @('untyped_declaration', 'inferred_declaration', 'unsafe_property_access', 'unsafe_method_access', 'unsafe_cast', 'unsafe_call_argument', 'return_value_discarded')
 
+$script:TempScripts = $null
 # The path of a script in tools/ to start Godot with. Godot holds it to the project's GDScript warnings, although it is not
 # in the project, so in a game that treats one of the warnings above as an error it would not compile (#599). Such a game
 # gets a copy of the kit's scripts that ignores the warnings it raised, in the kit's own folder and never in the game's.
-# @warning_ignore_start needs Godot 4.5; on 4.4 the script fails with or without it.
 function Get-GodotTool([string]$Name, [string]$ProjectDir) {
     # The placement runner's check is a template, because a game's own tests can copy it.
     $files = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot '../tools') -Filter '*.gd' -File) + @(Get-Item -LiteralPath (Join-Path $PSScriptRoot '../templates/placement_check.gd'))
@@ -706,7 +706,16 @@ function Get-GodotTool([string]$Name, [string]$ProjectDir) {
     $dir = Join-Path (Get-ToolsDir) "scripts/$hash"
     if (-not (Test-Path -LiteralPath $dir)) {
         $new = "$dir-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
-        [void](New-Item -ItemType Directory -Path $new -Force)
+        try { [void][System.IO.Directory]::CreateDirectory($new) }
+        catch {
+            # The kit's folder cannot be written to: a copy for this run, which Remove-TempScripts deletes.
+            if (-not $script:TempScripts) { $script:TempScripts = Join-Path ([System.IO.Path]::GetTempPath()) "hyperdot-scripts-$([guid]::NewGuid().ToString('N'))" }
+            $dir = Join-Path $script:TempScripts $hash
+            $new = "$dir-new"
+            if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $new -Force) }
+        }
+    }
+    if (-not (Test-Path -LiteralPath $dir)) {
         foreach ($file in $scripts.Keys) { [System.IO.File]::WriteAllText((Join-Path $new $file), $scripts[$file]) }
         try { [System.IO.Directory]::Move($new, $dir) }
         catch {
@@ -716,6 +725,11 @@ function Get-GodotTool([string]$Name, [string]$ProjectDir) {
         }
     }
     return (Resolve-Path -LiteralPath (Join-Path $dir $Name)).Path -replace '\\', '/'
+}
+
+# At the end of a run: the copies it made because the kit's own folder cannot be written to.
+function Remove-TempScripts {
+    if ($script:TempScripts) { Remove-Item -LiteralPath $script:TempScripts -Recurse -Force -ErrorAction SilentlyContinue; $script:TempScripts = $null }
 }
 
 # The res:// path of the text scene whose header has this uid; '' when none has (a binary scene).

@@ -1095,4 +1095,4 @@ if ($Command -eq 'test' -or ($Command -eq 'export' -and $Run)) { $null = Start-P
 Write-JsonResult
 # Succeeded: say so, rather than leave the exit code of the last program the run called (git, dotnet) to the caller.
 exit 0
-} finally { Exit-ResultsLock }
+} finally { Exit-ResultsLock; Remove-TempScripts }
