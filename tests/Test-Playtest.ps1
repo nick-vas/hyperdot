@@ -284,6 +284,50 @@ try {
     Assert-Equal "$($null1.error.code) $($null1.error.message -match 'hold no events')" 'no-playtest-events True' 'events: null'
     $good = & $counts 'good' @((& $time 1 1), [ordered]@{ event = 'run_end'; v = 1; seq = 2; t = 2; fields = [ordered]@{} })
     Assert-Equal "$($good.ok) $(@($good.playtest.warnings).Count) $($good.playtest.otherEvents)" 'True 0 1' 'a game''s other events are no warning'
+    # A file or line that cannot be read is a tester missing from the figures: a warning, in the summary too (#572).
+    $cut = Join-Path $work 'events-cut'
+    New-Item -ItemType Directory -Force $cut | Out-Null
+    $whole = ConvertTo-Json -InputObject ([ordered]@{ session = 's1'; events = @(, (& $time 1 1)) }) -Depth 6 -Compress
+    Set-Content -LiteralPath (Join-Path $cut 'a.jsonl') -Value @($whole, $whole.Substring(0, $whole.Length - 20))
+    Set-Content -LiteralPath (Join-Path $cut 'b.json') -Value '{"session":"s2","ev'
+    [System.IO.File]::WriteAllText((Join-Path $cut 'c.json'), '')
+    [System.IO.File]::WriteAllText((Join-Path $cut 'd.jsonl'), '')
+    $partly = Invoke-PlaytestCommand $fixture @('-Results', (Join-Path $work 'out-cut'), '-Sessions', $cut)
+    Assert-Equal "$($partly.ok) $($partly.playtest.events) $(@($partly.playtest.warnings).Count) $($partly.playtest.warnings[0] -match '^4 session file.*: a\.jsonl:2, b\.json, c\.json, d\.jsonl$')" 'True 1 1 True' 'files cut short: a warning that counts and names them'
+    if ((Get-Content -LiteralPath $partly.playtest.summary -Raw) -notmatch '\*\*Warning:\*\* 4 session file') { $failures.Add('playtest.md should say that files were left out') }
+    Remove-Item -LiteralPath (Join-Path $cut 'a.jsonl')
+    $allCut = Invoke-PlaytestCommand $fixture @('-Results', (Join-Path $work 'out-cut'), '-Sessions', $cut)
+    Assert-Equal "$($allCut.error.code) $($allCut.error.message -match 'b\.json is not valid JSON')" 'no-playtest-sessions True' 'only files cut short: the error says why'
+
+    # playtest.json (#573): a misspelt key and a boolean for a number are refused, levels that differ in case keep their own
+    # settings, and bounds that miss every place of an event are a warning.
+    $place = { param([int]$Seq, [string]$Level) [ordered]@{ event = 'death'; v = 1; seq = $Seq; t = 1; fields = [ordered]@{ level = $Level; x = 5; y = 0; z = 5; level_seconds = 5; checkpoint = 0 } } }
+    $configured = Join-Path $work 'configured'
+    New-Item -ItemType Directory -Force (Join-Path $configured 'playtests/sessions') | Out-Null
+    Copy-Item -LiteralPath (Join-Path $fixture 'project.godot') -Destination $configured
+    ConvertTo-Json -InputObject ([ordered]@{ session = 's1'; events = @((& $place 1 'Cave'), (& $place 2 'cave')) }) -Depth 6 | Set-Content -LiteralPath (Join-Path $configured 'playtests/sessions/s1.json')
+    $withConfig = { param([string]$Json) Set-Content -LiteralPath (Join-Path $configured 'playtest.json') -Value $Json; Invoke-PlaytestCommand $configured @('-Results', (Join-Path $work 'out-configured')) }
+    foreach ($case in @(
+            @('{ "level": { "cave": {} } }', 'level: unknown setting'), @('{ "Cell": 3 }', 'Cell: unknown setting'), @('{ "cell": true }', 'cell must be a number'),
+            @('{ "levels": { "cave": { "Plane": "xy" } } }', 'levels.cave.Plane: unknown setting'), @('{ "levels": { "cave": { "cell": true } } }', 'levels.cave.cell must be a number'),
+            @('{ "levels": { "cave": { "bounds": [false, 0, true, 9] } } }', 'levels.cave.bounds must be'))) {
+        $refused = & $withConfig $case[0]
+        Assert-Equal "$($refused.error.code) $("$($refused.error.message)".Contains($case[1]))" 'invalid-playtest-config True' "playtest.json $($case[0])"
+    }
+    $twinsConfig = & $withConfig '{ "$comment": "a note", "levels": { "Cave": { "cell": 3 }, "cave": { "cell": 7 } } }'
+    Assert-Equal "$(@($twinsConfig.playtest.heatmaps | ForEach-Object { "$($_.level)=$($_.cell)" }) -join ' ') $(@($twinsConfig.playtest.unknownLevels).Count) $(@($twinsConfig.playtest.warnings).Count)" 'Cave=3 cave=7 0 0' 'levels that differ in case keep their own settings'
+    $away = & $withConfig '{ "levels": { "Cave": { "bounds": [0, 0, 10, 10] }, "cave": { "bounds": [100, 100, 200.5, 200] } } }'
+    Assert-Equal "$($away.ok) $(@($away.playtest.warnings).Count) $("$($away.playtest.warnings[0])".StartsWith('Level cave: every place of death (1) is outside its bounds in playtest.json ([100, 100, 200.5, 200] on the xz plane)'))" 'True 1 True' 'bounds that miss every place of an event: a warning'
+    $past = & $withConfig '{ "levels": { "Cave": { "bounds": [0, 0, 4, 4], "cell": 64 } } }'
+    Assert-Equal "$(@($past.playtest.heatmaps | Where-Object level -ceq 'Cave' | ForEach-Object outside)) $(@($past.playtest.warnings).Count)" '1 1' 'a place past the bounds but inside the last cell is outside'
+    # 1.7 / 0.1 rounds down to 17 but (1.7 - 17 * 0.1) / 0.1 to just under 0: the place belongs on the map all the same.
+    $edge = Join-Path $work 'edge'
+    New-Item -ItemType Directory -Force $edge | Out-Null
+    $at = & $place 1 'Cave'; $at.fields.x = 1.7; $at.fields.z = 1.7
+    ConvertTo-Json -InputObject ([ordered]@{ session = 's1'; events = @(, $at) }) -Depth 6 | Set-Content -LiteralPath (Join-Path $edge 's1.json')
+    Set-Content -LiteralPath (Join-Path $configured 'playtest.json') -Value '{ "cell": 0.1 }'
+    $rounded = Invoke-PlaytestCommand $configured @('-Results', (Join-Path $work 'out-configured'), '-Sessions', $edge)
+    Assert-Equal "$($rounded.ok) $(@($rounded.playtest.heatmaps | ForEach-Object { "$($_.outside) $($_.maxCount)" })) $(@($rounded.playtest.warnings).Count)" 'True 0 1 0' 'without bounds no place is outside, whatever the cell rounds to'
     $config['levels']['cave'].Remove('bounds')
     $config | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $copy 'playtest.json')
     $bad = Invoke-PlaytestCommand $copy @('-Results', (Join-Path $work 'bad'))

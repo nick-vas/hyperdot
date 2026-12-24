@@ -79,9 +79,9 @@ for any genre. One PowerShell 7 script runs locally on Windows and, packed into 
   instead of editing `CHANGELOG.md` (every pull request would conflict on its top lines); the format is in `changelog.d/README.md`.
 - Commit as the repository owner. Do not add AI attribution trailers to commits or PR descriptions.
 - After a push or a merge, list the queued and in-progress workflow runs and cancel the ones a newer push has made redundant:
-  older runs of the same branch or pull request, and push runs of main commits that a later merge supersedes. Keep the run of
-  the newest head and the one that gates a pending merge. Redundant runs crowd the runners and delay the checks that matter;
-  say what you cancelled.
+  older runs of the same branch or pull request. Leave Self-test's push runs on main alone: one runs at a time and GitHub drops
+  the overtaken ones that wait, so a started run gives main its verdict. Keep the run of the newest head and the one that gates
+  a pending merge. Redundant runs crowd the runners and delay the checks that matter; say what you cancelled.
 - Do not rewrite pushed history.
 - Code is written in the main conversation; a subagent is for volume or for independence, not for "it is code"
   ([docs/research.md](docs/research.md): many agents cost about 15 times the tokens and suit coding poorly). Delegate

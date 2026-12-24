@@ -150,6 +150,33 @@ function New-RecordingDir([string]$ResultsDir) {
     return (New-Item -ItemType Directory -Path (Join-Path $ResultsDir "recording-$([guid]::NewGuid().ToString('n').Substring(0, 8))")).FullName
 }
 
+# Two runs in one results folder at once would wipe each other's files and overwrite each other's log (#581), so a run holds an
+# exclusive lock for its folder. The system releases it when a run is killed. The lock file is in the kit's own folder, named
+# after the results folder: inside it, the wipe and the check for other people's files would need an exception. The path is
+# compared as written, so a folder reached through a link has a lock of its own there.
+# Returns $false when another run has the folder. Where no lock file can be written, runs go on without one.
+$script:ResultsLock = $null
+function Enter-ResultsLock([string]$Dir) {
+    Exit-ResultsLock
+    $key = ([System.IO.Path]::GetFullPath($Dir) -replace '\\', '/').TrimEnd('/')
+    if ($IsWindows -or $IsMacOS) { $key = $key.ToLowerInvariant() }
+    $hash = [System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($key))
+    try {
+        $locks = Join-Path (Get-ToolsDir) 'locks'
+        New-Item -ItemType Directory -Force $locks | Out-Null
+        $file = Join-Path $locks "results-$([Convert]::ToHexString($hash).Substring(0, 32).ToLowerInvariant()).lock"
+        $script:ResultsLock = [System.IO.File]::Open($file, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+    } catch {
+        # Held by another run: ERROR_SHARING_VIOLATION on Windows, EWOULDBLOCK on Linux and macOS.
+        if ($_.Exception.GetBaseException().HResult -in 0x80070020, 11, 35) { return $false }
+        Write-CiLog "No lock on the results folder, so do not start a second run in it: $($_.Exception.GetBaseException().Message)"
+    }
+    return $true
+}
+function Exit-ResultsLock {
+    if ($script:ResultsLock) { $script:ResultsLock.Dispose(); $script:ResultsLock = $null }
+}
+
 # -TestResults: test's own log, once Assert-SafeToClear let the folder pass.
 function Start-RunLog([string]$Path, [switch]$TestResults) {
     New-Item -ItemType Directory -Force (Split-Path $Path) | Out-Null
@@ -925,6 +952,34 @@ function Get-MissingExportKeystore([string]$LogFile) {
     $text = (Get-Content -LiteralPath $LogFile -Raw) -replace "`e\[[0-9;]*m", ''
     $hit = [regex]::Match($text, '(?i)could not find (?<kind>release|debug) keystore')
     return $hit.Success ? $hit.Groups['kind'].Value.ToLowerInvariant() : $null
+}
+
+# Why an export failed, in Godot's own words, or $null when its log says no more than that it failed. First the configuration
+# errors, which stop an export; then what apksigner said, which Godot prints as a warning ("Code Signing: 'apksigner' returned
+# with error #2", then its output, a Java stack trace: the first exception's message, "keystore password was incorrect"); then
+# the first other error, as a broken script or image prints one too and does not stop an export.
+function Get-ExportFailureReason([string]$LogFile) {
+    $lines = @(Get-Content -LiteralPath $LogFile | ForEach-Object { $_ -replace "`e\[[0-9;]*m", '' })
+    $errors = @(Get-GodotErrorDetails $lines | Where-Object { $_.Text -match '^(USER |SCRIPT |SHADER )?ERROR:' -and $_.Text -notmatch 'Project export for preset .* failed' })
+    $configuration = @($errors | Where-Object { $_.Text -match 'due to configuration errors:' })
+    $signing = @($lines | Select-String -Pattern "Code Signing: 'apksigner' returned with error" | Select-Object -First 1)
+    if ($configuration.Count) { $reason = $configuration[0].Text }
+    elseif ($signing.Count) {
+        $said = @($lines | Select-Object -Skip $signing[0].LineNumber | ForEach-Object { $_ -replace '^WARNING: Code Signing: output:\s*', '' } |
+                Where-Object { $_ -match '^\s*([\w$]+\.)+\w*(Exception|Error): \S' } | Select-Object -First 1)
+        $reason = "apksigner could not sign it$(if ($said.Count) { ': ' + ($said[0].Trim() -replace '^\S+?: ', '') })"
+    }
+    elseif ($errors.Count) { $reason = $errors[0].Text }
+    else { return $null }
+    $reason = ($reason -replace '^(USER |SCRIPT |SHADER )?ERROR:\s*', '' -replace '\s+', ' ').Trim().TrimEnd('.')
+    return $reason.Length -gt 400 ? "$($reason.Substring(0, 400))..." : $reason
+}
+
+# The warning for an Android preset with signing switched off ("package/signed", on when the file does not say), or $null. Not a
+# failure: some pipelines sign afterwards.
+function Get-UnsignedAndroidWarning($Preset) {
+    if ($Preset.Platform -ne 'Android' -or "$($Preset.Options['package/signed'])" -ne 'false') { return $null }
+    return "Export '$($Preset.Name)' is not signed (package/signed=false in export_presets.cfg): no Android device installs it and Google Play does not take it until it is signed"
 }
 
 # The message for an export that has no keystore to sign with ($Kind from Get-MissingExportKeystore): the variables Godot
