@@ -1,0 +1,9 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="PackedScene" path="res://base.tscn" id="1"]
+
+[node name="Base" instance=ExtResource("1")]
+speed = 2.0
+
+[node name="Arm" parent="." index="0"]
+max_speed = 9.0
