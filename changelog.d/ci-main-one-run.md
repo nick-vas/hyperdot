@@ -1,1 +1,0 @@
-Changed: Self-test runs one push run on `main` at a time (#521): the run in progress finishes and only the newest merge waits, so `main` gets a verdict on a busy day and overtaken runs cost nothing. A release merge, a nightly run and a run started by hand keep a group of their own.

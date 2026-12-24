@@ -1,1 +1,0 @@
-Changed: `architecture.json` and `juice.json` say how to write a comment when they refuse an unknown setting, a `layout` profile written as `name:WxH@DPI` may end in a colon, `shot -Baseline` names `-Resolution` in its advice, and the note of a command that ran out of `-TimeoutSec` says how long one outside call may take.

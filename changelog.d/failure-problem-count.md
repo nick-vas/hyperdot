@@ -1,1 +1,0 @@
-Added: each failure in `test -Json` says how many `problems` it has, whether it is `truncated`, and the `report` with the rest. A `data` table with 12 bad rows used to look like one with a single bad row (#540).

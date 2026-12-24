@@ -1,1 +1,0 @@
-Fixed: `Update-Versions.ps1` moves the `Godot.NET.Sdk` pin of every C# project under `examples/` and `tests/`, found by search; 12 C# fixtures had no pin and would have stayed on the old Godot. Pins can name the minor with `{minor}`, which moves only when the minor does (#447)

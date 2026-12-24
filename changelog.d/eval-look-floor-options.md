@@ -1,1 +1,0 @@
-Added: the eval case `look-floor-options`: `/look` asked for rougher floor options in a project that already has a rock and a moss texture, graded on building from them, keeping to the area's ramp, writing nothing and offering no look that no check has passed (#459).
