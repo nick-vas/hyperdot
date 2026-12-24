@@ -93,7 +93,7 @@ whenever the file exists and needs no Godot. Field rules: `type` (string, int, n
 `list` (a JSON array, or `;` between values in a CSV
 cell), `optional` and `acyclic` (on a `ref` to the field's own table: every loop among the rows is reported as
 `a -> b -> a is a cycle: none of them can come first`, at most five, long ones shortened; prerequisite chains, quest
-order, recipes). Two more checks look across rows. `"totals"` on a table adds a field up per group and fails a group
+order, recipes); these three take `true` or `false`, and anything else (`"false"` in quotes) fails. Two more checks look across rows. `"totals"` on a table adds a field up per group and fails a group
 short of a number or of another table's field: `{ "sum": "xp", "by": "zone", "atLeast": "zones.xpToNext" }` reports
 `zone 'steppes': xp adds up to 900, short of xpToNext 1000 (90%)` (Mists of Pandaria shipped zones about 10% short of the
 next level); a target row without the field needs nothing. `"names"` at the top level (`table`, `field`, `files` as globs

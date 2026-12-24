@@ -295,7 +295,7 @@ foreach ($wf in $workflows.Keys) {
         if ($wf -eq 'self-test.yml') {
             $ran = @($probes | Where-Object { $_.Jobs.Contains($job) } | ForEach-Object Name)
             $jobRuns[$item] = $ran
-            Add-Cover jobs $item $(if ($text -match '(?m)^    if:.*needs\.changes\.outputs') { 'itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run)' } else { 'itself (on every pull request, push to main and nightly run)' })
+            Add-Cover jobs $item $(if ($text -match "(?m)^    if: github\.event_name == 'schedule'") { 'itself (in the nightly run and when started by hand)' } elseif ($text -match '(?m)^    if:.*needs\.changes\.outputs') { 'itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run)' } else { 'itself (on every pull request, push to main and nightly run)' })
             continue
         }
         # A job that runs only when an input is set (if: inputs.release) is covered by the callers that set it.
