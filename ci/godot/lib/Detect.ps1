@@ -77,18 +77,41 @@ function Get-DotnetChannels([string]$ProjectDir, [string]$Solution, [string]$God
 # ("4.7"), which the editor rewrites when a newer Godot saves the project. The kit's default when it is the same minor,
 # else the newest patch of that minor in the table. So a GDScript game made on 4.7 keeps 4.7.2 when the kit moves to 4.8,
 # until the game is opened and saved in 4.8. '' when there is none, and for a minor the table does not hold: an older one
-# (the kit has no GUT for it) or a newer one (a beta editor's 4.9, which has no stable build yet): the caller's default then.
+# (the kit has no GUT for it) or a newer one (a beta editor's 4.9, which has no stable build yet): the caller's default then,
+# which Get-GodotFallback reports.
 # Both are moved by ci/godot/tools/Update-Versions.ps1: a new minor adds the old version to the table.
 $script:KitGodotVersion = '4.8.0'
 $script:GodotPatchByMinor = @{ '4.7' = '4.7.2'; '4.6' = '4.6.3'; '4.5' = '4.5.2'; '4.4' = '4.4.1' }
 function Get-GodotVersionFromFeatures([string]$ProjectGodot, [string]$Default) {
-    if ($ProjectGodot -notmatch '(?m)^config/features=PackedStringArray\((?<list>[^)]*)\)') { return '' }
-    $minor = [regex]::Match($Matches.list, '"(?<v>\d+\.\d+)"').Groups['v'].Value
+    $minor = Get-GodotMinorFromFeatures $ProjectGodot
     if (-not $minor) { return '' }
     if ($Default -match ('^' + [regex]::Escape($minor) + '(\.|$)')) { return $Default }
     if ($script:GodotPatchByMinor.ContainsKey($minor)) { return $script:GodotPatchByMinor[$minor] }
     return ''
 }
+
+# The major.minor in config/features, '' when there is none.
+function Get-GodotMinorFromFeatures([string]$ProjectGodot) {
+    if ($ProjectGodot -notmatch '(?m)^config/features=PackedStringArray\((?<list>[^)]*)\)') { return '' }
+    return [regex]::Match($Matches.list, '"(?<v>\d+\.\d+)"').Groups['v'].Value
+}
+
+# What to say when the project names a minor the kit has no version for and gets the kit's own (#537): project (that minor),
+# used and warning; $null when it names none. Only for a version nobody chose: Get-ProjectInfo asks after the other sources.
+function Get-GodotFallback([string]$ProjectGodot, [string]$Used) {
+    $minor = Get-GodotMinorFromFeatures $ProjectGodot
+    if (-not $minor) { return $null }
+    $oldest = @($script:GodotPatchByMinor.Keys | Sort-Object { [version]$_ })[0]
+    $newest = ($script:KitGodotVersion -split '\.')[0..1] -join '.'
+    return [ordered]@{
+        project = $minor; used = $Used
+        warning = "The project was saved by Godot $minor, but the kit uses Godot $Used for it: without a chosen version it covers Godot $oldest to $newest. " +
+            "A passing run says nothing about Godot $minor. Choose the version with -GodotVersion (godot-version in a workflow), or set GODOT_BIN to your own Godot"
+    }
+}
+
+# A Godot the user chose with GODOT_BIN, not one the kit installed in an earlier step.
+function Test-OwnGodotBin { return [bool]($env:GODOT_BIN -and -not $env:HYPERDOT_INSTALLED) }
 
 function Test-ContainsText([System.IO.FileInfo[]]$Files, [string]$Pattern) {
     foreach ($file in $Files) {
@@ -259,7 +282,11 @@ function Get-ProjectInfo {
     $version = if ($GodotVersion) { $GodotVersion } else { Get-GodotVersionFromProject $projectDir }
     if (-not $version) { $version = $env:GODOT_VERSION }
     if (-not $version) { $version = Get-GodotVersionFromFeatures $projectGodot $script:KitGodotVersion }
-    if (-not $version) { $version = $script:KitGodotVersion }
+    $fallback = $null
+    if (-not $version) {
+        $version = $script:KitGodotVersion
+        $fallback = Get-GodotFallback $projectGodot (ConvertTo-GodotVersion $version)
+    }
     $version = ConvertTo-GodotVersion $version
     $isCSharp = @(Get-ChildItem -LiteralPath $projectDir -File -Filter '*.csproj').Count -gt 0
 
@@ -305,6 +332,8 @@ function Get-ProjectInfo {
         DisplayName    = $name
         Solution       = $sln
         GodotVersion   = $version
+        # $null, or the minor the project names when the kit's own Godot stands in for it (Get-GodotFallback).
+        GodotFallback  = $fallback
         # @(...): PowerShell unrolls one-item and empty arrays returned from functions.
         Runners        = @($selected)
         # -Runners content that left a test runner out: the history records it, so the Stop hook knows the run covered every

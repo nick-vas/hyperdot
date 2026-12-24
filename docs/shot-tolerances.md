@@ -4,6 +4,30 @@
 it counts what changed, and `shot-tolerances.json`, which sets how much change each picture may have and why
 (issue 393).
 
+## Making the baselines
+
+Take them with `-Output` set to the folder and no `-Baseline`, then compare later runs with it:
+
+```powershell
+pwsh ci/godot/hyperdot.ps1 shot -Scene res://main.tscn,res://menu.tscn -Resolution 1920x1080 -Output baselines
+pwsh ci/godot/hyperdot.ps1 shot -Scene res://main.tscn,res://menu.tscn -Resolution 1920x1080 -Output screenshots -Baseline baselines -MaxChangedPercent 0.5
+```
+
+The first run replaces the pictures it takes again and leaves everything else in the folder, `shot-tolerances.json`
+included. A picture is found by its file name, so take both sides with the same scenes (or `-Flow`, whose pictures are
+named after its shot steps), `-Locale`, `-Pseudo` and `-NameBySize` (whose names carry the size, so the same `-Resolution`
+too); only a baseline taken without `-NameBySize` is also found by a run with it. `-Options` does not take `-Baseline`.
+
+With a limit (`-MaxChangedPercent`, or `shot-tolerances.json` in the folder):
+
+- **No picture has a baseline:** nothing was compared, so the run fails with `shot-no-baseline`. The message names the
+  pictures it looked for and the ones the folder has.
+- **Some have none**, as a new scene or locale: the others are judged, and `warnings` names the new ones. Add them the
+  same way, with `-Scene` for the new scene alone (or for all, when two scenes share a file name: their pictures are
+  then named by folder, `a_main.png`).
+
+Without a limit, `-Baseline` only reports: `compare.baseline` is `null` for a picture that has none.
+
 ## What a comparison reports
 
 Each shot with a baseline gets `compare` in `-Json` ([json.md](json.md)):

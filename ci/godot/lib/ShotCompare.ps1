@@ -126,10 +126,32 @@ function Test-ShotAllowance([long[]]$Histogram, $Allow) {
     return $results.ToArray()
 }
 
+# The pictures in a baseline folder, by file name, without the ones shot derives from a picture (its comparison, views and measurements).
+function Get-ShotBaselineNames([string]$BaselineDir) {
+    return @(Get-ChildItem -LiteralPath $BaselineDir -File -Filter '*.png' | Where-Object { $_.Name -notmatch '\.(compare|standout|background|silhouette|protan|deutan|tritan|achroma|palette)\.png$' } | ForEach-Object { $_.Name })
+}
+
+# Up to five names, then how many more.
+function Format-ShotNames([string[]]$Names) {
+    return "$(@($Names | Select-Object -First 5) -join ', ')$(if ($Names.Count -gt 5) { " and $($Names.Count - 5) more" })"
+}
+
+# The pictures of this run that had no baseline picture, by file name (issue 533).
+function Get-ShotsWithoutBaseline([object[]]$Shots) {
+    return @(foreach ($shot in $Shots) { if (-not $shot.Contains('compare') -or -not $shot.compare.image) { Split-Path $shot.file -Leaf } })
+}
+
+# Why a limit that compared nothing fails: what was looked for, what the folder has instead, and how baselines are made.
+function Format-ShotNoBaseline([string[]]$Names, [string]$BaselineDir) {
+    $has = @(Get-ShotBaselineNames $BaselineDir)
+    return "No picture had a baseline, so nothing was compared: $BaselineDir has no $(Format-ShotNames $Names) ($(if ($has) { "it has $(Format-ShotNames $has)" } else { 'it has no pictures' })). " +
+        'Give the folder of the earlier pictures, taken with the same scenes or flow and -NameBySize; to make the baselines, run shot once with -Output set to that folder and without -Baseline'
+}
+
 # Rules that apply to this run's renderer and name a picture the baseline folder does not have: left behind by a renamed
 # or removed scene. A rule for another renderer, or for a scene this run left out with -Scene, is not stale.
 function Get-ShotStaleRules([object[]]$Rules, [string]$BaselineDir, $Rendering) {
-    $names = @(Get-ChildItem -LiteralPath $BaselineDir -File -Filter '*.png' | Where-Object { $_.Name -notmatch '\.(compare|standout|background|silhouette|protan|deutan|tritan|achroma|palette)\.png$' } | ForEach-Object { Get-ShotName $_.Name })
+    $names = @(Get-ShotBaselineNames $BaselineDir | ForEach-Object { Get-ShotName $_ })
     return @(foreach ($rule in $Rules) {
         if ($rule.shot -ceq 'default' -or -not (Test-ShotRuleRenderer $rule $Rendering)) { continue }
         if (@($names | Where-Object { Test-ShotGlob $_ $rule.shot }).Count -eq 0) { $rule }

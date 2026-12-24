@@ -136,6 +136,10 @@ try {
         if ($detect -notmatch "KitGodotVersion = '4\.99\.0'" -or $detect -notmatch "GodotPatchByMinor = @\{ '$([regex]::Escape($wasMinor))' = '$([regex]::Escape($was))';") {
             $failures += "the kit's default Godot should move to 4.99.0 and keep $wasMinor at ${was}: $([regex]::Match($detect, 'GodotPatchByMinor = [^\r\n]*').Value)"
         }
+        # The documented range of Godot versions ends at the new minor.
+        foreach ($doc in 'README.md', 'docs/reference.md') {
+            if ((Get-Content -LiteralPath (Join-Path $minor $doc) -Raw) -notmatch 'Godot 4\.\d+ to 4\.99\b') { $failures += "$doc's range of Godot versions should end at 4.99" }
+        }
         foreach ($fixture in @(git -C $root ls-files 'tests/*.csproj')) {
             $text = Get-Content -LiteralPath (Join-Path $minor $fixture) -Raw
             if ($text -match 'Godot\.NET\.Sdk/' -and $text -notmatch 'Godot\.NET\.Sdk/4\.99\.0') { $failures += "$fixture should move to Godot.NET.Sdk/4.99.0" }

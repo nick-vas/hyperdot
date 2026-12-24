@@ -117,7 +117,7 @@ A project whose stretch aspect is `keep` (the default) renders at its base size 
 
 `-Expect monitor:<name>=<number>` checks that the game acted on a flag: a Performance monitor it registers must read that number as each picture is taken (`-GameArgs '--seed=7' -Expect monitor:procgen/seed=7`; `=option` with `-Options`), else `shot-expect-unmet`.
 
-With `-Baseline`, each shot's `compare.bands` counts pixels at full resolution by how far they moved. `shot-tolerances.json` in the baseline folder gives each picture (or renderer, or device) its own allowance with a reason; with it, a picture no rule covers may have no pixel 3 or more off, and one over its allowance fails with `shot-changed` (docs/shot-tolerances.md).
+With `-Baseline`, each shot's `compare.bands` counts pixels at full resolution by how far they moved. `shot-tolerances.json` in the baseline folder gives each picture (or renderer, or device) its own allowance with a reason; with it, a picture no rule covers may have no pixel 3 or more off, and one over its allowance fails with `shot-changed` (docs/shot-tolerances.md). Make the baselines with one run that has `-Output <folder>` and no `-Baseline`: with that file or `-MaxChangedPercent`, a run where no picture has a baseline fails with `shot-no-baseline`, and a new picture beside compared ones is a warning.
 
 ### status
 Everything computable about where the game is, in one read-only pass: GDD features, tagged tests, plan, runs, git.
