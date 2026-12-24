@@ -159,7 +159,7 @@ under it), `line`, `key` (the error key, see the run history below).
 **test**: `resultsDir`, `junitDir` (every runner's results as JUnit, `<results>/junit/<runner>-<file>.junit.xml`: JUnit
 copied, TRX converted, failed `-Retry` attempts left out; for CI systems that read JUnit only; absent when no runner wrote a
 report), `coverage` (`linePercent`, `minimum`, `error`: why the report could not be made, else `null`), `fixedFps` (with `-FixedFps` above 0 only: `fps`, `physicsTicksPerSecond` from
-project.godot, `runners`, the selected runners it reaches (smoke, dotnet, gdunit4; empty with a warning when none runs), `warning` when the two differ, else `null`), `fixedFpsHint` (only on a passing run, when `-FixedFps` would probably save time: the `dotnet` or `gdunit4` runner took over 10 s and a gdUnit4 test waits for frames or physics ticks, without `-FixedFps`, `-Coverage` or `-Filter`: `fps`, the game's tick rate, `runner`, `seconds`, `message`; a suggestion, which changes neither `ok` nor the exit code), `runnerResults[]` (`reason` says why a runner failed with no failing test: it reported no test results, or exited non-zero and recorded no failure; null otherwise, and the `tests-failed` message names it):
+project.godot, `runners`, the selected runners it reaches (smoke, dotnet, gdunit4; empty with a warning when none runs), `warning` when the two differ, else `null`), `plantedBugs` (with `-PlantBugs`, on a passing run: [Planted bugs](#planted-bugs)), `fixedFpsHint` (only on a passing run, when `-FixedFps` would probably save time: the `dotnet` or `gdunit4` runner took over 10 s and a gdUnit4 test waits for frames or physics ticks, without `-FixedFps`, `-Coverage` or `-Filter`: `fps`, the game's tick rate, `runner`, `seconds`, `message`; a suggestion, which changes neither `ok` nor the exit code), `runnerResults[]` (`reason` says why a runner failed with no failing test: it reported no test results, or exited non-zero and recorded no failure; null otherwise, and the `tests-failed` message names it):
 
 ```json
 { "runner": "gut", "ok": false, "total": 3, "passed": 2, "failed": 1, "skipped": 0,
@@ -1063,6 +1063,32 @@ over `.godot/hyperdot-history.jsonl`, the data the kit already keeps. `telemetry
     next is fixed, not flaky; outside git (no `commit`) only retries count.
 - `recurringErrors[]`: as `status`'s (the same function, over the window): up to 10 error keys that were in at least one
   failed run, with `key`, `count`, `failedRuns`, `firstSeen`, `lastSeen` and `commands[]`.
+
+### Planted bugs
+
+`test -PlantBugs <n>` adds `plantedBugs` after a green run: whether the tests would notice a bug. In a throwaway copy it swaps one
+operator or raises one whole number by 1, runs the unit tests, and puts it back, up to n times.
+
+```json
+"plantedBugs": { "scope": "changed", "base": "e5d43e8...", "candidates": 14, "planted": 10, "noticed": 7,
+  "missed": [ { "file": "rules.gd", "line": 5, "from": "90", "to": "91", "code": "return mini(cost, 90)" } ],
+  "timedOut": [], "broken": [], "leftOut": 4, "seconds": 24.9, "reason": null, "message": "Planted 10 bug(s), ..." }
+```
+
+- `missed[]`: no test failed. Look at each: a real gap gets a test; some changes make no difference to the game (a longer random
+  id), so a missed bug is a warning and never fails the run. `file` is relative to the project, `code` is the line without the bug.
+- `timedOut[]` ran past 3 times what the run (for C# with its build) took without a bug, at least 10 s, `broken[]` did not compile: neither counts as noticed.
+- `candidates` is how many places there were, `leftOut` how many of them n left untried. The same code gives the same bugs again, one per line first,
+  so a new test can be checked by running it again.
+- `reason` is `null` when bugs were planted. Otherwise nothing was checked, and it is `nothing-changed`, `no-candidates`,
+  `no-unit-tests` (the run had no GUT tests and no plain .NET test project), `copy-does-not-run` (the tests do not run, or fail, on an unchanged copy:
+  files git ignores are not in it, but for `.godot` and `addons`), `git-failed`, `project-behind-link`, `outside-root` or `failed`; `message` says more.
+- `-PlantIn changed` (the default) takes the lines changed since `base`, where the branch left the default branch (`HEAD` when git knows no default branch, as in a shallow clone),
+  with uncommitted lines and new files; without git, all code. Changes inside a submodule are not seen, nor scripts git ignores. `-PlantIn all` takes all code.
+- GUT judges bugs in the project's GDScript, plain .NET test projects those in the C# they build. gdUnit4 and GoDotTest suites are not run, and
+  `-Filter` applies. A test in quarantine, or one that needed a `-Retry`, does not count as noticing. Tests, add-ons, decimal numbers, booleans and GDScript constants outside a function are never planted in.
+- The planted code runs for real: in the copy, with a home, `user://` and temp folder of its own, but with your rights. Code that deletes or sends
+  things by a fixed path or address elsewhere can do so with a bug in it too. On Windows C# code still sees your own known folders (`Environment.GetFolderPath`).
 
 ## The canary's document
 

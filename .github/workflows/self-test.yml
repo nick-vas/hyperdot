@@ -1165,6 +1165,9 @@ jobs:
       - name: The field test plants defects the game's checks find, grades the work and reports numbers only
         shell: pwsh
         run: ./tests/Test-FieldTest.ps1
+      - name: test -PlantBugs lists the planted bugs no test notices, counts hangs and broken code apart, and leaves the game and its user folder alone
+        shell: pwsh
+        run: ./tests/Test-PlantedBugs.ps1
       - name: Keep what this job's kit runs reached
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

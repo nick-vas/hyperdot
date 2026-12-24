@@ -8,6 +8,9 @@
 #   <gamesDir>/<genre>/<language>/stages/<stage>/       files laid over the stage (optional)
 #   <templatesDir>/<template>.json                      a kind of task: title, category, prompt with {placeholders}, limits
 
+# Test-GameTestFile, Test-PlantableFile and Get-CodeSwaps: the kit's own planter (test -PlantBugs).
+. (Join-Path $PSScriptRoot '../ci/godot/lib/PlantedBugs.ps1')
+
 # ---- Game tasks: a workspace per session, and grading what it left ----
 # A task with a "game" block runs in its own copy of the spec's game (game.source, the files in game.files) with the task's
 # edits applied and committed, so every session starts from the same broken or unfinished game, with nothing of this
@@ -108,13 +111,6 @@ function Copy-GameFiles([string]$From, [string]$To, [string[]]$Files) {
 function Get-GameCodeFiles([string]$Root) {
     # gdunit4_testadapter_v5: files gdUnit4Net generates into a C# project when its tests run, not the game's own.
     return @(Get-ChildItem -LiteralPath $Root -Recurse -File -Include '*.gd', '*.cs' | Where-Object { $_.FullName -notmatch '[\\/](addons|\.godot|\.git|bin|obj|gdunit4_testadapter_v\d+)[\\/]' })
-}
-
-# A test file: a GUT script, or C# with a test framework's class or method attribute (gdUnit4, xUnit, NUnit, MSTest).
-function Test-GameTestFile([string]$Path) {
-    $text = [System.IO.File]::ReadAllText($Path)
-    if ($Path -like '*.gd') { return $text -match '(?m)^extends\s+GutTest\b' }
-    return $text -match '\[(TestSuite|TestClass|TestFixture|Fact|Theory|Test|TestCase|TestMethod)\b'
 }
 
 # The tests a game has: GDScript functions named test_*, and C# methods with a test attribute.

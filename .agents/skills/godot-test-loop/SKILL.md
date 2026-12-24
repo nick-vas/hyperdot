@@ -171,4 +171,7 @@ Full contract: `docs/json.md`. Logs are on stderr; never parse them when the JSO
   with the same tick length (`test` suggests it, `fixedFpsHint`, when it would save time). Do not use it when a test depends on audio, the network or .NET timers, which still follow the wall clock.
   It reaches only `smoke` and the gdUnit4 tests, not GUT or GoDotTest, and with `-Coverage` it gains little (on the C# example
   2 s of 89: coverage makes the plain .NET tests the slowest part).
+- To see whether new tests would notice a bug, `test -PlantBugs 10` after they pass: it plants bugs in the lines you changed, in a
+  copy, and lists the ones nothing noticed (`plantedBugs.missed[]`). Write a test for each that matters, not for those that
+  change nothing the player gets. `reason` set means nothing was checked. A C# bug takes 10 to 30 s, a GDScript one 1 to 3 s.
 - Never add a test to `quarantine.json` to get green on your own: it needs the user's agreement, an owner and an end date.

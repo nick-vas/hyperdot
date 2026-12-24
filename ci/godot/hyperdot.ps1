@@ -76,6 +76,11 @@ param(
     # flaky[] and recorded in the history (status lists the repeat offenders). 0: no retries.
     [ArgumentCompletions('0', '1', '2', '3', '4', '5')]
     [int]$Retry = 0,
+    # test: after a green run, plant this many bugs (at most 100), one at a time in a throwaway copy, and list those no GUT or plain
+    # .NET test notices. A warning, never a failure. -PlantIn: in the lines changed since the default branch, or in all code.
+    [int]$PlantBugs = 0,
+    [ArgumentCompletions('changed', 'all')]
+    [string]$PlantIn = 'changed',
     # status, plan: a time limit in seconds for what can wait on something outside the script (git, a GitHub call, a long folder walk).
     # status and a plain plan default to 120: when it runs out, what was gathered is printed and "partial" lists the steps that were skipped
     # and what each waited for. plan -Do sync|move|add|... has no limit unless this is given; a GitHub call that outlives it stops the command
@@ -351,7 +356,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
-foreach ($lib in 'Common', 'Setup', 'Detect', 'Report', 'Runners', 'Doctor', 'Init', 'Plan', 'Measure', 'Status', 'Architecture', 'Juice', 'Audio', 'SoundUsage', 'SoundStyle', 'Assets', 'Localization', 'Soak', 'Data', 'TextSize', 'Layout', 'Credits', 'Store', 'Web', 'Platforms', 'Sfx', 'Playthrough', 'Version', 'Steam', 'Context', 'Addons', 'Playtest', 'Palette', 'ShotCompare', 'BuildSize', 'Help', 'Deck', 'Placement', 'Telemetry', 'Workflow', 'WorkingTree', 'Calendar', 'Brief', 'Promo', 'Clip', 'Art', 'Content') { . (Join-Path $PSScriptRoot "lib/$lib.ps1") }
+foreach ($lib in 'Common', 'Setup', 'Detect', 'Report', 'Runners', 'Doctor', 'Init', 'Plan', 'Measure', 'Status', 'Architecture', 'Juice', 'Audio', 'SoundUsage', 'SoundStyle', 'Assets', 'Localization', 'Soak', 'Data', 'TextSize', 'Layout', 'Credits', 'Store', 'Web', 'Platforms', 'Sfx', 'Playthrough', 'Version', 'Steam', 'Context', 'Addons', 'Playtest', 'Palette', 'ShotCompare', 'BuildSize', 'Help', 'Deck', 'Placement', 'Telemetry', 'Workflow', 'WorkingTree', 'Calendar', 'Brief', 'Promo', 'Clip', 'Art', 'Content', 'PlantedBugs') { . (Join-Path $PSScriptRoot "lib/$lib.ps1") }
 Start-KitCoverage $Command
 if ($Json) {
     Enable-JsonMode $Command
@@ -363,6 +368,8 @@ Assert-KitArguments $MyInvocation.MyCommand.ScriptBlock.Ast.ParamBlock $PSBoundP
 Assert-KitCommandFlags $MyInvocation.MyCommand.ScriptBlock.Ast.ParamBlock $Command $PSBoundParameters
 Assert-KitArgumentValues $MyInvocation.MyCommand.ScriptBlock.Ast.ParamBlock $Command $PSBoundParameters
 $null = Set-DotnetRollForward
+
+if ($PSBoundParameters.ContainsKey('PlantIn') -and $PlantBugs -le 0) { Stop-GodotCi '-PlantIn says where -PlantBugs <n> plants; it needs that number' 'invalid-arguments' }
 
 # help needs no project: it is answered before one is looked for.
 $briefActions = @('status', 'start', 'answer', 'gdd')
@@ -569,7 +576,7 @@ function Assert-SafeToClear([string]$Dir) {
 }
 
 function Invoke-Tests {
-    if ($info.Runners.Count -eq 0) { Write-CiLog 'No test runners detected or selected; build only'; return }
+    if ($info.Runners.Count -eq 0) { Write-CiLog 'No test runners detected or selected; build only'; if ($PlantBugs -gt 0) { Invoke-PlantedBugsReport $info $PlantBugs $PlantIn $Filter ([System.IO.Path]::GetFullPath($Results)) }; return }
     $collect = $Coverage -or $MinCoverage -gt 0
     $resultsDir = [System.IO.Path]::GetFullPath($Results)
     # quarantine.json: tests that still run but do not fail the run, each with an owner and an end date. A broken file stops
@@ -651,6 +658,7 @@ function Invoke-Tests {
     # Only on a green run: a red one has something better to look at, and its gdUnit4 tests may not have run at all.
     $fixedFpsHint = Get-FixedFpsHint $info.ProjectDir $runnerSeconds $FixedFps $collect $Filter
     if ($fixedFpsHint) { Write-CiLog "Hint: $($fixedFpsHint.message)"; Set-JsonField fixedFpsHint $fixedFpsHint }
+    if ($PlantBugs -gt 0) { Invoke-PlantedBugsReport $info $PlantBugs $PlantIn $Filter $resultsDir @($flakyIds + @($quarantine.Entries | Where-Object { -not $_.Expired } | ForEach-Object { "$($_.Runner)|$($_.Name)" })) }
 }
 
 # export -GameVersion, checked (and with auto, read from git) before Godot is downloaded, so a typo or a shallow clone

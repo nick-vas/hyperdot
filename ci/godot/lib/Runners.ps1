@@ -241,6 +241,19 @@ function Write-EngineErrorFindings($EngineErrors, [string]$Runner, [string]$Resu
     Write-CiLog "${Runner}: Godot's own C# bindings logged $($internal.Count) error(s) ($($where -join ', ')): warnings, not failures (godotengine/godot#124587); $(Format-KitCommand 'test') again, or load every C# resource through a cache"
 }
 
+# Godot's arguments for a GUT run of a project, with its JUnit file in $ResultsDir.
+function Get-GutArguments([string]$Project, [string]$ResultsDir, [string]$Filter) {
+    $gutArgs = @('--headless', '--path', $Project, '-s', 'addons/gut/gut_cmdln.gd', '-gexit', '-gdisable_colors',
+        "-gjunit_xml_file=$(Join-Path $ResultsDir 'gut.junit.xml')")
+    if (-not (Test-Path -LiteralPath (Join-Path $Project '.gutconfig.json'))) {
+        # Search every folder that holds a script extending GutTest.
+        Get-GutTestFiles $Project | ForEach-Object { ConvertTo-ResPath $Project $_.DirectoryName } |
+            Sort-Object -Unique | ForEach-Object { $gutArgs += "-gdir=$_" }
+    }
+    if ($Filter) { $gutArgs += "-gunit_test_name=$Filter" }
+    return $gutArgs
+}
+
 # GUT skips a test script that does not load (a parse error) with a warning, "Ignoring script ... because it does not
 # extend GutTest", and the run still passes. Such a script fails as a case named after the file, with its parse error when
 # the log has one: one that extends GutTest on disk, or that the log says failed to load (it may extend another test).
@@ -386,14 +399,7 @@ function Invoke-TestRunner {
             if (-not (Test-Path -LiteralPath (Join-Path $project 'addons/gut/gut_cmdln.gd'))) {
                 Stop-GodotCi "gut runner: addons/gut is missing"
             }
-            $gutArgs = @('--headless', '--path', $project, '-s', 'addons/gut/gut_cmdln.gd', '-gexit', '-gdisable_colors',
-                "-gjunit_xml_file=$(Join-Path $ResultsDir 'gut.junit.xml')")
-            if (-not (Test-Path -LiteralPath (Join-Path $project '.gutconfig.json'))) {
-                # Search every folder that holds a script extending GutTest.
-                Get-GutTestFiles $project | ForEach-Object { ConvertTo-ResPath $project $_.DirectoryName } |
-                    Sort-Object -Unique | ForEach-Object { $gutArgs += "-gdir=$_" }
-            }
-            if ($Filter) { $gutArgs += "-gunit_test_name=$Filter" }
+            $gutArgs = Get-GutArguments $project $ResultsDir $Filter
             Start-LogGroup 'GUT'
             # GUT prints "Results saved to <file>" once its JUnit file is written: Godot gets a short grace to exit after it, and
             # one stopped then is judged on that file, with a warning (#471).
