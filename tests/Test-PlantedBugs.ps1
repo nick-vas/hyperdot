@@ -41,6 +41,13 @@ try {
     Assert-True ((@($swaps | ForEach-Object { "$($_.Line):$($_.From)>$($_.To)" }) -join ' ') -eq '7:+>- 7:+>- 7:1>2') "bugs go in code only, not in a constant or a long string ($(@($swaps | ForEach-Object { "$($_.Line):$($_.From)>$($_.To)" }) -join ' '))"
     $where = { param($Text, $CSharp) @(Get-CodeSwaps $Text $CSharp | ForEach-Object { "$($_.Line):$($_.From)" }) -join ' ' }
     Assert-True ((& $where "const P = {`n`t`"a`": 5,`n}`nenum E {`n`tA = 1,`n}`nclass In:`n`tconst B = 2`n`tfunc f(`n`t`ta,`n`t) -> int:`n`t`tvar s = '''`n`t`t3 + 3`n`t`t'''`n`t`treturn a + 1`n" $false) -eq '15:+ 15:1') 'constants and enums of several lines, in a class too, and long strings are left alone'
+    Assert-True ((& $where "func a(x,`n`t`tb: int = 4) -> int:`n`treturn x + 1`nfunc c() \`n`t-> int:`n`treturn foo(`n`t`t2 - x)`nvar t = `"`"`"`nhello`n`"`"`"`nvar p:`n`tget:`n`t`treturn 3`nclass In:`n`tconst T = [`n`t`t62,`n`t]`n`tvar u = 7`n" $false) -eq '3:+ 3:1 7:2 7:- 13:3 18:7') "code after a signature or a string of several lines gets bugs ($(& $where "func a(x,`n`t`tb: int = 4) -> int:`n`treturn x + 1`nfunc c() \`n`t-> int:`n`treturn foo(`n`t`t2 - x)`n" $false))"
+    Assert-True ((& $where "class A {`n  string p = `"`"`"`"a `"`"`" 1 + 1`"`"`"`" + 2;`n  int q = 4 + r;`n}`n" $true) -eq '2:+ 2:2 3:4 3:+') 'a C# raw string ends with as many quotes as it began'
+    if (-not $IsWindows) {
+        $links = Join-Path $work 'links'; Write-Text "$links/addons/a.gd" "extends Node`n"
+        foreach ($name in 'gone.gd', 'addons/gone.gd') { [void][System.IO.File]::CreateSymbolicLink("$links/$name", '/nonexistent') }
+        Assert-True ((@(Get-CopyFiles $links @($links) $false '') -join ' ') -eq 'addons/a.gd') 'a link whose target is gone is not copied'
+    }
     Assert-True ((& $where "class A {`n  string p = @`"C:\`" + 1;`n  string q = @`"`"`"hi`"`" x`n 1 + 1`" + 2;`n  string r = `"a`" + 3;`n}`n" $true) -eq '2:+ 2:1 4:+ 4:2 5:+ 5:3') 'C# verbatim strings end where C# ends them'
     Assert-True ((Set-CodeSwap $text $swaps[1]) -ceq $text.Replace('a + b + 1', 'a + b - 1')) 'a planted bug changes its own place, and keeps the line endings'
     foreach ($swap in $swaps) { $swap | Add-Member File 'a.gd' }

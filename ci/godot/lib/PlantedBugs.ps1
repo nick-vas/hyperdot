@@ -19,7 +19,7 @@ function Test-PlantableFile([string]$Relative, [string]$Path) {
 }
 
 # A line with string and character literals and comments blanked out (same length), so no bug lands in them. $State carries over to the next
-# line: a C# block comment (Block), a string of three quotes (Triple, the quote) and a C# verbatim string, @"..." (Verbatim).
+# line: a C# block comment (Block), a string of three or more quotes (Triple, the quote, and Quotes, how many) and a C# verbatim string, @"..." (Verbatim).
 function Hide-CodeLiterals([string]$Line, [bool]$CSharp, [hashtable]$State) {
     $chars = $Line.ToCharArray()
     $i = 0; $quote = [char]0
@@ -35,7 +35,8 @@ function Hide-CodeLiterals([string]$Line, [bool]$CSharp, [hashtable]$State) {
             $i++; continue
         }
         if ($State['Triple']) {
-            if ($triple -and $c -eq $State['Triple']) { $State['Triple'] = $null; $i += 3; continue }
+            $end = [string]::new([char]$State['Triple'], $State['Quotes'])
+            if ($i + $end.Length -le $chars.Length -and (-join $chars[$i..($i + $end.Length - 1)]) -ceq $end) { $State['Triple'] = $null; $i += $end.Length; continue }
             $chars[$i] = ' '; $i++; continue
         }
         if ($State['Block']) {
@@ -48,7 +49,12 @@ function Hide-CodeLiterals([string]$Line, [bool]$CSharp, [hashtable]$State) {
             $chars[$i] = ' '; $i++; continue
         }
         if ($CSharp -and $c -eq '"' -and (($i -ge 1 -and $chars[$i - 1] -eq '@') -or ($i -ge 2 -and $chars[$i - 1] -eq '$' -and $chars[$i - 2] -eq '@'))) { $State['Verbatim'] = $true; $i++; continue }
-        if ($triple -and ($c -eq '"' -or -not $CSharp)) { $State['Triple'] = $c; $i += 3; continue }
+        if ($triple -and ($c -eq '"' -or -not $CSharp)) {
+            # A C# raw string can open with more than three, and then ends with as many.
+            $count = 3
+            while ($CSharp -and $i + $count -lt $chars.Length -and $chars[$i + $count] -eq $c) { $count++ }
+            $State['Triple'] = $c; $State['Quotes'] = $count; $i += $count; continue
+        }
         if ($isQuote) { $quote = $c; $i++; continue }
         $comment = if ($CSharp) { $c -eq '/' -and $next -eq '/' } else { $c -eq '#' }
         if ($comment) { for ($j = $i; $j -lt $chars.Length; $j++) { $chars[$j] = ' ' }; break }
@@ -61,22 +67,29 @@ function Hide-CodeLiterals([string]$Line, [bool]$CSharp, [hashtable]$State) {
 # Every place in a script's text a bug could go: Line (from 1), Column (from 0), From, To, Before and After (the whole line).
 function Get-CodeSwaps([string]$Text, [bool]$CSharp) {
     $lines = $Text -split "`n"
-    $state = @{ Block = $false; Triple = $null; Verbatim = $false }
-    $inBody = $false
+    $state = @{ Block = $false; Triple = $null; Quotes = 3; Verbatim = $false }
+    # GDScript, whose statements can go on over several lines: whether the last statement at the margin opened a body (it ends with a
+    # colon), whether the current one is at the margin, or is one no bug goes in, and the brackets it has open.
+    $inBody = $false; $atMargin = $false; $skip = $false; $open = 0; $goesOn = $false
     $pattern = if ($CSharp) { '(?<=\s)(<=|>=|==|!=|&&|\|\||<|>|\+|-|\*|/)(?=\s)|(?<![\w.])\d+(?![\w.])' } else { '(?<=\s)(<=|>=|==|!=|and|or|<|>|\+|-|\*|/)(?=\s)|(?<![\w.])\d+(?![\w.])' }
     for ($n = 0; $n -lt $lines.Count; $n++) {
         $line = $lines[$n].TrimEnd("`r")
         $code = Hide-CodeLiterals $line $CSharp $state
         $trimmed = $code.Trim()
         if (-not $trimmed) { continue }
-        # GDScript: only inside a function, property or class body: the lines indented under one that ends with a colon, not those of a
-        # dictionary or enum of several lines. C#: not directives, attributes or usings.
         if (-not $CSharp) {
-            if ($code -notmatch '^\s') { $inBody = $trimmed.EndsWith(':'); continue }
-            if (-not $inBody -or $trimmed -match '^const\b') { continue }
+            if (-not $goesOn) {
+                $atMargin = $code -notmatch '^\s'
+                $skip = $trimmed -match '^(static\s+)?(func|const|enum|class|signal|class_name|extends)\b|^@'
+                $open = 0
+            }
+            $open += [regex]::Matches($code, '[(\[{]').Count - [regex]::Matches($code, '[)\]}]').Count
+            $goesOn = $open -gt 0 -or $trimmed.EndsWith('\') -or [bool]$state['Triple']
+            if ($atMargin) { $inBody = -not $goesOn -and $trimmed.EndsWith(':'); continue }
+            if (-not $inBody -or $skip) { continue }
         }
+        # C#: not directives, attributes or usings.
         if ($CSharp -and $trimmed -match '^(#|\[|using\b|namespace\b)') { continue }
-        if ($trimmed -match '^(func|static func|class|signal|enum)\b' -or $trimmed -match '^@') { continue }
         foreach ($m in [regex]::Matches($code, $pattern)) {
             # Hashes, seeds and masks are not the numbers a game's rules are made of.
             if ($m.Value -match '^\d{10,}$') { continue }
@@ -201,6 +214,14 @@ function Get-PlainTestProjects([string]$Solution) {
     }
 }
 
+# Whether a file is there; a link whose target is gone is not, though .NET's Exists says so on Linux.
+function Test-ReadableFile([string]$Path) {
+    $file = [System.IO.FileInfo]::new($Path)
+    if (-not $file.Exists) { return $false }
+    if (-not $file.LinkTarget) { return $true }
+    try { $target = $file.ResolveLinkTarget($true); return $null -ne $target -and $target.Exists } catch [System.IO.IOException] { return $false }
+}
+
 # The files a throwaway copy needs, as paths below $Root: what git tracks, and, of the folders in $Dirs, what it does not ignore plus
 # Godot's import cache and the add-ons (often ignored, as the kit installs GUT). Without git: all files of $Dirs but build output.
 # A linked folder's files are listed as files, so the copy never leads back to the originals.
@@ -220,7 +241,7 @@ function Get-CopyFiles([string]$Root, [string[]]$Dirs, [bool]$UseGit, [string]$L
             $real = if ($target) { $target.FullName } else { $info.FullName }
             if ($real -in $above) { continue }      # a link to a folder it is in
             # A link whose target is gone is listed too, and cannot be copied.
-            foreach ($file in [System.IO.Directory]::GetFiles($dir)) { if ([System.IO.File]::Exists($file)) { [void]$files.Add((& $relativeTo $file)) } }
+            foreach ($file in [System.IO.Directory]::GetFiles($dir)) { if (Test-ReadableFile $file) { [void]$files.Add((& $relativeTo $file)) } }
             foreach ($sub in [System.IO.Directory]::GetDirectories($dir)) {
                 $name = [System.IO.Path]::GetFileName($sub)
                 if ($name -in '.git', '.vs', '.idea', 'bin', 'obj' -and $dir -notmatch '[\\/]\.godot([\\/]|$)') { continue }
@@ -236,7 +257,7 @@ function Get-CopyFiles([string]$Root, [string[]]$Dirs, [bool]$UseGit, [string]$L
             foreach ($path in @($listed.Text.Split([char]0) | Where-Object { $_ })) {
                 $full = [System.IO.Path]::Join($Root, $path)
                 # A submodule or a linked folder is one entry.
-                if ([System.IO.Directory]::Exists($full)) { & $walk $full.TrimEnd('/') } elseif ([System.IO.File]::Exists($full)) { [void]$files.Add($path) }
+                if ([System.IO.Directory]::Exists($full)) { & $walk $full.TrimEnd('/') } elseif (Test-ReadableFile $full) { [void]$files.Add($path) }
             }
         }
         foreach ($dir in $Dirs) { foreach ($name in '.godot', 'addons') { & $walk (Join-Path $dir $name) } }

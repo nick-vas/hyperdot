@@ -184,7 +184,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Palette.ps1` | 3/19 | `Test-Palette.ps1`, `Test-Art.ps1`, `Test-Atmosphere.ps1`, `Test-Look.ps1`, `Test-Plan.ps1`, `Test-PlanGates.ps1`, `Test-ShotFlow.ps1`, `Test-ShotOverlays.ps1` and 6 more |
 | `Placement.ps1` | 2/2 | `Test-Placement.ps1` |
 | `Plan.ps1` | 37/53 | `Test-Plan.ps1`, `Test-Calendar.ps1`, `Test-Promo.ps1`, `Test-Art.ps1`, `Test-PlanGates.ps1`, `Test-Sfx.ps1`, `Test-ProjectSync.ps1`, `Test-ErrorCodes.ps1` and 6 more |
-| `PlantedBugs.ps1` | 0/17 | `Test-PlantedBugs.ps1` |
+| `PlantedBugs.ps1` | 0/18 | `Test-PlantedBugs.ps1` |
 | `Platforms.ps1` | 1/1 | `Test-Platforms.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-ErrorCodes.ps1`, `Test-Flaky.ps1` and 7 more |
 | `Playtest.ps1` | 8/14 | `Test-Playtest.ps1` |
 | `Playthrough.ps1` | 3/3 | `Test-Playthrough.ps1` |
