@@ -268,6 +268,17 @@ $configCases = @(
     @((Get-FieldConfig '{ "optional": null }'), '[{ "id": "x", "a": 1 }]', @("data.json: table 't' field 'a' optional must be true or false without quotes, not null")),
     @((Get-FieldConfig '{ "type": "int", "list": "false" }'), '[{ "id": "x", "a": 1 }]', @("data.json: table 't' field 'a' list must be true or false without quotes, not `"false`"")),
     @((Get-FieldConfig '{ "type": "int", "list": "true" }'), '[{ "id": "x", "a": [1, 2] }]', @("data.json: table 't' field 'a' list must be true or false without quotes, not `"true`"")),
+    # An array on a field that is no list (#598): its members were checked one by one, so it passed.
+    @((Get-FieldConfig '{ "type": "int" }'), '[{ "id": "x", "a": [1, 2] }, { "id": "y", "a": [1] }, { "id": "z", "a": 1 }]',
+        @("table t: 'x' a is a list, which needs `"list`": true in data.json", "table t: 'y' a is a list, which needs `"list`": true in data.json")),
+    @((Get-FieldConfig '{ "ref": "t" }'), '[{ "id": "x", "a": ["x", "x"] }]', @("table t: 'x' a is a list, which needs `"list`": true in data.json")),
+    @((Get-FieldConfig '{ "enum": ["p", "q"], "list": false }'), '[{ "id": "x", "a": ["p", "q"] }]', @("table t: 'x' a is a list, which needs `"list`": true in data.json")),
+    @((Get-FieldConfig '{ "type": "line" }'), '[{ "id": "x", "a": ["Hi", "Ho"] }]', @("table t: 'x' a is a list, which needs `"list`": true in data.json")),
+    @((Get-FieldConfig '{ "type": "remember" }'), '[{ "id": "x", "a": [{ "fact": "met", "value": 1 }] }]', @("table t: 'x' a is a list, which needs `"list`": true in data.json")),
+    @((Get-FieldConfig '{ "type": "remember", "list": true }'), '[{ "id": "x", "a": [{ "fact": "met", "value": 1 }, { "fact": "won" }] }]', @()),
+    @((Get-FieldConfig '{ "ref": "t", "list": true }'), '[{ "id": "x", "a": ["x", "zz"] }]', @("table t: 'x' a names 'zz', which is not in t")),
+    # No rule for the value: a position may be [3, 4].
+    @((Get-FieldConfig '{}'), '[{ "id": "x", "a": [3, 4] }]', @()),
     @((Get-FieldConfig '{ "ref": "t", "acyclic": "false" }'), '[{ "id": "x", "a": "x" }]', @("data.json: table 't' field 'a' acyclic must be true or false without quotes, not `"false`"")),
     @((Get-FieldConfig '{ "optional": false, "list": false, "acyclic": false }'), '[{ "id": "x" }]', @("table t: 'x' has no a")),
     @((Get-FieldConfig '{ "optional": true }'), '[{ "id": "x" }]', @()),

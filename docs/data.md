@@ -91,7 +91,7 @@ A loader that scans `res://data` with `DirAccess` for `*.tres` works in the edit
 whenever the file exists and needs no Godot. Field rules: `type` (string, int, number, bool), `min`, `max`, `enum`,
 `pattern` (both case-sensitive: `Rare` is not `rare`), `ref` (another table whose ids the value must name),
 `list` (a JSON array, or `;` between values in a CSV
-cell), `optional` and `acyclic` (on a `ref` to the field's own table: every loop among the rows is reported as
+cell; an array on a field with a rule for its value but no `list` fails), `optional` and `acyclic` (on a `ref` to the field's own table: every loop among the rows is reported as
 `a -> b -> a is a cycle: none of them can come first`, at most five, long ones shortened; prerequisite chains, quest
 order, recipes); these three take `true` or `false`, and anything else (`"false"` in quotes) fails. Two more checks look across rows. `"totals"` on a table adds a field up per group and fails a group
 short of a number or of another table's field: `{ "sum": "xp", "by": "zone", "atLeast": "zones.xpToNext" }` reports
