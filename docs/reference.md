@@ -22,7 +22,7 @@ way, before Godot starts; the ranges are `$KitArgumentRanges` in the same file.
 |---|---|---|
 | `-Project` | detected | Folder with `project.godot` |
 | `-Solution` | nearest `.sln` or `.slnx` at or above the project (no higher than the git root, if there is one) that lists its `.csproj`, else the `.csproj` | What `dotnet build` / `dotnet test` run on |
-| `-GodotVersion` | from csproj, else the minor in `config/features`, else `4.8.0` | e.g. `4.7.2`, `4.8-rc1`, `4.8-stable`; text not written like a version is `invalid-arguments`, and one Godot never published is `unknown-godot-version` |
+| `-GodotVersion` | from csproj, else the minor in `config/features`, else `4.8.0` | e.g. `4.7.2`, `4.8-rc1`, `4.8-stable`; text not written like a version is `invalid-arguments`, and one Godot never published is `unknown-godot-version`. The minors in `config/features` the kit has a version for are Godot 4.4 to 4.8; for an older or newer one it uses its own Godot, and `detect`, `doctor` and every command that starts Godot warn (`godotFallback` in the JSON). No warning when you choose the version: this flag, `GODOT_VERSION` or `GODOT_BIN` |
 | `-Runners` | detected | `validate`, `architecture`, `dotnet`, `gdunit4`, `godottest`, `gut`, `flows`, `smoke`, `juice`, `playthrough`, `l10n`, `data`, `textsize`, `layout`, `placement`, `art`; `none` to only build |
 | `-Filter` | | Passed to each runner's filter |
 | `-Retry` | `0` (off) | `test`: run a runner that failed again, up to this many times (at most 5); a test that passes only on a retry passes but is listed in `flaky[]`, `summary.md` and the run history. Tests in the project's `quarantine.json` (owner and end date each) run but do not fail the run ([json.md](json.md)) |

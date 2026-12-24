@@ -399,7 +399,20 @@ if (-not $env:SteamAppId -and (Test-UsesSteam $info.ProjectDir)) {
 }
 $presets = @(if ($Preset) { $Preset | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ } } else { $info.Presets })
 
+# The kit's Godot stands in for a minor it has no version for: said in the log and the JSON by detect and by every command
+# that sets Godot up (Invoke-Setup); doctor has a check of its own.
+function Write-GodotFallback {
+    if (-not $info.GodotFallback) { return }
+    Set-JsonField godotFallback $info.GodotFallback
+    Write-CiLog "WARNING: $($info.GodotFallback.warning)"
+}
+
 if ($Command -eq 'detect') {
+    if (-not (Test-OwnGodotBin)) {
+        Write-GodotFallback
+        # The action passes the version found here to its other steps as -GodotVersion, so only this step can annotate the run.
+        if ($GitHubOutput -and $info.GodotFallback) { Write-Console "::warning title=Godot version::$($info.GodotFallback.warning)" }
+    }
     $platforms = [ordered]@{}
     foreach ($detail in (Get-ExportPresetDetails $info.ProjectDir).Values) { $platforms[$detail.Name] = $detail.Platform }
     $values = [ordered]@{
@@ -447,10 +460,11 @@ function Invoke-Setup([switch]$WithTemplates) {
     # A Godot you point at yourself (GODOT_BIN) is used as-is. Exports also need matching export templates; when they
     # are already installed (Godot's editor installs them into the same folder), your Godot is used for exports too.
     $templatesReady = Test-Path -LiteralPath (Join-Path (Get-GodotPaths $version ($release ? $release : 'stable') $info.IsCSharp).TemplatesDir 'version.txt')
-    if ($env:GODOT_BIN -and -not $env:HYPERDOT_INSTALLED -and (-not $WithTemplates -or $templatesReady)) {
+    if ((Test-OwnGodotBin) -and (-not $WithTemplates -or $templatesReady)) {
         Write-CiLog "Using GODOT_BIN=$env:GODOT_BIN"
         return
     }
+    Write-GodotFallback
     if ($env:GODOT_BIN -and $WithTemplates) { Write-CiLog "No export templates for $($info.GodotVersion) yet; installing the kit's own Godot and its templates" }
     Install-GodotTools -Version $version -Release ($release ? $release : 'stable') -Templates:$WithTemplates -Mono $info.IsCSharp -DotnetChannels @($info.DotnetChannels)
     $env:HYPERDOT_INSTALLED = '1'
