@@ -743,7 +743,7 @@ func _check(cond: Dictionary) -> String:
 		if not ok:
 			if op == "contains" and (_is_list(actual) or typeof(actual) == TYPE_DICTIONARY):
 				return "%s.%s is %s, which has no %s equal to %s" % [path, prop, str(actual), "key" if typeof(actual) == TYPE_DICTIONARY else "member", JSON.stringify(expected)]
-			return "%s.%s is %s, expected %s %s" % [path, prop, str(actual), op, _as_written(expected)]
+			return "%s.%s is %s, expected %s %s" % [path, prop, str(actual), op, _as_written(expected) if op == "contains" else str(expected)]
 	return ""
 
 
@@ -788,7 +788,7 @@ func _contains(actual: Variant, expected: Variant) -> bool:
 	return _as_written(expected) in str(actual)
 
 
-# A value of a flow as its file has it: JSON.parse reads 12 as 12.0, which "12 coins" does not contain (#600).
+# A value to look for in a text: JSON.parse reads 12 as 12.0, which "12 coins" does not contain (#600). 1.0 is then 1 too.
 func _as_written(value: Variant) -> String:
 	if typeof(value) == TYPE_FLOAT and value == floorf(value) and absf(value) < 1e15:
 		return str(int(value))
