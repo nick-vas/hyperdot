@@ -674,7 +674,6 @@ function Invoke-Audio {
     if ($Mix) {
         Assert-Display 'audio -Mix'
         $frames = [int][math]::Ceiling($Seconds * 60)
-        $movie = Join-Path $ResultsDir 'mix.avi'
         $wav = Join-Path $ResultsDir 'mix.wav'
         # Rendering is not measured: the OpenGL driver needs the least from a virtual display. Movie Maker plays at a fixed
         # 60 fps and records exactly what the game sends to Master, buses and effects included.
@@ -684,28 +683,31 @@ function Invoke-Audio {
         # With -SoundSet the game plays from a copy with the set laid over it (#358).
         $soundSetCopy = if ($SoundSet) { New-AudioSoundSetCopy $project $SoundSet (Join-Path $ResultsDir 'sound-set-import.log') } else { $null }
         $playDir = if ($soundSetCopy) { $soundSetCopy.Dir } else { $project }
-        # One frame more than measured: mix.gd reports as it starts, once every measured frame's sound is mixed, and quits (#471).
-        $engine = @('--path', $playDir, '--rendering-driver', 'opengl3', '--write-movie', $movie, '--fixed-fps', '60', '--quit-after', "$($frames + 1)", '-s', $tool) +
-            $(if ($GameArgs) { @('--') + $GameArgs })
-        $env:HYPERDOT_MIX_SCENE = "$Scene"
-        $log = Join-Path $ResultsDir 'mix.log'
-        Start-LogGroup "Record the game's mix for $Seconds s$(if ($soundSetCopy) { " with the sound set $SoundSet" })"
-        # After "@@mix done" Godot gets a short grace to exit, then it is stopped and the mix kept: ffmpeg reads a recording
-        # Godot never closed (#471).
-        try { $code = Invoke-Logged $env:GODOT_BIN $engine $log -DoneLine '^@@mix done$' -Environment @{ HYPERDOT_MIX_FRAMES = $frames } } finally {
-            Remove-Item Env:HYPERDOT_MIX_SCENE -ErrorAction SilentlyContinue
-            if ($soundSetCopy) { Remove-Item -LiteralPath $soundSetCopy.Dir -Recurse -Force -ErrorAction SilentlyContinue }
-        }
-        Stop-LogGroup
-        $mixErrors = @(Select-String -LiteralPath $log -Pattern '^@@mix error (.*)$' | ForEach-Object { $_.Matches[0].Groups[1].Value })
-        if ($mixErrors) { Stop-GodotCi "Could not record the mix: $($mixErrors -join '; ')" 'audio-failed' }
-        $lateExit = Get-LateExit $code 'the mix' 'the mix is kept'
-        Set-JsonField lateExit $lateExit
-        if ((-not $lateExit -and $code -ne 0) -or -not (Test-Path -LiteralPath $movie)) { Stop-GodotCi "Godot exited with $code while recording the mix; see $log" 'audio-failed' }
-        # The measured frames only (Godot recorded one more).
-        & ffmpeg -hide_banner -loglevel error -y -i $movie -vn -t ($frames / 60).ToString('0.######', [cultureinfo]::InvariantCulture) -c:a pcm_s16le $wav 2>&1 | ForEach-Object { Write-RunLog "$_" }
-        if ($LASTEXITCODE -ne 0) { Stop-GodotCi "ffmpeg could not take the sound out of $movie" 'audio-failed' }
-        Remove-Item -LiteralPath $movie
+        $recording = New-RecordingDir $ResultsDir
+        try {
+            $movie = Join-Path $recording 'mix.avi'
+            # One frame more than measured: mix.gd reports as it starts, once every measured frame's sound is mixed, and quits (#471).
+            $engine = @('--path', $playDir, '--rendering-driver', 'opengl3', '--write-movie', $movie, '--fixed-fps', '60', '--quit-after', "$($frames + 1)", '-s', $tool) +
+                $(if ($GameArgs) { @('--') + $GameArgs })
+            $env:HYPERDOT_MIX_SCENE = "$Scene"
+            $log = Join-Path $ResultsDir 'mix.log'
+            Start-LogGroup "Record the game's mix for $Seconds s$(if ($soundSetCopy) { " with the sound set $SoundSet" })"
+            # After "@@mix done" Godot gets a short grace to exit, then it is stopped and the mix kept: ffmpeg reads a recording
+            # Godot never closed (#471).
+            try { $code = Invoke-Logged $env:GODOT_BIN $engine $log -DoneLine '^@@mix done$' -Environment @{ HYPERDOT_MIX_FRAMES = $frames } } finally {
+                Remove-Item Env:HYPERDOT_MIX_SCENE -ErrorAction SilentlyContinue
+                if ($soundSetCopy) { Remove-Item -LiteralPath $soundSetCopy.Dir -Recurse -Force -ErrorAction SilentlyContinue }
+            }
+            Stop-LogGroup
+            $mixErrors = @(Select-String -LiteralPath $log -Pattern '^@@mix error (.*)$' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+            if ($mixErrors) { Stop-GodotCi "Could not record the mix: $($mixErrors -join '; ')" 'audio-failed' }
+            $lateExit = Get-LateExit $code 'the mix' 'the mix is kept'
+            Set-JsonField lateExit $lateExit
+            if ((-not $lateExit -and $code -ne 0) -or -not (Test-Path -LiteralPath $movie)) { Stop-GodotCi "Godot exited with $code while recording the mix; see $log" 'audio-failed' }
+            # The measured frames only (Godot recorded one more).
+            & ffmpeg -hide_banner -loglevel error -y -i $movie -vn -t ($frames / 60).ToString('0.######', [cultureinfo]::InvariantCulture) -c:a pcm_s16le $wav 2>&1 | ForEach-Object { Write-RunLog "$_" }
+            if ($LASTEXITCODE -ne 0) { Stop-GodotCi "ffmpeg could not take the sound out of the recording" 'audio-failed' }
+        } finally { Remove-Item -LiteralPath $recording -Recurse -Force -ErrorAction SilentlyContinue }
         $mixResult = [ordered]@{ file = $wav; scene = $(if ($Scene) { $Scene } else { 'main scene' }); gameArgs = @($GameArgs) } + (Measure-Loudness $wav)
         # Which scenes that sound came from (#472).
         $played = @(Get-MixScenes @(Get-Content -LiteralPath $log))

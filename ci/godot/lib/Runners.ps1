@@ -322,7 +322,8 @@ $script:GoDotTestDoneLine = 'Test results: Passed: \d+ \| Failed: \d+'
 function Invoke-TestRunner {
     param([string]$Runner, $Info, [string]$ResultsDir, [string]$Filter, [bool]$Coverage, [int]$Frames, [string[]]$GameArgs, [int]$FixedFps = 0)
 
-    if (Test-Path -LiteralPath $ResultsDir) { Remove-Item -LiteralPath $ResultsDir -Recurse -Force }
+    # A .gdignore stays, as in test's own wipe.
+    if (Test-Path -LiteralPath $ResultsDir) { Get-ChildItem -LiteralPath $ResultsDir -Force | Where-Object { $_.Name -ne '.gdignore' } | Remove-Item -Recurse -Force }
     New-Item -ItemType Directory -Force $ResultsDir | Out-Null
     $godot = $env:GODOT_BIN
     $project = $Info.ProjectDir

@@ -187,6 +187,30 @@ function Get-PlaytestMedian([double[]]$Values) {
     return [Math]::Round($m, 2)
 }
 
+# The heat maps an earlier run wrote to $ResultsDir, by the names its report lists. Stops on anything else in heatmaps, on a
+# playtest.json that is no report, such as a game's own settings, and on a playtest.md without a report beside it (#551).
+function Get-EarlierHeatmaps([string]$ResultsDir) {
+    $names = @()
+    $file = Join-Path $ResultsDir 'playtest.json'
+    $foreign = @()
+    $isReport = $false
+    if (Test-Path -LiteralPath $file) {
+        $report = try { Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable -NoEnumerate } catch [System.ArgumentException], [System.IO.IOException], [System.UnauthorizedAccessException] { $null }
+        if ($report -is [System.Collections.IDictionary] -and $report.Contains('sessionsDir') -and $report.Contains('heatmaps')) {
+            $isReport = $true
+            # The name only: the folder may have been moved, or written on another system.
+            $names = @($report['heatmaps'] | Where-Object { $_ -is [System.Collections.IDictionary] -and $_['file'] } | ForEach-Object { ("$($_['file'])" -split '[\\/]')[-1] })
+        } else { $foreign = @(Get-Item -LiteralPath $file -Force) }
+    }
+    $summary = Join-Path $ResultsDir 'playtest.md'
+    if (-not $isReport -and (Test-Path -LiteralPath $summary)) { $foreign += Get-Item -LiteralPath $summary -Force }
+    # A Godot that opened the project put an .import file beside each map.
+    $names = @($names) + @($names | ForEach-Object { "$_.import" })
+    $mapsDir = Join-Path $ResultsDir 'heatmaps'
+    Assert-NoForeignItems @($foreign + @(Get-ForeignItems $mapsDir $names)) 'playtest' 'pass another -Results'
+    return @($names | ForEach-Object { Join-Path $mapsDir $_ } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+}
+
 function Invoke-Playtest {
     param($Info, [string]$SessionsDir, [double]$Cell = 0, [string]$ResultsDir, [string]$SchemaFile)
     if (-not (Test-Path -LiteralPath $SessionsDir -PathType Container)) {
@@ -334,8 +358,11 @@ function Invoke-Playtest {
     Import-HeatmapType
     $ResultsDir = [System.IO.Path]::GetFullPath($ResultsDir)
     $mapsDir = Join-Path $ResultsDir 'heatmaps'
-    if (Test-Path -LiteralPath $mapsDir) { Remove-Item -LiteralPath $mapsDir -Recurse -Force }
-    New-Item -ItemType Directory -Force $mapsDir | Out-Null
+    $earlierMaps = @(Get-EarlierHeatmaps $ResultsDir)
+    Add-OutputGdignore $ResultsDir $Info.ProjectDir
+    # The maps by file, written once every level is through and the report lists them: a run that stops before leaves the earlier
+    # results whole, and one that is stopped later leaves no map the next run would not know as the kit's.
+    $pictures = [ordered]@{}
     # File names taken so far, ignoring case as Windows and macOS do: level ids that differ only in case (Cave, cave) or
     # that make the same safe name (a b, a-b) would otherwise overwrite each other's maps.
     $mapStems = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -436,7 +463,7 @@ function Invoke-Playtest {
             $view = if ($lc.Image) { $lc.Bounds } else { @($u0, $v0, ($u0 + $cols * $size), ($v0 + $rows * $size)) }
             $rgba = [GodotCi.Heatmap]::Render($counts, $cols, $rows, $u0, $v0, $size, $view[0], $view[1], $view[2], $view[3], $width, $height, $background, 0.65)
             $file = Join-Path $mapsDir "$stem.$name.png"
-            [System.IO.File]::WriteAllBytes($file, [GodotCi.Png]::Encode($rgba, $width, $height))
+            $pictures[$file] = [GodotCi.Png]::Encode($rgba, $width, $height)
             $maps.Add([ordered]@{
                 level = $id; event = $name; file = $file; width = $width; height = $height; background = $lc.Image
                 plane = $plane; cell = $size; origin = @($u0, $v0); cols = $cols; rows = $rows
@@ -470,7 +497,10 @@ function Invoke-Playtest {
     }
     $report.report = Join-Path $ResultsDir 'playtest.json'
     $report.summary = Join-Path $ResultsDir 'playtest.md'
+    foreach ($map in $earlierMaps) { Remove-Item -LiteralPath $map -Force }
+    New-Item -ItemType Directory -Force $mapsDir | Out-Null
     $report | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $report.report -Encoding utf8
+    foreach ($map in $pictures.Keys) { [System.IO.File]::WriteAllBytes($map, $pictures[$map]) }
     Write-PlaytestSummary $report
     foreach ($lr in $levelResults) {
         Write-CiLog ("{0}: {1} session(s), level time median {2} s, deaths median {3} per session, {4} stall(s) in {5} session(s)" -f
