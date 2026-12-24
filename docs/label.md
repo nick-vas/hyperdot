@@ -13,6 +13,9 @@ functions gets a value for each:
 
 A third class, **tested**, says how much of the kit the self-tests reach.
 
+The only rating so far is for **0.1.0**, of its tool efficiency (October 2026, [the four sheets](token-benchmark.md#reference-runs-october-2026)).
+Later versions are not rated: a rating is a paid run, which the owner decides.
+
 <!-- RATING -->
 
 ### Field test: one owner's game

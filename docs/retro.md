@@ -9,7 +9,7 @@ number was asked for and no source in the repository holds it, this page says so
 
 - **The benchmark became a measurement that resists the thing it measures.** Sessions run as a separate user in a copy
   without `benchmark/`, the grader reads saved answers with one rule, and the label's declared values are computed, never
-  typed ([label.md](label.md)). The tool programme has a rating from 216 sessions for $5.95.
+  typed ([label.md](label.md)). The tool programme has a rating from 192 sessions for $5.95.
 - **The staged game programme is complete in both languages.** Ten genres, each in GDScript and C#, four stages each, 17
   tasks and three milestones per game, every task with a reference solution and most with a decoy, all checked without a
   model by `tests/Test-GameProgramme.ps1`.
@@ -56,7 +56,7 @@ number was asked for and no source in the repository holds it, this page says so
 
 | What | Value | Source |
 |---|---|---|
-| Tool programme, 0.1.0 rating | 216 sessions, $5.95, GitHub runs 39930259189 to 39930286282 | [token-benchmark.md](token-benchmark.md#reference-runs-october-2026) |
+| Tool programme, 0.1.0 rating | 192 sessions, $5.95, GitHub runs 39930259189 to 39930286282 | [token-benchmark.md](token-benchmark.md#reference-runs-october-2026) |
 | Run 43, min tier over ten genres | 66 of 80 sessions passed, $6.58 (estimated $5.70) | PLAN.md |
 | Run 43 passes, of 20 | Sonnet 12, Sonnet + plugin 19, Haiku 16, Haiku + plugin 19 | PLAN.md |
 | Run 44, first mid run | 294 of 540 sessions graded, $34.53 (the whole run was estimated at $105.96) | PLAN.md |
@@ -99,7 +99,7 @@ is quoted here. Running `bench` on `examples/csharp` and writing the numbers whe
 - Run the complete mid run first, in fewer parallel jobs or over several usage windows, after the `unchanged` rule and
   the arena fix (both done), and then Opus as a run of its own ([roadmap.md](roadmap.md#after-010)).
 - Record every roadmap step's result (a number or a link) where the step is marked done.
-- Keep the raw runs of a benchmark that sets a label in the repository or a release asset. The tool programme's 216
+- Keep the raw runs of a benchmark that sets a label in the repository or a release asset. The tool programme's 192
   sessions lived only as GitHub Actions artifacts. The label files were rebuilt from them after the release work (the
   numbers matched the recorded table) and the runs are now kept in `benchmark/reference-runs/`, so a clone can repeat it.
 - Decide the order of work by what the next paid run would find: run the cheap checks that could fail it first.

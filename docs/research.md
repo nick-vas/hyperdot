@@ -10,7 +10,7 @@ Godot 4.7.2, Linux, both example projects, October 2026. Bytes, not tokens (roug
 | Run | stdout (the JSON) | stderr before `-Quiet` | stderr with `-Quiet` |
 |---|---:|---:|---:|
 | GDScript example, passing | 893 | 11,400 | 659 |
-| C# The C# example example, passing | 1,200 | 7,142 | 776 |
+| The C# example, passing | 1,200 | 7,142 | 776 |
 | GDScript example, one failing test | 1,280 | 16,228 | 962 (failing script error), 794 (failing assertion) |
 | The C# example, one failing gdUnit4 test | 1,350 | n/a | 979 |
 
@@ -20,7 +20,8 @@ the 16 KB log, so an agent had to read it. Now the JSON carries `message`, `file
 
 What every session starts with: the `AGENTS.md` template is 2.7 KB, capped at 4 KB by the skill validator, and the 52
 skill descriptions total about 9.8 KB. A skill's body loads only when it is used: the largest `SKILL.md` is 15.8 KB, under
-the validator's 16 KB limit, and eight skills keep detail in side files that load only when the skill links to them.
+the validator's 16 KB limit, and eight skills keep detail in side files that load only when the skill links to them. In December 2026 (24 December) there
+are 61 skills, whose descriptions total about 13 KB.
 
 ### First eval runs (`claude plugin eval`)
 
@@ -156,6 +157,8 @@ shortcut that passed the check without fixing the cause, one session of three, t
 reading or Godot alone do not (a flow that only the kit runs, an export, a check against `docs/json.md`) are what is
 left to try.
 
+`look-floor-options` has no recorded run.
+
 There is no mode without a model: `--ablation none` halves the cost but still calls it. The skill validator and its
 fixtures (`Test-Skills.ps1`, `Test-SkillFixtures.ps1`) are the free checks; they test structure, not effect.
 
@@ -184,6 +187,19 @@ the tests' 24 s to seven tests that wait for physics ticks, which in real time c
   - the input buffer keeping a press for 0 ticks, caught by `A_press_just_before_landing_jumps_once_on_the_landing_tick`.
 - **Little gain with coverage.** Coverage collection (coverlet) slows the plain .NET tests from 12 s to about 61 s, so they become the slowest part, and the flag saves only 2 s.
 - **Not measured:** Windows, GUT and GoDotTest with the flag, and tests that use audio, the network or .NET timers. Those follow the wall clock and so would see much less time pass.
+
+### `dotnet` beside the other runners: tried, not built
+
+Running the `dotnet` runner at the same time as the runners that start Godot (#589; the C# example, `-FixedFps 60`, a separate
+`-Results` folder for each half, 24 December 2026). On a Windows runner of GitHub (4 cores), 10 runs of each in turn, all 20 green:
+
+| | Median | Range |
+|---|---:|---:|
+| One after another | 50.4 s | 47.0 to 68.7 s |
+| `dotnet` beside the rest | 44.0 s | 40.9 to 46.6 s |
+
+That saves 13%, under the 20% the issue set as worth the second process, the split logs and the shared build folder, so it is
+not built. On Linux the same trial took 22 to 26 s instead of 33 to 34 s.
 
 ### gdUnit4Net's editor wait
 

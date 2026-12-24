@@ -155,6 +155,7 @@ and it works with no editor bridge, no plan and no GitHub Project. Everything un
 |---|---|---|
 | **Find the right tool** | `help [name]`, `/kit [name]` | one line per command, skill and subagent, or the page of one |
 | **Know the project** | `detect -Json` | project, Godot version, solution, test runners, export presets |
+| **Get the tools** | `setup` | the Godot the project needs, and .NET for C#; the other commands do this by themselves on their first run |
 | **Find misconfiguration** | `doctor -Json` | checks with a fix each: missing `solution_directory`, tests in release builds, dead GUT files, add-ons, store art |
 | **See where the game is** | `status -Json`, `/game` | GDD features with their tagged tests, plan, runs, git activity and subagent handoffs; `/game` adds a short design and architecture review |
 | **Drive the live editor** | `init -Mcp godot-mcp` | registers an editor-bridge MCP server; `-McpDiagnostics` adds GDScript checks and the game console |
@@ -169,8 +170,9 @@ and it works with no editor bridge, no plan and no GitHub Project. Everything un
 | **Keep the structure sound** | `architecture` runner, `godot-architect` subagent | warns on fragile node paths, per-frame lookups, events never unsubscribed and more; design reviews recorded in `docs/decisions/` |
 | **Build errors as data** | `build -Json` | `diagnostics[]` with file, line and C# error code |
 | **Coverage floor** | `-MinCoverage 60` | merged report, fails below the floor |
+| **Test the tests** | `test -PlantBugs 10` | after a green run, plants bugs one at a time in a throwaway copy, in the lines changed on this branch (`-PlantIn all`: anywhere), and lists those no GUT or plain .NET test noticed; never fails the run |
 | **Drive the game** | `-GameArgs '--autoplay','--seed=3'` | your game's own flags, passed to smoke runs, `export -Run`, `bench` and `shot` |
-| **Keep "done" honest** | the plugin's Stop hook | once for each set of changes, stops Claude from ending its turn while Godot files changed since the last full passing `test` run started (every runner of the project, no `-Filter`), and tells it to run the tests; if the tests ran and failed, or Claude stops again, the turn ends and Claude must report the result. A reply that presents pictures the `godot-verifier` failed is blocked once too, unless it opens with the verdict. It only checks that the tests passed after the last edit: it is not a design or code review |
+| **Keep "done" honest** | the plugin's Stop hook | once for each set of changes, stops Claude from ending its turn while Godot files changed since the last full passing `test` run started (every runner of the project, no `-Filter`; `-Runners content` is enough when only scenes and resources changed and none of them changes a script or its wiring), and tells it to run the tests; if the tests ran and failed, or Claude stops again, the turn ends and Claude must report the result. A reply that presents pictures the `godot-verifier` failed is blocked once too, unless it opens with the verdict. It only checks that the tests passed after the last edit: it is not a design or code review |
 
 ### Ship
 
@@ -182,8 +184,8 @@ and it works with no editor bridge, no plan and no GitHub Project. Everything un
 
 `test` picks its runners from the project: `validate` and `architecture` always; `dotnet`, `godottest`, `gut`, `flows` and
 `smoke` when their tests or a main scene exist; `l10n` when there are translations. The optional runners switch on when their
-file is in the project folder: `juice.json`, `playthrough.json`, `data.json`, `textsize.json`, `layout.json`, `placement.json`. `-Runners` picks
-them by hand. Every parameter: [docs/reference.md](docs/reference.md).
+file is in the project folder: `juice.json`, `playthrough.json`, `data.json`, `textsize.json`, `layout.json`, `placement.json`, `art.json`. `-Runners`
+picks them by hand. Every parameter: [docs/reference.md](docs/reference.md).
 
 Frameworks: **GUT**, **gdUnit4Net**, **GoDotTest**, xUnit/NUnit/MSTest via `dotnet test`, and UI flows. Verified on Godot 4.8.0 and .NET 10.
 
@@ -203,6 +205,8 @@ benchmark and evals that measure the kit. The sections after the tables are
 | **Read on small screens** | `textsize` runner, `textsize.json` | text and subtitle sizes at 1280x800 (Steam Deck) and other resolutions |
 | **Fit every screen** | `layout` runner, `layout.json` | phones, a tablet and an ultrawide: controls off screen, under a notch or too small to touch fail |
 | **Check placed objects** | `placement` runner, `placement.json` | every level's AI points, torches, zip lines and landmarks against limits read from the gameplay code's constants |
+| **Keep one look** | `art` runner, `art.json` | colours, fonts, texture imports, pixel grid, scale and UI shapes against the rules in `docs/STYLE.md`; warnings until the art lock ([docs/art-checks.md](docs/art-checks.md)) |
+| **Share the palette** | `palette` | the Palette table of `docs/STYLE.md` as `.gpl` and `.hex` files for art tools, and as GDScript and C# constants |
 | **Feel the game** | `juice` runner, `juice.json` | every gameplay event must get its feedback (flash, sound, shake) within 100 ms |
 | **Finish the game** | `playthrough` runner, `playthrough.json` | the game's bot plays at fixed game time and must log every milestone, the ending last |
 
@@ -213,7 +217,7 @@ benchmark and evals that measure the kit. The sections after the tables are
 | **Measure frame pacing** | `bench -Scene X -BudgetMs 16.7` | 1% and 0.1% lows, p50/p99/max, a frame-time histogram, a hitch log, draw calls, load time, GC, bytes allocated per frame (C#); `-MaxDrawCalls`, `-MaxLoadMs` and `-MaxAllocBytesPerFrame` budgets |
 | **Check for the Steam Deck** | `deck -Scene X,Y` | text size, layout, a screenshot and a 30 fps budget at 1280x800, one verdict |
 | **Validate the GPU calls** | `shot -GpuValidation` (also `bench`, `export -Run`) | Vulkan's validation layer on; fails on its errors, each with its VUID |
-| **See the screens** | `shot -Scene X,Y -Resolution 1920x1080 [-Baseline before]` | real PNG frames; with a baseline, the share changed and a diff image; `-Locale` for translations |
+| **See the screens** | `shot -Scene X,Y -Resolution 1920x1080 [-Baseline before]` | real PNG frames; with a baseline, the share changed and a diff image; `-Locale` for translations; `-Flow` plays a UI flow first, for screens behind a menu |
 | **Hear the mix** | `audio [-Mix]` | each sound file's loudness and true peak by category; with `-Mix`, the game's own mix against -24 LUFS and -1 dBTP |
 | **Hold up online** | `soak -Clients 8 -Seconds 600 -MaxGrowthMbPerHour 50` | one server and headless clients: crashes, engine errors, memory growth, a clean stop on SIGTERM |
 | **Read the run history** | `telemetry [test]` | per command: runs, pass rate, mean, median and p95 duration, the trend; for `test` the slowest runners, failure hot spots, flaky tests and recurring errors, from `.godot/hyperdot-history.jsonl` |
@@ -257,15 +261,15 @@ separate, headless tool.
 
 ## Skills
 
-57 skills in [`.agents/skills/`](.agents/skills). Each `SKILL.md` description says when to use it.
+61 skills in [`.agents/skills/`](.agents/skills). Each `SKILL.md` description says when to use it.
 
 - **Test and verify**: `godot-test-loop`, `verify-before-done`, `ui-flows`, `godot-diagnose`, `godot-pitfalls`, `automation-hooks`, `godot-editor-bridge`, `debug-tools`
 - **Design and plan**: `game-plan`, `game-design`, `game-playtest`, `progression`, `narrative`
-- **Code and systems**: `patterns`, `math`, `algorithms`, `procgen`, `game-ai`, `game-data`, `saves`, `input`, `xr`, `determinism`, `physics`, `godot-addons`, `llm`
-- **Look, sound and feel**: `game-juice`, `camera`, `animation`, `godot-shaders-vfx`, `asset-pipeline`, `game-audio`, `ui-accessibility`, `typography`, `localization`, `performance`
+- **Code and systems**: `patterns`, `math`, `algorithms`, `procgen`, `world`, `game-ai`, `game-data`, `saves`, `input`, `xr`, `determinism`, `physics`, `godot-addons`, `llm`
+- **Look, sound and feel**: `game-juice`, `camera`, `animation`, `godot-shaders-vfx`, `materials`, `lighting`, `asset-pipeline`, `game-audio`, `ui-accessibility`, `typography`, `localization`, `performance`
 - **Online**: `multiplayer`, `servers`, `anti-cheat`, `game-telemetry`, `modding`
-- **Ship**: `godot-export-release`, `release-readiness`, `mobile-web`, `steam`, `store-page`, `legal`, `console-cert`
-- **Run by hand**: `game` (where the game stands, what next), `requests` (many requests in one message, each asked, proved and reported), `kit` (every command, skill and subagent, one line each), `look` (style guide and screenshot critique), `retro`, `kit-review`, `weekly-review`
+- **Ship**: `godot-export-release`, `release-readiness`, `mobile-web`, `steam`, `store-page`, `calendar`, `legal`, `console-cert`
+- **Run by hand**: `new-game` (from an idea to a draft GDD), `game` (where the game stands, what next), `requests` (many requests in one message, each asked, proved and reported), `kit` (every command, skill and subagent, one line each), `look` (style guide and screenshot critique), `listen` (sound directions side by side), `retro`, `kit-review`, `weekly-review`
 
 The `godot-verifier` subagent runs screenshots, benchmarks and export launches and returns a short verdict, so their logs and
 images stay out of the main conversation. The `godot-architect` subagent compares designs for a new system before code is
@@ -281,7 +285,7 @@ Seven phases, each with gates: concept, prototype, vertical slice, production, a
 
 | Gate type | Example | Who closes it |
 |---|---|---|
-| Automatic | a test runner is detected, an export preset exists, `docs/GDD.md` exists | the project, by being true |
+| Automatic | the tests passed since the last change, an export preset exists, `docs/GDD.md` exists | the project, by being true |
 | Manual | a stranger played the prototype for 15 minutes; the PROCEED/PIVOT/KILL verdict | you, with `plan -Do done -Id <gate>` |
 
 A phase past its timebox warns you to cut scope, never testing. Tasks live in `plan/plan.json` and move through
@@ -312,12 +316,13 @@ What has been run, and what has not.
 
 | | |
 |---|---|
-| Verified | Both examples (C# with every framework, GDScript with GUT) pass on Godot 4.8.0, locally and in GitHub Actions on Linux and Windows; `-Json` output for each command; `init` file handling; the self-tests in `tests/`; `bench` and `shot` under a virtual display (software OpenGL) |
+| Verified | Both examples (C# with every framework, GDScript with GUT) pass on Godot 4.8.0, locally and in GitHub Actions on Linux and Windows; `-Json` output for each command; `init` file handling; the self-tests in `tests/`; `bench` and `shot` under a virtual display (software OpenGL, and software Vulkan for Forward+ and Mobile) |
 | Exports | Windows, Linux and Android builds; Web builds run in Chromium, Edge and Firefox through `export -Run` (the self-test) ([docs/mobile-web.md](docs/mobile-web.md)). Not run: macOS and iOS exports, an Android build on a phone |
 | Tested against a stand-in only | GitHub Project sync; the live test (`Test-ProjectSync.ps1 -Live`) waits for a repository token with the `project` scope |
 | Not run | The editor MCP servers themselves (they need the editor); `bench` and `shot` on a real GPU and on Windows |
-| Known | Godot 4.7.2 occasionally aborted during import on some machines; the cause was not found. The kit retries the import up to twice and reports `importRetried`. No real crash was logged in 36 self-test runs on 4.8.0 or 11 on 4.7.2 (December 2026) |
-| Evals | With and without the plugin ([docs/research.md](docs/research.md)): `lost-in-level` 1.00 against 0.00 (runs 4 and 5; 0.33 against 0.00 in run 6), `review-publishing-deal` 1.00 against 0.78 (run 6, 3 runs per arm). The cases that run commands measured a broken sandbox until run 7, where `explain-failure` scored 1.00 in both arms (1 run per arm) |
+| Known | Godot 4.7.2 occasionally aborted during import on some machines; the cause was not found. The kit retries the import up to twice and reports `importRetried`. No real crash was logged in 36 self-test runs on 4.8.0 or 11 on 4.7.2 (counted on 20 December 2026; not recounted since, as it means reading every run's log) |
+| Evals | With and without the plugin ([docs/research.md](docs/research.md)). It helped in the two cases that are answered by reading: `review-publishing-deal` 1.00 against 0.47 and `lost-in-level` 0.80 against 0.40 (run 9, 5 runs per arm). **No gain has been shown on work that runs commands**: `explain-failure`, `fix-score-bug` (runs 10 and 11) and `ship-check` (run 13) scored 1.00 in both arms, and the plugin cost 17%, 51% and 19% more; `startup-total` (1.00 against 0.80, 3 runs per arm) is too few to call. `look-floor-options` has no recorded result |
+| Label | Only 0.1.0 has a rating, for work on the kit's own code ([docs/label.md](docs/label.md)); later versions are not rated |
 
 ## FAQ
 
@@ -356,8 +361,15 @@ and [docs/plan.md](docs/plan.md).
 <summary><b>Does it edit my files?</b></summary>
 
 It never changes your scripts or scenes. These commands write into the project:
-- `init`: the additions above (it never overwrites a file; `.mcp.json` is backed up first);
-- `plan`: `plan/plan.json` and `plan/PLAN.md`;
+- `init`: the additions above. It never overwrites a file, but it edits some: the export presets, `.gitignore`,
+  `.mcp.json` and `.claude/settings.json` (each backed up first) and, in a C# game, `project.godot` (`solution_directory`) and the
+  project file (the test packages, and a `Compile Remove` for a kit kept inside the game);
+- `export -GameVersion`: the version in `project.godot` and `export_presets.cfg` while it exports, then both as they were (after a
+  killed export, the next command puts them back);
+- `plan`: `plan/plan.json` and `plan/PLAN.md`, and `docs/MILESTONES.md` from its template;
+- `test` and `export -Run`: when a passing run closes a phase of the plan, the next phase's start date (`startedAt`) in the same two files;
+- `brief`: your answers, then `docs/GDD.md` and `docs/STYLE.md`;
+- `palette`: the palette files in `style/palette`;
 - `test`, `build` and the other commands that build: GUT into `addons/gut` when the project has GUT tests and no GUT of its own;
 - `sfx`: WAV and `.bfxr` files in `sounds/sfx` and, when the project has an `assets.json`, an entry in it;
 - `credits`: `CREDITS.md`, `credits.json` and `THIRD-PARTY-NOTICES.txt` (it stops rather than replace one you wrote yourself).
@@ -385,7 +397,11 @@ the latest version; in a game, read the `docs/` of the kit it uses, which match 
 **Using the kit**
 - [docs/usage.md](docs/usage.md): usage scenarios, from adding the kit to a game to several games in one repository
 - [docs/reference.md](docs/reference.md): parameters, config files, workflow inputs and secrets, cost
+- [docs/workflow.md](docs/workflow.md): which command to run when, and which kind of change needs which test
+- [docs/help.md](docs/help.md): one short page per command, skill and subagent, as `help` and `/kit` show them
 - [docs/json.md](docs/json.md): the `-Json` contract and error codes
+- [docs/godot-4.8.md](docs/godot-4.8.md): what changed for a game in Godot 4.8, measured
+- [docs/self-tests.md](docs/self-tests.md): what each self-test of the kit covers and needs
 - [docs/coverage.md](docs/coverage.md): which self-test covers each command, error code, kit file, tool, skill, subagent and workflow job, and the gaps
 - [docs/ci.md](docs/ci.md): what the kit's own CI runs when, what it costs, and which tests ever caught anything
 - [docs/ci-cache.md](docs/ci-cache.md): a design for a CI cache keyed by the inputs of a job, what it would have saved, and why it was dropped
@@ -393,12 +409,16 @@ the latest version; in a game, read the `docs/` of the kit it uses, which match 
 - [docs/self-hosted-runners.md](docs/self-hosted-runners.md): the workflow on your own machines
 - [docs/plan.md](docs/plan.md): the A-to-Z plan, tasks and GitHub Project sync
 - [docs/mcp.md](docs/mcp.md): editor-bridge MCP servers and how they fit
-- [docs/roadmap.md](docs/roadmap.md): the plan to 0.1.0 and 1.0, decisions and the open to-do list
+- [docs/roadmap.md](docs/roadmap.md): what is still open, what was decided, and what 1.0 needs
 - [docs/retro.md](docs/retro.md): a look back at the 0.1.0 effort: what went well, what cost time, numbers, lessons
 
 **Making the game**
 - [docs/art.md](docs/art.md): textures, pixel art, Blender to glTF, shaders, particles, animation
+- [docs/art-checks.md](docs/art-checks.md): the `art` runner's rules, and how `docs/STYLE.md` and `art.json` share them
+- [docs/shot-tolerances.md](docs/shot-tolerances.md): how `shot -Baseline` counts what changed, and how much each picture may
+- [docs/typography.md](docs/typography.md): the sources behind the `typography` skill, and what was kept
 - [docs/audio.md](docs/audio.md): buses, adaptive music, 3D sound, ducking, loudness targets
+- [docs/sound-checks.md](docs/sound-checks.md): how `audio` checks a game's sounds against the game's own rules
 - [docs/wcag-ui.md](docs/wcag-ui.md): WCAG 2.2 read as rules for game menus and UI
 - [docs/input.md](docs/input.md): rebinding, controllers, button prompts, Steam Input
 - [docs/xr.md](docs/xr.md): OpenXR in Godot: the player's body, comfort, hands, throwing; what ran without a headset
@@ -428,6 +448,7 @@ the latest version; in a game, read the `docs/` of the kit it uses, which match 
 **Research**
 - [docs/research.md](docs/research.md): output sizes, evals and the studies behind the plugin
 - [docs/token-benchmark.md](docs/token-benchmark.md): the token benchmark and how to read it
+- [docs/label.md](docs/label.md): the Hyperdot label, one efficiency class per programme like the EU energy label
 - [docs/skills-quality.md](docs/skills-quality.md): how the skills are checked, compared with other skill sets
 - [docs/case-study-csharp-game.md](docs/case-study-csharp-game.md): lessons from a real Godot 4.7 C# game
 - [docs/studio-lessons.md](docs/studio-lessons.md): what studios say worked and failed
