@@ -274,6 +274,7 @@ func _initialize() -> void:
 		scenes.append({"scene": scene_name if scene_name != "" else null, "frames": _scenes[scene_name].frames, "seconds": snappedf(_scenes[scene_name].ms / 1000.0, 0.01)})
 	var size := other_size if other_size != Vector2i.ZERO else root.size
 
+	@warning_ignore("incompatible_ternary")
 	_finish({
 		"scene": scene_path,
 		"askedScene": _stage.asked,
@@ -373,6 +374,7 @@ func _add_subject(value: String) -> void:
 	var name := value.substr(colon + 1)
 	var count := value.left(colon)
 	var expected := float(count.trim_prefix("="))
+	@warning_ignore("incompatible_ternary")
 	_subjects.append({
 		"name": name, "expected": int(expected) if expected == floorf(expected) else expected, "exact": count.begins_with("="), "monitor": name.begins_with("monitor:"),
 		"samples": 0, "met": 0, "total": 0.0, "lo": INF, "hi": -INF, "members_lo": INF, "members_hi": -INF, "registered": false,
@@ -713,6 +715,7 @@ func _rect_2d(item: CanvasItem) -> Variant:
 			return null
 		return Rect2(Vector2.ZERO, control.size)
 	if item is Sprite2D:
+		@warning_ignore("incompatible_ternary")
 		return (item as Sprite2D).get_rect() if (item as Sprite2D).texture != null else null
 	if item is AnimatedSprite2D:
 		var animated := item as AnimatedSprite2D
@@ -725,9 +728,11 @@ func _rect_2d(item: CanvasItem) -> Variant:
 		return Rect2(animated.offset - (size / 2.0 if animated.centered else Vector2.ZERO), size)
 	if item is Polygon2D:
 		var polygon := (item as Polygon2D).polygon
+		@warning_ignore("incompatible_ternary")
 		return _bounds(polygon, (item as Polygon2D).offset, 0.0) if polygon.size() >= 3 else null
 	if item is Line2D:
 		var points := (item as Line2D).points
+		@warning_ignore("incompatible_ternary")
 		return _bounds(points, Vector2.ZERO, (item as Line2D).width / 2.0) if points.size() >= 2 else null
 	if item is TileMapLayer:
 		var layer := item as TileMapLayer
@@ -741,6 +746,7 @@ func _rect_2d(item: CanvasItem) -> Variant:
 		return _bounds(corners, Vector2.ZERO, (Vector2(layer.tile_set.tile_size) / 2.0).length())
 	if item is MeshInstance2D:
 		var mesh := (item as MeshInstance2D).mesh
+		@warning_ignore("incompatible_ternary")
 		return _flat(mesh.get_aabb()) if mesh != null else null
 	if item is MultiMeshInstance2D:
 		var multimesh := (item as MultiMeshInstance2D).multimesh
@@ -749,9 +755,11 @@ func _rect_2d(item: CanvasItem) -> Variant:
 		return _flat(multimesh.get_aabb())
 	if item is GPUParticles2D:
 		var gpu := item as GPUParticles2D
+		@warning_ignore("incompatible_ternary")
 		return gpu.visibility_rect if gpu.emitting and gpu.amount > 0 else null
 	if item is CPUParticles2D:
 		var cpu := item as CPUParticles2D
+		@warning_ignore("incompatible_ternary")
 		return Rect2() if cpu.emitting and cpu.amount > 0 else null
 	if item.has_method("_draw"):
 		return Rect2()
@@ -877,6 +885,7 @@ func _allocations(bytes: PackedInt64Array, main_bytes: PackedInt64Array, stamps:
 		result.otherBytesPerFrame = _bytes_per_frame(other)
 	order.sort_custom(func(a: int, b: int) -> bool: return bytes[a] > bytes[b] or (bytes[a] == bytes[b] and a < b))
 	for i: int in order.slice(0, MAX_ALLOCATING_FRAMES):
+		@warning_ignore("incompatible_ternary")
 		result.worstFrames.append({"t": snappedf(stamps[i], 0.001), "bytes": bytes[i],
 			"mainBytes": main_bytes[i] if not main_bytes.is_empty() else null})
 	return result
@@ -960,6 +969,7 @@ func _histogram(sorted: PackedFloat64Array) -> Array:
 		while i < sorted.size() and sorted[i] <= edge:
 			n += 1
 			i += 1
+		@warning_ignore("incompatible_ternary")
 		buckets.append({
 			"fromMs": snappedf(low, 0.01),
 			"toMs": snappedf(edge, 0.01) if edge != INF else null,

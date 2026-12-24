@@ -679,7 +679,7 @@ function Invoke-Audio {
         # Rendering is not measured: the OpenGL driver needs the least from a virtual display. Movie Maker plays at a fixed
         # 60 fps and records exactly what the game sends to Master, buses and effects included.
         # tools/mix.gd starts the game and measures each bus on the way (#356); the game's own arguments follow its own.
-        $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/mix.gd')).Path -replace '\\', '/'
+        $tool = Get-GodotTool 'mix.gd' $project
         # The wrapper's settings go by environment, so the game's own arguments are what it gets.
         # With -SoundSet the game plays from a copy with the set laid over it (#358).
         $soundSetCopy = if ($SoundSet) { New-AudioSoundSetCopy $project $SoundSet (Join-Path $ResultsDir 'sound-set-import.log') } else { $null }

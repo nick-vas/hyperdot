@@ -571,7 +571,7 @@ function Invoke-GlyphCheck([string]$ProjectDir, [string]$ResultsDir) {
     $charsFile = Join-Path $ResultsDir 'glyphs-chars.txt'
     Set-Content -LiteralPath $charsFile -Value @(foreach ($code in $codes) { "$code" }) -Encoding utf8
     $themes = @(Get-ThemeFiles $ProjectDir)
-    $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/glyphs.gd')).Path -replace '\\', '/'
+    $tool = Get-GodotTool 'glyphs.gd' $ProjectDir
     $log = Join-Path $ResultsDir 'glyphs.log'
     Start-LogGroup "Glyphs: $($codes.Count) characters in $($characters.Count) locale(s) against the fonts"
     # After "@@glyphs done" Godot gets a short grace to exit (#471).

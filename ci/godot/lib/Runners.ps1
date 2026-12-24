@@ -393,7 +393,7 @@ function Invoke-TestRunner {
         }
         'validate' {
             $log = Join-Path $ResultsDir 'validate.log'
-            $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/validate.gd')).Path -replace '\\', '/'
+            $tool = Get-GodotTool 'validate.gd' $project
             Start-LogGroup 'Validate scripts, scenes and resources'
             # After "@@validate done N" Godot gets a short grace to exit (#471); Get-RunnerExitVerdict judges a late exit.
             $code = Invoke-Logged $godot @('--headless', '--path', $project, '-s', $tool) $log -DoneLine '^@@validate done\b'
@@ -409,7 +409,7 @@ function Invoke-TestRunner {
         }
         'flows' {
             $log = Join-Path $ResultsDir 'flows.log'
-            $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/flows.gd')).Path -replace '\\', '/'
+            $tool = Get-GodotTool 'flows.gd' $project
             Start-LogGroup 'UI flows'
             $code = Invoke-WithFreshUserFolder {
                 $attempt = 0

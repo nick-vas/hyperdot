@@ -34,7 +34,7 @@ function Invoke-Bench {
         [double]$MaxDrawCalls, [double]$MaxLoadMs, [switch]$GpuValidation, [string]$RunName = '', [object[]]$Expect = @(),
         [double]$MaxAllocBytesPerFrame = -1, [switch]$GpuProfile)
     if (-not $Headless) { Assert-Display 'bench' }
-    $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/bench.gd')).Path -replace '\\', '/'
+    $tool = Get-GodotTool 'bench.gd' $Info.ProjectDir
     $engine = @('--path', $Info.ProjectDir) + (Get-WindowArgs $Resolution -Uncapped:$Uncapped -MaxFps $MaxFps) + @(Get-GpuValidationArgs -On:$GpuValidation)
     if ($Headless) { $engine = @('--headless') + $engine }
     if ($GpuProfile) {
@@ -790,7 +790,7 @@ function Invoke-Shot {
     }
     if ($ForceResolution -and -not $Resolution) { Stop-GodotCi '-ForceResolution puts the size asked for back before each picture: give it, e.g. -Resolution 1920x1080' 'invalid-arguments' }
     Assert-Display 'shot'
-    $tool = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tools/shot.gd')).Path -replace '\\', '/'
+    $tool = Get-GodotTool 'shot.gd' $Info.ProjectDir
     $dir = [System.IO.Path]::GetFullPath($OutputDir)
     $baselineDir = $null
     if ($Baseline) {

@@ -291,12 +291,12 @@ func _do(verb: String, step: Dictionary) -> String:
 		await tree.physics_frame
 		return ""
 	if verb == "resize":
-		var size := _size(step["resize"])
-		if size == Vector2i.ZERO:
+		var wanted := _size(step["resize"])
+		if wanted == Vector2i.ZERO:
 			return "%s, got %s" % [SIZE_HINT, JSON.stringify(step["resize"])]
 		# Setting the root Window's size takes the path an OS resize takes (stretch, size_changed, Controls' resized).
 		# DisplayServer.window_set_size does nothing headless, and under X11 the root did not hear of it either.
-		root.size = size
+		root.size = wanted
 		await tree.process_frame
 		return ""
 	if verb == "set":

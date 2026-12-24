@@ -105,5 +105,6 @@ func _class_of(resource: Resource) -> String:
 	var script: Script = resource.get_script()
 	if script:
 		var name := script.get_global_name()
+		@warning_ignore("incompatible_ternary")
 		return name if name != "" else script.resource_path.get_file()
 	return resource.get_class()
