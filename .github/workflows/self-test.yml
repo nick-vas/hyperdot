@@ -1,10 +1,10 @@
-# Exercises the kit on every pull request (what the change needs), on every merge to main (every job) and every night (everything):
+# Exercises the kit on every pull request (what the change needs), on every merge to main (every job but the Mac's) and every night (everything):
 # the reusable workflow on Linux runners, and the script on Windows exactly as it runs on a developer machine.
 # docs/ci.md says what runs when.
 name: Self-test
 
 on:
-  # A pull request runs what its changes need (the `changes` job). Main runs every job after each merge, with a sample of
+  # A pull request runs what its changes need (the `changes` job). Main runs every job but the Mac's after each merge, with a sample of
   # the staged programme's pairs. The nightly schedule runs everything, which also catches what a pull request's filter let past (it runs on the default branch).
   # Branches without a pull request are not tested: the pull request does that, so a push to its branch starts one run,
   # not two.
@@ -19,11 +19,13 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request's branch cancels the run of the older commit. Everything else keeps its own run: every
-# merge to main, each nightly run and each run started by hand has a group of its own (the run id), since a group lets only
-# one run wait and would drop the one in between.
+# A new push to a pull request's branch cancels the run of the older commit. On main one run at a time: the one in progress
+# finishes, and of the merges made meanwhile only the newest waits (GitHub drops a waiting run when a newer one arrives), so
+# main gets a verdict on a busy day too. A release merge ("Release x.y.z", the title Update-ReleasePr.ps1 gives its pull
+# request, squashed or merged) has a group of its own, the run id: a later merge with a changelog fragment would not release
+# in its place (Get-PendingRelease.ps1). So does each nightly run and each run started by hand.
 concurrency:
-  group: self-test-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  group: self-test-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'Release ') && !contains(github.event.head_commit.message, '/release/next') && 'main' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # git 2.54+ runs background maintenance after a commit, which packs and deletes loose objects, and has raced tests that
@@ -168,6 +170,10 @@ jobs:
         if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-SelectJobs.ps1
+      - name: A Self-test job that nears its time limit gets a warning, a short or skipped one does not, and no answer from GitHub is a notice
+        if: matrix.part == 3
+        shell: pwsh
+        run: ./tests/Test-JobTimes.ps1
       - name: The Evals and Token benchmark workflows sign in with the chosen secret only, a subscription token or an API key, and name what is missing
         if: matrix.part == 3
         shell: pwsh
@@ -215,6 +221,10 @@ jobs:
         if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-InstallLock.ps1
+      - name: Two runs in one results folder - the second stops with results-busy and leaves the first one's files alone
+        if: matrix.part == 2
+        shell: pwsh
+        run: ./tests/Test-ResultsLock.ps1
       - name: Initialize-HyperdotGame looks for local copies of the kit and Godot first, lists several to choose from, and changes nothing when it refuses
         if: matrix.part == 3
         shell: pwsh
@@ -616,6 +626,9 @@ jobs:
       - name: test -Retry reports tests that passed on a retry; quarantine.json excuses only its own test, until its date
         shell: pwsh
         run: ./tests/Test-Flaky.ps1
+      - name: The playtest tracker's tests leave the game's files alone when the tracker does not compile
+        shell: pwsh
+        run: ./tests/Test-PlaytestTracker.ps1
       - name: A suite of skipped tests fails, and status and the Stop hook take a run only for the files it started on
         shell: pwsh
         run: ./tests/Test-Evidence.ps1
@@ -833,7 +846,9 @@ jobs:
       # its tests that set no renderer run on Forward+ where there is a Vulkan.
       - name: Software Vulkan (Mesa's lavapipe)
         if: matrix.part == 'rendering' || matrix.part == 'screens'
-        run: sudo apt-get update -q && sudo apt-get install -y -q mesa-vulkan-drivers
+        uses: ./.github/actions/apt
+        with:
+          packages: mesa-vulkan-drivers
       - name: The lighting skill's GI choices draw under Forward+ (software Vulkan) and are ignored under Compatibility
         if: matrix.part == 'rendering'
         shell: pwsh
@@ -1054,7 +1069,7 @@ jobs:
 
   # What this change needs, from .github/scripts/Select-Jobs.ps1 (held to its rules by tests/Test-SelectJobs.ps1): which of
   # the jobs below that can be skipped run, and which pairs of the staged programme. Everything runs on
-  # the nightly schedule, when started by hand and when the base cannot be compared; a push to main runs every job. On a pull request a job runs when the
+  # the nightly schedule, when started by hand and when the base cannot be compared; a push to main runs every job but the Mac's. On a pull request a job runs when the
   # files it exercises changed (or the shared core, or the workflow); a change to documentation alone runs lint alone.
   # The staged programme (benchmark/game-programme.json): every written genre's tasks must catch their defect, pass
   # their reference and fail their decoy. It runs Godot hundreds of times (the C# arcade game alone takes about an hour
@@ -1074,7 +1089,6 @@ jobs:
       explicit-runners: ${{ steps.select.outputs.explicit-runners }}
       action: ${{ steps.select.outputs.action }}
       local-windows: ${{ steps.select.outputs.local-windows }}
-      local-macos: ${{ steps.select.outputs.local-macos }}
       init: ${{ steps.select.outputs.init }}
       measure: ${{ steps.select.outputs.measure }}
       game-benchmark: ${{ steps.select.outputs.game-benchmark }}
@@ -1360,10 +1374,11 @@ jobs:
           retention-days: 14
 
   # The kit on a Mac (#514): setup fetches the build for its processor, and flows leave the player's saves alone. Apple Silicon only: that is
-  # what macos-latest is. Nothing here needs a window.
+  # what macos-latest is. Nothing here needs a window. Only in the nightly run and when started by hand: GitHub often has no free Mac for an hour or
+  # more, which held up every pull request and merge (docs/ci.md).
   local-macos:
     needs: changes
-    if: needs.changes.outputs.local-macos == 'true'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -1406,8 +1421,21 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # actions: read for the times of this run's jobs (Show-JobTimes.ps1).
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # Here because this job waits for all the others; its own time is not in the table.
+      - name: How long each job took, with a warning for one that nears its time limit
+        # It only reports: GitHub not answering must not cost the coverage below.
+        continue-on-error: true
+        timeout-minutes: 2
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./.github/scripts/Show-JobTimes.ps1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: coverage-*
@@ -1415,7 +1443,7 @@ jobs:
       - name: Coverage of the kit by the self-tests
         shell: pwsh
         env:
-          # Pushes to main, the nightly run and manual runs skip no job and no step, so the floors hold; a pull request
+          # Pushes to main (which skip only the Mac's job, whose records are few), the nightly run and manual runs hold the floors; a pull request
           # may skip jobs and steps, whose records are then missing by design.
           WHOLE_SUITE: ${{ github.event_name != 'pull_request' }}
         run: |

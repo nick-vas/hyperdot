@@ -10,8 +10,8 @@ reusable workflow games call is [godot.yml](godot-pipelines.md). To see which se
 | Event | What runs |
 |---|---|
 | Pull request into `main` | The jobs the change needs (below). A new push to the branch cancels the run of the older commit. |
-| Push to `main` (a merge) | Every job, the steps kept for it and the coverage floors. Of the staged programme, the sample of three pairs and the pairs whose game changed since the last commit of `main` with a green run (`.github/scripts/Get-PushBase.ps1`); every pair when there is no such commit, and while a release is pending: from the merge of the release pull request until its version has a tag, so no commit is released on a sample. Each merge keeps its own run. |
-| Nightly (02:23 UTC), and `workflow_dispatch` | Everything: the same as a push to `main`, with every pair of the staged programme. The nightly run also catches what a pull request's filter let past. GitHub often starts it hours late; a nightly run of a commit that another nightly or manual run tested in the last 12 hours (queued, running or green) cancels itself (`.github/scripts/Stop-CoveredNightly.ps1`). A push run does not count, since it checks a sample of the pairs. |
+| Push to `main` (a merge) | Every job but `local-macos`, the steps kept for it and the coverage floors. Of the staged programme, the sample of three pairs and the pairs whose game changed since the last commit of `main` with a green run (`.github/scripts/Get-PushBase.ps1`); every pair when there is no such commit, and while a release is pending: from the merge of the release pull request until its version has a tag, so no commit is released on a sample. One run at a time: the run in progress finishes, and of the merges made meanwhile only the newest waits for it, so a failure may have to be traced through several merges. The merge of the release pull request (a commit called `Release x.y.z`) runs at once, in a group of its own. Re-running an old push run joins the queue too and takes the place of a newer merge that waits; then re-run that one. A commit whose run was dropped has no green run, so `release.yml` cannot release it until its run is run again. |
+| Nightly (02:23 UTC), and `workflow_dispatch` | Everything: the same as a push to `main`, with `local-macos` (the kit on a Mac) and every pair of the staged programme. The nightly run also catches what a pull request's filter let past. GitHub often starts it hours late; a nightly run of a commit that another nightly or manual run tested in the last 12 hours (queued, running or green) cancels itself (`.github/scripts/Stop-CoveredNightly.ps1`). A push run does not count, since it checks a sample of the pairs. |
 
 | Push to any other branch | Nothing: the pull request tests it. |
 
@@ -24,19 +24,23 @@ On a pull request `.github/scripts/Select-Jobs.ps1` (the `changes` job) lists th
 | The workflow (`self-test.yml`) | It is compared with the base job by job: each job that changed or is new, and the staged programme's sample when its job did. A change outside the jobs, to the `changes` job, to a job the script does not know, or to one with a YAML anchor or a `needs` on another skippable job, or a base that cannot be read, runs every job and the sample. |
 | `.github/scripts/job-patterns.json`, the files each job exercises | The jobs whose entry changed. Add a new lib, tool or skill folder there; the logic that reads it is in `Select-Jobs.ps1`, part of the shared core. |
 | The shared core: the workflow's actions and scripts, `hyperdot.ps1`, `Common`, `Runners`, `Setup`, `Detect` and `Report`, `validate.gd`, `flows.gd`, `flow_player.gd`, `examples/` | Every job, except the field test (which follows the benchmark's code and the workflow's scripts) and the staged programme (below). |
-| A lib or tool | The jobs that exercise it: `measure` (Measure, Audio, TextSize, Layout, Deck, Palette, Playthrough, Soak, Credits, Localization and the tools they start, `docs/json.md`), `web` (Web, BuildSize, Measure, Platforms), `game-benchmark` (the libs a game's checks and doctor reach), `local-macos` (the shared core, the flow tools and `Test-Flows.ps1`, on a Mac), and `init` and the reusable-workflow jobs for any change under `ci/godot/`. |
+| A lib or tool | The jobs that exercise it: `measure` (Measure, Audio, TextSize, Layout, Deck, Palette, Playthrough, Soak, Credits, Localization and the tools they start, `docs/json.md`), `web` (Web, BuildSize, Measure, Platforms), `game-benchmark` (the libs a game's checks and doctor reach), and `init` and the reusable-workflow jobs for any change under `ci/godot/`. |
 | A test, or its fixture | The jobs that run it. This is read from the workflow, so a test added to a job selects that job; a file no test names runs every job. |
 | `benchmark/` outside `benchmark/games/` | `game-benchmark` and `field-test`. |
 | The staged programme's own code (`benchmark/templates/`, `GameProgramme.ps1`, `game-programme.json`, `Test-GameProgramme.ps1`) | A sample of three pairs: platformer in C# (it caught a git race on release-stage games), arena in GDScript (it caught an ENet race) and cards in GDScript. |
 | A game folder (`benchmark/games/<genre>/<language>/`) | That pair. |
 
-The `measure` job runs as five parts side by side, a matrix under one job id (`bench`, `audio`, `screens`, `rendering`, `soak`; each step's `if:` names its part). In one job its steps set the length of every full run. `rendering` holds the tests that draw under several renderers; it was split from `screens`, which had grown to 19 to 30 minutes against the limit of 30 (December 2026). By the times of its steps each half takes about 11 to 16 minutes; when a part nears 20, split it rather than raise the limit. Being one job id, it is selected as one job. `lint` runs the same way, as three parts (`1` to `3`) balanced by its steps' times on `main`: about 27 minutes in one job, about 9 a part.
+The `measure` job runs as five parts side by side, a matrix under one job id (`bench`, `audio`, `screens`, `rendering`, `soak`; each step's `if:` names its part). In one job its steps set the length of every full run. `rendering` holds the tests that draw under several renderers; it was split from `screens`, which had grown to 19 to 30 minutes against the limit of 30 (December 2026). In runs of 22 and 23 December 2026 `screens` took 17 to 22 minutes; when a part nears 20, split it rather than raise the limit. The `coverage` job says when: `.github/scripts/Show-JobTimes.ps1` puts a table of the run's jobs with their longest steps in the run's summary, and warns, without failing, about each job over 20 minutes or over two thirds of its time limit. Being one job id, it is selected as one job. `lint` runs the same way, as three parts (`1` to `3`) balanced by its steps' times on `main`: about 27 minutes in one job, 7 to 15 a part.
 
-A full run is limited by how many jobs GitHub runs at once for the repository (about 20): its jobs need about 550 runner-minutes, 85% of them in the `game-programme` pairs, so a slow pair is shortened by using less runner time, not by more jobs. Each pair grades three tasks at once (`Test-GameProgramme.ps1 -Parallel 3`): a grading run of the kit is mostly one busy core of the runner's four, and the idle C# alpha stage took 256 s instead of 445 with the same results.
+A full run is limited by how many jobs GitHub runs at once for the repository (about 20): with all 20 `game-programme` pairs its jobs needed about 430 runner-minutes on 22 December 2026, 56% of them in the pairs, and a run on `main` with the sample of three needed 230, 14% in the pairs (one run, 23 December). A slow pair is shortened by using less runner time, not by more jobs. Each pair grades three tasks at once (`Test-GameProgramme.ps1 -Parallel 3`): a grading run of the kit is mostly one busy core of the runner's four, and the idle C# alpha stage took 256 s instead of 445 with the same results.
 
 Skipped jobs report as skipped, which satisfies a required check. The `coverage` job enforces its floors only on the full
 runs; on a pull request it reports what was reached, since a skipped job's records are missing by design.
 `tests/Test-SelectJobs.ps1` holds all of this, and checks that every test a skippable job runs selects that job.
+
+### The Mac, nightly only
+
+`local-macos` runs only in the nightly run and when Self-test is started by hand (`workflow_dispatch`, on any branch). It takes 2 to 5 minutes, but GitHub often has no Mac free: on 23 December 2026 the jobs that got one waited up to 77 minutes, and others ended as cancelled after about 70 minutes without starting, which held up finished pull requests and the runs of `main`. So a fault that shows only on a Mac is found the next night, not on its pull request, and neither a merge nor a release waits for a Mac. For a change to what differs there (`Setup.ps1`, `Runners.ps1`, the flow tools), start Self-test by hand on its branch; that runs everything, more than 500 runner-minutes with every staged pair, so not for each push. A nightly run whose Mac never came ends as cancelled: run that job again.
 
 ### Kept for the full runs
 
@@ -63,7 +67,7 @@ A full run before these changes (nick-vas/hyperdot#134, run 40360421024): 35 job
 | A kit lib (`Measure.ps1`) | 35 | 513 | `lint`, the 4 reusable-workflow jobs, `init`, `measure`, `web`, `game-benchmark`, `local-windows`, `coverage` | 65 |
 | The shared core (`Common.ps1`) | 35 | 513 | as a lib, plus `field-test` only if the workflow changed | 65 |
 | The nightly run | 35 | 513 | all | 513 |
-| A push to `main` | 35 | 513 | all, until December; since then every job, with 3 pairs or more instead of 20 | 513, then about 190 less |
+| A push to `main` | 35 | 513 | all, until December; since then every job but `local-macos`, with 3 pairs or more instead of 20 | 513, then about 190 less |
 
 Before, every push to a pull request branch also started a second run (`push` and `pull_request`), which the shared
 concurrency group cancelled after both had queued: in the 100 sampled runs, 47 were cancelled.
@@ -128,8 +132,8 @@ checks guard contracts a pull request should not break, and a quiet sample is no
 ### Demoting more to the nightly run: the history, and a recommendation
 
 The task was to move every job that never failed to the nightly run, and the first attempt had no history to decide on (a
-sample of 22 runs, mostly failing ones). This section is the history. **Nothing was demoted**: no workflow file changed, and
-the owner decides from the numbers below.
+sample of 22 runs, mostly failing ones). This section is the history. **Nothing was demoted** then: no workflow file changed, and
+the owner decides from the numbers below. (`local-macos`, which is newer than this history, moved in December 2026 for its wait, above.)
 
 **Coverage.** Every run of `self-test.yml` there is: 842 runs from 5 October 2026 12:07 to 28 October 2026 22:43 UTC (23.4
 days: the workflow is that young, so the 60 days the criterion asks for do not exist yet; the 100-run mark is passed by most
@@ -342,8 +346,9 @@ request, and the run page says: "Actor is not allowed to trigger Actions workflo
 '.github/workflows/self-test.yml'" (run 45500756564, for 0.2.1). That is an Actions policy of this repository's account,
 not the workflow file: a workflow execution protection that restricts actors (Settings > Actions > Policies,
 "Restrict actors") lets only the actors on its list start workflows, and `github-actions[bot]` is not on it. Dependabot's
-pull requests stop the same way (#252): GitHub's documentation says `dependabot[bot]` "must be added as an allowed actor"
-for workflows it should start ([control workflow execution](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution)).
+pull requests stopped the same way (#250) until `dependabot[bot]` was added to that list, which GitHub's documentation asks for
+([control workflow execution](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution)); since then their
+`Self-test` starts (#591, 2026-12-23).
 Merge the release pull request anyway: it changes only `CHANGELOG.md` and `changelog.d/`, `Self-test` runs in full on
 the push the merge makes, and nothing is tagged before it passes. Allowing `github-actions[bot]` in that policy would
 not be enough for real checks there either, since GitHub starts no workflow for most events the workflow's own token

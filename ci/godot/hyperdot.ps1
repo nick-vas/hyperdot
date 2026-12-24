@@ -625,6 +625,9 @@ function Invoke-Tests {
     }
     $excused = @(@($flakyIds | ForEach-Object { 'flaky' }) + @($quarantinedIds | ForEach-Object { 'quarantined' }) | Group-Object | ForEach-Object { "$($_.Count) $($_.Name)" })
     Write-CiLog "All runners passed: $($info.Runners -join ', ')$(if ($excused) { " ($($excused -join ', '): see above, not a clean pass)" })"
+    # Only on a green run: a red one has something better to look at, and its gdUnit4 tests may not have run at all.
+    $fixedFpsHint = Get-FixedFpsHint $info.ProjectDir $runnerSeconds $FixedFps $collect $Filter
+    if ($fixedFpsHint) { Write-CiLog "Hint: $($fixedFpsHint.message)"; Set-JsonField fixedFpsHint $fixedFpsHint }
 }
 
 # export -GameVersion, checked (and with auto, read from git) before Godot is downloaded, so a typo or a shallow clone
@@ -778,7 +781,8 @@ function Invoke-ExportPresets {
             if ($template) { Stop-GodotCi "Export '$name' has no export template at $template; install Godot's export templates for this version and platform" 'export-template-missing' }
             $keystore = Get-MissingExportKeystore $log
             if ($keystore) { Stop-GodotCi (Get-KeystoreHint $name $keystore) 'export-no-keystore' }
-            Stop-GodotCi "Export '$name' exited with $code$(if ($godotRun.Retries) { " after $($godotRun.Retries) retries of a crash" })" 'export-failed'
+            $reason = Get-ExportFailureReason $log
+            Stop-GodotCi "Export '$name' exited with $code$(if ($godotRun.Retries) { " after $($godotRun.Retries) retries of a crash" })$(if ($reason) { ": $reason" })" 'export-failed'
         }
         if (-not (Test-Path -LiteralPath $file)) { Stop-GodotCi "Export '$name' finished but $file was not created" 'export-failed' }
         # GUT 9.7.1 has a scene (gut_loader_the_scene.tscn) with a plain Resource for a script, and Godot says so without naming it.
@@ -791,6 +795,12 @@ function Invoke-ExportPresets {
         if ($info.IsCSharp -and $presetInfo.Platform -in 'Windows Desktop', 'Linux', 'Linux/X11' -and
             -not @(Get-ChildItem -LiteralPath $dir -Directory -Filter 'data_*' | Where-Object { @(Get-ChildItem -LiteralPath $_.FullName -Filter '*.dll').Count -gt 0 }).Count) {
             Stop-GodotCi "Export '$name' has no data_* folder with the game's C# assembly: the build would run without its code" 'export-failed'
+        }
+        $unsigned = Get-UnsignedAndroidWarning $presetInfo
+        if ($unsigned) {
+            $warnings.Add($unsigned)
+            Set-JsonField warnings $warnings.ToArray()
+            Write-CiLog "WARNING: $unsigned"
         }
         # The licence notices the game must ship (credits command), next to the executable.
         $notices = Join-Path $info.ProjectDir 'THIRD-PARTY-NOTICES.txt'
@@ -856,7 +866,7 @@ function Test-WebExport([string]$Name, $Preset, [string]$ReleaseDir, [string]$De
         if ($code -ne 0) { Stop-GodotCi "Debug export of '$Name' exited with $code" 'export-failed' }
     }
     $threads = "$($Preset.Options['variant/thread_support'])" -eq 'true'
-    $runs = Invoke-WebSmoke $debugDir @($Browser | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) $threads (Join-Path $debugDir 'screenshot')
+    $runs = Invoke-WebSmoke $debugDir (Split-Path $Preset.ExportPath -Leaf) @($Browser | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) $threads (Join-Path $debugDir 'screenshot')
     $all = @($script:JsonDoc['webRuns'] | Where-Object { $_ }) + @(foreach ($r in $runs) { $r.preset = $Name; $r })
     Set-JsonField webRuns $all
     foreach ($r in $runs) {
@@ -949,8 +959,19 @@ $commandResultsDir = [System.IO.Path]::GetFullPath($(
         elseif ($Command -eq 'clip') { if ($PSBoundParameters.ContainsKey('Output')) { $Output } else { 'clips' } }
         elseif ($commandDefaults.ContainsKey($Command) -and -not $PSBoundParameters.ContainsKey('Results')) { $commandDefaults[$Command] }
         else { $Results }))
+# From here to the end the run may hold the lock on its results folder. finally lets go of it on every way out, Ctrl+C in a
+# PowerShell that stays open included. (Not indented: the block is the rest of the script.)
+try {
 if ($Command -in 'setup', 'build', 'test', 'export', 'bench', 'shot', 'audio', 'soak', 'credits', 'deck', 'clip') {
-    Start-RunLog (Join-Path $commandResultsDir 'hyperdot.log') -TestResults:($Command -eq 'test')
+    # Before the log is opened, which would empty the other run's.
+    if (Enter-ResultsLock $commandResultsDir) { Start-RunLog (Join-Path $commandResultsDir 'hyperdot.log') -TestResults:($Command -eq 'test') }
+    elseif ($Command -eq 'setup') { Write-CiLog "Another run is using $commandResultsDir, so this setup keeps no log there" }
+    else {
+        $folderFlag = if ($Command -in 'shot', 'clip') { '-Output' } else { '-Results' }
+        Stop-GodotCi "Another run is using the results folder $commandResultsDir. Wait for it to finish, or give this one a folder of its own: $folderFlag <folder>" 'results-busy'
+    }
+    # setup writes nothing else there and may download for minutes: another command need not wait for it.
+    if ($Command -eq 'setup') { Exit-ResultsLock }
     if ($Command -ne 'setup') { Start-RunHistory $Command $info.ProjectDir }
     # export's history line says whether builds were launched and which passed, from the start: a build or template
     # failure before any preset is a failed -Run too. plan's export-run gate reads it; a preset this machine cannot
@@ -1074,3 +1095,4 @@ if ($Command -eq 'test' -or ($Command -eq 'export' -and $Run)) { $null = Start-P
 Write-JsonResult
 # Succeeded: say so, rather than leave the exit code of the last program the run called (git, dotnet) to the caller.
 exit 0
+} finally { Exit-ResultsLock }

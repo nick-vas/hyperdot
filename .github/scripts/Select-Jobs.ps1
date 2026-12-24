@@ -5,9 +5,10 @@
 #
 # Everything runs (every job, every written pair, the steps kept for the nightly run) when the event is workflow_dispatch
 # or the nightly schedule, and when the base commit cannot be fetched or compared: rather skip nothing than
-# a check. A push to main runs every job, but of the pairs only the sample and the changed ones (below). On a pull request, from the files it changes against its base:
+# a check. A push to main runs every job but the Mac's, but of the pairs only the sample and the changed ones (below). On a pull request, from the files it changes against its base:
 #   lint        always: it holds every test that needs no Godot, and the tests that read the docs.
 #   plan        always: the plan's self-test (tests/Test-Plan.ps1), out of lint for its length.
+#   local-macos never, whatever changed, nor on a push to main: GitHub often has no free Mac. The workflow runs it nightly and by hand.
 #   docs only   (docs/ except docs/json.md, Markdown outside the skills, subagents and templates, site/, the licence files)
 #               runs nothing else.
 #   the workflow
@@ -42,12 +43,12 @@ param(
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 
-# The jobs a change can skip; lint, plan and coverage always run.
-$gated = 'zero-config', 'csharp', 'explicit-runners', 'action', 'local-windows', 'local-macos', 'init', 'measure', 'game-benchmark', 'field-test', 'web'
+# The jobs a change can skip; lint, plan and coverage always run, and local-macos only in the nightly run and by hand.
+$gated = 'zero-config', 'csharp', 'explicit-runners', 'action', 'local-windows', 'init', 'measure', 'game-benchmark', 'field-test', 'web'
 
 # Scripts of .github/scripts/ that belong to no job: the release workflows', the token benchmark workflow's and the nightly
-# run's guard (run by the changes job, it decides nothing about jobs), held by lint.
-$ownScripts = 'Stop-CoveredNightly\.ps1|Get-ChangelogSection\.ps1|Test-MajorTagMove\.ps1|Update-ReleasePr\.ps1|Get-PendingRelease\.ps1|Get-BenchmarkMinutes\.ps1'
+# run's guard (run by the changes job, it decides nothing about jobs) and the table of job times, held by lint.
+$ownScripts = 'Stop-CoveredNightly\.ps1|Show-JobTimes\.ps1|Get-ChangelogSection\.ps1|Test-MajorTagMove\.ps1|Update-ReleasePr\.ps1|Get-PendingRelease\.ps1|Get-BenchmarkMinutes\.ps1'
 
 $sample = @(@{ genre = 'platformer'; language = 'csharp' }, @{ genre = 'arena'; language = 'gdscript' }, @{ genre = 'cards'; language = 'gdscript' })
 $pairsCode = '^benchmark/templates/|^benchmark/(GameProgramme\.ps1|game-programme\.json)$|^tests/Test-GameProgramme\.ps1$|^\.github/scripts/(?!job-patterns\.json|' + $ownScripts + ')'
@@ -61,8 +62,7 @@ $tableFile = '.github/scripts/job-patterns.json'
 $core = ('^\.github/(actions/|scripts/(?!' + $ownScripts + '))'), '^ci/godot/hyperdot\.ps1$',
     '^ci/godot/lib/(Common|Runners|Setup|Detect|Report)\.ps1$', '^ci/godot/tools/(validate|validate_logger|flows|flow_player)\.gd$',
     '^examples/', '^\.gdignore$', '^ci/godot/\.gdignore$'
-# The files each job exercises, as regular expressions. A lib or tool a job starts belongs in its entry; on a Mac only what
-# differs there: installing Godot and the flows' user folder (Setup and Runners are in the shared core).
+# The files each job exercises, as regular expressions. A lib or tool a job starts belongs in its entry.
 $patterns = Get-Content -Raw -LiteralPath (Join-Path $Root $tableFile) | ConvertFrom-Json -AsHashtable
 foreach ($job in $gated) { if (-not $patterns.ContainsKey($job)) { throw "$tableFile has no entry for the job $job" } }
 # The jobs that run the kit on the examples take any kit change; the others the libs and tools they exercise.
@@ -148,9 +148,9 @@ function Get-WorkflowJobs {
     if (-not $before -or -not $after) { return @{ every = $true; jobs = $gated; pairs = $true } }
     $old = Split-Workflow $before; $new = Split-Workflow $after
     $changedParts = @($new.Keys | Where-Object { -not $old.ContainsKey($_) -or -not [string]::Equals($old[$_], $new[$_], 'Ordinal') })
-    # lint, plan and coverage run on every pull request. An anchor or alias (&name, *name) ties a job to others, and a job
+    # lint, plan and coverage run on every pull request, and local-macos on none. An anchor or alias (&name, *name) ties a job to others, and a job
     # that needs another skippable one is skipped with it.
-    $known = $gated + 'lint', 'plan', 'coverage', 'game-programme'
+    $known = $gated + 'lint', 'plan', 'coverage', 'local-macos', 'game-programme'
     $every = @($changedParts | Where-Object { $_ -notin $known -or "$($old[$_])`n$($new[$_])" -match '(?m)(^|[\s\[{,])[&*]\w' -or ($_ -ne 'coverage' -and (Get-NeededJobs $new[$_])) }).Count -gt 0
     if ($every) { return @{ every = $true; jobs = $gated; pairs = $true } }
     return @{ every = $false; jobs = @($gated | Where-Object { $_ -in $changedParts }); pairs = 'game-programme' -in $changedParts }
@@ -234,6 +234,6 @@ if ($env:GITHUB_OUTPUT) {
 }
 $skipped = @($gated | Where-Object { -not $run[$_] })
 $why = if ($full -and $allPairs) { 'everything: a nightly run, a release, a run started by hand, or a base that could not be compared' }
-    elseif ($full) { 'a push to main: every job, and of the staged programme a sample and the games that changed' }
+    elseif ($full) { 'a push to main: every job but the Mac''s, and of the staged programme a sample and the games that changed' }
     elseif ($sampled) { 'a sample of the staged programme, as only its own code changed' } else { 'what the changed files exercise' }
 Write-Host "::notice::Self-test runs $($gated.Count - $skipped.Count) of $($gated.Count) skippable jobs ($why)$(if ($skipped) { "; skipped: $($skipped -join ', ')" }) and $($pairs.Count) of $($written.Count) staged-programme pairs"
