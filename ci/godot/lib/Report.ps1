@@ -399,8 +399,9 @@ function Merge-Coverage([string]$ResultsDir) {
     if ($reports.Count -eq 0) { Write-CiLog 'No coverage data was produced'; return $null }
     $target = Join-Path $ResultsDir 'coverage'
     $tool = Get-DotnetTool 'dotnet-reportgenerator-globaltool' 'reportgenerator'
-    Invoke-Checked $tool @("-reports:$(($reports.FullName) -join ';')", "-targetdir:$target",
-        '-reporttypes:Html;MarkdownSummaryGithub;TextSummary', '-title:Coverage', '-verbosity:Warning')
+    $code = Invoke-Logged $tool @("-reports:$(($reports.FullName) -join ';')", "-targetdir:$target",
+        '-reporttypes:Html;MarkdownSummaryGithub;TextSummary', '-title:Coverage', '-verbosity:Warning') -Environment (Get-DotnetToolEnvironment)
+    if ($code -ne 0) { Stop-GodotCi "reportgenerator exited with $code (its output is in the log; the tool is $tool)" 'coverage-tool-failed' }
     $line = Get-Content -LiteralPath (Join-Path $target 'Summary.txt') | Where-Object { $_ -match 'Line coverage' } | Select-Object -First 1
     $percent = if ($line -match '([\d.]+)%') { [double]::Parse($Matches[1], [cultureinfo]::InvariantCulture) } else { $null }
     if ($null -eq $percent) { Write-CiLog 'Coverage: no coverable lines were found'; return $null }
@@ -413,9 +414,10 @@ function Merge-Coverage([string]$ResultsDir) {
 }
 
 # summary.json (machine-readable, used for coverage baselines) and summary.md (used for PR comments).
-function Write-RunSummary([string]$ResultsDir, $Info, [object[]]$Results, $Coverage, [double]$MinCoverage) {
+# $CoverageError: why the coverage report could not be made; such a run is not a pass, whatever its tests did.
+function Write-RunSummary([string]$ResultsDir, $Info, [object[]]$Results, $Coverage, [double]$MinCoverage, [string]$CoverageError) {
     $ok = @($Results | Where-Object { -not $_.Ok }).Count -eq 0
-    $coverageOk = $MinCoverage -le 0 -or ($null -ne $Coverage -and $Coverage -ge $MinCoverage)
+    $coverageOk = -not $CoverageError -and ($MinCoverage -le 0 -or ($null -ne $Coverage -and $Coverage -ge $MinCoverage))
     # Flaky (passed on a retry) and quarantined failures: present on results from Invoke-TestRunnerWithRetry.
     $listOf = { param($Run, [string]$Key) @(if ($Run.PSObject.Properties[$Key]) { $Run.$Key | Where-Object { $_ } }) }
     $summary = [ordered]@{
@@ -425,6 +427,7 @@ function Write-RunSummary([string]$ResultsDir, $Info, [object[]]$Results, $Cover
                 skipped = $_.Skipped; failures = @($_.Failures); flaky = @(& $listOf $_ 'Flaky'); quarantined = @(& $listOf $_ 'Quarantined') } })
         coverage = $Coverage; minCoverage = $MinCoverage
     }
+    if ($CoverageError) { $summary.coverageError = $CoverageError }
     $summary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $ResultsDir 'summary.json') -Encoding utf8
 
     $mark = { param($good) if ($good) { 'pass' } else { 'FAIL' } }
@@ -439,6 +442,7 @@ function Write-RunSummary([string]$ResultsDir, $Info, [object[]]$Results, $Cover
         if ($MinCoverage -gt 0) { $line += " (minimum $MinCoverage%: $(& $mark $coverageOk))" }
         $md.Add(''); $md.Add($line)
     }
+    if ($CoverageError) { $md.Add(''); $md.Add("**Coverage: FAIL**, the report could not be made: $CoverageError") }
     $failures = @($Results | ForEach-Object { $runner = $_.Runner; $_.Failures | ForEach-Object { "- ``$runner`` **$($_.Name)**: $($_.Message)$(if ($_.Problems -gt 1) { " ($($_.Problems) problems)" })" } })
     if ($failures) { $md.Add(''); $md.Add('**Failures**'); $failures | Select-Object -First 15 | ForEach-Object { $md.Add($_) } }
     # A pass on a retry and an excused failure are never silent: both are listed under the table.
@@ -822,4 +826,33 @@ function Get-DotnetTool([string]$Package, [string]$Command) {
     $exe = Join-Path $dir ($IsWindows ? "$Command.exe" : $Command)
     if (-not (Test-Path -LiteralPath $exe)) { Invoke-Checked dotnet @('tool', 'install', $Package, '--tool-path', $dir) }
     return $exe
+}
+
+# The variables a tool of Get-DotnetTool needs to find .NET: it looks in DOTNET_ROOT and the standard folders, never on the PATH, so
+# with a dotnet in a folder of its own it cannot start (#541). dotnet itself says where it is, which holds behind a symlink, a shim or
+# a wrapper script and on every system: `--list-runtimes` prints "Microsoft.NETCore.App 10.0.0 [<root>/shared/Microsoft.NETCore.App]",
+# the newest last. Empty when the user set DOTNET_ROOT, or when dotnet names no folder of this machine. For Invoke-Logged
+# -Environment, so the kit's own environment, and with it the game's, stays as it is.
+function Get-DotnetToolEnvironment {
+    if ($env:DOTNET_ROOT) { return @{} }
+    $found = $null
+    foreach ($line in (Invoke-ExternalBounded 'dotnet' @('--list-runtimes')).Lines) {
+        if ($line -notmatch '^Microsoft\.NETCore\.App \S+ \[(?<dir>.+)\]\s*$') { continue }
+        $root = [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetDirectoryName($Matches.dir))
+        if ($root -and (Test-Path -LiteralPath (Join-Path $root 'host/fxr') -PathType Container)) { $found = $root }
+    }
+    if (-not $found) { return @{} }
+    return @{ DOTNET_ROOT = $found }
+}
+
+# Runs a step that needs a coverage tool. Whatever stops it (a tool that cannot be installed or started, a file it did not
+# write) comes back as Error, so the results of tests that have already run are reported (#541); Value is what the step returned.
+function Invoke-CoverageStep([scriptblock]$Body) {
+    $before = $script:CatchStops
+    $script:CatchStops = $true
+    try { return [pscustomobject]@{ Value = (& $Body); Error = $null } }
+    catch {
+        Write-CiLog "Coverage tool: $($_.Exception.Message)"
+        return [pscustomobject]@{ Value = $null; Error = $_.Exception.Message }
+    } finally { $script:CatchStops = $before }
 }

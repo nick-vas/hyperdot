@@ -68,6 +68,10 @@ try {
     Set-History @($below)
     $g = Get-TestsGate $info 60
     Assert-True (-not $g.met -and $g.detail -match "The suite passed, but line coverage is 40%, below the gate's 60%" -and (Get-TestsGate $info).met) "tests, a run that failed on its coverage alone: $($g.detail)"
+    $noReport = New-Run 1; $noReport.ok = $false; $noReport.code = 'coverage-tool-failed'
+    Set-History @($noReport)
+    $g = Get-TestsGate $info 60
+    Assert-True (-not $g.met -and $g.detail -match 'measured no coverage' -and (Get-TestsGate $info).met) "tests, a run whose coverage report could not be made: $($g.detail)"
     $gdscript = [pscustomobject]@{ ProjectDir = $dir; Solution = ''; Runners = @('validate', 'gut'); Presets = @() }
     Assert-True ((Get-TestsGate $gdscript 60).detail -match 'only the C# runners') 'tests, a floor in a game without a runner that measures says so'
     $flaky = New-Run 1; $flaky.flaky = @('gut|a'); $flaky.quarantined = @('gut|b', 'gut|c')
