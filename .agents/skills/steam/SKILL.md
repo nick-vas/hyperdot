@@ -40,7 +40,7 @@ public override void _Process(double delta) { if (Ready) SteamAPI.RunCallbacks()
 - Without a Steam client `InitEx` returns `FailedGeneric` (1), not `NoSteamClient` (2): handle every failure as "no
   Steam", show a message, keep the game playable.
 - `RestartAppIfNecessary` returns true when neither `steam_appid.txt` (in the working directory) nor `SteamAppId` is
-  present, and the game quits: in CI a smoke test then "passes" without running. The kit sets `SteamAppId=480` for every
+  present, and the game quits: in CI a smoke test then fails as a game that quit by itself. The kit sets `SteamAppId=480` for every
   run of a game that uses Steam. Use 480 (Valve's Spacewar) or your App ID while developing; never ship `steam_appid.txt`
   (a dedicated server is the exception, below).
 - A GodotSteam call after a failed init logs a Godot `ERROR`, which fails the kit's runs: gate every call on `Ready`.

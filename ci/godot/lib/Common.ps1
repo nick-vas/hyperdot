@@ -592,7 +592,7 @@ function Test-PartialStep([string]$Step) { return @($script:PartialSteps | Where
 function Get-PartialResult {
     if ($script:PartialSteps.Count -eq 0) { return $null }
     $share = $script:CommandDeadline.CallShare
-    $ranOut = "The time limit (-TimeoutSec $($script:CommandDeadline.Seconds)$(if ($share -lt 1) { "; one outside call may take $([int]($share * 100))% of it" })) ran out"
+    $ranOut = "The time limit (-TimeoutSec $($script:CommandDeadline.Seconds)$(if ($share -lt 1) { "; one outside call may take $([int]($share * 100))% of it, or 2 s" })) ran out"
     return [ordered]@{ reason = 'timeout'; timeoutSec = $script:CommandDeadline.Seconds
         skipped = @($script:PartialSteps); note = "${ranOut}: the facts below are what was gathered; raise -TimeoutSec, or run the command again once what it waited for answers" }
 }
@@ -617,7 +617,8 @@ function Invoke-ExternalBounded([string]$FilePath, [string[]]$ArgumentList = @()
     $err = $process.StandardError.ReadToEndAsync()
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $left = Get-DeadlineLeftMs
-    if ($null -ne $left) { $left = [Math]::Min($left, [long]($script:CommandDeadline.Seconds * 1000 * $script:CommandDeadline.CallShare)) }
+    # At least 2 s: a share of a short limit is less than a git that works takes on a busy machine.
+    if ($null -ne $left) { $left = [Math]::Min($left, [Math]::Max(2000, [long]($script:CommandDeadline.Seconds * 1000 * $script:CommandDeadline.CallShare))) }
     $exited = if ($null -eq $left) { $process.WaitForExit(); $true } else { $process.WaitForExit([int][Math]::Min([int]::MaxValue, $left)) }
     if (-not $exited) {
         try { $process.Kill($true) } catch [System.InvalidOperationException] { Write-Verbose 'It exited meanwhile.' }
@@ -647,7 +648,8 @@ function Invoke-GitBounded([string]$Dir, [string[]]$GitArgs, [string]$What) {
     $result = Invoke-ExternalBounded 'git' (@('-C', $Dir) + $GitArgs)
     if ($result.TimedOut) {
         Add-PartialStep $What "git $($GitArgs[0])"
-        $script:GitHung = $script:CommandDeadline.CallShare -lt 1
+        # One the limit itself cut short may have been about to answer; what follows is skipped for the limit.
+        $script:GitHung = $script:CommandDeadline.CallShare -lt 1 -and -not (Test-DeadlinePassed)
     }
     return $result
 }
@@ -693,6 +695,12 @@ $script:RunDoneLine = '^@@run done( early \d+)?$'
 function Get-RunQuitFrame([string]$Log) {
     foreach ($line in @(Get-Content -LiteralPath $Log)) { if ($line -match '^@@run done early (\d+)$') { return [int]$Matches[1] } }
     return $null
+}
+# A game that ends on purpose before -Frames (a bot's run) prints this line before it quits. The game says it, not a switch of the
+# kit's: a switch would also pass the failed start-up check that quits the same run (#532).
+$script:QuitByDesignLine = '[Run] quit by design'
+function Test-QuitByDesign([string]$Log) {
+    return @(Get-Content -LiteralPath $Log | Where-Object { $_.TrimStart().StartsWith($script:QuitByDesignLine, [StringComparison]::Ordinal) }).Count -gt 0
 }
 # What the late exit of a run came after, for Get-LateExit's message.
 function Get-RunEnd([string]$Log) {
@@ -1317,7 +1325,7 @@ function Get-GitRoot([string]$Dir) {
     if ($script:CommandDeadline -and $script:CommandDeadline.CallShare -lt 1) {
         $git = if ($script:GitHung -or (Test-DeadlinePassed)) { $null } else { Invoke-ExternalBounded 'git' @('-C', $Dir, 'rev-parse', '--show-toplevel') }
         if (-not $git -or $git.TimedOut) {
-            if ($git) { $script:GitHung = $true }
+            if ($git -and -not (Test-DeadlinePassed)) { $script:GitHung = $true }
             $found = Find-GitFolderRoot $Dir
             if ($found) { $script:GitRootCache[$Dir] = $found }
             return $found

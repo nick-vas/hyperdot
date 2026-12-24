@@ -33,6 +33,7 @@ in-process (`& ./hyperdot.ps1`) will not capture it in a variable.
 | `ok` | bool | The verdict |
 | `error` | object, when `ok` is false | `{ "code": "<stable-code>", "message": "<for people>" }` |
 | `log` | string, for `setup`, `build`, `test`, `export`, `bench`, `shot`, `audio`, `soak`, `credits`, `deck` | Path of the full run log, `hyperdot.log` in the command's results folder: `-Results` (default `test-results`; `bench-results`, `soak-results`, `audio-results` and `deck-results` for those commands), or `-Output` for `shot` (default `screenshots`). Search it; don't read it whole |
+| `interruptedExport` | object, on any command that reads the project (not `help` or `brief`), only when an `export -GameVersion` was killed and left its version in the game | `version` (the killed export's), `restored[]` (files put back as they were), `edited[]` (files edited since the kill, which are left alone and named on every command until that version is out of them) and `message`, which says what to do ([below](#an-export-that-was-killed)). `version` is `null` when the saved originals could not be read or the files not written |
 | `godotFallback` | object, for `detect`, `doctor` and the commands that set Godot up; absent otherwise | The project names a Godot minor (`config/features`) the kit has no version for, so the kit's own is used: `project` (that minor), `used`, `warning`. Absent when the version was chosen (`-GodotVersion`, `GODOT_VERSION`, `GODOT_BIN`), comes from the csproj or is covered ([reference.md](reference.md)); an `export` that finds no templates for your `GODOT_BIN` installs the kit's Godot, so it does report it |
 
 Branch on `error.code`; `message` can change.
@@ -48,6 +49,7 @@ Branch on `error.code`; `message` can change.
 | `invalid-quarantine` | `test`: the project's `quarantine.json` is not valid JSON, or an entry lacks a known `runner`, `name`, `owner` or a `yyyy-MM-dd` `until`, or names a runner failure such as `(runner)` | `error.message` |
 | `coverage-below-minimum` | Line coverage under `-MinCoverage` | `coverage` |
 | `no-coverage` | `-MinCoverage` set but nothing was collected | - |
+| `coverage-tool-failed` | `test -Coverage` or `-MinCoverage`: the tests passed, but reportgenerator could not be installed or started, or failed, so there is no coverage report. When a runner failed too the code is `tests-failed`, and `coverage.error` still says why there is no report | `coverage.error`, `runnerResults[]` |
 | `export-failed`, `no-presets`, `preset-not-found` | Export problems; when Godot's export failed, the message ends with its reason (a configuration error such as a missing SDK package, or what apksigner said) | `exports[]` (completed so far) |
 | `export-run-skipped` | `export -Run`: every preset was exported, but this machine can launch none of them (a Windows or Linux build needs its own system; a macOS, Android or iOS build is never launched), so nothing shows that a build starts. When some were launched, the run passes and `warnings[]` names the others | `exports[]`, `exports[].run` |
 | `export-no-path` | A preset to export has an empty `export_path`; found before anything is built or downloaded | |
@@ -114,6 +116,7 @@ Branch on `error.code`; `message` can change.
 | `download-failed` | Godot or its export templates could not be downloaded after four attempts (an HTTP error other than 404, no network): the network or the server, not the project; retry later | `error.message` (the URL and the last error) |
 | `checksum-mismatch` | A downloaded Godot editor or export-templates archive does not match the SHA-512 Godot publishes in `SHA512-SUMS.txt` beside the release; the file is deleted. Retry; if it repeats, the file is being altered on the way or the mirror is wrong. A release with no `SHA512-SUMS.txt`, or one that does not list the archive, is used with a note instead | `error.message` (the expected and actual sums) |
 | `install-busy` | Another run on the same machine has been installing the same Godot for longer than `HYPERDOT_TIMEOUT`; the two take turns, so this is a stuck or very slow install, not the project; stop it or wait, then retry | `error.message` (the lock file) |
+| `export-busy` | `export -GameVersion`: another one of the same project has been running for longer than `HYPERDOT_TIMEOUT`. Both change `project.godot`, so they take turns; wait for the other or stop it, then retry | `error.message` |
 | `calendar-unavailable` | `calendar`: none of the sources asked for could be read: no network and no cached copy (with `-Offline`, nothing cached), every page failed, or only `lootradar` was asked for and there are no comparables. One source failing is a warning, not this | `calendar.sources[]` (`error` each) |
 | `promo-no-git` | `promo`: the project is not in a git repository, or `git log` failed; the brief reads the commits | `error.message` |
 | `promo-no-workflow` | `promo`: no workflow in `.github/workflows` calls the kit's `godot.yml` (run `init`), or none of its jobs has `uses: .../godot.yml` where it can be read, so there is no check name (`<job> / Test`) to gate the brief on | `error.message` |
@@ -155,7 +158,7 @@ under it), `line`, `key` (the error key, see the run history below).
 
 **test**: `resultsDir`, `junitDir` (every runner's results as JUnit, `<results>/junit/<runner>-<file>.junit.xml`: JUnit
 copied, TRX converted, failed `-Retry` attempts left out; for CI systems that read JUnit only; absent when no runner wrote a
-report), `coverage` (`linePercent`, `minimum`), `fixedFps` (with `-FixedFps` above 0 only: `fps`, `physicsTicksPerSecond` from
+report), `coverage` (`linePercent`, `minimum`, `error`: why the report could not be made, else `null`), `fixedFps` (with `-FixedFps` above 0 only: `fps`, `physicsTicksPerSecond` from
 project.godot, `runners`, the selected runners it reaches (smoke, dotnet, gdunit4; empty with a warning when none runs), `warning` when the two differ, else `null`), `fixedFpsHint` (only on a passing run, when `-FixedFps` would probably save time: the `dotnet` or `gdunit4` runner took over 10 s and a gdUnit4 test waits for frames or physics ticks, without `-FixedFps`, `-Coverage` or `-Filter`: `fps`, the game's tick rate, `runner`, `seconds`, `message`; a suggestion, which changes neither `ok` nor the exit code), `runnerResults[]` (`reason` says why a runner failed with no failing test: it reported no test results, or exited non-zero and recorded no failure; null otherwise, and the `tests-failed` message names it):
 
 ```json
@@ -186,6 +189,10 @@ its own `application/run/main_loop_type` that is not a GDScript class on `SceneT
 The `dotnet` and `gdunit4` runners and `godottest -Coverage` need none: they do not wait for the game's shutdown (measured on 4.8 with an autoload
 that never leaves the tree). When a game quits by itself before its last frame and then blocks, its exit code is lost: `smoke`, which has nothing
 else to judge, fails and says so; `juice` and `playthrough` judge their log, and the warning says it.
+`smoke` also fails a game that quits by itself with exit code 0 before `-Frames`, and names the frame (`The game quit by itself at frame 0, before the
+120 frames of the run`): a failed start-up check looks like that. A game that ends on purpose, such as a bot's run, prints a line that starts with
+`[Run] quit by design` before it quits, and passes; the log then says at which frame. `juice` and `playthrough` need no such line. A game whose own
+main loop has no done line (above) cannot be checked this way.
 The `juice` runner has one case named `run` (Godot's exit and engine errors) and one per rule and feedback, named
 `<event> -> <feedback> within <ms> ms`; its log is `juice.log` in the results folder. With `runs` in `juice.json`, each run
 has those cases with its name first (`boss: run`, `boss: hit -> flash within 100 ms`) and its own log, `juice-<name>.log`. The `playthrough` runner has `run` and one
@@ -356,7 +363,7 @@ groups the history by key (`recurringErrors`), after Activision's error buckets 
 ([gdc/call-of-duty-error-keys.md](gdc/call-of-duty-error-keys.md)).
 The plugin's Stop hook and the `retro` skill read it, and `telemetry` reports on it.
 
-**export**: `exports[]`: `preset`, `platform`, `file`, `size` (below), `debug` (`true` with `-DebugBuild`, absent otherwise), `run` (with `-Run`, absent otherwise: `launched`, `true` when the build was launched and passed, and `reason`, `null` then, else why not; the presets not launched are also named in the top-level `warnings[]`, which also names a preset that packs `addons/gut`, with the `exclude_filter` line that leaves it out, and an Android preset exported unsigned, `package/signed=false`), `retried` (1 or 2, present when Godot crashed during the export, an exit code of 128 or more or a negative one, and the export was run again; the export's file is deleted first, and a crash on every run still fails with `export-failed`), and for Web presets `web` (`files`, `rawMb`, `gzipMb`: the export
+**export**: `exports[]`: `preset`, `platform`, `file`, `size` (below), `debug` (`true` with `-DebugBuild`, absent otherwise), `run` (with `-Run`, absent otherwise: `launched`, `true` when the build was launched and passed, and `reason`, `null` then, else why not; the presets not launched are also named in the top-level `warnings[]`, which also names a preset that packs `addons/gut`, with the `exclude_filter` line that leaves it out, and an Android preset exported unsigned, `package/signed=false`; and `warning`, `null` or that the build quit by itself almost at once, before its `-Frames`, also in `warnings[]`: the build is launched with `--frame-delay`, about 2 s of sleep over its frames, and one that ends sooner than those sleeps cannot have played them. `launched` stays `true`. A slow start can hide such a quit, but never causes the warning; a build that prints `[Run] quit by design` has none), `retried` (1 or 2, present when Godot crashed during the export, an exit code of 128 or more or a negative one, and the export was run again; the export's file is deleted first, and a crash on every run still fails with `export-failed`), and for Web presets `web` (`files`, `rawMb`, `gzipMb`: the export
 folder's download size), `shaderBaker` for a preset that turns Godot's shader baker on (`shader_baker/enabled=true`) and
 draws with Forward+ or Mobile, absent otherwise (`enabled`, `renderer`, `baked`, `reason`: `null` when baked, else why
 not; Godot bakes only with a display, so `export` runs it with one and the game's renderer then, and without a display,
@@ -377,6 +384,17 @@ that tag, or in all without one) and `commit` (short hash), and the version is, 
 
 After a tag the numbers are its major.minor.patch (missing ones 0, a fourth one replaced) and the commit count; the
 Android version code leaves the count out, so builds between two tags share one: tag each build you upload to a store.
+
+#### An export that was killed
+
+`-GameVersion` changes `project.godot` (and `export_presets.cfg` for Android) while it exports, and puts them back at the
+end. The originals are saved first in `.godot/hyperdot-export-version.json`, so when the kit is killed the next command
+puts them back byte for byte and reports `interruptedExport`. It writes only over a file that is still exactly what the
+export wrote (or a `project.godot` left empty by a kill inside the write). A file edited since is left alone; while it
+still has the export's version line, `message` gives the line to put back. An edit made while the export runs is kept too: in
+`project.godot` only the version line goes back at the end, and an edited `export_presets.cfg` is left for the next command to name. An empty `export_presets.cfg` is named too, not written. To keep the version, delete the saved file.
+While an export still runs, other commands leave its files alone, and a second `export -GameVersion` of the project waits
+for it, up to `HYPERDOT_TIMEOUT` (`export-busy`).
 
 `exports[].size`, what makes the build big: `bytes` and `files` of the preset's output folder, `items[]` (each file or
 folder at its top, a folder summed, such as a C# game's `data_*` folder: `name`, `bytes`, `files`; the 15 largest) and

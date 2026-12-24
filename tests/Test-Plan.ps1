@@ -1113,7 +1113,19 @@ if (-not $IsWindows) {
             # Enough scripts that the scans outlast the second on a fast machine too.
             foreach ($i in 1..3000) { [IO.File]::WriteAllText((Join-Path $hang "s$i.gd"), "extends Node`n`nfunc f$i() -> void:`n`tpass`n") }
             $d = pwsh -NoProfile -NonInteractive -File $ci doctor -Json -TimeoutSec 1 -Project $hang 2>$null | ConvertFrom-Json
-            Assert-True ($null -ne $d.checks -and 'agent instructions' -in @($d.partial.skipped | ForEach-Object step) -and 'exported documents' -in @($d.partial.skipped | ForEach-Object step) -and -not @($d.partial.skipped | Where-Object waitingOn -like '*earlier git call hung*').Count -and (& $isCutShort $d)) "with the limit gone every scan is skipped by name, and doctor still answers: $(@($d.partial.skipped).Count) skipped"
+            Assert-True ($null -ne $d.checks -and 'agent instructions' -in @($d.partial.skipped | ForEach-Object step) -and 'exported documents' -in @($d.partial.skipped | ForEach-Object step) -and -not @($d.partial.skipped | Where-Object waitingOn -like '*earlier git call hung*').Count -and (& $isCutShort $d)) "with the limit gone every scan is skipped by name, and doctor still answers: $(@($d.partial.skipped).Count) skipped; $(@($d.partial.skipped | ForEach-Object { "$($_.step) <- $($_.waitingOn)" }) -join '; ')"
+            # A git that works but is slow, as on a busy machine, is not called hung.
+            $lazy = Join-Path $slow 'lazy'
+            New-Item -ItemType Directory -Force $lazy | Out-Null
+            $realGit = @(Get-Command git -CommandType Application)[0].Source
+            Set-Content -LiteralPath (Join-Path $lazy 'git') -Value "#!/bin/sh`nsleep 0.8`nexec '$realGit' `"`$@`"`n"
+            & chmod +x (Join-Path $lazy 'git')
+            foreach ($limit in 1, 3) {
+                $env:PATH = "$lazy$([IO.Path]::PathSeparator)$savedPath"
+                $d = pwsh -NoProfile -NonInteractive -File $ci doctor -Json -TimeoutSec $limit -Project $hang 2>$null | ConvertFrom-Json
+                $env:PATH = $savedPath
+                Assert-True ($null -ne $d.checks -and @($d.partial.skipped | Where-Object waitingOn -like '*earlier git call hung*').Count -eq 0) "a slow git is not called hung with a limit of $limit s: $(@($d.partial.skipped | Where-Object waitingOn -like '*git*' | ForEach-Object { "$($_.step) <- $($_.waitingOn)" }) -join '; ')"
+            }
             $env:GODOT_BIN = $savedGodot; $env:HYPERDOT_INSTALLED = $savedInstalled
             $d = pwsh -NoProfile -NonInteractive -File $ci doctor -Json -Project $hang 2>$null | ConvertFrom-Json
             Assert-True ($null -ne $d.checks -and $null -eq $d.partial -and -not (& $isCutShort $d)) 'without a hang doctor has no partial result and no such WARN'

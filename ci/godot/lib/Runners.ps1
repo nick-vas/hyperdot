@@ -354,13 +354,27 @@ function Invoke-TestRunner {
                 # The editor runs the Debug build; an ExportRelease folder left by an export must not be used.
                 $bin = Join-Path $project '.godot/mono/temp/bin/Debug'
                 if (-not (Test-Path -LiteralPath $bin)) { Stop-GodotCi "godottest: no Debug build in $bin" }
-                $coverlet = Get-DotnetTool 'coverlet.console' 'coverlet'
+                $tool = Invoke-CoverageStep { Get-DotnetTool 'coverlet.console' 'coverlet' }
                 New-Item -ItemType Directory -Force (Join-Path $ResultsDir 'coverage') | Out-Null
-                # coverlet hands --targetargs to Godot as one string, so quote the path.
-                $targetArgs = (($testArgs + '--coverage') | ForEach-Object { if ($_ -match '\s') { """$_""" } else { $_ } }) -join ' '
-                $code = Invoke-Logged $coverlet @($bin, '--target', $godot, '--targetargs', $targetArgs,
-                    '--format', 'cobertura', '--output', (Join-Path $ResultsDir 'coverage/godottest.cobertura.xml'),
-                    '--exclude-by-file', '**/test/**/*.cs', '--exclude-assemblies-without-sources', 'MissingAll') $log
+                if ($tool.Error) {
+                    # No test ran: this runner fails, and the results of the others are kept (#541).
+                    Set-Content -LiteralPath $log -Value "coverlet, which runs GoDotTest for -Coverage, could not be installed: $($tool.Error)"
+                    $code = 1
+                } else {
+                    $target = $godot; $targetArgs = @($testArgs) + '--coverage'
+                    $environment = Get-DotnetToolEnvironment
+                    # DOTNET_ROOT is for coverlet alone: Godot reads it too, and could load another .NET than without -Coverage. On Windows
+                    # nothing plain takes it out again, so it is set only where Program Files has no .NET, which Godot would load first.
+                    if ($environment.Count -gt 0) {
+                        if (-not $IsWindows) { $target = '/usr/bin/env'; $targetArgs = @('-u', 'DOTNET_ROOT', $godot) + $targetArgs }
+                        elseif (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'dotnet/host/fxr')) { $environment = @{} }
+                    }
+                    # coverlet hands --targetargs to its target as one string, so quote the paths.
+                    $targetArgs = ($targetArgs | ForEach-Object { if ($_ -match '\s') { """$_""" } else { $_ } }) -join ' '
+                    $code = Invoke-Logged $tool.Value @($bin, '--target', $target, '--targetargs', $targetArgs,
+                        '--format', 'cobertura', '--output', (Join-Path $ResultsDir 'coverage/godottest.cobertura.xml'),
+                        '--exclude-by-file', '**/test/**/*.cs', '--exclude-assemblies-without-sources', 'MissingAll') $log -Environment $environment
+                }
             } else {
                 $code = Invoke-Logged $godot $testArgs $log -DoneLine $script:GoDotTestDoneLine
             }
@@ -476,7 +490,13 @@ function Invoke-TestRunner {
             $quitAt = if (Get-LateExit $code (Get-RunEnd $log) 'the run is judged on its log') { $code = 0; Get-RunQuitFrame $log } else { $null }
             if ($null -ne $quitAt) { $code = 1 }
             $errors = @(Get-GodotLogErrors $log)
-            $message = if ($null -ne $quitAt) { "The game quit by itself at frame $quitAt and then blocked its shutdown (a thread joined in _exit_tree?), so it was stopped and its exit code is unknown$(if ($errors) { "`n" + ($errors -join "`n") })" }
+            # One that quit by itself with exit code 0 played less than it was asked to: a failure, unless the game says it is meant (#532).
+            $shortAt = if ($code -eq 0) { Get-RunQuitFrame $log } else { $null }
+            if ($null -ne $shortAt -and (Test-QuitByDesign $log)) { Write-CiLog "smoke: the game quit by design at frame $shortAt of $Frames"; $shortAt = $null }
+            if ($null -ne $shortAt) { $code = 1 }
+            $message = if ($null -ne $shortAt) {
+                "The game quit by itself at frame $shortAt, before the $Frames frames of the run: a failed start-up check, or a relaunch through a store's client? A game that ends on purpose prints '$($script:QuitByDesignLine)' before it quits, or is run with fewer -Frames$(if ($errors) { "`n" + ($errors -join "`n") })"
+            } elseif ($null -ne $quitAt) { "The game quit by itself at frame $quitAt and then blocked its shutdown (a thread joined in _exit_tree?), so it was stopped and its exit code is unknown$(if ($errors) { "`n" + ($errors -join "`n") })" }
                 elseif ($code -ne 0) { "Godot exited with $code" }
                 elseif ($errors.Count -gt 0) { $errors -join "`n" }
                 else { "Main scene ran $Frames frames without errors" }

@@ -39,7 +39,7 @@ pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 shot -Json -Quiet -Scene res://
 These flags are debug tools, read only under `#if DEBUG` (`debug-tools`). `test` (its `smoke` and `playthrough`
 runners), `bench` and `shot` run the project with the editor binary, a debug build, so the flags work there. `export -Run`
 launches the release export: it proves that build starts and runs without errors, and a bot flag passed to it does
-nothing.
+nothing. `smoke` fails a game that quits before `-Frames`: a bot that ends sooner prints `[Run] quit by design` first.
 
 ## Flags worth having
 

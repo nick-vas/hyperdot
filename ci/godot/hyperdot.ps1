@@ -388,11 +388,15 @@ $readOnlyCommand = $Command -in 'status', 'doctor' -or ($Command -eq 'plan' -and
 Set-CommandDeadline $(if ($TimeoutSec -ge 0) { $TimeoutSec } elseif ($readOnlyCommand) { 120 } else { 0 }) $(if ($Command -eq 'doctor') { 0.25 } else { 1 })
 $info = Get-ProjectInfo -Project $Project -Solution $Solution -GodotVersion $GodotVersion -Runners $Runners -SkipRunners:($Command -eq 'export')
 Move-OldKitState $info.ProjectDir
+# Before anything reads the version: an export -GameVersion that was killed left its own in the project's files (#526).
+if (Restore-InterruptedExport $info.ProjectDir) {
+    $info = Get-ProjectInfo -Project $Project -Solution $Solution -GodotVersion $GodotVersion -Runners $Runners -SkipRunners:($Command -eq 'export')
+}
 $script:KitScript = $PSCommandPath
 $script:KitProject = $info.ProjectDir
 # A game following Valve's pattern calls SteamAPI_RestartAppIfNecessary, which (without steam_appid.txt or SteamAppId in
-# the environment) relaunches through Steam and tells the game to quit: smoke runs and export -Run would "pass" without
-# running anything. 480 is Valve's public test app (Spacewar); a real Steam session is not needed for this to work.
+# the environment) relaunches through Steam and tells the game to quit: smoke runs would fail
+# and export -Run would "pass" without running anything. 480 is Valve's public test app (Spacewar); a real Steam session is not needed for this to work.
 if (-not $env:SteamAppId -and (Test-UsesSteam $info.ProjectDir)) {
     $env:SteamAppId = '480'
     Write-CiLog 'The game uses Steam: SteamAppId=480 for this run, so a relaunch through Steam does not end it early'
@@ -586,8 +590,11 @@ function Invoke-Tests {
             -Filter $Filter -Coverage ($collect -and $runner -notin 'gut', 'smoke', 'validate', 'flows', 'architecture', 'juice', 'playthrough', 'l10n', 'data', 'textsize', 'layout', 'placement', 'art') -Frames $Frames -GameArgs $GameArgs -FixedFps $FixedFps
         $runnerSeconds[$runner] = [math]::Round($runnerWatch.Elapsed.TotalSeconds, 1)
     })
-    $percent = if ($collect) { Merge-Coverage $resultsDir } else { $null }
-    Write-RunSummary $resultsDir $info $runs $percent $MinCoverage
+    # A report that cannot be made does not lose the results: they are written first, and the run fails on it at the end (#541).
+    $report = if ($collect) { Invoke-CoverageStep { Merge-Coverage $resultsDir } } else { $null }
+    $percent = if ($report) { $report.Value } else { $null }
+    $coverageError = if ($report) { $report.Error } else { $null }
+    Write-RunSummary $resultsDir $info $runs $percent $MinCoverage $coverageError
     # The same results as JUnit only, in one folder, for CI systems that read JUnit only.
     $junitDir = Export-JUnitReports $resultsDir @($runs | ForEach-Object Runner)
     if ($junitDir) { Set-JsonField junitDir $junitDir }
@@ -610,7 +617,7 @@ function Invoke-Tests {
     $deltaLine = Format-FailureDelta $delta
     if ($deltaLine) { Write-CiLog $deltaLine }
     Set-JsonField resultsDir $resultsDir
-    Set-JsonField coverage ([ordered]@{ linePercent = $percent; minimum = $MinCoverage })
+    Set-JsonField coverage ([ordered]@{ linePercent = $percent; minimum = $MinCoverage; error = $coverageError })
     Set-JsonField failureDelta $delta
     Set-JsonField retry $Retry
     Set-JsonField flaky @(foreach ($r in $runs) { foreach ($f in $r.Flaky) { [ordered]@{ runner = $r.Runner; name = $f.Name; message = $f.Message; failedAttempt = $f.FailedAttempt; passedAttempt = $r.Attempts } } })
@@ -632,6 +639,8 @@ function Invoke-Tests {
 
     $failed = @($runs | Where-Object { -not $_.Ok } | ForEach-Object { $_.Runner + $(if ($_.PSObject.Properties['Reason'] -and $_.Reason) { " ($($_.Reason))" }) })
     if ($failed.Count -gt 0) { Stop-GodotCi "Failed runners: $($failed -join ', ') (results in $resultsDir)" 'tests-failed' }
+    # After tests-failed: a failing test is the first thing to fix, and coverage.error still names this one.
+    if ($coverageError) { Stop-GodotCi "The tests passed, but the coverage report could not be made: $coverageError" 'coverage-tool-failed' }
     if ($MinCoverage -gt 0) {
         if ($null -eq $percent) { Stop-GodotCi "-MinCoverage $MinCoverage was set, but no coverage was collected" 'no-coverage' }
         if ($percent -lt $MinCoverage) { Stop-GodotCi "Line coverage $percent% is below the minimum of $MinCoverage%" 'coverage-below-minimum' }
@@ -670,32 +679,29 @@ function Get-AndroidPresetNames {
 
 function Invoke-Export {
     if ($presets.Count -eq 0 -or @($info.Presets).Count -eq 0) { Stop-GodotCi "No export presets in $(Join-Path $info.ProjectDir 'export_presets.cfg')" 'no-presets' }
-    $projectFile = Join-Path $info.ProjectDir 'project.godot'
-    $presetsFile = Join-Path $info.ProjectDir 'export_presets.cfg'
-    $originalProject = $null
-    $originalPresets = $null
     $version = $script:ExportVersion
+    $change = $null
     try {
         if ($version) {
             $numbers = $version.numbers; $full = $version.full
             # Godot exports only numbers and dots (anything else: a warning and 1.0.0.0 on Windows), and ignores override.cfg,
-            # so project.godot itself is changed for the export and put back afterwards. Godot's dotnet publish reads the
-            # assembly versions from the environment (a <Version> in the csproj would win); in a git checkout the .NET SDK
-            # appends +<commit> to the InformationalVersion by itself.
-            $originalProject = [System.IO.File]::ReadAllText($projectFile)
+            # so project.godot itself is changed for the export and put back afterwards, by the next command if this one is
+            # killed (lib/Version.ps1). Godot's dotnet publish reads the assembly versions from the environment (a <Version>
+            # in the csproj would win); in a git checkout the .NET SDK appends +<commit> to the InformationalVersion by itself.
+            $change = Open-VersionChange $info.ProjectDir
             $line = "config/version=`"$numbers`""
-            $patched = Set-ProjectVersionLine $originalProject $line
-            [System.IO.File]::WriteAllText($projectFile, $patched)
-            $env:Version = $numbers; $env:InformationalVersion = $full
-            Write-CiLog "Version $numbers ($full)"
+            $edits = @(@{ Name = 'project.godot'; Line = $line; Text = (Set-ProjectVersionLine ([System.IO.File]::ReadAllText((Join-Path $info.ProjectDir 'project.godot'))) $line) })
             # Android takes its version code from the preset (version/code), not from project.godot: set for this export
             # only too, as GameCI does.
             $android = @(Get-AndroidPresetNames)
             if ($android.Count -gt 0) {
-                $originalPresets = [System.IO.File]::ReadAllText($presetsFile)
-                [System.IO.File]::WriteAllText($presetsFile, (Set-AndroidVersionCode $originalPresets $version.androidVersionCode))
-                Write-CiLog "Android version code $($version.androidVersionCode) ($($android -join ', '))"
+                $code = $version.androidVersionCode
+                $edits += @{ Name = 'export_presets.cfg'; Line = "version/code=$code"; Text = (Set-AndroidVersionCode ([System.IO.File]::ReadAllText((Join-Path $info.ProjectDir 'export_presets.cfg'))) $code) }
             }
+            Write-VersionChange $change $full $edits
+            $env:Version = $numbers; $env:InformationalVersion = $full
+            Write-CiLog "Version $numbers ($full)"
+            if ($android.Count -gt 0) { Write-CiLog "Android version code $code ($($android -join ', '))" }
             Set-JsonField gameVersion $version
             if ($GitHubOutput -and $env:GITHUB_OUTPUT) {
                 Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value @("version=$full", "android-version-code=$($version.androidVersionCode)")
@@ -703,9 +709,8 @@ function Invoke-Export {
         }
         Invoke-ExportPresets
     } finally {
-        if ($null -ne $originalProject) { [System.IO.File]::WriteAllText($projectFile, $originalProject) }
-        if ($null -ne $originalPresets) { [System.IO.File]::WriteAllText($presetsFile, $originalPresets) }
         Remove-Item Env:Version, Env:InformationalVersion -ErrorAction SilentlyContinue
+        if ($change) { Close-VersionChange $change }
     }
 }
 
@@ -841,7 +846,7 @@ function Invoke-ExportPresets {
             $entry.web = Get-WebBuildSize $dir
             Write-CiLog "Web build: $($entry.web.rawMb) MB, $($entry.web.gzipMb) MB gzipped"
         }
-        if ($Run) { $entry.run = [ordered]@{ launched = $false; reason = 'its launch failed: see error' } }
+        if ($Run) { $entry.run = [ordered]@{ launched = $false; reason = 'its launch failed: see error'; warning = $null } }
         $exports += $entry
         Set-JsonField exports $exports
         if ($Run -and $presetInfo.Platform -eq 'Web') {
@@ -851,6 +856,8 @@ function Invoke-ExportPresets {
         elseif ($Run) { Test-ExportedBuild $name $presetInfo.Platform $file $entry }
         if ($Run -and $script:HistoryExtra.launched.Contains($name)) { $entry.run.launched = $true; $entry.run.reason = $null }
     }
+    foreach ($entry in $exports) { if ($Run -and $entry.run.warning) { $warnings.Add($entry.run.warning) } }
+    if ($warnings.Count) { Set-JsonField warnings $warnings.ToArray() }
     # -Run asks whether the builds start: a skipped launch must not read as a passed one.
     $skipped = @($exports | Where-Object { $Run -and -not $_.run.launched })
     if ($skipped.Count -eq 0) { return }
@@ -913,14 +920,25 @@ function Test-ExportedBuild([string]$Name, [string]$Platform, [string]$File, $En
     # A release build ignores -s, so nothing marks its last frame: a build that hangs, in the run or on quitting, is stopped at a
     # limit of its own (5 minutes to start, then 5 frames a second), not after the 30 minutes any program gets (#495).
     $limit = 300 + [int][math]::Ceiling($Frames / 5)
-    $code = Invoke-Logged $File (@($launch) + $(if ($GameArgs) { @('--') + $GameArgs })) $log -TimeoutSec $limit
+    # Nor does anything say that it quit before that frame. But with --frame-delay Godot sleeps after every frame, so a build that played
+    # them all cannot have ended sooner than those sleeps add up to, on any machine: a slow one only takes longer, and may hide an early
+    # quit. About 2 s in all, at least 5 ms a frame (a headless Godot sleeps 7 ms anyway) and at most 100 (#532).
+    $delayMs = [math]::Clamp([int][math]::Ceiling(2000 / $Frames), 5, 100)
+    $leastSec = 0.8 * ($Frames - 1) * $delayMs / 1000   # the last frame left out, and a sleep that a coarse timer cuts short
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    $code = Invoke-Logged $File (@($launch) + @('--frame-delay', "$delayMs") + $(if ($GameArgs) { @('--') + $GameArgs })) $log -TimeoutSec $limit
+    $ranSec = $watch.Elapsed.TotalSeconds
     Stop-LogGroup
     if ($code -eq 124) { Stop-GodotCi "The exported '$Name' build did not exit after its $Frames frames and was stopped: it hangs, in the run or on quitting (a thread joined in _exit_tree). A slow build needs a higher HYPERDOT_TIMEOUT" 'export-failed' }
     if ($code -ne 0) { Stop-GodotCi "The exported '$Name' build exited with $code" 'export-failed' }
     $validation = if ($GpuValidation) { Get-GpuValidation @(Get-Content -LiteralPath $log) } else { $null }
     if ($validation) { $Entry['gpuValidation'] = $validation.Report; Assert-GpuValidation $validation.Report "The exported '$Name' build" }
     Assert-GodotLogClean $log "The exported '$Name' build" -Expected $(if ($validation) { $validation.Lines } else { @() })
-    Write-CiLog "Exported '$Name' build ran $Frames frames without errors"
+    # A warning, not a failure: whether an early quit is seen depends on how fast the machine starts the build.
+    if ($ranSec -lt $leastSec -and -not (Test-QuitByDesign $log)) {
+        $Entry.run.warning = "The exported '$Name' build quit by itself after $([math]::Round($ranSec, 1)) s, before its $Frames frames: a failed start-up check, or a relaunch through a store's client? A game that ends on purpose prints '$($script:QuitByDesignLine)' before it quits"
+        Write-CiLog "WARNING: $($Entry.run.warning)"
+    } else { Write-CiLog "Exported '$Name' build ran without errors ($Frames frames at most)" }
     $script:HistoryExtra.launched.Add($Name)
 }
 

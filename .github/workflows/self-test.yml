@@ -253,6 +253,10 @@ jobs:
         if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-DotnetTempDir.ps1
+      - name: The coverage tools get the .NET in use, and one that fails is reported
+        if: matrix.part == 2
+        shell: pwsh
+        run: ./tests/Test-CoverageTool.ps1
       - name: The eval graders that need no model agree with real sessions from past Evals runs
         if: matrix.part == 1
         shell: pwsh
