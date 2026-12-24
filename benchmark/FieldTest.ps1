@@ -18,8 +18,6 @@
 # `mutantTrials` tries) is reported as not applicable.
 
 $script:FieldUnitRunners = @('gut', 'gdunit4', 'dotnet', 'godottest')
-$script:MutantSwaps = @{ '<' = '<='; '<=' = '<'; '>' = '>='; '>=' = '>'; '==' = '!='; '!=' = '=='; '+' = '-'; '-' = '+'; '*' = '/'; '/' = '*'
-    '&&' = '||'; '||' = '&&'; 'and' = 'or'; 'or' = 'and' }
 
 # A copy of the game: the files git tracks or would track (when the folder is in a repository), or every file but
 # version control, the import cache and build output.
@@ -54,35 +52,8 @@ function Find-FieldProject([string]$Root) {
 # The game's own code a mutant may go in: scripts outside add-ons, build output and test folders, and not tests.
 function Get-FieldCodeFiles([string]$Root) {
     return @(Get-GameCodeFiles $Root | Where-Object {
-            $relative = [System.IO.Path]::GetRelativePath($Root, $_.FullName) -replace '\\', '/'
-            $relative -notmatch '(^|/)(tests?|[^/]*\.tests?)(/)' -and -not (Test-GameTestFile $_.FullName)
+            Test-PlantableFile ([System.IO.Path]::GetRelativePath($Root, $_.FullName)) $_.FullName
         } | Sort-Object FullName)
-}
-
-# A line with string and character literals and comments blanked out (same length), so no mutant lands in them.
-# $State carries a C# block comment over to the next line.
-function Hide-CodeLiterals([string]$Line, [bool]$CSharp, [hashtable]$State) {
-    $chars = $Line.ToCharArray()
-    $i = 0; $quote = [char]0
-    while ($i -lt $chars.Length) {
-        $c = $chars[$i]
-        $next = if ($i + 1 -lt $chars.Length) { $chars[$i + 1] } else { [char]0 }
-        if ($State.Block) {
-            if ($c -eq '*' -and $next -eq '/') { $chars[$i] = ' '; $chars[$i + 1] = ' '; $State.Block = $false; $i += 2; continue }
-            $chars[$i] = ' '; $i++; continue
-        }
-        if ($quote -ne [char]0) {
-            if ($c -eq '\') { $chars[$i] = ' '; if ($i + 1 -lt $chars.Length) { $chars[$i + 1] = ' ' }; $i += 2; continue }
-            if ($c -eq $quote) { $quote = [char]0; $i++; continue }
-            $chars[$i] = ' '; $i++; continue
-        }
-        if ($c -eq '"' -or $c -eq "'") { $quote = $c; $i++; continue }
-        $comment = if ($CSharp) { $c -eq '/' -and $next -eq '/' } else { $c -eq '#' }
-        if ($comment) { for ($j = $i; $j -lt $chars.Length; $j++) { $chars[$j] = ' ' }; break }
-        if ($CSharp -and $c -eq '/' -and $next -eq '*') { $State.Block = $true; $chars[$i] = ' '; $chars[$i + 1] = ' '; $i += 2; continue }
-        $i++
-    }
-    return -join $chars
 }
 
 # Every place a mutant could go, as edits Set-GameEdit applies: the line it changes (with the line before when the line
@@ -91,33 +62,17 @@ function Get-MutantCandidates([string]$Root) {
     $candidates = [System.Collections.Generic.List[object]]::new()
     foreach ($file in (Get-FieldCodeFiles $Root)) {
         $relative = [System.IO.Path]::GetRelativePath($Root, $file.FullName) -replace '\\', '/'
-        $csharp = $file.Extension -eq '.cs'
         $text = [System.IO.File]::ReadAllText($file.FullName)
         $lines = $text -split "`n"
-        $state = @{ Block = $false }
-        for ($n = 0; $n -lt $lines.Count; $n++) {
-            $line = $lines[$n].TrimEnd("`r")
-            $code = Hide-CodeLiterals $line $csharp $state
-            $trimmed = $code.Trim()
-            if (-not $trimmed) { continue }
-            # GDScript: only inside a function or class body (indented); C#: not directives, attributes or usings.
-            if (-not $csharp -and $code -notmatch '^\s') { continue }
-            if ($csharp -and $trimmed -match '^(#|\[|using\b|namespace\b)') { continue }
-            if ($trimmed -match '^(func|static func|class|signal|enum)\b' -or $trimmed -match '^@') { continue }
-            $pattern = if ($csharp) { '(?<=\s)(<=|>=|==|!=|&&|\|\||<|>|\+|-|\*|/)(?=\s)|(?<![\w.])\d+(?![\w.])' } else { '(?<=\s)(<=|>=|==|!=|and|or|<|>|\+|-|\*|/)(?=\s)|(?<![\w.])\d+(?![\w.])' }
-            foreach ($m in [regex]::Matches($code, $pattern)) {
-                # Hashes, seeds and masks are not the numbers a game's rules are made of.
-                if ($m.Value -match '^\d{10,}$') { continue }
-                $replace = if ($m.Value -match '^\d+$') { [string]([long]$m.Value + 1) } else { $script:MutantSwaps[$m.Value] }
-                $changed = $line.Substring(0, $m.Index) + $replace + $line.Substring($m.Index + $m.Length)
-                $find = $line; $to = $changed
-                if (-not (Test-FieldUnique $text $find)) {
-                    if ($n -eq 0) { continue }
-                    $find = $lines[$n - 1] + "`n" + $line; $to = $lines[$n - 1] + "`n" + $changed
-                    if (-not (Test-FieldUnique $text $find)) { continue }
-                }
-                $candidates.Add(@{ file = $relative; find = $find; replace = $to; line = $n + 1; kind = $(if ($m.Value -match '^\d') { 'number' } else { 'operator' }) })
+        foreach ($swap in @(Get-CodeSwaps $text ($file.Extension -eq '.cs'))) {
+            $find = $swap.Before; $to = $swap.After
+            if (-not (Test-FieldUnique $text $find)) {
+                if ($swap.Line -eq 1) { continue }
+                $above = $lines[$swap.Line - 2] + "`n"
+                $find = $above + $find; $to = $above + $to
+                if (-not (Test-FieldUnique $text $find)) { continue }
             }
+            $candidates.Add(@{ file = $relative; find = $find; replace = $to; line = $swap.Line; kind = $(if ($swap.From -match '^\d') { 'number' } else { 'operator' }) })
         }
     }
     return $candidates.ToArray()

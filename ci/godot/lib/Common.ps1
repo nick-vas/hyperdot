@@ -434,7 +434,7 @@ function Unregister-KitChild($Tie) {
 # program known to be short; HYPERDOT_TIMEOUT, when set, goes before it.
 $script:LastLoggedRun = $null
 function Invoke-Logged {
-    param([string]$FilePath, [string[]]$ArgumentList = @(), [string]$LogFile, [string]$DoneLine, [int]$DoneGraceSec = 10, [hashtable]$Environment = @{}, [int]$TimeoutSec = 0)
+    param([string]$FilePath, [string[]]$ArgumentList = @(), [string]$LogFile, [string]$DoneLine, [int]$DoneGraceSec = 10, [hashtable]$Environment = @{}, [int]$TimeoutSec = 0, [int]$OwnLimitSec = 0)
     $show = if ($script:QuietMode) { { Write-RunLog $_ } } else { { Write-Console $_ } }
     $command = @(Get-Command $FilePath -CommandType Application -ErrorAction SilentlyContinue)
     if ($command.Count -eq 0) { Stop-GodotCi "Program not found: $FilePath" }
@@ -447,7 +447,7 @@ function Invoke-Logged {
     $info.RedirectStandardError = $true
     $info.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false)
     $info.StandardErrorEncoding = [System.Text.UTF8Encoding]::new($false)
-    $timeout = if ($TimeoutSec -gt 0 -and -not $env:HYPERDOT_TIMEOUT) { $TimeoutSec } else { Get-ProcessTimeout }
+    $timeout = if ($OwnLimitSec -gt 0) { $OwnLimitSec } elseif ($TimeoutSec -gt 0 -and -not $env:HYPERDOT_TIMEOUT) { $TimeoutSec } else { Get-ProcessTimeout }
     $writer = if ($LogFile) { [System.IO.StreamWriter]::new($LogFile, $false, [System.Text.UTF8Encoding]::new($false)) }
     # Tied before it starts: on Windows the job is ready, so the program and anything it starts are in it from the first instant.
     $tie = Open-KitTie
@@ -503,9 +503,9 @@ function Invoke-Logged {
             $run.StoppedAfterDone = $doneAtMs -ge 0 -and ($timeout -le 0 -or $doneAtMs + $DoneGraceSec * 1000 -lt $timeout * 1000)
             $message = if ($run.StoppedAfterDone) {
                 "[hyperdot] $FilePath printed that it was done but was still running $DoneGraceSec s later, and was stopped"
-            } else { "[hyperdot] $FilePath was still running after $timeout s and was stopped (raise HYPERDOT_TIMEOUT if it needs longer)" }
+            } else { "[hyperdot] $FilePath was still running after $timeout s and was stopped$(if ($OwnLimitSec -le 0) { ' (raise HYPERDOT_TIMEOUT if it needs longer)' })" }
             if ($writer) { $writer.WriteLine($message) }
-            Write-Console $message -ForegroundColor $(if ($run.StoppedAfterDone) { 'Yellow' } else { 'Red' })
+            if ($OwnLimitSec -le 0) { Write-Console $message -ForegroundColor $(if ($run.StoppedAfterDone) { 'Yellow' } else { 'Red' }) }
         }
     } finally {
         if ($writer) { $writer.Dispose() }
@@ -1371,7 +1371,7 @@ function Get-KitFlagName($Parameter) {
 # its own: it refuses one that bench, soak or shot made, and wipes what they added to one of its own.)
 $script:KitAnyCommandFlags = @('Command', 'Project', 'Solution', 'GodotVersion', 'Json', 'Quiet', 'UnboundArguments', 'Results', 'Output')
 $script:KitCommandFlags = [ordered]@{
-    test      = @('Runners', 'Filter', 'Retry', 'Coverage', 'MinCoverage', 'Frames', 'FixedFps', 'GameArgs')
+    test      = @('Runners', 'Filter', 'Retry', 'Coverage', 'MinCoverage', 'Frames', 'FixedFps', 'GameArgs', 'PlantBugs', 'PlantIn')
     build     = @()
     export    = @('Preset', 'Run', 'DebugBuild', 'Browser', 'GameVersion', 'GitHubOutput', 'Frames', 'GameArgs', 'GpuValidation')
     setup     = @('Templates')
@@ -1435,6 +1435,7 @@ function Assert-KitCommandFlags($ParamBlock, [string]$Command, [hashtable]$Bound
 # default does. Is finishes "-<flag> must be ". NaN and infinity are never in range: every comparison with NaN is false, so a
 # limit of NaN would pass anything. The table has a row named Count, so count the rows with .Keys.Count. tests/Test-CommandFlags.ps1 holds the table to the param block.
 $script:KitArgumentRanges = @{
+    PlantBugs             = @{ Min = 0; Max = 100; Is = '0 (off) to 100 bugs' }
     TimeoutSec            = @{ Min = 0; Max = 86400; Is = '0 (no limit) to 86400 seconds' }
     MinCoverage           = @{ Min = 0; Max = 100; Is = 'a percentage from 0 (off) to 100' }
     # Godot's --quit-after 0 never quits, so neither -Frames nor -Seconds may be 0.
