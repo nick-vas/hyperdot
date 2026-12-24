@@ -13,7 +13,8 @@ Three cheap commands tell you almost everything before you change code. All acce
 pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 detect -Json
 ```
 Returns `project`, `name`, `csharp`, `solution`, `godotVersion`, `runners[]`, `goDotTestScene`,
-`presets[]` (`name`, `platform`). If `runners` lacks what you expect, the framework is not wired: the C#
+`presets[]` (`name`, `platform`), and `godotFallback` (`project`, `used`, `warning`) when the game was saved by a Godot
+the kit has no version for and gets the kit's own: choose one with `-GodotVersion`. If `runners` lacks what you expect, the framework is not wired: the C#
 test packages, `extends GutTest` scripts or main scene it keys off are missing.
 
 ## `doctor` - what is misconfigured

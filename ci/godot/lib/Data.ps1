@@ -628,7 +628,16 @@ function Get-DataCases([string]$ProjectDir) {
                 }
                 $values = if ($rule.Contains('list') -and $rule['list']) {
                     if ($fromCsv) { @("$($record[$field])" -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) } else { @($record[$field]) }
-                } else { @(, $record[$field]) }
+                }
+                else {
+                    # No type takes an array itself. A field with no rule for its value may hold one ("pos": {}).
+                    $checked = @('type', 'min', 'max', 'enum', 'pattern', 'ref' | Where-Object { $rule.Contains($_) }).Count
+                    if ($record[$field] -is [array] -and $checked) {
+                        $problems.Add("$where $field is a list, which needs `"list`": true in data.json")
+                        continue
+                    }
+                    , $record[$field]
+                }
                 foreach ($value in $values) {
                     $problem = Test-DataValue $value $rule $fromCsv
                     if ($problem) { $problems.Add("$where $field $problem"); continue }

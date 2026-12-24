@@ -1,7 +1,8 @@
 #Requires -Version 7.6
 # Self-test for the juice runner's log check, without Godot: feedback in time passes, late or missing feedback fails, an
 # event that never happens fails, an event at the very end of the run is not held against the game, and "frames": 0 is
-# refused; several runs per juice.json are read, named and checked, and their mistakes refused.
+# refused; several runs per juice.json are read, named and checked, and their mistakes refused, as are an empty feedback, a
+# window that is not a number and an unknown setting; status and doctor warn about such a file and answer in full.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
 $root = Split-Path $PSScriptRoot
@@ -50,6 +51,8 @@ function Get-JuiceRefusal([string]$Json) {
 try {
     $one = Read-JuiceJson '{ "args": ["--autoplay"], "rules": [ { "event": "hit", "feedback": ["flash"] } ] }'
     Assert-True (@($one.runs).Count -eq 1 -and $one.runs[0].name -eq '' -and $one.runs[0].frames -eq 1800 -and ($one.runs[0].args -join ' ') -eq '--autoplay') 'the one-run form is one run with no name, 1800 frames by default and its args'
+    $loose = Read-JuiceJson '{ "name": "bot", "frames": "600", "rules": [ { "event": "hit", "feedback": "flash", "withinMs": "50" }, { "event": "land", "feedback": ["sfx"], "withinMs": 0 } ] }'
+    Assert-True ($loose.runs[0].frames -eq 600 -and @(Test-JuiceLog @('[juice] event hit 100.0', '[juice] feedback flash 140.0', '[juice] event land 200.0', '[juice] feedback sfx 200.0') $loose.runs[0] 600 | Where-Object { $_.Failure }).Count -eq 0) 'one feedback as a plain string, numbers in quotes and a window of 0 (the same frame) still work'
     $two = Read-JuiceJson '{ "runs": [ { "name": "boss", "args": ["--stage=boss"], "frames": 7200, "rules": [ { "event": "slow", "feedback": ["sfx"] }, { "event": "mend", "feedback": ["flash"] } ] }, { "args": ["--stage=act2"], "rules": [ { "event": "blast", "feedback": ["shake"] } ] } ] }'
     Assert-True (@($two.runs).Count -eq 2 -and $two.runs[0].name -eq 'boss' -and $two.runs[0].frames -eq 7200 -and $two.runs[1].name -eq 'run2' -and $two.runs[1].frames -eq 1800 -and ($two.runs[1].args -join ' ') -eq '--stage=act2') "runs keep their own name (run<n> when unnamed), frames and args: $(@($two.runs | ForEach-Object { "$($_.name)/$($_.frames)" }) -join ', ')"
     Assert-True ((Get-JuiceRuleCount $two) -eq 3 -and (Get-JuiceRuleCount $one) -eq 1 -and (Get-JuiceRuleCount $null) -eq 0) 'the rule count (status look.juiceRules) adds up every run'
@@ -66,9 +69,39 @@ try {
             @('{ "runs": [ { "name": "x", "rules": [ { "event": "a", "feedback": ["b"] } ] }, { "name": "x", "rules": [ { "event": "a", "feedback": ["b"] } ] } ] }', "two runs named 'x'", 'two runs with one name'),
             @('{ "runs": [ { "name": "boss fight", "rules": [ { "event": "a", "feedback": ["b"] } ] } ] }', "the name 'boss fight'", 'a name that cannot be a file name'),
             @('{ "runs": [ { "name": "x", "args": ["--y"] } ] }', "run 'x' needs ""rules""", 'a run without rules'),
-            @('{ "runs": [ { "name": "x", "frames": 0, "rules": [ { "event": "a", "feedback": ["b"] } ] } ] }', 'must be a whole number above 0, not 0 \(run ''x''\)', 'frames 0 in a run'))) {
+            @('{ "runs": [ { "name": "x", "frames": 0, "rules": [ { "event": "a", "feedback": ["b"] } ] } ] }', 'must be a whole number above 0, not 0 \(run ''x''\)', 'frames 0 in a run'),
+            # A rule that requires nothing passes even when its event never happens (#530).
+            @('{ "rules": [ { "event": "hit", "feedback": [], "withinMs": 100 } ] }', 'juice\.json rule ''hit'' \(the top level\): "feedback" is empty', 'an empty feedback list'),
+            @('{ "rules": [ { "event": "hit", "feedback": null } ] }', '"feedback" is empty', 'feedback null'),
+            @('{ "runs": [ { "name": "x", "rules": [ { "event": "a", "feedback": ["b"] }, { "event": "c", "feedback": ["d", ""] } ] } ] }', 'rule ''c'' \(run ''x''\): "feedback" is empty', 'a blank feedback name in a run'),
+            @('{ "rules": [ { "event": "hit", "feedback": ["flash"], "withinMs": "soon" } ] }', '"withinMs" must be a number, 0 or more, not "soon"', 'withinMs that is not a number'),
+            @('{ "rules": [ { "event": "hit", "feedback": ["flash"], "withinMs": null } ] }', '"withinMs" must be a number, 0 or more, not null', 'withinMs null'),
+            @('{ "rules": [ { "event": "hit", "feedback": ["flash"], "within": 50 } ] }', "unknown setting 'within' in rule 'hit'", 'an unknown key in a rule'),
+            @('{ "frame": 600, "rules": [ { "event": "hit", "feedback": ["flash"] } ] }', "unknown setting 'frame' in the top level", 'an unknown key at the top'),
+            @('{ "runs": [ { "arg": ["--late"], "rules": [ { "event": "hit", "feedback": ["flash"] } ] } ] }', "unknown setting 'arg' in run 'run1'", 'an unknown key in a run'),
+            @('{ "seed": 1, "runs": [ { "rules": [ { "event": "hit", "feedback": ["flash"] } ] } ] }', "unknown setting 'seed' in the top level", 'an unknown key beside runs'))) {
         $message = Get-JuiceRefusal $case[0]
         Assert-True ($message -match $case[1]) "refused: $($case[2]) -> $message"
+    }
+    Assert-True ((Get-JuiceRefusal '{ "_note": "x", "rules": [ { "event": "hit", "feedback": ["flash"] } ] }') -match "unknown setting '_note'") 'a note without the $ is refused'
+    $noted = Read-JuiceJson '{ "$comment": "x", "runs": [ { "$comment": "x", "rules": [ { "$why": "x", "event": "hit", "feedback": ["flash"] } ] } ] }'
+    Assert-True ((Get-JuiceRuleCount $noted) -eq 1) 'keys that start with $ are comments, at the top, in a run and in a rule'
+    [void](Read-JuiceJson '{ "$comment": "x", "rules": [ { "event": "hit", "feedback": ["flash"] } ] }')
+
+    # status and doctor only report: a juice.json the runner refuses is a warning there, with everything else answered.
+    $game = Join-Path $temp 'game'
+    Copy-Item -Recurse -LiteralPath (Join-Path $PSScriptRoot 'juice-fixture') -Destination $game
+    $good = '{ "$comment": "x", "rules": [ { "event": "hit", "feedback": ["flash"] } ] }'
+    foreach ($case in @(@($good, ''), @('{ "_note": "x", "rules": [ { "event": "hit", "feedback": ["flash"] } ] }', "unknown setting '_note'"),
+            @('{ "rules": [ { "event": "hit", "feedback": [] } ] }', '"feedback" is empty'), @('{ "rules": [] }', 'needs "rules"'), @('{ broken', 'is not valid JSON'))) {
+        Set-Content -LiteralPath (Join-Path $game 'juice.json') $case[0]
+        foreach ($command in 'status', 'doctor') {
+            $doc = pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') $command -Json -Project $game 2>$null | ConvertFrom-Json -AsHashtable
+            $said = @(if ($command -eq 'status') { $doc['warnings'] } else { @($doc['checks']) | Where-Object { $_ -and $_.status -eq 'WARN' } | ForEach-Object { $_.message } }) | Where-Object { $_ -match 'juice\.json' }
+            $full = if ($command -eq 'status') { $doc.Contains('suggestedCommands') -and $doc['look'].juiceRules -eq $(if ($case[1]) { $null } else { 1 }) -and [bool]$doc['look'].juiceProblem -eq [bool]$case[1] } else { @($doc['checks']).Count -gt 3 }
+            $right = if ($case[1]) { @($said).Count -eq 1 -and "$said" -match $case[1] } else { @($said).Count -eq 0 }
+            Assert-True (-not $doc.Contains('error') -and $full -and $right) "$command answers in full on juice.json $($case[0]): '$said'"
+        }
     }
 } finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
 # Godot crashing in its shutdown after every rule was judged is a warning; a crash before that, or an engine error, still fails.

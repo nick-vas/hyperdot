@@ -222,6 +222,9 @@ $godotPins = @(
     @{ File = '.github/actions/godot/action.yml'; Pattern = 'else {v}\)' }
     @{ File = '.github/workflows/godot.yml'; Pattern = 'else {v}\)' }
     @{ File = 'docs/reference.md'; Pattern = 'else `{v}`' }
+    # The range of Godot versions the kit picks by itself: the table in lib/Detect.ps1 and the kit's own minor.
+    @{ File = 'docs/reference.md'; Pattern = 'Godot 4\.\d+ to {minor}\b' }
+    @{ File = 'README.md'; Pattern = 'Godot 4\.\d+ to {minor}\b' }
     @{ File = '.agents/skills/godot-shaders-vfx/SKILL.md'; Pattern = 'compiles and renders in Godot\s+{v}' }
     @{ File = '.agents/skills/xr/SKILL.md'; Pattern = 'quotes exists in Godot {v}' }
     @{ File = '.agents/skills/typography/godot.md'; Pattern = 'checked against Godot {v}' }
