@@ -98,12 +98,31 @@ function Get-ClipWarnings($Content, [double]$Seconds, [double]$Skip) {
     elseif ($Content.frozenStart -ge 1 -and $Content.frozenStart -gt $Content.blackStart) { "Nothing moves in the clip's first $($Content.frozenStart) s (a loading screen or a title card?): $(& $past $Content.frozenStart)" }
 }
 
+# The files clip would replace in $OutputDir that it did not make (#551): a video or a log named $Name, unless the log is Godot's or, where
+# *.log is not kept, clip.json names the clip; and a clip.json that describes no clip.
+function Get-ForeignClipFiles([string]$OutputDir, [string]$Name) {
+    $json = Join-Path $OutputDir 'clip.json'
+    $clip = $null
+    if (Test-Path -LiteralPath $json) {
+        $clip = try { Get-Content -LiteralPath $json -Raw | ConvertFrom-Json -AsHashtable -NoEnumerate } catch [System.ArgumentException], [System.IO.IOException], [System.UnauthorizedAccessException] { $null }
+        if ($clip -isnot [System.Collections.IDictionary] -or @('name', 'mp4', 'gif' | Where-Object { -not $clip.Contains($_) }).Count) {
+            $clip = $null
+            Get-Item -LiteralPath $json -Force
+        }
+    }
+    if (($clip -and $clip['name'] -ceq $Name) -or (Test-GodotRunLog (Join-Path $OutputDir "$Name.log") 'run')) { return }
+    foreach ($kind in 'mp4', 'gif', 'log') {
+        $file = Join-Path $OutputDir "$Name.$kind"
+        if (Test-Path -LiteralPath $file) { Get-Item -LiteralPath $file -Force }
+    }
+}
+
 function Invoke-Clip($Info, [string]$Scene, [double]$Seconds, [double]$Skip, [string]$Resolution, [string]$Renderer, [string[]]$GameArgs, [string]$Label, [string]$OutputDir) {
     Assert-Display 'clip'
     Assert-Ffmpeg 'clip encodes video'
     New-Item -ItemType Directory -Force $OutputDir | Out-Null
     $name = Get-ClipName $Label $Scene
-    $movie = Join-Path $OutputDir "$name.avi"
+    Assert-NoForeignItems @(Get-ForeignClipFiles $OutputDir $name) 'clip' 'pass another -Label or -Output'
     $mp4 = Join-Path $OutputDir "$name.mp4"
     $gif = Join-Path $OutputDir "$name.gif"
     $log = Join-Path $OutputDir "$name.log"
@@ -111,35 +130,37 @@ function Invoke-Clip($Info, [string]$Scene, [double]$Seconds, [double]$Skip, [st
     $skipAt = ([math]::Round($Skip * $script:ClipFps) / $script:ClipFps).ToString([cultureinfo]::InvariantCulture)
     $godotProject = [System.IO.File]::ReadAllText((Join-Path $Info.ProjectDir 'project.godot'))
     $driver = @(if ($Renderer -eq 'compatibility' -or (-not $Renderer -and $IsLinux)) { '--rendering-driver', 'opengl3' })
-    # OpenGL asks the least of a virtual display; Movie Maker renders every frame at the fixed rate, however long each takes.
-    # tools/run.gd starts the game as Godot does and marks its last frame: a game whose shutdown blocks is stopped a short
-    # grace after it, and ffmpeg reads the recording Godot never closed (#471).
-    $engine = @('--path', $Info.ProjectDir) + $driver +
-        @('--write-movie', $movie, '--fixed-fps', "$($script:ClipFps)", '--quit-after', "$frames") + @(Get-RunWrapperArgs $Info.ProjectDir $Scene) + $(if ($Scene) { $Scene }) + $(if ($GameArgs) { @('--') + $GameArgs })
-    Start-LogGroup "Record $(if ($Scene) { $Scene } else { 'the main scene' }) for $Seconds s$(if ($Skip) { ", after its first $Skip s" })"
-    $code = Invoke-Logged $env:GODOT_BIN $engine $log -DoneLine $script:RunDoneLine -Environment @{ HYPERDOT_RUN_FRAMES = $frames; HYPERDOT_RUN_RENDERER = '1' }
-    Stop-LogGroup
-    $lateExit = Get-LateExit $code (Get-RunEnd $log) 'the clip is kept'
-    if ($lateExit -or -not $script:JsonDoc.Contains('lateExit')) { Set-JsonField lateExit $lateExit }
-    if ((-not $lateExit -and $code -ne 0) -or -not (Test-Path -LiteralPath $movie)) { Stop-GodotCi "Godot exited with $code while recording; see $log" 'clip-failed' }
+    $recording = New-RecordingDir $OutputDir
+    try {
+        $movie = Join-Path $recording "$name.avi"
+        # OpenGL asks the least of a virtual display; Movie Maker renders every frame at the fixed rate, however long each takes.
+        # tools/run.gd starts the game as Godot does and marks its last frame: a game whose shutdown blocks is stopped a short
+        # grace after it, and ffmpeg reads the recording Godot never closed (#471).
+        $engine = @('--path', $Info.ProjectDir) + $driver +
+            @('--write-movie', $movie, '--fixed-fps', "$($script:ClipFps)", '--quit-after', "$frames") + @(Get-RunWrapperArgs $Info.ProjectDir $Scene) + $(if ($Scene) { $Scene }) + $(if ($GameArgs) { @('--') + $GameArgs })
+        Start-LogGroup "Record $(if ($Scene) { $Scene } else { 'the main scene' }) for $Seconds s$(if ($Skip) { ", after its first $Skip s" })"
+        $code = Invoke-Logged $env:GODOT_BIN $engine $log -DoneLine $script:RunDoneLine -Environment @{ HYPERDOT_RUN_FRAMES = $frames; HYPERDOT_RUN_RENDERER = '1' }
+        Stop-LogGroup
+        $lateExit = Get-LateExit $code (Get-RunEnd $log) 'the clip is kept'
+        if ($lateExit -or -not $script:JsonDoc.Contains('lateExit')) { Set-JsonField lateExit $lateExit }
+        if ((-not $lateExit -and $code -ne 0) -or -not (Test-Path -LiteralPath $movie)) { Stop-GodotCi "Godot exited with $code while recording; see $log" 'clip-failed' }
 
-    # ffmpeg's messages go to the clip's log too, so "see <log>" finds them.
-    $toLog = { param($Line) Write-RunLog "$Line"; Add-Content -LiteralPath $log -Value "ffmpeg: $Line" }
-    $source = Get-ClipSize $movie
-    $scale = Get-ClipScale $Resolution $source ($godotProject -match '(?m)^textures/canvas_textures/default_texture_filter=[03]\s*$')
-    $content = Measure-ClipContent $movie $skipAt
-    if ($content -and $content.seconds -eq 0) {
-        Remove-Item -LiteralPath $movie
-        Stop-GodotCi "The clip has no frames: the game ended within the $Skip s that -Skip leaves out; see $log" 'clip-failed'
-    }
-    & ffmpeg -hide_banner -loglevel error -y -ss $skipAt -i $movie -vf $($scale.filter) -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -movflags +faststart -c:a aac -b:a 128k $mp4 2>&1 |
-        ForEach-Object { & $toLog $_ }
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $mp4)) { Stop-GodotCi "ffmpeg could not encode $movie as MP4; see $log" 'clip-failed' }
-    $size = Get-ClipSize $mp4
-    $palette = "fps=$($script:ClipGifFps),scale=$($script:ClipGifWidth):-2:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse"
-    & ffmpeg -hide_banner -loglevel error -y -ss $skipAt -i $movie -vf $palette -loop 0 $gif 2>&1 | ForEach-Object { & $toLog $_ }
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $gif)) { Stop-GodotCi "ffmpeg could not make a GIF of $movie; see $log" 'clip-failed' }
-    Remove-Item -LiteralPath $movie
+        # ffmpeg's messages go to the clip's log too, so "see <log>" finds them.
+        $toLog = { param($Line) Write-RunLog "$Line"; Add-Content -LiteralPath $log -Value "ffmpeg: $Line" }
+        $source = Get-ClipSize $movie
+        $scale = Get-ClipScale $Resolution $source ($godotProject -match '(?m)^textures/canvas_textures/default_texture_filter=[03]\s*$')
+        $content = Measure-ClipContent $movie $skipAt
+        if ($content -and $content.seconds -eq 0) {
+            Stop-GodotCi "The clip has no frames: the game ended within the $Skip s that -Skip leaves out; see $log" 'clip-failed'
+        }
+        & ffmpeg -hide_banner -loglevel error -y -ss $skipAt -i $movie -vf $($scale.filter) -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -movflags +faststart -c:a aac -b:a 128k $mp4 2>&1 |
+            ForEach-Object { & $toLog $_ }
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $mp4)) { Stop-GodotCi "ffmpeg could not encode the recording as MP4; see $log" 'clip-failed' }
+        $size = Get-ClipSize $mp4
+        $palette = "fps=$($script:ClipGifFps),scale=$($script:ClipGifWidth):-2:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse"
+        & ffmpeg -hide_banner -loglevel error -y -ss $skipAt -i $movie -vf $palette -loop 0 $gif 2>&1 | ForEach-Object { & $toLog $_ }
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $gif)) { Stop-GodotCi "ffmpeg could not make a GIF of the recording; see $log" 'clip-failed' }
+    } finally { Remove-Item -LiteralPath $recording -Recurse -Force -ErrorAction SilentlyContinue }
 
     $drawn = $null
     $wanted = if ($godotProject -match '(?m)^renderer/rendering_method="(?<r>\w+)"' -and $script:ClipRendererNames.ContainsKey($Matches.r)) { $Matches.r } else { 'forward_plus' }
