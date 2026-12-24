@@ -10,7 +10,7 @@ gives the percentages and the floors CI holds them to.
 | Part | Items | Covered |
 |---|---|---|
 | [Commands](#commands) | 24 | 24 |
-| [Error codes](#error-codes) | 97 | 93 |
+| [Error codes](#error-codes) | 98 | 94 |
 | [Library files](#library-files) | 47 | 45 |
 | [Tools](#tools) | 34 | 33 |
 | [Skills](#skills) | 61 | 61 |
@@ -106,6 +106,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `web-run-failed` | `Test-Web.ps1` |
 | `no-browser` | `Test-ErrorCodes.ps1` |
 | `shot-changed` | `Test-ShotChanged.ps1`, `Test-ShotFlow.ps1` |
+| `shot-no-baseline` | `Test-ShotChanged.ps1`, `Test-ShotFlow.ps1` |
 | `shot-size` | `Test-Deck.ps1`, `Test-ShotChanged.ps1`, `Test-ShotSize.ps1` |
 | `shot-expect-unmet` | `Test-ShotOptions.ps1` |
 | `shot-text` | `Test-TextFonts.ps1`, self-test.yml measure: shot -Locale -Pseudo finds cut-off |
@@ -192,7 +193,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Runners.ps1` | 7/17 | `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-StaleTres.ps1`, `Test-Detect.ps1`, `Test-FailureProblems.ps1`, `Test-FixedFps.ps1`, `Test-SelectJobs.ps1`, `Test-TestsNotRun.ps1` and 12 more |
 | `Setup.ps1` | 11/17 | `Test-DownloadFailed.ps1`, `Test-BenchSweep.ps1`, `Test-Flows.ps1`, `Test-InstallLock.ps1`, `Test-Art.ps1`, `Test-ExportGut.ps1`, `Test-GameVersion.ps1`, `Test-InstallAddon.ps1` and 40 more |
 | `Sfx.ps1` | 5/6 | `Test-SelectJobs.ps1`, `Test-Sfx.ps1` |
-| `ShotCompare.ps1` | 0/11 | `Test-ShotChanged.ps1` |
+| `ShotCompare.ps1` | 0/15 | `Test-ShotChanged.ps1` |
 | `Soak.ps1` | 6/14 | `Test-Soak.ps1` |
 | `SoundStyle.ps1` | 0/8 | **none** |
 | `SoundUsage.ps1` | 0/6 | **none** |
