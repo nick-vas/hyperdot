@@ -33,6 +33,7 @@ in-process (`& ./hyperdot.ps1`) will not capture it in a variable.
 | `ok` | bool | The verdict |
 | `error` | object, when `ok` is false | `{ "code": "<stable-code>", "message": "<for people>" }` |
 | `log` | string, for `setup`, `build`, `test`, `export`, `bench`, `shot`, `audio`, `soak`, `credits`, `deck` | Path of the full run log, `hyperdot.log` in the command's results folder: `-Results` (default `test-results`; `bench-results`, `soak-results`, `audio-results` and `deck-results` for those commands), or `-Output` for `shot` (default `screenshots`). Search it; don't read it whole |
+| `interruptedExport` | object, on any command that reads the project (not `help` or `brief`), only when an `export -GameVersion` was killed and left its version in the game | `version` (the killed export's), `restored[]` (files put back as they were), `edited[]` (files edited since the kill, which are left alone and named on every command until that version is out of them) and `message`, which says what to do ([below](#an-export-that-was-killed)). `version` is `null` when the saved originals could not be read or the files not written |
 | `godotFallback` | object, for `detect`, `doctor` and the commands that set Godot up; absent otherwise | The project names a Godot minor (`config/features`) the kit has no version for, so the kit's own is used: `project` (that minor), `used`, `warning`. Absent when the version was chosen (`-GodotVersion`, `GODOT_VERSION`, `GODOT_BIN`), comes from the csproj or is covered ([reference.md](reference.md)); an `export` that finds no templates for your `GODOT_BIN` installs the kit's Godot, so it does report it |
 
 Branch on `error.code`; `message` can change.
@@ -115,6 +116,7 @@ Branch on `error.code`; `message` can change.
 | `download-failed` | Godot or its export templates could not be downloaded after four attempts (an HTTP error other than 404, no network): the network or the server, not the project; retry later | `error.message` (the URL and the last error) |
 | `checksum-mismatch` | A downloaded Godot editor or export-templates archive does not match the SHA-512 Godot publishes in `SHA512-SUMS.txt` beside the release; the file is deleted. Retry; if it repeats, the file is being altered on the way or the mirror is wrong. A release with no `SHA512-SUMS.txt`, or one that does not list the archive, is used with a note instead | `error.message` (the expected and actual sums) |
 | `install-busy` | Another run on the same machine has been installing the same Godot for longer than `HYPERDOT_TIMEOUT`; the two take turns, so this is a stuck or very slow install, not the project; stop it or wait, then retry | `error.message` (the lock file) |
+| `export-busy` | `export -GameVersion`: another one of the same project has been running for longer than `HYPERDOT_TIMEOUT`. Both change `project.godot`, so they take turns; wait for the other or stop it, then retry | `error.message` |
 | `calendar-unavailable` | `calendar`: none of the sources asked for could be read: no network and no cached copy (with `-Offline`, nothing cached), every page failed, or only `lootradar` was asked for and there are no comparables. One source failing is a warning, not this | `calendar.sources[]` (`error` each) |
 | `promo-no-git` | `promo`: the project is not in a git repository, or `git log` failed; the brief reads the commits | `error.message` |
 | `promo-no-workflow` | `promo`: no workflow in `.github/workflows` calls the kit's `godot.yml` (run `init`), or none of its jobs has `uses: .../godot.yml` where it can be read, so there is no check name (`<job> / Test`) to gate the brief on | `error.message` |
@@ -378,6 +380,17 @@ that tag, or in all without one) and `commit` (short hash), and the version is, 
 
 After a tag the numbers are its major.minor.patch (missing ones 0, a fourth one replaced) and the commit count; the
 Android version code leaves the count out, so builds between two tags share one: tag each build you upload to a store.
+
+#### An export that was killed
+
+`-GameVersion` changes `project.godot` (and `export_presets.cfg` for Android) while it exports, and puts them back at the
+end. The originals are saved first in `.godot/hyperdot-export-version.json`, so when the kit is killed the next command
+puts them back byte for byte and reports `interruptedExport`. It writes only over a file that is still exactly what the
+export wrote (or a `project.godot` left empty by a kill inside the write). A file edited since is left alone; while it
+still has the export's version line, `message` gives the line to put back. An edit made while the export runs is kept too: in
+`project.godot` only the version line goes back at the end, and an edited `export_presets.cfg` is left for the next command to name. An empty `export_presets.cfg` is named too, not written. To keep the version, delete the saved file.
+While an export still runs, other commands leave its files alone, and a second `export -GameVersion` of the project waits
+for it, up to `HYPERDOT_TIMEOUT` (`export-busy`).
 
 `exports[].size`, what makes the build big: `bytes` and `files` of the preset's output folder, `items[]` (each file or
 folder at its top, a folder summed, such as a C# game's `data_*` folder: `name`, `bytes`, `files`; the 15 largest) and
