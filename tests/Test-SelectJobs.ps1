@@ -18,7 +18,7 @@ function Get-Selection([string]$EventName = 'pull_request', [string[]]$Files = @
     if ($LASTEXITCODE) { throw "Select-Jobs failed: $text" }
     return $text | ConvertFrom-Json
 }
-$gated = 'zero-config', 'csharp', 'explicit-runners', 'action', 'local-windows', 'local-macos', 'init', 'measure', 'game-benchmark', 'field-test', 'web'
+$gated = 'zero-config', 'csharp', 'explicit-runners', 'action', 'local-windows', 'init', 'measure', 'game-benchmark', 'field-test', 'web'
 function Get-JobNames($Selection) { return @($gated | Where-Object { $Selection.$_ }) }
 function Get-PairNames($Selection) { return @($Selection.pairs | ForEach-Object { "$($_.genre)/$($_.language)" }) }
 
@@ -27,7 +27,7 @@ $written = @(foreach ($g in $spec.programme.genres) { foreach ($l in $g.language
 Assert-True ($written.Count -ge 20) "the programme has its written pairs ($($written.Count))"
 
 # The jobs. Documentation and unrelated files run lint alone (it always runs): no gated job, no pair.
-foreach ($file in 'docs/ci.md', 'README.md', 'CHANGELOG.md', 'AGENTS.md', 'site/Build-Site.ps1', 'site/site.css', 'benchmark/PLAN.md', 'benchmark/games/arena/DESIGN.md', 'evals/scaffold-gdscript.sh', '.gitignore', 'tests/doctor-fixture/project.godot', 'tests/Get-CoverageMap.ps1', '.github/workflows/pages.yml', '.github/workflows/release.yml', '.github/workflows/release-pr.yml', '.github/scripts/Get-ChangelogSection.ps1', '.github/scripts/Test-MajorTagMove.ps1', '.github/scripts/Update-ReleasePr.ps1', '.github/scripts/Get-PendingRelease.ps1', 'tests/Test-ReleasePr.ps1', '.github/scripts/Get-BenchmarkMinutes.ps1', 'tests/Test-ReleaseNotes.ps1') {
+foreach ($file in 'docs/ci.md', 'README.md', 'CHANGELOG.md', 'AGENTS.md', 'site/Build-Site.ps1', 'site/site.css', 'benchmark/PLAN.md', 'benchmark/games/arena/DESIGN.md', 'evals/scaffold-gdscript.sh', '.gitignore', 'tests/doctor-fixture/project.godot', 'tests/Get-CoverageMap.ps1', '.github/workflows/pages.yml', '.github/workflows/release.yml', '.github/workflows/release-pr.yml', '.github/scripts/Get-ChangelogSection.ps1', '.github/scripts/Test-MajorTagMove.ps1', '.github/scripts/Update-ReleasePr.ps1', '.github/scripts/Get-PendingRelease.ps1', 'tests/Test-ReleasePr.ps1', '.github/scripts/Show-JobTimes.ps1', 'tests/Test-JobTimes.ps1', '.github/scripts/Get-BenchmarkMinutes.ps1', 'tests/Test-ReleaseNotes.ps1') {
     $s = Get-Selection -Files $file
     Assert-True (@(Get-JobNames $s).Count -eq 0 -and @($s.pairs).Count -eq 0 -and -not $s.all) "$file runs lint alone ($(@(Get-JobNames $s) -join ', '))"
 }
@@ -62,7 +62,7 @@ $cases = @(
     @{ File = 'tests/Test-Web.ps1'; Runs = 'web'; Not = 'measure', 'init', 'field-test' }
     @{ File = 'tests/web-fixture/project.godot'; Runs = 'web'; Not = 'init', 'field-test', 'game-benchmark' }
     @{ File = 'tests/Test-ProcessTimeout.ps1'; Runs = 'local-windows'; Not = 'measure', 'web', 'field-test' }
-    @{ File = 'tests/Test-Flows.ps1'; Runs = 'local-macos', 'measure'; Not = 'local-windows', 'web', 'field-test' }
+    @{ File = 'tests/Test-Flows.ps1'; Runs = 'measure'; Not = 'local-windows', 'web', 'field-test' }
     @{ File = 'tests/Test-GameProgramme.ps1'; Runs = 'game-benchmark'; Not = 'measure', 'web', 'init' }
     @{ File = 'tests/Test-FieldTest.ps1'; Runs = 'field-test'; Not = 'game-benchmark', 'measure', 'web' }
     @{ File = 'hooks/stop-gate.ps1'; Runs = 'init'; Not = 'measure', 'web', 'field-test' }
@@ -92,6 +92,9 @@ foreach ($block in $jobs) {
         Assert-True ($job -in $names) "tests/$test, run by $job, selects it"
     }
 }
+$mac = @($jobs | Where-Object { $_ -match '\Alocal-macos:' })
+Assert-True ($mac.Count -eq 1 -and $mac[0] -match "(?m)^    if: github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'\s*$") 'the job on a Mac runs nightly and by hand, never for a pull request or a push'
+Assert-True (@($jobs | Where-Object { $_ -match '(?m)^    runs-on: .*macos' }).Count -eq 1) 'no other job waits for a Mac'
 foreach ($job in $gated) { Assert-True ($text -match "(?m)^  $job`:\s*$") "the workflow has the job $job" }
 $table = Get-Content -Raw (Join-Path $root '.github/scripts/job-patterns.json') | ConvertFrom-Json -AsHashtable
 Assert-True ((@($table.Keys | Sort-Object) -join ',') -eq (@($gated | Sort-Object) -join ',')) "job-patterns.json has an entry for each skippable job and no other ($($table.Keys -join ', '))"
@@ -246,7 +249,7 @@ try {
     # (This repository has two of the sample's three pairs: arena in GDScript and platformer in C#.)
     foreach ($job in $gated | Where-Object { $_ -notin 'zero-config', 'csharp', 'explicit-runners' }) { Assert-Runs (Get-Edited $flowPath (Add-ToJob $job $step)) @($job) 0 "a step added to $job runs $job alone" }
     foreach ($job in 'zero-config', 'csharp', 'explicit-runners') { Assert-Runs (Get-Edited $flowPath (Add-ToJob $job '      run-export: false')) @($job) 0 "an input added to $job runs $job alone" }
-    foreach ($job in 'lint', 'plan', 'coverage') { Assert-Runs (Get-Edited $flowPath (Add-ToJob $job $step)) @() 0 "a step added to $job, which always runs, adds no other job" }
+    foreach ($job in 'lint', 'plan', 'coverage', 'local-macos') { Assert-Runs (Get-Edited $flowPath (Add-ToJob $job $step)) @() 0 "a step added to $job, which no change selects, adds no other job" }
     Assert-Runs (Get-Edited $flowPath (Add-ToJob 'game-programme' $step)) @() 2 'a step added to game-programme runs the sample of pairs'
     Assert-Runs (Get-Edited $flowPath (Add-ToJob 'changes' $step)) $gated 2 'a step added to the changes job runs everything'
     Assert-Runs (Get-Edited $flowPath ([regex]::Replace($flow, '(?m)^env:\s*$', "env:`n  EXTRA: '1'", 'None'))) $gated 2 "a change to the workflow's env runs everything"

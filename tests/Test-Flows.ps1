@@ -229,7 +229,7 @@ Assert-True ($vacuous.Cases.Count -eq $want.Count) "every vacuous flow ran: $($v
 # Everything a step says is done or checked (#527): steps written together run in their order, every part of a condition counts, a list is
 # compared with a vector or a colour member by member, and notes are let through.
 $keys = Invoke-Flows 'flows/keys/'
-Assert-True ($keys.Ok -and $keys.Cases.Count -eq 7) "steps, conditions and notes written together pass: $(@($keys.Cases | Where-Object Message | ForEach-Object { "$($_.Name): $($_.Message)" }) -join ' | ')"
+Assert-True ($keys.Ok -and $keys.Cases.Count -eq 9) "steps, conditions and notes written together pass: $(@($keys.Cases | Where-Object Message | ForEach-Object { "$($_.Name): $($_.Message)" }) -join ' | ')"
 
 # What was ignored without a word until #527: each fails, naming the step and the key.
 $ignored = Invoke-Flows 'flows/ignored/'
@@ -264,6 +264,13 @@ $want = [ordered]@{
     'set_number_word.flow.json'       = 'step 1 .*: \.\.score is the int 3, which cannot be set to "abc"'
     'set_whole.flow.json'             = 'step 1 .*: \.\.cell is the Vector2i .*: set it to 2 whole numbers'
     'int_nearly.flow.json'            = 'step 1 .*: \.\.big is 1000000, expected equals 1000005'
+    # A list contains whole members and a dictionary keys, not parts of what they print as (#578).
+    'contains_part.flow.json'         = 'step 1 .*: \.\.fruit is \["banana", "kiwi"\], which has no member equal to "nan"'
+    'contains_two.flow.json'          = 'step 1 .*: \.\.counts is \[12, 30\], which has no member equal to "2, 3"'
+    'contains_value.flow.json'        = 'step 1 .*: \.\.bag is \{ "gems": 3 \}, which has no key equal to 3'
+    'contains_label.flow.json'        = 'step 1 .*: \.\.label is one, expected contains two'
+    'seed_word.flow.json'             = '^"seed" is a whole number, not "abc"'
+    'seed_fraction.flow.json'         = '^"seed" is a whole number, not 1\.5'
     'vector_size.flow.json'           = 'step 1 .*: \.\.pos is the Vector2 \(3\.0, 4\.0\): compare it with 2 numbers, not \[3'
 }
 foreach ($file in $want.Keys) {
