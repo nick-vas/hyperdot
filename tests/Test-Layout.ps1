@@ -104,7 +104,7 @@ foreach ($case in @(
         @('{ "_note": "x" }', "unknown setting '_note'"),
         @('["profiles"]', '^invalid-arguments: layout\.json must be an object'),
         @('{ "$comment": "x", "profiles": [" phone_portrait", "fold:1812x2176@374:touch "] }', '^accepted$'),
-        @('{ "profiles": "phone_portrait;fold:1812x2176@374:touch;tablet" }', '^accepted$'),
+        @('{ "profiles": "phone_portrait;fold:1812x2176@374:touch;tablet" }', '^accepted$'), @('{ "profiles": ["fold:1812x2176@374:"] }', '^accepted$'),
         @('{ "minControlDp": 0, "minTouchDp": 0 }', '^accepted$'))) {
     $got = Get-ConfigRefusal $case[0]
     Assert-True ($got -match $case[1]) "layout.json $($case[0]) -> $got"

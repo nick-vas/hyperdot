@@ -12,7 +12,7 @@
 # Stops on a key juice.json does not have: a misspelt one would be ignored, and its rule judged with the default (#530).
 function Test-JuiceKeys($Table, [string[]]$Known, [string]$Where) {
     foreach ($key in @($Table.Keys)) {
-        if ($key -cnotin $Known) { Stop-GodotCi "juice.json: unknown setting '$key' in $Where (settings: $($Known -join ', '))" 'invalid-arguments' }
+        if ($key -cnotin $Known) { Stop-GodotCi "juice.json: unknown setting '$key' in $Where (settings: $($Known -join ', ')); start a comment's key with `$" 'invalid-arguments' }
     }
 }
 

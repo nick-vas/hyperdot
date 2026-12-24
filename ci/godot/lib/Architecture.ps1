@@ -48,7 +48,7 @@ function Get-ArchitectureConfig([string]$ProjectDir) {
         if ($custom -isnot [System.Collections.IDictionary]) { Stop-GodotCi 'architecture.json must be an object with settings such as "rules"' 'invalid-arguments' }
         Remove-CommentKeys $custom
         foreach ($key in @($custom.Keys)) {
-            if ($key -cnotin @($config.Keys)) { Stop-GodotCi "architecture.json: unknown setting '$key' (settings: $($config.Keys -join ', '))" 'invalid-arguments' }
+            if ($key -cnotin @($config.Keys)) { Stop-GodotCi "architecture.json: unknown setting '$key' (settings: $($config.Keys -join ', ')); start a comment's key with `$" 'invalid-arguments' }
         }
         if ($custom.Contains('maxAutoloads')) { $config.maxAutoloads = ConvertTo-SettingNumber $custom.maxAutoloads 'architecture.json' 'maxAutoloads' }
         if ($custom.Contains('colourOwner')) {
