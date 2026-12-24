@@ -9,7 +9,8 @@ the `layout` runner on the `steam_deck` profile with the `off-screen` check only
 33.3 ms (30 fps) by default. `-Scene` names the scenes for all four (`bench` measures each, one after another; without it, `textsize`
 and `layout` take their JSON files' scenes or the main scene). Every part runs even when one before it failed; the run
 fails with `deck-failed`, and `deck.parts[]` gives each part's own code ([json.md](json.md)). `-Resolution` other than
-1280x800 is refused. Results go to `deck-results` (`textsize/`, `layout/`, `screenshots/`, `bench/`). `bench` measures
+1280x800 is refused. Results go to `deck-results` (`textsize/`, `layout/`, `screenshots/`, `bench/`);
+an earlier run's are replaced, and files of your own in `textsize/` or `layout/` stop it (`unsafe-results-dir`). `bench` measures
 this machine at the Deck's resolution, not a Deck's speed.
 
 Each command takes only the parameters it reads: one given to another command is refused with `invalid-arguments`,

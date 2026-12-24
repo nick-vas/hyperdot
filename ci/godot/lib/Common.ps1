@@ -126,6 +126,37 @@ function Get-ForeignResultItems([string]$Dir) {
     return $items
 }
 
+# deck, playtest and clip write into a folder that may hold somebody's own files (#551), and replace only what an earlier run wrote.
+# What $Dir holds besides the files named $Own; a file in the place of the folder counts too.
+function Get-ForeignItems([string]$Dir, [string[]]$Own) {
+    if (Test-Path -LiteralPath $Dir -PathType Leaf) { return @(Get-Item -LiteralPath $Dir -Force) }
+    if (-not (Test-Path -LiteralPath $Dir)) { return @() }
+    return @(Get-ChildItem -LiteralPath $Dir -Force | Where-Object { $_.PSIsContainer -or $_.Name -cnotin (@($Own) + $script:NobodysFiles) })
+}
+function Assert-NoForeignItems([object[]]$Items, [string]$Command, [string]$Advice) {
+    if (@($Items).Count -eq 0) { return }
+    Stop-GodotCi "$Command would replace $(@($Items).Count) item(s) that no earlier run of it made ($(@($Items | Select-Object -First 3 | ForEach-Object FullName) -join ', ')); move them away, or $Advice" 'unsafe-results-dir'
+}
+
+# Whether $File is the log of a Godot the kit ran: Godot's header, or the marks of the kit's tool $Tool where the game turns the header off
+# (application/run/print_header). A log's name alone proves nothing. An empty log is what a killed run leaves: its first lines were not
+# written yet, and nobody keeps an empty file.
+function Test-GodotRunLog([string]$File, [string]$Tool) {
+    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return $false }
+    return (Get-Item -LiteralPath $File -Force).Length -eq 0 -or [bool](Select-String -LiteralPath $File -Pattern "^(Godot Engine v|@@$Tool[ -])" -CaseSensitive -Quiet)
+}
+
+# A folder of its own for a raw recording, inside the results folder: a recording can be GBs, more than a /tmp in memory holds, and
+# under a fixed name it would replace somebody's file (#551), as would a short one that reads as a date (recording-20261224). The caller deletes it; one that a killed run left goes here, as the
+# results folder is locked while its command runs.
+function New-RecordingDir([string]$ResultsDir) {
+    foreach ($old in @(Get-ChildItem -LiteralPath $ResultsDir -Directory -Filter 'hyperdot-recording-*' | Where-Object Name -CMatch '^hyperdot-recording-[0-9a-f]{32}$')) {
+        $files = @(Get-ChildItem -LiteralPath $old.FullName -Force)
+        if ($files.Count -eq 0 -or ($files.Count -eq 1 -and -not $files[0].PSIsContainer -and $files[0].Extension -eq '.avi')) { Remove-Item -LiteralPath $old.FullName -Recurse -Force }
+    }
+    return (New-Item -ItemType Directory -Path (Join-Path $ResultsDir "hyperdot-recording-$([guid]::NewGuid().ToString('n'))")).FullName
+}
+
 # Two runs in one results folder at once would wipe each other's files and overwrite each other's log (#581), so a run holds an
 # exclusive lock for its folder. The system releases it when a run is killed. The lock file is in the kit's own folder, named
 # after the results folder: inside it, the wipe and the check for other people's files would need an exception. The path is
@@ -752,12 +783,19 @@ function Get-ShutdownCrashVerdict([int]$Code, [string[]]$Lines, [bool]$JudgedAll
     return [pscustomobject]@{ Failure = "Godot exited with $Code"; Warning = '' }
 }
 
+# Deletes the file a crashed job wrote. A folder of that name is the job's only when it is a macOS .app; any other is somebody's own (#551).
+function Remove-JobOutput([string]$Path) {
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return }
+    if ((Test-Path -LiteralPath $Path -PathType Container) -and [System.IO.Path]::GetExtension($Path) -ne '.app') { return }
+    Remove-Item -LiteralPath $Path -Recurse -Force
+}
+
 # Runs Godot for a job that is safe to repeat (an import, an export) and runs it again, up to twice, when Godot crashed:
 # an exit code of 128 and up is a signal (observed: 134, an abort, on 4.7.2 when the import cache is stale and, 4 times
 # in 23 headless runs, at shutdown after a finished export: `Parameter "singleton" is null`); on Windows a crash is a
 # negative NTSTATUS code (observed: -1073741819, an access violation). An ordinary failure is never repeated, and a
 # crash that happens every time still fails after the third run. -Output, the file the job writes, is deleted before a
-# repeat, so a file left by the crashed run is never mistaken for the repeat's. Returns the last exit code and how many
+# repeat, so a file left by the crashed run is never mistaken for the repeat's (Remove-JobOutput). Returns the last exit code and how many
 # repeats ran.
 function Invoke-GodotRetried {
     param([string[]]$ArgumentList, [string]$LogFile, [string]$What, [string]$Output, [string]$FilePath = $env:GODOT_BIN, [scriptblock]$BeforeRetry)
@@ -766,7 +804,7 @@ function Invoke-GodotRetried {
     while (($code -ge 128 -or $code -lt 0) -and $retries -lt 2) {
         $retries++
         Write-CiLog "Godot crashed during $What (exit $code); retry $retries of 2"
-        if ($Output -and (Test-Path -LiteralPath $Output)) { Remove-Item -LiteralPath $Output -Recurse -Force }
+        Remove-JobOutput $Output
         if ($BeforeRetry) { & $BeforeRetry }
         $code = Invoke-Logged $FilePath $ArgumentList $LogFile
     }

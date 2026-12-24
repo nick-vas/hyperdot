@@ -59,13 +59,26 @@ func _check(path: String) -> String:
 		var node := (resource as PackedScene).instantiate()
 		if node == null:
 			return "scene does not instantiate"
+		# This asks scripts for their properties and tries keys on them; what they print meanwhile is not the scene's error.
+		var print_errors := Engine.print_error_messages
+		Engine.print_error_messages = false
+		var lost := _lost_in_nodes(resource as PackedScene, node)
+		if path.get_extension() == "tscn":
+			lost.append_array(_lost_in_sub_resources(path, _text_sections(path)))
+		Engine.print_error_messages = print_errors
 		node.free()
+		return _lost_message(lost)
 	elif path.get_extension() == "tres":
-		# A key the class no longer has (a renamed or removed export) is dropped on load without an error, and the value
-		# is lost the next time the file is saved.
-		var unknown := _unknown_keys(path, resource)
+		var sections := _text_sections(path)
+		var lost := PackedStringArray()
+		var unknown := _unknown_keys(sections, resource)
 		if not unknown.is_empty():
-			return "keeps %s, which %s no longer has (a renamed or removed export?): the value is dropped on load and lost on the next save" % [", ".join(unknown), _class_of(resource)]
+			lost.append("keeps %s, which %s no longer has" % [", ".join(unknown), _class_of(resource)])
+		var print_errors := Engine.print_error_messages
+		Engine.print_error_messages = false
+		lost.append_array(_lost_in_sub_resources(path, sections))
+		Engine.print_error_messages = print_errors
+		return _lost_message(lost)
 	elif resource is Shader:
 		# Loading does not compile a shader headless; asking for its uniforms does, and prints SHADER ERROR if it is broken.
 		# A fresh Shader with the same code compiles here, between this file's markers, even if Godot already compiled (and
@@ -76,34 +89,176 @@ func _check(path: String) -> String:
 	return ""
 
 
+# A key the class no longer has (a renamed or removed export) is dropped on load without an error, and the value is lost
+# the next time the file is saved.
+func _lost_message(lost: PackedStringArray) -> String:
+	if lost.is_empty():
+		return ""
+	return "; ".join(lost) + " (a renamed or removed export?): the value is dropped on load and lost on the next save"
+
+
 # The keys under [resource] in a text resource that are not stored properties of the loaded object.
-func _unknown_keys(path: String, resource: Resource) -> PackedStringArray:
+func _unknown_keys(sections: Array[Dictionary], resource: Resource) -> PackedStringArray:
+	var unknown := PackedStringArray()
+	if _has_set(resource):
+		return unknown
 	var stored := {}
 	for property in resource.get_property_list():
 		if property["usage"] & PROPERTY_USAGE_STORAGE:
 			stored[property["name"]] = true
-	var unknown := PackedStringArray()
-	var key_line := RegEx.create_from_string("^([A-Za-z_][A-Za-z0-9_/]*) = ")
-	var inside := false
-	for line in FileAccess.get_file_as_string(path).split("\n"):
-		if line.begins_with("["):
-			inside = line.strip_edges() == "[resource]"
+	for section in sections:
+		if section["tag"] != "resource":
 			continue
-		if not inside:
-			continue
-		var found := key_line.search(line)
-		if found == null:
-			continue
-		var key := found.get_string(1)
-		if key.begins_with("metadata/") or stored.has(key):
-			continue
-		unknown.append(key)
+		for key: String in section["keys"]:
+			if not key.begins_with("metadata/") and not stored.has(key):
+				unknown.append(key)
 	return unknown
 
 
-func _class_of(resource: Resource) -> String:
-	var script: Script = resource.get_script()
+# The values this scene saves for its scripted nodes that no node takes. The scene's state lists every saved key, also the
+# ones the node drops, and for a node of an instanced or inherited scene only what this scene changes.
+func _lost_in_nodes(scene: PackedScene, root: Node) -> PackedStringArray:
+	var lost := PackedStringArray()
+	if _has_missing_type(scene, {}):
+		return lost
+	var state := scene.get_state()
+	var count := {}
+	for i in state.get_node_count():
+		count[state.get_node_path(i)] = count.get(state.get_node_path(i), 0) + 1
+	for i in state.get_node_count():
+		var path := state.get_node_path(i)
+		var node := root.get_node_or_null(path)
+		# Two nodes saved under one name: Godot renames the second, so the path does not say which is which.
+		if node == null or count[path] > 1:
+			continue
+		var values := {}
+		for p in state.get_node_property_count(i):
+			values[str(state.get_node_property_name(i, p))] = state.get_node_property_value(i, p)
+		if values.has("script") and values["script"] != node.get_script():
+			continue  # _init gave it another script, or another node has its name
+		var unknown := _not_taken(node, values)
+		if not unknown.is_empty():
+			var at := str(path).trim_prefix("./")
+			lost.append("node %s keeps %s, which %s no longer has" % [str(root.name) if at == "." else at, ", ".join(unknown), _class_of(node)])
+	return lost
+
+
+# Whether the scene, or one it instances or inherits, has a node of a class this Godot lacks (an extension that is not
+# installed): a plain node stands in for it, without its properties.
+func _has_missing_type(scene: PackedScene, seen: Dictionary) -> bool:
+	if scene == null or seen.has(scene):
+		return false
+	seen[scene] = true
+	var state := scene.get_state()
+	for i in state.get_node_count():
+		var type := state.get_node_type(i)
+		if (type != &"" and not ClassDB.class_exists(type)) or _has_missing_type(state.get_node_instance(i), seen):
+			return true
+	return false
+
+
+# The same for the scripted [sub_resource] parts of a text file. The loaded file does not list the keys it dropped, so they
+# come from the text; Godot's cache gives the object of each part by its id.
+func _lost_in_sub_resources(path: String, sections: Array[Dictionary]) -> PackedStringArray:
+	var lost := PackedStringArray()
+	var scripted := sections.filter(func(section: Dictionary) -> bool: return section["tag"] == "sub_resource" and section["keys"].has("script"))
+	if scripted.is_empty() or not ResourceLoader.has_method("get_cached_ref"):  # Godot 4.4+
+		return lost
+	# _check loaded the file past the cache and reported its errors; this load is only for the parts, which live as long as it.
+	var holder := ResourceLoader.load(path)
+	if holder == null:
+		return lost
+	for section: Dictionary in scripted:
+		var part: Resource = ResourceLoader.call("get_cached_ref", "%s::%s" % [path, section["id"]])
+		if part == null:
+			continue
+		var unknown := _not_taken(part, section["keys"])
+		if not unknown.is_empty():
+			lost.append("sub-resource %s keeps %s, which %s no longer has" % [section["id"], ", ".join(unknown), _class_of(part)])
+	return lost
+
+
+# The saved keys a scripted object has no property for. Silent about what cannot be judged: an object without a running
+# script, one whose script has _set (it may take any key), and keys with a slash, which Godot's classes make up as they go
+# (metadata/, theme_override_colors/, shader_parameter/).
+func _not_taken(object: Object, values: Dictionary) -> PackedStringArray:
+	var unknown := PackedStringArray()
+	var script: Script = object.get_script()
+	if script == null or not script.instance_has(object) or _has_set(object):
+		return unknown
+	var known := {}
+	for property in object.get_property_list():
+		known[property["name"]] = true
+	for key: String in values:
+		if not known.has(key) and not key.contains("/") and not _takes(object, key, values[key]) and not _reads(object, key):
+			unknown.append(key)
+	return unknown
+
+
+# Whether assigning the key works: an old name a Godot class still accepts and a C# member without [Export] are in no
+# property list. A failed assignment is a script error that ends this function, so it returns false.
+func _takes(object: Object, key: String, value: Variant) -> bool:
+	object[key] = value
+	return true
+
+
+# Whether the object still has the member although it refused the value: a C# setter that throws, here outside the tree.
+# Reading a method's name gives a Callable, which is no value.
+func _reads(object: Object, key: String) -> bool:
+	return key in object and not object.has_method(key)
+
+
+func _has_set(object: Object) -> bool:
+	return object.has_method("_set") or object.has_method("_Set")  # GDScript, C#
+
+
+# The parts of a text scene or resource: {tag, id, keys}, keys with their first line of text as the value. Lines inside a
+# string that spans lines (a built-in script, a shader, a long text) are neither parts nor keys.
+func _text_sections(path: String) -> Array[Dictionary]:
+	var sections: Array[Dictionary] = []
+	var header := RegEx.create_from_string("^\\[(gd_scene|gd_resource|ext_resource|sub_resource|resource|node|connection|editable)\\b")
+	var id := RegEx.create_from_string(" id=\"?([^\"\\] ]+)")
+	var key_line := RegEx.create_from_string("^([A-Za-z_][A-Za-z0-9_/]*) = ")
+	var in_string := false
+	for line in FileAccess.get_file_as_string(path).split("\n"):
+		if not in_string:
+			var part := header.search(line)
+			var found := key_line.search(line)
+			if part:
+				var part_id := id.search(line)
+				sections.append({"tag": part.get_string(1), "id": part_id.get_string(1) if part_id else "", "keys": {}})
+			elif found and not sections.is_empty():
+				sections[-1]["keys"][found.get_string(1)] = line.substr(found.get_end())
+		in_string = _ends_in_string(line, in_string)
+	return sections
+
+
+func _ends_in_string(line: String, in_string: bool) -> bool:
+	var at := 0
+	while true:
+		var quote := line.find("\"", at)
+		if quote < 0:
+			return in_string
+		if in_string:
+			var slashes := 0
+			while quote - slashes > at and line[quote - slashes - 1] == "\\":
+				slashes += 1
+			if slashes % 2 == 0:
+				in_string = false
+		else:
+			# Only up to the quote: searching the rest of the line at every quote is slow on a long array.
+			if line.substr(at, quote - at).contains(";"):
+				return false
+			in_string = true
+		at = quote + 1
+	return in_string
+
+
+func _class_of(object: Object) -> String:
+	var script: Script = object.get_script()
 	if script:
 		var name := script.get_global_name()
-		return name if name != "" else script.resource_path.get_file()
-	return resource.get_class()
+		if name != "":
+			return name
+		return "its built-in script" if script.resource_path.contains("::") else script.resource_path.get_file()
+	return object.get_class()
