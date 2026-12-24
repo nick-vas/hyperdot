@@ -1,1 +1,0 @@
-Fixed: `shot -Baseline` with `-MaxChangedPercent` or `shot-tolerances.json` fails with `shot-no-baseline` when no picture had a baseline, instead of passing a comparison of nothing; when only some had none, `warnings` names them (#533).

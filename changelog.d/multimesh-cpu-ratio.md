@@ -1,1 +1,0 @@
-Fixed: the `asset-pipeline` skill, `doctor` and the docs said 10,000 `MeshInstance3D` nodes cost over five times the render CPU of one `MultiMeshInstance3D` on Forward+; the ratio follows the machine (4.7 to 11.7 measured), so they now say over three times.

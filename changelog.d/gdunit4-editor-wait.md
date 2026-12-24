@@ -1,1 +1,0 @@
-Changed: `test` runs C# tests about 6 s faster on Linux: gdUnit4Net opens the project in a headless Godot editor for 1000 main-loop iterations before each run, and the editor now idles 0.1 ms per iteration instead of 6.9 ms there, through an editor config of the test run's own (XDG_CONFIG_HOME in its temp folder; the user's editor settings are untouched).

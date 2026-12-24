@@ -1,1 +1,0 @@
-Changed: the add-on status list records py4godot at faa66ba (2026-12-17) and its first Godot 4.8 release, 4.8-alpha22, whose zip keeps the folder `doctor` looks for; its README still calls it a demo, so `doctor` keeps calling it a prototype. GitHub's API now confirms that Godot Jolt, Godot-PerfBullets and py4godot are not archived and godot-luaAPI is (#386, #434)

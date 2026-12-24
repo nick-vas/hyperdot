@@ -1,1 +1,0 @@
-Changed: `status` suggests `test -Runners content` instead of the full `test` when only levels, props or looks changed since the last passing full test run. What counts as such a change is the Stop hook's own rule, now in one place for both; when the last full run failed, or git cannot tell what changed since, `status` still suggests `test` (#456).

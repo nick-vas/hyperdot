@@ -1,1 +1,0 @@
-Changed: the Self-test's coverage recording lists the kit's functions once per job instead of at every start of the kit (#542), so its jobs that start the kit often are shorter. Games are not affected: recording is off unless `HYPERDOT_COVERAGE` is set.

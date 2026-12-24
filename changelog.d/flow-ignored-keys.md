@@ -1,2 +1,0 @@
-Fixed: `flows` no longer ignores part of a step. Steps written in one object (`press` with an `assert`) run in the order they are written, a condition checks every operator it has, and a misspelt key or a value that cannot be used (`"wait": "sixty"`) fails with the nearest key; before, all of these passed without a word (#527).
-A vector, colour or rectangle now compares with a list of its numbers: `equals` against `[3, 4]` always failed and `not_equals` always passed.

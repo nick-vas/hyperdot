@@ -1,1 +1,0 @@
-Changed: `tests/Test-GameProgramme.ps1` stops grading a task's untouched game and decoy at their first reason to fail, as they only need to fail: the mutants, kit commands and suite left are not run (`Test-GameResult -FirstReason`).

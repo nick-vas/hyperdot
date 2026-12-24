@@ -1,1 +1,0 @@
-Changed: a pull request that adds a test to one Self-test job runs that job instead of every job (#519): `Select-Jobs.ps1` compares the workflow with its base job by job, and the files each job exercises, now in `.github/scripts/job-patterns.json`, entry by entry. A change outside the jobs still runs everything, and so does `main`.

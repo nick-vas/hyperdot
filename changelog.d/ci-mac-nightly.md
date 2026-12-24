@@ -1,1 +1,0 @@
-Changed: Self-test's job on a Mac runs in the nightly run and when started by hand, no longer on pull requests and merges to `main`, which waited up to 77 minutes for GitHub to have a Mac free. A fault that shows only on a Mac is now found the next night.
