@@ -776,7 +776,7 @@ function Invoke-ExportPresets {
             } elseif ($first -ge 128 -or $first -lt 0) {
                 Write-CiLog "Godot crashed during export '$name' (exit $first); retrying"
                 & $clearCache
-                if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Recurse -Force }
+                Remove-JobOutput $file
                 $godotRun = Invoke-GodotRetried @('--path', $info.ProjectDir, '--rendering-method', $bakeWith, '--audio-driver', 'Dummy', $mode, $name, $file) $log "export '$name'" $file -BeforeRetry $clearCache
                 $godotRun.Retries++
             } else {
@@ -983,8 +983,10 @@ $commandResultsDir = [System.IO.Path]::GetFullPath($(
 try {
 if ($Command -in 'setup', 'build', 'test', 'export', 'bench', 'shot', 'audio', 'soak', 'credits', 'deck', 'clip') {
     # Before the log is opened, which would empty the other run's.
-    if (Enter-ResultsLock $commandResultsDir) { Start-RunLog (Join-Path $commandResultsDir 'hyperdot.log') -TestResults:($Command -eq 'test') }
-    elseif ($Command -eq 'setup') { Write-CiLog "Another run is using $commandResultsDir, so this setup keeps no log there" }
+    if (Enter-ResultsLock $commandResultsDir) {
+        if ($Command -eq 'deck') { Assert-DeckResultsDir $commandResultsDir }
+        Start-RunLog (Join-Path $commandResultsDir 'hyperdot.log') -TestResults:($Command -eq 'test')
+    } elseif ($Command -eq 'setup') { Write-CiLog "Another run is using $commandResultsDir, so this setup keeps no log there" }
     else {
         $folderFlag = if ($Command -in 'shot', 'clip') { '-Output' } else { '-Results' }
         Stop-GodotCi "Another run is using the results folder $commandResultsDir. Wait for it to finish, or give this one a folder of its own: $folderFlag <folder>" 'results-busy'

@@ -69,7 +69,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `export-no-path` | `Test-CrashRetry.ps1`, `Test-ErrorCodes.ps1` |
 | `export-no-keystore` | **none** |
 | `export-template-missing` | **none** |
-| `unsafe-results-dir` | `Test-ResultsDir.ps1` |
+| `unsafe-results-dir` | `Test-Clip.ps1`, `Test-Deck.ps1`, `Test-Playtest.ps1`, `Test-ResultsDir.ps1` |
 | `results-busy` | `Test-ResultsLock.ps1` |
 | `doctor-problems` | `Test-ErrorCodes.ps1`, `Test-Gdd.ps1`, `Test-Steam.ps1`, `Test-Workflow.ps1` |
 | `invalid-arguments` | `Test-Audio.ps1`, `Test-BenchAllocations.ps1`, `Test-BenchHotspots.ps1`, `Test-BenchRendering.ps1`, `Test-BenchSubjects.ps1`, `Test-BenchSweep.ps1`, `Test-Brief.ps1`, `Test-BuildSize.ps1` and 31 more |
@@ -168,13 +168,13 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Brief.ps1` | 16/18 | `Test-Brief.ps1` |
 | `BuildSize.ps1` | 4/4 | `Test-BuildSize.ps1`, `Test-SelectJobs.ps1`, `Test-ErrorCodes.ps1` |
 | `Calendar.ps1` | 22/22 | `Test-Calendar.ps1`, `Test-Promo.ps1`, `Test-CoverageRecording.ps1` |
-| `Clip.ps1` | 3/6 | `Test-Clip.ps1`, `Test-Promo.ps1` |
-| `Common.ps1` | 55/99 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Deck.ps1`, `Test-BenchSweep.ps1`, `Test-GpuValidation.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Flows.ps1` and 77 more |
+| `Clip.ps1` | 3/7 | `Test-Clip.ps1`, `Test-Promo.ps1` |
+| `Common.ps1` | 55/104 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Deck.ps1`, `Test-BenchSweep.ps1`, `Test-GpuValidation.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Flows.ps1` and 77 more |
 | `Content.ps1` | 0/8 | `Test-Plan.ps1`, `Test-PlanGates.ps1` |
 | `Context.ps1` | 10/12 | `Test-Context.ps1`, `Test-Help.ps1`, `Test-DoctorFixture.ps1`, `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-Workflow.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1` and 7 more |
 | `Credits.ps1` | 6/10 | `Test-Credits.ps1`, `Test-ErrorCodes.ps1` |
 | `Data.ps1` | 0/24 | `Test-Data.ps1`, `Test-FailureProblems.ps1` |
-| `Deck.ps1` | 3/5 | `Test-Deck.ps1` |
+| `Deck.ps1` | 3/6 | `Test-Deck.ps1` |
 | `Detect.ps1` | 11/20 | `Test-Addons.ps1`, `Test-BuildSize.ps1`, `Test-DoctorFixture.ps1`, `Test-Plan.ps1`, `Test-Steam.ps1`, `Test-BenchmarkRepin.ps1`, `Test-Detect.ps1`, `Test-EngineClaims.ps1` and 50 more |
 | `Doctor.ps1` | 13/29 | `Test-DoctorFixture.ps1`, `Test-Addons.ps1`, `Test-RepoHygiene.ps1`, `Test-Steam.ps1`, `Test-EngineClaims.ps1`, `Test-SelectJobs.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1` and 9 more |
 | `Help.ps1` | 9/11 | `Test-Help.ps1`, `Test-ErrorCodes.ps1` |
@@ -187,7 +187,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Placement.ps1` | 2/2 | `Test-Placement.ps1` |
 | `Plan.ps1` | 37/53 | `Test-Plan.ps1`, `Test-Calendar.ps1`, `Test-Promo.ps1`, `Test-Art.ps1`, `Test-PlanGates.ps1`, `Test-Sfx.ps1`, `Test-ProjectSync.ps1`, `Test-ErrorCodes.ps1` and 6 more |
 | `Platforms.ps1` | 1/1 | `Test-Platforms.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-ErrorCodes.ps1`, `Test-Flaky.ps1` and 7 more |
-| `Playtest.ps1` | 8/14 | `Test-Playtest.ps1` |
+| `Playtest.ps1` | 8/15 | `Test-Playtest.ps1` |
 | `Playthrough.ps1` | 3/3 | `Test-Playthrough.ps1` |
 | `Promo.ps1` | 27/27 | `Test-Promo.ps1` |
 | `Report.ps1` | 29/40 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Telemetry.ps1`, `Test-Calendar.ps1`, `Test-ArchitectureFixtures.ps1` and 32 more |

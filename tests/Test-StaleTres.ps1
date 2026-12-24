@@ -1,6 +1,10 @@
 #!/usr/bin/env pwsh
 # Self-test of validate's stale-key check on tests/tres-fixture: bad.tres still has "spead", an export since renamed to
-# "speed", and must fail with that key named; good.tres (with editor metadata) and the script must pass. Needs Godot.
+# "speed", and must fail with that key named; good.tres (with editor metadata) and the scripts must pass. The same for a
+# sub-resource (bad_sub.tres) and for the nodes of a scene (bad_node.tscn: plain, inherited script, instanced, a child of an
+# instance; bad_inherited.tscn), each named. The other good_* files hold what must stay silent: scripts with _set or
+# _get_property_list, a value for a variable no longer exported, metadata, theme overrides, shader parameters, animation
+# tracks, a built-in script and texts whose lines look like keys. Needs Godot.
 # Before that, synthetic validate logs (no Godot): each error goes to the file the logger tied it to, and a file that
 # crashed Godot fails rather than being dropped.
 Set-StrictMode -Version 3.0
@@ -50,9 +54,22 @@ try {
 $result = $json | Out-String | ConvertFrom-Json
 $run = @($result.runnerResults)[0]
 $failed = @($run.failures | ForEach-Object { "$($_.file): $($_.message)" })
-if ($result.ok) { $failures += 'validate should fail on bad.tres' }
-if ($failed.Count -ne 1 -or $failed[0] -notmatch '^bad\.tres: keeps spead, which EnemyStats no longer has') { $failures += "expected only bad.tres with 'spead': $($failed -join ' | ')" }
-if ($run.passed -lt 2) { $failures += "good.tres and stats.gd should pass: $($run.passed) passed" }
+if ($result.ok) { $failures += 'validate should fail on the bad_* files' }
+$expected = [ordered]@{
+    'bad.tres'            = @('keeps spead, which EnemyStats no longer has')
+    'bad_sub.tres'        = @('sub-resource Resource_inner keeps spead, which EnemyStats no longer has')
+    'bad_inherited.tscn'  = @('node Base keeps speed, which TresMover no longer has')
+    'bad_node.tscn'       = @('node Level keeps speed, which TresMover no longer has', 'node A keeps speed, which TresMover no longer has',
+        'node A/Fast keeps speed, which faster_mover.gd no longer has', 'node Placed keeps speed, which TresMover no longer has',
+        'node Placed/Arm keeps speed, which TresMover no longer has', 'sub-resource Resource_stats keeps spead, which EnemyStats no longer has')
+}
+$tail = ' (a renamed or removed export?): the value is dropped on load and lost on the next save'
+foreach ($file in $expected.Keys) {
+    $want = "${file}: $($expected[$file] -join '; ')$tail"
+    if ($failed -cnotcontains $want) { $failures += "expected '$want'" }
+}
+if ($failed.Count -ne $expected.Count) { $failures += "expected only the $($expected.Count) bad files to fail: $($failed -join ' | ')" }
+if ($run.passed -lt 5) { $failures += "the good files and the scripts should pass: $($run.passed) passed" }
 if ($failures) { $failures | ForEach-Object { Write-Host "FAIL $_" -ForegroundColor Red }; exit 1 }
-Write-Host "validate fails a .tres that keeps a renamed export's old key (bad.tres: spead), passes the rest and skips the results folders"
+Write-Host "validate fails a resource, sub-resource or node that keeps a renamed export's old key, passes the rest and skips the results folders"
 exit 0
