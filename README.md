@@ -320,8 +320,8 @@ What has been run, and what has not.
 | Exports | Windows, Linux and Android builds; Web builds run in Chromium, Edge and Firefox through `export -Run` (the self-test) ([docs/mobile-web.md](docs/mobile-web.md)). Not run: macOS and iOS exports, an Android build on a phone |
 | Tested against a stand-in only | GitHub Project sync; the live test (`Test-ProjectSync.ps1 -Live`) waits for a repository token with the `project` scope |
 | Not run | The editor MCP servers themselves (they need the editor); `bench` and `shot` on a real GPU and on Windows |
-| Known | Godot 4.7.2 occasionally aborted during import on some machines; the cause was not found. The kit retries the import up to twice and reports `importRetried`. No real crash was logged in 36 self-test runs on 4.8.0 or 11 on 4.7.2 (counted on 20 December 2026) |
-| Evals | With and without the plugin ([docs/research.md](docs/research.md)). It helped in the two cases that are answered by reading: `review-publishing-deal` 1.00 against 0.47 and `lost-in-level` 0.80 against 0.40 (run 9, 5 runs per arm). **No gain has been shown on work that runs commands**: `explain-failure`, `fix-score-bug` (runs 10 and 11) and `ship-check` (run 13) scored 1.00 in both arms, and the plugin cost 17%, 51% and 19% more. `look-floor-options` has no recorded result |
+| Known | Godot 4.7.2 occasionally aborted during import on some machines; the cause was not found. The kit retries the import up to twice and reports `importRetried`. No real crash was logged in 36 self-test runs on 4.8.0 or 11 on 4.7.2 (counted on 20 December 2026; not recounted since, as it means reading every run's log) |
+| Evals | With and without the plugin ([docs/research.md](docs/research.md)). It helped in the two cases that are answered by reading: `review-publishing-deal` 1.00 against 0.47 and `lost-in-level` 0.80 against 0.40 (run 9, 5 runs per arm). **No gain has been shown on work that runs commands**: `explain-failure`, `fix-score-bug` (runs 10 and 11) and `ship-check` (run 13) scored 1.00 in both arms, and the plugin cost 17%, 51% and 19% more; `startup-total` (1.00 against 0.80, 3 runs per arm) is too few to call. `look-floor-options` has no recorded result |
 | Label | Only 0.1.0 has a rating, for work on the kit's own code ([docs/label.md](docs/label.md)); later versions are not rated |
 
 ## FAQ
@@ -362,7 +362,10 @@ and [docs/plan.md](docs/plan.md).
 
 It never changes your scripts or scenes. These commands write into the project:
 - `init`: the additions above. It never overwrites a file, but it edits some: the export presets, `.gitignore`,
-  `.mcp.json` (backed up first) and, in a C# game, the project file (the test packages, and a `Compile Remove` for a kit kept inside the game);
+  `.mcp.json` and `.claude/settings.json` (each backed up first) and, in a C# game, `project.godot` (`solution_directory`) and the
+  project file (the test packages, and a `Compile Remove` for a kit kept inside the game);
+- `export -GameVersion`: the version in `project.godot` and `export_presets.cfg` while it exports, then both as they were (after a
+  killed export, the next command puts them back);
 - `plan`: `plan/plan.json` and `plan/PLAN.md`, and `docs/MILESTONES.md` from its template;
 - `test` and `export -Run`: when a passing run closes a phase of the plan, the next phase's start date (`startedAt`) in the same two files;
 - `brief`: your answers, then `docs/GDD.md` and `docs/STYLE.md`;

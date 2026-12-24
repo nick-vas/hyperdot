@@ -31,7 +31,7 @@ How much that could save, from what the repository records:
   (documentation only) to 100 (the staged programme's own code) after `Select-Jobs`, estimated in the same table.
 - So on a **pull request** the ceiling for a repeated job is small in absolute terms (14 to 100 minutes), and the largest
   single prizes are the `field-test` job (1031 s, about 17 minutes, `ci.md`) and the pairs (16 to 27 minutes each).
-- On **`main` and the nightly run** the bill is 513 minutes per run. That is where the money is, and it is exactly where this
+- On **`main` and the nightly run** the bill was 513 minutes per run in October. That was where the money was, and it is exactly where this
   design, as asked ("main always runs everything as now"), saves nothing. Letting `main` reuse a green result is a
   separate, bigger decision (section 6, stage 3, and section 7).
 

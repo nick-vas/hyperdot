@@ -22,8 +22,14 @@ $subjects = Get-HelpSubjects
 # The runners Get-GodotRunners turns on when their .json file is in the project folder.
 $detect = [System.IO.File]::ReadAllText((Join-Path $root 'ci/godot/lib/Detect.ps1'))
 $runnerFiles = @([regex]::Matches($detect, "Join-Path \`$ProjectDir '([a-z]+\.json)'\)\) \{ \`$selected \+= '") | ForEach-Object { $_.Groups[1].Value })
+# Counted a second way: the runners -Runners accepts whose own name is a .json file the kit's code opens in the project folder,
+# but for the two that run without it: architecture (always) and l10n (when there are translations).
+$valid = @([regex]::Match($detect, '\$valid = ([^\r\n]+)').Groups[1].Value -split ',' | ForEach-Object { $_.Trim().Trim("'") } | Where-Object { $_ })
+$libText = @(Get-ChildItem -LiteralPath (Join-Path $root 'ci/godot/lib') -File -Filter '*.ps1' | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join "`n"
+$expected = @($valid | Where-Object { $_ -notin 'architecture', 'l10n' -and $libText -match "Join-Path \S+ '$_\.json'" } | ForEach-Object { "$_.json" })
+Assert-True ($valid.Count -gt 0 -and (@($expected | Sort-Object) -join ',') -ceq (@($runnerFiles | Sort-Object) -join ',')) "every optional runner is found in Detect.ps1: $($runnerFiles -join ', ')$(if ($expected.Count -ne $runnerFiles.Count) { ", expected $($expected -join ', ')" })"
 $pages = @(Get-ChildItem -LiteralPath (Join-Path $root 'docs') -File -Filter '*.md' | ForEach-Object { "docs/$($_.Name)" })
-Assert-True ($subjects.skill.Count -gt 0 -and $subjects.command.Count -gt 0 -and $runnerFiles.Count -gt 0 -and $pages.Count -gt 0) "the repository's own lists are read: $($subjects.skill.Count) skills, $($subjects.command.Count) commands, $($runnerFiles.Count) optional runners, $($pages.Count) pages"
+Assert-True ($subjects.skill.Count -gt 0 -and $subjects.command.Count -gt 0 -and $subjects.subagent.Count -gt 0 -and $runnerFiles.Count -gt 0 -and $pages.Count -gt 0) "the repository's own lists are read: $($subjects.skill.Count) skills, $($subjects.command.Count) commands, $($subjects.subagent.Count) subagents, $($runnerFiles.Count) optional runners, $($pages.Count) pages"
 
 # What a README gets wrong, one line each; empty when it matches the repository.
 function Get-ReadmeProblems([string]$Text) {
@@ -80,8 +86,12 @@ $descriptions = [ordered]@{
     'plugin.json'      = (Get-Content -LiteralPath (Join-Path $root '.claude-plugin/plugin.json') -Raw | ConvertFrom-Json).description
     'marketplace.json' = (Get-Content -LiteralPath (Join-Path $root '.claude-plugin/marketplace.json') -Raw | ConvertFrom-Json).plugins[0].description
 }
+function Get-Unnamed([string]$Description) {
+    return @($subjects.subagent | Where-Object { $Description -notmatch "\b$([regex]::Escape(($_ -replace '^godot-', '')))\b" })
+}
+Assert-True (@(Get-Unnamed 'skills, a verifier subagent and a Stop hook').Count -eq $subjects.subagent.Count - 1) 'a description that names one subagent is reported for the others'
 foreach ($file in $descriptions.Keys) {
-    $unnamed = @($subjects.subagent | Where-Object { $descriptions[$file] -notmatch "\b$([regex]::Escape(($_ -replace '^godot-', '')))\b" })
+    $unnamed = @(Get-Unnamed $descriptions[$file])
     Assert-True ($unnamed.Count -eq 0) "$file's description names each subagent$(if ($unnamed) { ": not $($unnamed -join ', ')" })"
 }
 

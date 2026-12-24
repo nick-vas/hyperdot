@@ -7,7 +7,7 @@ ones); the pull requests and `CHANGELOG.md` are the record of what was built. Th
 
 | Phase | State |
 |---|---|
-| 1. Self-improvement | Built: the plugin, `retro`, the run history (`.godot/hyperdot-history.jsonl`), the weekly canary (Fridays 18:47 UTC), `kit-review`, and the ten agent-efficiency items in [research.md](research.md). Evals: the plugin helped in the two cases answered by reading (`review-publishing-deal` 1.00 against 0.47, `lost-in-level` 0.80 against 0.40, run 9) and in none that runs commands (`explain-failure`, `fix-score-bug` and `ship-check` 1.00 in both arms at 17 to 51% more cost, runs 10, 11 and 13). Open: below |
+| 1. Self-improvement | Built: the plugin, `retro`, the run history (`.godot/hyperdot-history.jsonl`), the weekly canary (Fridays 18:47 UTC), `kit-review`, and the ten agent-efficiency items in [research.md](research.md). Evals: the plugin helped in the two cases answered by reading (`review-publishing-deal` 1.00 against 0.47, `lost-in-level` 0.80 against 0.40, run 9) and in none that runs commands (`explain-failure`, `fix-score-bug` and `ship-check` 1.00 in both arms at 17 to 51% more cost, runs 10, 11 and 13; `startup-total` 1.00 against 0.80, one session of three, is too few to call). Open: below |
 | 2. `/game` | Built: `status`, the GDD format and feature tags, plan links to features and cards, the `game` and `weekly-review` skills. Open: below |
 | 3. Architecture | Built: the `architecture` runner in `test` (warnings by default), the `patterns` skill, the `godot-architect` subagent with decisions in `docs/decisions/`, shown by `status` and `/game` |
 | 4. Look and feel | Built: `shot -Baseline`, `shot`'s palette check against `docs/STYLE.md` (`-MaxOffPalettePercent`), the `juice` runner and `juice.json`, the style guide template, the `look` and `game-juice` skills. Open: writing the first real game's `docs/STYLE.md` with the owner, and its first `juice.json` |
@@ -20,6 +20,8 @@ Still open from phases 1 and 2:
 - Schedule the monthly `kit-review` as a Claude scheduled task. The skill exists and files its proposals as issues in this repository (nobody has to answer it); nothing runs it yet.
 - Schedule the weekly review on the owner's machine: Friday night, Athens time, after the canary.
 - A lesson from a game reaching the kit as a merged pull request through `/retro`.
+- gdUnit4.test.adapter 3.1.1 needs gdUnit4.api 5.1.0-rc5, so the kit stays on 3.0.0 (#89, closed; last tried by the canary on
+  23 October 2026) until a stable gdUnit4.api follows.
 - A first `/game` run on the first real game: a confirmed GDD, a `plan/STATUS.md` the owner agrees with, and a board
   that matches it.
 
@@ -140,7 +142,7 @@ Each needs the owner: paste the text, save the pages and attach them, or allow t
 The owner decides. [ci.md](ci.md) ("Demoting more to the nightly run") has the runs, failures and minutes of 5 to 28 October
 2026 and a recommendation. Since then the Mac moved to the nightly run, a push to `main` runs a sample of the staged pairs, and
 the jobs run in parallel parts, so the minutes there are the old ones. The second collection planned for about 4 December was
-not made: a full run costs about 200 runner-minutes on `main` now instead of 513, which leaves less to gain. Collect again before moving
+not made: a push to `main` costs about 200 runner-minutes now instead of 513, which leaves less to gain. Collect again before moving
 a check that guards a contract.
 
 ### After 0.1.0

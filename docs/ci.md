@@ -70,8 +70,8 @@ A full run before these changes (nick-vas/hyperdot#134, run 40360421024): 35 job
 | A push to `main` | 35 | 513 | all, until December; since then every job but `local-macos`, with 3 pairs or more instead of 20 | 513, then about 190 less |
 
 Measured again in December 2026, after the CI time review (#519 to #524, #542): five green pushes to `main` of 23 and 24
-December took 25 jobs and 195 to 203 runner-minutes each, and the nightly run of 23 December, with all 20 pairs and
-the Mac, 42 jobs and 444 minutes (one job failed). The rows above are the state of October and were not measured again.
+December took 25 jobs and 195 to 203 runner-minutes each, and the nightly run of 23 December, with all 20 pairs, 42 jobs
+and 444 minutes, beside a `local-macos` that was cancelled after 35 more. The rows above are the state of October and were not measured again.
 
 Before, every push to a pull request branch also started a second run (`push` and `pull_request`), which the shared
 concurrency group cancelled after both had queued: in the 100 sampled runs, 47 were cancelled.
