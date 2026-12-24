@@ -743,7 +743,7 @@ func _check(cond: Dictionary) -> String:
 		if not ok:
 			if op == "contains" and (_is_list(actual) or typeof(actual) == TYPE_DICTIONARY):
 				return "%s.%s is %s, which has no %s equal to %s" % [path, prop, str(actual), "key" if typeof(actual) == TYPE_DICTIONARY else "member", JSON.stringify(expected)]
-			return "%s.%s is %s, expected %s %s" % [path, prop, str(actual), op, str(expected)]
+			return "%s.%s is %s, expected %s %s" % [path, prop, str(actual), op, _as_written(expected)]
 	return ""
 
 
@@ -785,7 +785,14 @@ func _contains(actual: Variant, expected: Variant) -> bool:
 	if _is_list(actual) or typeof(actual) == TYPE_DICTIONARY:
 		var members: Array = _members(actual) if _is_list(actual) else (actual as Dictionary).keys()
 		return members.any(func(member: Variant) -> bool: return _same(member, expected))
-	return str(expected) in str(actual)
+	return _as_written(expected) in str(actual)
+
+
+# A value of a flow as its file has it: JSON.parse reads 12 as 12.0, which "12 coins" does not contain (#600).
+func _as_written(value: Variant) -> String:
+	if typeof(value) == TYPE_FLOAT and value == floorf(value) and absf(value) < 1e15:
+		return str(int(value))
+	return str(value)
 
 
 # How many numbers a vector, a colour or a rectangle is made of, 0 for anything else.
