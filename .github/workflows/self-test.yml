@@ -90,6 +90,10 @@ jobs:
         run: |
           ./ci/godot/tools/Test-Skills.ps1
           ./tests/Test-SkillFixtures.ps1
+      - name: The README lists every skill, optional runner, command and page there is
+        if: matrix.part == 2
+        shell: pwsh
+        run: ./tests/Test-ReadmeLists.ps1
       - name: Every link and quoted path in the docs and skills leads somewhere
         if: matrix.part == 2
         shell: pwsh

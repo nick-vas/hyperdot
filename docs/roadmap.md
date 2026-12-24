@@ -7,17 +7,19 @@ ones); the pull requests and `CHANGELOG.md` are the record of what was built. Th
 
 | Phase | State |
 |---|---|
-| 1. Self-improvement | Built: the plugin, `retro`, the run history (`.godot/hyperdot-history.jsonl`), the weekly canary (Fridays 18:47 UTC), `kit-review`, and the ten agent-efficiency items in [research.md](research.md). Evals: run 7, the first where the sandbox could run Godot, scored `explain-failure` 1.00 with and without the plugin (1 run per arm); run 6 stands for `review-publishing-deal` (1.00 against 0.78) and `lost-in-level` (0.33 against 0.00). Open: below |
+| 1. Self-improvement | Built: the plugin, `retro`, the run history (`.godot/hyperdot-history.jsonl`), the weekly canary (Fridays 18:47 UTC), `kit-review`, and the ten agent-efficiency items in [research.md](research.md). Evals: the plugin helped in the two cases answered by reading (`review-publishing-deal` 1.00 against 0.47, `lost-in-level` 0.80 against 0.40, run 9) and in none that runs commands (`explain-failure`, `fix-score-bug` and `ship-check` 1.00 in both arms at 17 to 51% more cost, runs 10, 11 and 13). Open: below |
 | 2. `/game` | Built: `status`, the GDD format and feature tags, plan links to features and cards, the `game` and `weekly-review` skills. Open: below |
 | 3. Architecture | Built: the `architecture` runner in `test` (warnings by default), the `patterns` skill, the `godot-architect` subagent with decisions in `docs/decisions/`, shown by `status` and `/game` |
 | 4. Look and feel | Built: `shot -Baseline`, `shot`'s palette check against `docs/STYLE.md` (`-MaxOffPalettePercent`), the `juice` runner and `juice.json`, the style guide template, the `look` and `game-juice` skills. Open: writing the first real game's `docs/STYLE.md` with the owner, and its first `juice.json` |
+| 5. Making the game (since 0.1.0) | Built: skills with tested templates for light, materials, water, foliage, atmosphere, post-processing, physics, animation, geometry, worlds, sound in space and XR; the `art` runner and `palette` ([art-checks.md](art-checks.md)); `audio`'s checks against the game's own rules ([sound-checks.md](sound-checks.md)). Open: what needs a GPU or a device, under "Not run or measured here" |
+| 6. Selling the game (since 0.1.0) | Built: `calendar`, `clip`, `promo` and the workflow `init -Promo` adds. Open: a first real run of `promo` (below) |
+| 7. Checks that check something (since 0.7.0) | Built: runs that passed without testing anything now fail or say so (zero tests, a GUT run that asserts nothing, a game that quits by itself), and `test -PlantBugs` measures what a game's tests notice |
 
 Still open from phases 1 and 2:
 
 - Schedule the monthly `kit-review` as a Claude scheduled task. The skill exists and files its proposals as issues in this repository (nobody has to answer it); nothing runs it yet.
 - Schedule the weekly review on the owner's machine: Friday night, Athens time, after the canary.
 - A lesson from a game reaching the kit as a merged pull request through `/retro`.
-- The canary's open issue #89: gdUnit4.test.adapter 3.1.1 does not pass. (Its green path has run too: version bump #88.)
 - A first `/game` run on the first real game: a confirmed GDD, a `plan/STATUS.md` the owner agrees with, and a board
   that matches it.
 
@@ -31,34 +33,10 @@ Still open from the issue pass of 2026-11-09 (#231, #221 and #212 in part; the i
 - The engine's own "Handle is not initialized" lines that the
   report classifies as warnings were matched against the pattern in `Common.ps1` but never reproduced locally.
 
-## 0.1.0: the first Hyperdot release
+## Releases
 
-Agreed in a question round with the owner on 2026-10-22. The kit becomes **Hyperdot**, a Godot-specific game development
-interface, and ships its first tagged release once these steps are done, in this order. Each step is one or more pull
-requests. On 2026-10-23 the owner chose to number it **0.1.0**, a fresh start for the new name (`plugin.json` had 0.4.0),
-instead of 1.0: see [Versions](#versions).
-
-1. **Sanity check.** Every self-test, both examples, `doctor` and `plan` on both, the Windows job; an inventory of the
-   commands, skills, docs and library files, with what is dead, stale or contradictory.
-2. **Cleanup.** Merge or cut overlapping skills and docs (focused skills beat many big ones); clear finished roadmap
-   items; fix stale counts. Done so far: five skill merges (55 to 50), this page cut to what is open, and
-   `docs/strategies.md` folded into [What was decided](#what-was-decided).
-3. **Rename, clean break.** Done in code: plugin `hyperdot`, `ci/godot/hyperdot.ps1`, `HYPERDOT_*` variables, the `[hyperdot]`
-   log prefix, the `hyperdot/1` JSON schema, `.godot/hyperdot-history.jsonl`, `~/.hyperdot`, and `examples/csharp` (was
-   `examples/breakout`). No aliases; error codes keep their names. Old state
-   moves once: the history file, the GUT stamp and `~/.godot-ci` on any run; a game's workflow file and plugin entry on
-   `init`. The owner renamed the repository from `nick-vas/Godot_TestSuite` to `nick-vas/hyperdot`.
-4. **Fixes and features from the question round** (the notes below).
-5. **Benchmark.** Evals with 3 runs per arm (the first run where all four cases can run commands), the token benchmark
-   (costs money: confirm first) and `bench` on the C# example. Done for the token benchmark, with the Hyperdot label
-   ([label.md](label.md)): an adversarial review of every area (62 findings: 59 fixed with regression tests), a grader
-   that cannot be fooled, sessions that cannot read the test, and the 0.1.0 rating from 192 sessions.
-6. **Retro** over all of the above: [retro.md](retro.md).
-7. **Release 0.1.0**: changelog, version, tag `v0.1.0`; create and keep a moving `v1` tag with `release.yml` (dispatch it: [ci.md](ci.md#releasing); `init` and the docs already
-   write `@v1`; the tags `v0.1.0` and `v1` exist, so this step is done), a
-   start-here page for working on a game (first use: the first real game, in a new chat
-   with the kit cloned beside it), and the GitHub Pages site (added to 0.1.0 by the owner on 2026-10-26; the owner turns
-   on Pages with GitHub Actions as its source).
+Hyperdot's first release under this name was 0.1.0 (October 2026); how that went is in [retro.md](retro.md). The newest is
+on the [releases page](https://github.com/nick-vas/hyperdot/releases), and how one is made is in [ci.md](ci.md#releasing).
 
 ### Versions
 
@@ -72,9 +50,8 @@ instead of 1.0: see [Versions](#versions).
   GitHub Project run passes; the evals pass three runs in a row.
 - **1.0.0**: from then on a breaking change needs 2.0.
 
-Notes from the question round: none left for 0.1.0. Note 6 (an eval grader was wrong for three runs before anyone
-looked) is `tests/Test-EvalGraders.ps1` for the graders that need no model; note 11 waits until after 0.1.0 (To do).
-Checking the model graders the same way needs a model call per check, and is not built.
+The graders of the evals that need no model are tested (`tests/Test-EvalGraders.ps1`). Checking the model graders the same
+way needs a model call per check, and is not built.
 
 ### GitHub Projects
 
@@ -84,9 +61,7 @@ Checking the model graders the same way needs a model call per check, and is not
   `gh` 2.89 (`gh project --help`). The stand-in run passes in the self-test.
 - **Board view.** The CLI cannot create or edit a project's views, so the owner sets the Board view to group by Column once.
 
-The six bugs the connector test found (list names as columns, cards added on the board, `boardColumn`, removing a
-task, ARI card ids) are fixed and pass against the mock; the live run should also cover importing a card and archiving
-a removed task's card, which only the mock has seen.
+The live run should also cover importing a card and archiving a removed task's card, which only the stand-in has seen.
 
 ## What was decided
 
@@ -125,8 +100,8 @@ a removed task's card, which only the mock has seen.
    content follows the same rule: a lesson cites its evidence, a pattern cites the Godot API it uses, a version is tested.
 4. **Upkeep budget.** The validator fails a `SKILL.md` at 16 KB (warns from 15.5 KB), a description over 1,024
    characters and the `AGENTS.md` template over 4 KB; detail goes to side files in the skill's folder, whose kit commands
-   it checks too. There is no limit on the total: the 53 skills come to about 580 KB with their side files, but only the
-   descriptions (about 9.6 KB) load into every session. A new skill that shares a trigger with an old one is merged into
+   it checks too. There is no limit on the total: the 61 skills come to about 840 KB with their side files (December 2026), but
+   only the descriptions (about 13 KB) load into every session. A new skill that shares a trigger with an old one is merged into
    it instead; every command has a self-test; a feature nobody used for three months is proposed for removal.
 5. **The owner sees the reasoning.** Plans, assessments and decisions are written to files in the game repository and mirrored
    to the GitHub Project, not left in a chat transcript.
@@ -151,33 +126,30 @@ Each needs the owner: paste the text, save the pages and attach them, or allow t
 ### CI supply chain (found in the review of the CI configuration)
 
 - **Move the `web` job back to `ubuntu-latest`.** It runs on `ubuntu-24.04` since `ubuntu-latest` became 26.04: there the
-  Vulkan validation layer reports Godot 4.7.2's own host-access barriers (`vkCmdPipelineBarrier()`, `srcAccessMask`
+  Vulkan validation layer reported Godot 4.7.2's own host-access barriers (`vkCmdPipelineBarrier()`, `srcAccessMask`
   `VK_ACCESS_2_HOST_READ_BIT` not supported by `VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT`, with no VUID) in a clean `shot`, and
-  `Test-GpuValidation.ps1` fails on it (the clean `export -Run` is not affected). To do: find out whether newer Godot or the
+  `Test-GpuValidation.ps1` fails on it (the clean `export -Run` is not affected). Not tried again on 4.8.0, which needs a runner with 26.04. To do: find out whether newer Godot or the
   layer fixes it, or whether the check should ignore these messages by text (`HYPERDOT_IGNORE_ERRORS` matches a VUID, and
   these carry none), then move the job back.
 - **`try` of the canary has no token**, so `Update-Versions.ps1` and `Update-AddonStatus.ps1` call the GitHub API without
   one (60 requests an hour per address on a hosted runner). If the weekly run hits that limit, give `try` a token with
   `contents: read` only, as the one exception.
 
-### CI history needed to demote more self-test jobs
+### Which self-test jobs may move to the nightly run
 
-- **Which self-test jobs may move to the nightly run: the history is collected (29 October 2026), the decision is the
-  owner's.** `docs/ci.md` ("Demoting more to the nightly run") has the table: all 842 runs of `self-test.yml` from 5 to 28
-  October, every job and step read, runs and failures by pull request, `main` and branch push, flaky failures, the 20 that
-  appeared only after merge, and runner-minutes, with a recommendation (the field test, the error-code step and a few
-  display-bound steps of `measure` may move; `lint`, `init`, `local-windows`, the reusable-workflow jobs, `web`, `coverage`
-  and the pairs' sample stay). Nothing was demoted. What remains: (1) the owner's decision, then the change to
-  `self-test.yml` and `Test-SelectJobs.ps1`; (2) the history is 23 days, not the 60 the criterion asks for, and one day (22
-  October) holds half the failures: collect again on about 4 December 2026 (the method is in `docs/ci.md`; the collector was
-  a throwaway script and is not in the repository); (3) "zero failures in runs that included its files" was not shown, as it
-  needs each run's changed files; (4) failure logs were not read, so flaky is only "passed on a re-run of the same commit"
-  (7 runs were re-run).
+The owner decides. [ci.md](ci.md) ("Demoting more to the nightly run") has the runs, failures and minutes of 5 to 28 October
+2026 and a recommendation. Since then the Mac moved to the nightly run, a push to `main` runs a sample of the staged pairs, and
+the jobs run in parallel parts, so the minutes there are the old ones. The second collection planned for about 4 December was
+not made: a full run costs about 200 runner-minutes on `main` now instead of 513, which leaves less to gain. Collect again before moving
+a check that guards a contract.
 
 ### After 0.1.0
 
-- **A complete mid run of the staged programme: done (2026-10-27 to 2026-11-03).** All six configurations ran, 122 to 135 of 135 sessions each; the results, the costs, the sessions lost and what they taught are in `benchmark/PLAN.md` ("The complete mid tier"), and `cost-model.json` and the mid ceiling (now $180) follow them. What remains: the **game-making label rating** (the label tool reads the tool and game programmes; it does not rate the staged one yet, which is stage 7 of the plan), and the sessions that did not run (Opus 7, Opus with the plugin 13, Haiku 5, Haiku with the plugin 3). `continue_run` now takes several run ids, so they can be finished without repeating the rest.
-- **Run Opus in the staged programme: done** (see above). Opus costs about 3 times Sonnet per task and 4 times per milestone, not the 2.2 times estimated.
+- **The game-making label rating.** The label tool reads the tool and game programmes; it does not rate the staged one yet
+  (stage 7 of `benchmark/PLAN.md`, which holds the complete mid run's results and costs). Only 0.1.0 has a rating, for the tool
+  programme; rating a later version costs money, so the owner decides.
+- **The staged sessions that did not run** (Opus 7, Opus with the plugin 13, Haiku 5, Haiku with the plugin 3). `continue_run`
+  takes several run ids, so they can be finished without repeating the rest.
 - **Why CI and the owner's PC disagree** (question round note 11). No quick way to see why a run passes on one and
   fails on the other; the idea is to compare the two runs' `-Json` results side by side. Postponed by the owner on
   2026-10-26 until after the 0.1.0 release.
@@ -187,7 +159,6 @@ Each needs the owner: paste the text, save the pages and attach them, or allow t
   recording (an agent changes code, a test fails, the agent fixes it, the tests pass, the export succeeds), and a write-up
   "things AI agents break in Godot" built from real failures Hyperdot caught. Social proof (users, runs) waits for real
   numbers; none is invented.
-- **Measurements postponed: done**, except the game-making label rating (above).
 - **A cache keyed by a hash of the inputs, for CI: dropped** (owner's decision of 2026-12-22). It would skip a job whose inputs
   had already passed. On the runs of 15 to 22 December it would have saved about 6% of the runner-minutes on pull requests.
   The numbers, the design and what would be worth measuring first another time: [ci-cache.md](ci-cache.md), section 7.
@@ -238,9 +209,6 @@ Each needs the owner: paste the text, save the pages and attach them, or allow t
 
 ### Kit features not built
 
-- **Art consistency checks (#328 to #339, tracked in #340).** An `art` runner, palette files, greyscale and histograms in `shot`,
-  style gates, a lineup check and 3D budgets. Not built yet; [art-checks.md](art-checks.md) settles how they share STYLE.md, `art.json`
-  and one list of asset classes, and the order to build them in.
 - **`promo` on a real game (#270, #273, #274).** The weekly brief, its Coming up dates and the clips job have run only against
   a mocked GitHub API and GitHub Models. The first real run on a game, a dry run by hand after `init -Promo` (with `clips:
   true` for the clips), is the check of what the mock cannot show: the check-run name of a reusable workflow's job, GitHub
@@ -251,11 +219,6 @@ Each needs the owner: paste the text, save the pages and attach them, or allow t
   with the looser one on tokens, the hidden tests' pass rate and turns spent fixing a broken game.
   `benchmark/Invoke-SideBySide.ps1` compares work with and without the plugin, not two versions of the kit, and the sessions
   cost money: the owner decides. The phase is not recorded either, as nothing would read it.
-- **Add-on `archived` flags.** Godot Jolt's, PerfBullets' and py4godot's `archived` in `ci/godot/addons-status.json` are
-  still `null`: on 2026-10-29 GitHub's API and repository pages answered 403 in the sandbox that checked the release zips
-  (the folders inside them are confirmed, `docs/addons.md`). The canary's first run with API access fills them in; or run
-  `gh api repos/<owner>/<repo> --jq .archived` for each from a machine that can. Godot-PerfBullets has no release, so no zip
-  is checked for it until it gets one (the canary reports that).
 - **A field test on someone else's game.** `doctor`, `test` and `export` on OpenLiberty (MIT, Godot 4.7, GDScript, no tests), the
   C# template, Maaack's template and Crystal Bit's template named in `docs/awesome-lists.md` would show what the kit says about
   real code. Needs a machine with Godot; the
@@ -282,7 +245,7 @@ In the skills:
 
 - Dialogue Manager 4 is the kit's dialogue tool (the owner's choice, 2026-10-29; the comparison with Yarn Spinner, godot-ink,
   Dialogic and inkgd, read from their repositories, is in [dialogue-tools.md](dialogue-tools.md)). Still to do: build it in a
-  copy of the C# example on 4.7.2, import a `.dialogue` file and play one conversation headless, and turn that into a kit check
+  copy of the C# example on 4.8.0, import a `.dialogue` file and play one conversation headless, and turn that into a kit check
   that plays every `.dialogue` file. The session's permission check refused to build third-party add-on code, so the owner has
   to allow it or run it.
 - A flow test that the credits screen is reachable from the main menu stays game-specific; the skill tells games to add one.
@@ -368,10 +331,11 @@ In the skills:
 - Real power-loss testing of `SaveStore` (needs a VM or `dm-log-writes`); directory sync on macOS after a rename.
 - `force_right_to_left_layout_direction` in an exported game.
 - Controller names per OS, `steam_input_index` on a Steam Deck, SDL3's pad limit on Windows.
-- Why Godot 4.7.2's headless editor (`--headless --editor --quit-after N`) aborts at exit about one run in three, with
-  no plugin and an empty project (`Parameter "singleton" is null` in `EditorNode::is_cmdline_mode`, exit 134): worth a
-  minimal reproduction for an upstream report; `tests/Test-ReportPins.ps1` allows exactly that abort.
-- Why a process that registered a C# `Logger` hangs at exit under coverlet (Godot 4.7.2 mono): no engine symbols; worth a
+- Why the headless editor (`--headless --editor --quit-after N`) sometimes aborts at exit with no plugin and an empty project
+  (`Parameter "singleton" is null` in `EditorNode::is_cmdline_mode`, exit 134): about one run in three on 4.7.2, and on 4.8.0 once
+  in 15 with the mono build and never in 15 with the standard one (24 December 2026). Worth a minimal reproduction for an upstream
+  report; `tests/Test-ReportPins.ps1` allows exactly that abort.
+- Why a process that registered a C# `Logger` hangs at exit under coverlet (4.7.2 mono, and again on 4.8.0 on 24 December 2026): no engine symbols; worth a
   minimal reproduction for an upstream report.
 - An 8-hour `soak` on a schedule (GitHub jobs stop at 6 hours); latency in `soak` (`tc ... netem` missing here; a
   lag-simulating `MultiplayerPeerExtension` was prototyped, not shipped).

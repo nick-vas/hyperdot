@@ -25,7 +25,8 @@ the same inputs. Four cases it cannot see:
 
 How much that could save, from what the repository records:
 
-- A full run is 35 jobs and 513 runner-minutes, 84% of them (about 431) in the 20 jobs of the `game-programme` matrix
+- A full run was 35 jobs and 513 runner-minutes in October 2026, when this was designed (a push to `main` took about 200 in
+  December, [ci.md](ci.md#measured)), 84% of them (about 431) in the 20 jobs of the `game-programme` matrix
   (C# pairs 27 minutes on average, GDScript 16) ([ci.md](ci.md), "Measured"). A pull request costs about 14 minutes
   (documentation only) to 100 (the staged programme's own code) after `Select-Jobs`, estimated in the same table.
 - So on a **pull request** the ceiling for a repeated job is small in absolute terms (14 to 100 minutes), and the largest

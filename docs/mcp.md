@@ -6,7 +6,9 @@ skill tells the agent how to use both.
 
 ## Which server
 
-Checked against each project's README in October 2026. Not run in this repository's CI.
+Checked against each project's README in October 2026, and the versions again on 24 December 2026: godot-mcp 4.3.0 still asks for
+Godot 4.5+ and Node 20+, godot-ai 4.6.2 for Godot 4.7+, minimal-godot-mcp 0.1.9 for Node 22+ (`init` pins older ones, below).
+Not run in this repository's CI.
 
 | | [satelliteoflove/godot-mcp](https://github.com/satelliteoflove/godot-mcp) (default) | [hi-godot/godot-ai](https://github.com/hi-godot/godot-ai) |
 |---|---|---|

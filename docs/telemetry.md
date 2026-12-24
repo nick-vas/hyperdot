@@ -26,7 +26,7 @@ engineering research, not legal advice.
 | A `Task` nobody awaited | Reported only to `TaskScheduler.UnobservedTaskException`, after a garbage collection |
 | `OS.Crash` in a release mono export | Exit 132 and no crash banner in the output or the log; the debug export printed it |
 | A release stack trace | The developer's absolute source paths; with `ContinuousIntegrationBuild` (or `PathMap`) they read `/_/` |
-| A process that had registered a C# `Logger`, even one removed again, run under coverlet | Hung at exit after its tests passed (the C# example's GoDotTest run); fine without coverlet. The C# example installs its logger only when Main is the running game |
+| A process that had registered a C# `Logger`, even one removed again, run under coverlet | Hung at exit after its tests passed (the C# example's GoDotTest run; the same on 4.8.0, 24 December 2026); fine without coverlet. The C# example installs its logger only when Main is the running game |
 | The C# example's `TelemetryClient` | Nothing recorded before consent; withdrawal deletes the queue; 8 threads × 1000 events while sending: all 8000 delivered once |
 
 ## Not confirmed

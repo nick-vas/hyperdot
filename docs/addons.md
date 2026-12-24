@@ -7,6 +7,12 @@ stars, November 2024). Stars, licences and releases were read from GitHub and Co
 `.gdextension` files from the repositories. Library matching was measured on Godot 4.7.2 (below). Nothing else was
 installed or run. A second pass over [awesome-godot](https://github.com/Calinou/awesome-godot) added the section [More add-ons, from awesome-godot](#more-add-ons-from-awesome-godot); [awesome-lists.md](awesome-lists.md) says how.
 
+**Godot 4.8 (24 December 2026).** The tables below were checked on 4.7 and not run on 4.8. The Godot asset library, searched for 4.8
+that day, still lists these for an older version (it offers them on 4.8 too, which says nothing about whether they work):
+Terrain3D 1.1.0 (4.5), Phantom Camera 0.12.1.1 (4.4), Beehave 2.9.2 (4.5), Debug Draw 3D 1.7.3 (4.4), LimboAI 1.8.1 (4.6) and YATI
+2.2.7 (4.3). The other rows were not looked up. Of the listed add-ons the kit itself runs only GUT on 4.8. Try an add-on in a copy of
+the game, with `test`, before you rely on it.
+
 ## How Godot picks a GDExtension's library (measured on 4.7.2)
 
 A `.gdextension` names one library per build in `[libraries]`, keyed by tags such as `linux.release.x86_64`. A key fits

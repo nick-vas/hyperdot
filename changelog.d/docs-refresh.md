@@ -1,0 +1,1 @@
+Changed: the README, roadmap and the pages they link to describe the kit as it is: 61 skills, the `art` runner, `palette`, what each command writes into a game, and the evals' newest results, which show no gain on work that runs commands. A self-test compares the README's lists with the repository (#515).
