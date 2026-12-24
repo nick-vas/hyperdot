@@ -388,6 +388,10 @@ $readOnlyCommand = $Command -in 'status', 'doctor' -or ($Command -eq 'plan' -and
 Set-CommandDeadline $(if ($TimeoutSec -ge 0) { $TimeoutSec } elseif ($readOnlyCommand) { 120 } else { 0 }) $(if ($Command -eq 'doctor') { 0.25 } else { 1 })
 $info = Get-ProjectInfo -Project $Project -Solution $Solution -GodotVersion $GodotVersion -Runners $Runners -SkipRunners:($Command -eq 'export')
 Move-OldKitState $info.ProjectDir
+# Before anything reads the version: an export -GameVersion that was killed left its own in the project's files (#526).
+if (Restore-InterruptedExport $info.ProjectDir) {
+    $info = Get-ProjectInfo -Project $Project -Solution $Solution -GodotVersion $GodotVersion -Runners $Runners -SkipRunners:($Command -eq 'export')
+}
 $script:KitScript = $PSCommandPath
 $script:KitProject = $info.ProjectDir
 # A game following Valve's pattern calls SteamAPI_RestartAppIfNecessary, which (without steam_appid.txt or SteamAppId in
@@ -675,32 +679,29 @@ function Get-AndroidPresetNames {
 
 function Invoke-Export {
     if ($presets.Count -eq 0 -or @($info.Presets).Count -eq 0) { Stop-GodotCi "No export presets in $(Join-Path $info.ProjectDir 'export_presets.cfg')" 'no-presets' }
-    $projectFile = Join-Path $info.ProjectDir 'project.godot'
-    $presetsFile = Join-Path $info.ProjectDir 'export_presets.cfg'
-    $originalProject = $null
-    $originalPresets = $null
     $version = $script:ExportVersion
+    $change = $null
     try {
         if ($version) {
             $numbers = $version.numbers; $full = $version.full
             # Godot exports only numbers and dots (anything else: a warning and 1.0.0.0 on Windows), and ignores override.cfg,
-            # so project.godot itself is changed for the export and put back afterwards. Godot's dotnet publish reads the
-            # assembly versions from the environment (a <Version> in the csproj would win); in a git checkout the .NET SDK
-            # appends +<commit> to the InformationalVersion by itself.
-            $originalProject = [System.IO.File]::ReadAllText($projectFile)
+            # so project.godot itself is changed for the export and put back afterwards, by the next command if this one is
+            # killed (lib/Version.ps1). Godot's dotnet publish reads the assembly versions from the environment (a <Version>
+            # in the csproj would win); in a git checkout the .NET SDK appends +<commit> to the InformationalVersion by itself.
+            $change = Open-VersionChange $info.ProjectDir
             $line = "config/version=`"$numbers`""
-            $patched = Set-ProjectVersionLine $originalProject $line
-            [System.IO.File]::WriteAllText($projectFile, $patched)
-            $env:Version = $numbers; $env:InformationalVersion = $full
-            Write-CiLog "Version $numbers ($full)"
+            $edits = @(@{ Name = 'project.godot'; Line = $line; Text = (Set-ProjectVersionLine ([System.IO.File]::ReadAllText((Join-Path $info.ProjectDir 'project.godot'))) $line) })
             # Android takes its version code from the preset (version/code), not from project.godot: set for this export
             # only too, as GameCI does.
             $android = @(Get-AndroidPresetNames)
             if ($android.Count -gt 0) {
-                $originalPresets = [System.IO.File]::ReadAllText($presetsFile)
-                [System.IO.File]::WriteAllText($presetsFile, (Set-AndroidVersionCode $originalPresets $version.androidVersionCode))
-                Write-CiLog "Android version code $($version.androidVersionCode) ($($android -join ', '))"
+                $code = $version.androidVersionCode
+                $edits += @{ Name = 'export_presets.cfg'; Line = "version/code=$code"; Text = (Set-AndroidVersionCode ([System.IO.File]::ReadAllText((Join-Path $info.ProjectDir 'export_presets.cfg'))) $code) }
             }
+            Write-VersionChange $change $full $edits
+            $env:Version = $numbers; $env:InformationalVersion = $full
+            Write-CiLog "Version $numbers ($full)"
+            if ($android.Count -gt 0) { Write-CiLog "Android version code $code ($($android -join ', '))" }
             Set-JsonField gameVersion $version
             if ($GitHubOutput -and $env:GITHUB_OUTPUT) {
                 Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value @("version=$full", "android-version-code=$($version.androidVersionCode)")
@@ -708,9 +709,8 @@ function Invoke-Export {
         }
         Invoke-ExportPresets
     } finally {
-        if ($null -ne $originalProject) { [System.IO.File]::WriteAllText($projectFile, $originalProject) }
-        if ($null -ne $originalPresets) { [System.IO.File]::WriteAllText($presetsFile, $originalPresets) }
         Remove-Item Env:Version, Env:InformationalVersion -ErrorAction SilentlyContinue
+        if ($change) { Close-VersionChange $change }
     }
 }
 
