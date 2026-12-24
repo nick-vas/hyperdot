@@ -246,8 +246,8 @@ func _ends_in_string(line: String, in_string: bool) -> bool:
 			if slashes % 2 == 0:
 				in_string = false
 		else:
-			var comment := line.find(";", at)
-			if comment >= 0 and comment < quote:
+			# Only up to the quote: searching the rest of the line at every quote is slow on a long array.
+			if line.substr(at, quote - at).contains(";"):
 				return false
 			in_string = true
 		at = quote + 1
