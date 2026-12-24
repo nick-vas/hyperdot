@@ -121,6 +121,7 @@ committed yourself (no `.hyperdot-version` file) is never touched.
 | `import-failed` / `engine-errors` | `engineErrors[]` (`message`, `file`, `line`) | fix the script/scene Godot named |
 | `tests-failed` | `runnerResults[].failures[]` (`name`, `message`, `file`, `line`) | fix the code under test, or the test |
 | `coverage-below-minimum` / `no-coverage` | `coverage` | add tests; for gdUnit4Net see `godot-pitfalls` |
+| `coverage-tool-failed` | `coverage.error`, `log` | the tests passed: fix the .NET or network problem it names, not the game |
 | `unsafe-results-dir` | - | pass a dedicated `-Results` folder |
 | `results-busy` | - | another run is using the folder: wait for it, or pass another `-Results`; runs started in parallel need one each |
 | `download-failed` | `error.message` (the URL) | the network or the server, not your code: retry later; never change the game for it |

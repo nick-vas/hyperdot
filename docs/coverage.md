@@ -10,7 +10,7 @@ gives the percentages and the floors CI holds them to.
 | Part | Items | Covered |
 |---|---|---|
 | [Commands](#commands) | 24 | 24 |
-| [Error codes](#error-codes) | 99 | 95 |
+| [Error codes](#error-codes) | 100 | 96 |
 | [Library files](#library-files) | 47 | 45 |
 | [Tools](#tools) | 34 | 33 |
 | [Skills](#skills) | 61 | 61 |
@@ -57,10 +57,11 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `build-failed` | `Test-ErrorCodes.ps1`, `Test-PlanGates.ps1` |
 | `import-failed` | `Test-ErrorCodes.ps1` |
 | `engine-errors` | `Test-BenchSweep.ps1`, `Test-Capture.ps1`, `Test-CrashRetry.ps1`, `Test-Deck.ps1`, `Test-ExportGut.ps1`, `Test-ExportRun.ps1` |
-| `tests-failed` | `Test-Deck.ps1`, `Test-ErrorKeys.ps1`, `Test-Evidence.ps1`, `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-Handoffs.ps1`, `Test-Layout.ps1`, `Test-Localization.ps1` and 9 more |
+| `tests-failed` | `Test-Deck.ps1`, `Test-ErrorCodes.ps1`, `Test-ErrorKeys.ps1`, `Test-Evidence.ps1`, `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-Handoffs.ps1`, `Test-Layout.ps1` and 10 more |
 | `invalid-quarantine` | `Test-Flaky.ps1` |
 | `coverage-below-minimum` | `Test-ErrorCodes.ps1`, `Test-PlanGates.ps1` |
 | `no-coverage` | `Test-ErrorCodes.ps1` |
+| `coverage-tool-failed` | `Test-PlanGates.ps1` |
 | `export-failed` | `Test-ErrorCodes.ps1`, `Test-Plan.ps1` |
 | `no-presets` | `Test-ErrorCodes.ps1` |
 | `preset-not-found` | `Test-ErrorCodes.ps1` |
@@ -169,7 +170,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `BuildSize.ps1` | 4/4 | `Test-BuildSize.ps1`, `Test-SelectJobs.ps1`, `Test-ErrorCodes.ps1` |
 | `Calendar.ps1` | 22/22 | `Test-Calendar.ps1`, `Test-Promo.ps1`, `Test-CoverageRecording.ps1` |
 | `Clip.ps1` | 3/7 | `Test-Clip.ps1`, `Test-Promo.ps1` |
-| `Common.ps1` | 55/104 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Deck.ps1`, `Test-BenchSweep.ps1`, `Test-GpuValidation.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Flows.ps1` and 76 more |
+| `Common.ps1` | 55/104 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Deck.ps1`, `Test-BenchSweep.ps1`, `Test-GpuValidation.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Flows.ps1` and 77 more |
 | `Content.ps1` | 0/8 | `Test-Plan.ps1`, `Test-PlanGates.ps1` |
 | `Context.ps1` | 10/12 | `Test-Context.ps1`, `Test-Help.ps1`, `Test-DoctorFixture.ps1`, `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-Workflow.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1` and 7 more |
 | `Credits.ps1` | 6/10 | `Test-Credits.ps1`, `Test-ErrorCodes.ps1` |
@@ -190,8 +191,8 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Playtest.ps1` | 8/15 | `Test-Playtest.ps1` |
 | `Playthrough.ps1` | 3/3 | `Test-Playthrough.ps1` |
 | `Promo.ps1` | 27/27 | `Test-Promo.ps1` |
-| `Report.ps1` | 29/38 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Telemetry.ps1`, `Test-Calendar.ps1`, `Test-ArchitectureFixtures.ps1` and 31 more |
-| `Runners.ps1` | 7/17 | `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-StaleTres.ps1`, `Test-Detect.ps1`, `Test-FailureProblems.ps1`, `Test-FixedFps.ps1`, `Test-SelectJobs.ps1`, `Test-TestsNotRun.ps1` and 12 more |
+| `Report.ps1` | 29/40 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Telemetry.ps1`, `Test-Calendar.ps1`, `Test-ArchitectureFixtures.ps1` and 32 more |
+| `Runners.ps1` | 7/17 | `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-StaleTres.ps1`, `Test-CoverageTool.ps1`, `Test-Detect.ps1`, `Test-FailureProblems.ps1`, `Test-FixedFps.ps1`, `Test-SelectJobs.ps1` and 13 more |
 | `Setup.ps1` | 11/17 | `Test-DownloadFailed.ps1`, `Test-BenchSweep.ps1`, `Test-Flows.ps1`, `Test-InstallLock.ps1`, `Test-Art.ps1`, `Test-Detect.ps1`, `Test-ExportGut.ps1`, `Test-GameVersion.ps1` and 41 more |
 | `Sfx.ps1` | 5/6 | `Test-SelectJobs.ps1`, `Test-Sfx.ps1` |
 | `ShotCompare.ps1` | 0/15 | `Test-ShotChanged.ps1` |
@@ -345,7 +346,7 @@ A job of `self-test.yml` is a test itself (it lists what it runs); another workf
 | promo.yml/clips | **none** |
 | release-pr.yml/propose | `Test-ReleasePr.ps1`, `Test-SelectJobs.ps1`, `Test-WorkflowLint.ps1` |
 | release.yml/release | `Test-ReleaseNotes.ps1`, `Test-ReleasePr.ps1`, `Test-SelectJobs.ps1`, `Test-WorkflowLint.ps1` |
-| self-test.yml/lint | itself (on every pull request, push to main and nightly run); runs `Test-Addons.ps1`, `Test-ArchitectureFixtures.ps1`, `Test-AssetManifest.ps1`, `Test-BenchmarkRepin.ps1`, `Test-Brief.ps1`, `Test-Calendar.ps1`, `Test-Changelog.ps1`, `Test-ClaudeAuth.ps1`, `Test-CommandFlags.ps1`, `Test-Context.ps1`, `Test-CoverageMap.ps1`, `Test-CoverageRecording.ps1`, `Test-CrashRetry.ps1`, `Test-Data.ps1`, `Test-Detect.ps1`, `Test-DocLinks.ps1`, `Test-DoctorFixture.ps1`, `Test-DotnetTempDir.ps1`, `Test-DownloadFailed.ps1`, `Test-EngineClaims.ps1`, `Test-EvalGraders.ps1`, `Test-FailureDelta.ps1`, `Test-FailureProblems.ps1`, `Test-FixedFps.ps1`, `Test-GameVersion.ps1`, `Test-Gdd.ps1`, `Test-Handoffs.ps1`, `Test-Help.ps1`, `Test-HyperdotLabel.ps1`, `Test-InitializeGame.ps1`, `Test-InstallAddon.ps1`, `Test-InstallLock.ps1`, `Test-JobTimes.ps1`, `Test-JuiceLog.ps1`, `Test-KitPaths.ps1`, `Test-LibNames.ps1`, `Test-OldState.ps1`, `Test-Platforms.ps1`, `Test-Playtest.ps1`, `Test-PowerShellPatterns.ps1`, `Test-PrComment.ps1`, `Test-ProcessTimeout.ps1`, `Test-ProjectSync.ps1`, `Test-Promo.ps1`, `Test-ReleaseNotes.ps1`, `Test-ReleasePr.ps1`, `Test-RepoHygiene.ps1`, `Test-ResultsLock.ps1`, `Test-ReviewPairs.ps1`, `Test-SceneCount.ps1`, `Test-SelectJobs.ps1`, `Test-Sfx.ps1`, `Test-Site.ps1`, `Test-SkillFixtures.ps1`, `Test-Steam.ps1`, `Test-StopGate.ps1`, `Test-Store.ps1`, `Test-Telemetry.ps1`, `Test-TestDuration.ps1`, `Test-TestsNotRun.ps1`, `Test-TokenBenchmark.ps1`, `Test-UpdatePins.ps1`, `Test-VersionMentions.ps1`, `Test-Workflow.ps1`, `Test-WorkflowLint.ps1`, `Test-Skills.ps1`, 2 step(s) of its own |
+| self-test.yml/lint | itself (on every pull request, push to main and nightly run); runs `Test-Addons.ps1`, `Test-ArchitectureFixtures.ps1`, `Test-AssetManifest.ps1`, `Test-BenchmarkRepin.ps1`, `Test-Brief.ps1`, `Test-Calendar.ps1`, `Test-Changelog.ps1`, `Test-ClaudeAuth.ps1`, `Test-CommandFlags.ps1`, `Test-Context.ps1`, `Test-CoverageMap.ps1`, `Test-CoverageRecording.ps1`, `Test-CoverageTool.ps1`, `Test-CrashRetry.ps1`, `Test-Data.ps1`, `Test-Detect.ps1`, `Test-DocLinks.ps1`, `Test-DoctorFixture.ps1`, `Test-DotnetTempDir.ps1`, `Test-DownloadFailed.ps1`, `Test-EngineClaims.ps1`, `Test-EvalGraders.ps1`, `Test-FailureDelta.ps1`, `Test-FailureProblems.ps1`, `Test-FixedFps.ps1`, `Test-GameVersion.ps1`, `Test-Gdd.ps1`, `Test-Handoffs.ps1`, `Test-Help.ps1`, `Test-HyperdotLabel.ps1`, `Test-InitializeGame.ps1`, `Test-InstallAddon.ps1`, `Test-InstallLock.ps1`, `Test-JobTimes.ps1`, `Test-JuiceLog.ps1`, `Test-KitPaths.ps1`, `Test-LibNames.ps1`, `Test-OldState.ps1`, `Test-Platforms.ps1`, `Test-Playtest.ps1`, `Test-PowerShellPatterns.ps1`, `Test-PrComment.ps1`, `Test-ProcessTimeout.ps1`, `Test-ProjectSync.ps1`, `Test-Promo.ps1`, `Test-ReleaseNotes.ps1`, `Test-ReleasePr.ps1`, `Test-RepoHygiene.ps1`, `Test-ResultsLock.ps1`, `Test-ReviewPairs.ps1`, `Test-SceneCount.ps1`, `Test-SelectJobs.ps1`, `Test-Sfx.ps1`, `Test-Site.ps1`, `Test-SkillFixtures.ps1`, `Test-Steam.ps1`, `Test-StopGate.ps1`, `Test-Store.ps1`, `Test-Telemetry.ps1`, `Test-TestDuration.ps1`, `Test-TestsNotRun.ps1`, `Test-TokenBenchmark.ps1`, `Test-UpdatePins.ps1`, `Test-VersionMentions.ps1`, `Test-Workflow.ps1`, `Test-WorkflowLint.ps1`, `Test-Skills.ps1`, 2 step(s) of its own |
 | self-test.yml/plan | itself (on every pull request, push to main and nightly run); runs `Test-Plan.ps1` |
 | self-test.yml/zero-config | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run) |
 | self-test.yml/csharp | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run) |

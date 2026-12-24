@@ -121,9 +121,9 @@ function Get-GateResult([string]$Key, [scriptblock]$Read) {
 }
 function Get-GateRuns($Info) { return @((Get-GateResult 'runs' { @{ list = @(Read-RunHistory $Info.ProjectDir) } }).list) }
 
-# A run whose tests all passed and that failed on its coverage alone (-MinCoverage): the suite is green.
+# A run whose tests all passed and that failed on its coverage alone (-MinCoverage, or a report that could not be made): the suite is green.
 function Test-SuitePassed($Run) {
-    return $Run.ok -or ("$(Get-RunField $Run 'code')" -in 'no-coverage', 'coverage-below-minimum' -and @(Get-RunField $Run 'failedRunners' | Where-Object { $_ }).Count -eq 0)
+    return $Run.ok -or ("$(Get-RunField $Run 'code')" -in 'no-coverage', 'coverage-below-minimum', 'coverage-tool-failed' -and @(Get-RunField $Run 'failedRunners' | Where-Object { $_ }).Count -eq 0)
 }
 
 # The tests gate (#483): the newest full test run recorded on this machine (.godot/hyperdot-history.jsonl) passed, no game

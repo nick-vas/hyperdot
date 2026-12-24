@@ -590,8 +590,11 @@ function Invoke-Tests {
             -Filter $Filter -Coverage ($collect -and $runner -notin 'gut', 'smoke', 'validate', 'flows', 'architecture', 'juice', 'playthrough', 'l10n', 'data', 'textsize', 'layout', 'placement', 'art') -Frames $Frames -GameArgs $GameArgs -FixedFps $FixedFps
         $runnerSeconds[$runner] = [math]::Round($runnerWatch.Elapsed.TotalSeconds, 1)
     })
-    $percent = if ($collect) { Merge-Coverage $resultsDir } else { $null }
-    Write-RunSummary $resultsDir $info $runs $percent $MinCoverage
+    # A report that cannot be made does not lose the results: they are written first, and the run fails on it at the end (#541).
+    $report = if ($collect) { Invoke-CoverageStep { Merge-Coverage $resultsDir } } else { $null }
+    $percent = if ($report) { $report.Value } else { $null }
+    $coverageError = if ($report) { $report.Error } else { $null }
+    Write-RunSummary $resultsDir $info $runs $percent $MinCoverage $coverageError
     # The same results as JUnit only, in one folder, for CI systems that read JUnit only.
     $junitDir = Export-JUnitReports $resultsDir @($runs | ForEach-Object Runner)
     if ($junitDir) { Set-JsonField junitDir $junitDir }
@@ -614,7 +617,7 @@ function Invoke-Tests {
     $deltaLine = Format-FailureDelta $delta
     if ($deltaLine) { Write-CiLog $deltaLine }
     Set-JsonField resultsDir $resultsDir
-    Set-JsonField coverage ([ordered]@{ linePercent = $percent; minimum = $MinCoverage })
+    Set-JsonField coverage ([ordered]@{ linePercent = $percent; minimum = $MinCoverage; error = $coverageError })
     Set-JsonField failureDelta $delta
     Set-JsonField retry $Retry
     Set-JsonField flaky @(foreach ($r in $runs) { foreach ($f in $r.Flaky) { [ordered]@{ runner = $r.Runner; name = $f.Name; message = $f.Message; failedAttempt = $f.FailedAttempt; passedAttempt = $r.Attempts } } })
@@ -636,6 +639,8 @@ function Invoke-Tests {
 
     $failed = @($runs | Where-Object { -not $_.Ok } | ForEach-Object { $_.Runner + $(if ($_.PSObject.Properties['Reason'] -and $_.Reason) { " ($($_.Reason))" }) })
     if ($failed.Count -gt 0) { Stop-GodotCi "Failed runners: $($failed -join ', ') (results in $resultsDir)" 'tests-failed' }
+    # After tests-failed: a failing test is the first thing to fix, and coverage.error still names this one.
+    if ($coverageError) { Stop-GodotCi "The tests passed, but the coverage report could not be made: $coverageError" 'coverage-tool-failed' }
     if ($MinCoverage -gt 0) {
         if ($null -eq $percent) { Stop-GodotCi "-MinCoverage $MinCoverage was set, but no coverage was collected" 'no-coverage' }
         if ($percent -lt $MinCoverage) { Stop-GodotCi "Line coverage $percent% is below the minimum of $MinCoverage%" 'coverage-below-minimum' }

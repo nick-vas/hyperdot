@@ -194,6 +194,8 @@ pwsh ci/godot/hyperdot.ps1 -MinCoverage 60      # fail below 60% line coverage
 In the workflow: `coverage: true` or `min-coverage: 60`. GoDotTest measures code that only runs inside the
 engine. dotnet coverage needs `coverlet.collector` in the test project, and covers code tested outside
 the engine: gdUnit4Net's `[RequireGodotRuntime]` tests run inside Godot, where the collector can't see them.
+The report's tools (reportgenerator, coverlet) need no `DOTNET_ROOT`: when it is unset, the kit gives them the folder of the
+`dotnet` on the PATH, and only them. A report that cannot be made fails the run with `coverage-tool-failed`, with the test results kept.
 
 ### 9. Run a subset of tests
 
