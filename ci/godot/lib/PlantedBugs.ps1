@@ -18,17 +18,24 @@ function Test-PlantableFile([string]$Relative, [string]$Path) {
     return ($Relative -replace '\\', '/') -notmatch '(^|/)(tests?|[^/]*\.tests?)(/)' -and -not (Test-GameTestFile $Path)
 }
 
-# A line with string and character literals and comments blanked out (same length), so no bug lands in them.
-# $State carries a C# block comment (Block) and a """ string (Triple) over to the next line.
+# A line with string and character literals and comments blanked out (same length), so no bug lands in them. $State carries over to the next
+# line: a C# block comment (Block), a string of three quotes (Triple, the quote) and a C# verbatim string, @"..." (Verbatim).
 function Hide-CodeLiterals([string]$Line, [bool]$CSharp, [hashtable]$State) {
     $chars = $Line.ToCharArray()
     $i = 0; $quote = [char]0
     while ($i -lt $chars.Length) {
         $c = $chars[$i]
         $next = if ($i + 1 -lt $chars.Length) { $chars[$i + 1] } else { [char]0 }
-        $triple = $c -eq '"' -and $next -eq '"' -and $i + 2 -lt $chars.Length -and $chars[$i + 2] -eq '"'
+        $isQuote = $c -eq '"' -or $c -eq "'"
+        $triple = $isQuote -and $next -eq $c -and $i + 2 -lt $chars.Length -and $chars[$i + 2] -eq $c
+        if ($State['Verbatim']) {
+            # Two quotes are one in the text, and a backslash is only a backslash.
+            if ($c -eq '"' -and $next -eq '"') { $chars[$i] = ' '; $chars[$i + 1] = ' '; $i += 2; continue }
+            if ($c -eq '"') { $State['Verbatim'] = $false } else { $chars[$i] = ' ' }
+            $i++; continue
+        }
         if ($State['Triple']) {
-            if ($triple) { $State['Triple'] = $false; $i += 3; continue }
+            if ($triple -and $c -eq $State['Triple']) { $State['Triple'] = $null; $i += 3; continue }
             $chars[$i] = ' '; $i++; continue
         }
         if ($State['Block']) {
@@ -40,8 +47,9 @@ function Hide-CodeLiterals([string]$Line, [bool]$CSharp, [hashtable]$State) {
             if ($c -eq $quote) { $quote = [char]0; $i++; continue }
             $chars[$i] = ' '; $i++; continue
         }
-        if ($triple) { $State['Triple'] = $true; $i += 3; continue }
-        if ($c -eq '"' -or $c -eq "'") { $quote = $c; $i++; continue }
+        if ($CSharp -and $c -eq '"' -and (($i -ge 1 -and $chars[$i - 1] -eq '@') -or ($i -ge 2 -and $chars[$i - 1] -eq '$' -and $chars[$i - 2] -eq '@'))) { $State['Verbatim'] = $true; $i++; continue }
+        if ($triple -and ($c -eq '"' -or -not $CSharp)) { $State['Triple'] = $c; $i += 3; continue }
+        if ($isQuote) { $quote = $c; $i++; continue }
         $comment = if ($CSharp) { $c -eq '/' -and $next -eq '/' } else { $c -eq '#' }
         if ($comment) { for ($j = $i; $j -lt $chars.Length; $j++) { $chars[$j] = ' ' }; break }
         if ($CSharp -and $c -eq '/' -and $next -eq '*') { $State['Block'] = $true; $chars[$i] = ' '; $chars[$i + 1] = ' '; $i += 2; continue }
@@ -53,15 +61,20 @@ function Hide-CodeLiterals([string]$Line, [bool]$CSharp, [hashtable]$State) {
 # Every place in a script's text a bug could go: Line (from 1), Column (from 0), From, To, Before and After (the whole line).
 function Get-CodeSwaps([string]$Text, [bool]$CSharp) {
     $lines = $Text -split "`n"
-    $state = @{ Block = $false; Triple = $false }
+    $state = @{ Block = $false; Triple = $null; Verbatim = $false }
+    $inBody = $false
     $pattern = if ($CSharp) { '(?<=\s)(<=|>=|==|!=|&&|\|\||<|>|\+|-|\*|/)(?=\s)|(?<![\w.])\d+(?![\w.])' } else { '(?<=\s)(<=|>=|==|!=|and|or|<|>|\+|-|\*|/)(?=\s)|(?<![\w.])\d+(?![\w.])' }
     for ($n = 0; $n -lt $lines.Count; $n++) {
         $line = $lines[$n].TrimEnd("`r")
         $code = Hide-CodeLiterals $line $CSharp $state
         $trimmed = $code.Trim()
         if (-not $trimmed) { continue }
-        # GDScript: only inside a function or class body (indented); C#: not directives, attributes or usings.
-        if (-not $CSharp -and $code -notmatch '^\s') { continue }
+        # GDScript: only inside a function, property or class body: the lines indented under one that ends with a colon, not those of a
+        # dictionary or enum of several lines. C#: not directives, attributes or usings.
+        if (-not $CSharp) {
+            if ($code -notmatch '^\s') { $inBody = $trimmed.EndsWith(':'); continue }
+            if (-not $inBody -or $trimmed -match '^const\b') { continue }
+        }
         if ($CSharp -and $trimmed -match '^(#|\[|using\b|namespace\b)') { continue }
         if ($trimmed -match '^(func|static func|class|signal|enum)\b' -or $trimmed -match '^@') { continue }
         foreach ($m in [regex]::Matches($code, $pattern)) {
@@ -122,13 +135,15 @@ function Get-ChangeBase([string]$Root) {
 function Get-ChangedLines([string]$Root, [string]$Base) {
     $changed = @{}
     if ($Base) {
-        $diff = Invoke-TreeGit $Root @('diff', '-U0', '-M', '--no-color', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', $Base, '--', '*.gd', '*.cs')
+        $diff = Invoke-TreeGit $Root @('diff', '-U0', '--inter-hunk-context=0', '-M', '--no-color', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', $Base, '--', '*.gd', '*.cs')
         if ($diff.Code -ne 0) { return $null }
         $file = ''; $skip = 0
         foreach ($line in ($diff.Text -split "`n")) {
             # The lines of a hunk are counted off, so that a changed line that reads "+++ b/x" is not taken for a header.
             if ($skip -gt 0 -and $line -match '^[-+]') { $skip--; continue }
             if ($line -match '^\+\+\+ (?:b/(?<path>.*?)\t?|/dev/null)\r?$') { $file = "$($Matches['path'])"; continue }
+            # git quotes a path that holds a quote or a backslash.
+            if ($line -match '^\+\+\+ "b/(?<path>.*)"\r?$') { $file = $Matches['path'] -replace '\\(["\\])', '$1'; continue }
             if ($line -match '^@@ -\d+(?:,(?<old>\d+))? \+(?<at>\d+)(?:,(?<new>\d+))? @@') {
                 $old = if ($Matches['old']) { [int]$Matches['old'] } else { 1 }
                 $new = if ($Matches['new']) { [int]$Matches['new'] } else { 1 }
@@ -204,7 +219,8 @@ function Get-CopyFiles([string]$Root, [string[]]$Dirs, [bool]$UseGit, [string]$L
             $target = $info.ResolveLinkTarget($true)
             $real = if ($target) { $target.FullName } else { $info.FullName }
             if ($real -in $above) { continue }      # a link to a folder it is in
-            foreach ($file in [System.IO.Directory]::GetFiles($dir)) { [void]$files.Add((& $relativeTo $file)) }
+            # A link whose target is gone is listed too, and cannot be copied.
+            foreach ($file in [System.IO.Directory]::GetFiles($dir)) { if ([System.IO.File]::Exists($file)) { [void]$files.Add((& $relativeTo $file)) } }
             foreach ($sub in [System.IO.Directory]::GetDirectories($dir)) {
                 $name = [System.IO.Path]::GetFileName($sub)
                 if ($name -in '.git', '.vs', '.idea', 'bin', 'obj' -and $dir -notmatch '[\\/]\.godot([\\/]|$)') { continue }
@@ -216,6 +232,7 @@ function Get-CopyFiles([string]$Root, [string[]]$Dirs, [bool]$UseGit, [string]$L
     if ($UseGit) {
         foreach ($listing in @(, @('ls-files', '-z', '-c')) + @(, (@('ls-files', '-z', '-o', '--exclude-standard', '--') + @($Dirs | ForEach-Object { & $relativeTo $_ })))) {
             $listed = Invoke-TreeGit $Root $listing
+            if ($listed.Code -ne 0) { throw "git $($listing[0]) failed in $Root" }
             foreach ($path in @($listed.Text.Split([char]0) | Where-Object { $_ })) {
                 $full = [System.IO.Path]::Join($Root, $path)
                 # A submodule or a linked folder is one entry.
@@ -303,9 +320,13 @@ function Invoke-PlantRun([string]$Kind, [string]$Target, [string]$Work, [string]
 
 # test -PlantBugs: plants up to $Count bugs in a copy and returns the result's plantedBugs. `reason` is set, and nothing counts as
 # checked, when no bug was planted.
-function Invoke-PlantedBugs($Info, [int]$Count, [string]$In, [string]$Filter, [string]$ResultsDir) {
+# $Excused names tests whose failure says nothing ("<runner>|<name>"): those in quarantine, and those that passed only on a retry.
+function New-PlantedBugsResult([string]$In) {
+    return [ordered]@{ scope = $In; base = $null; candidates = 0; planted = 0; noticed = 0; missed = @(); timedOut = @(); broken = @(); leftOut = 0; seconds = 0.0; reason = $null; message = '' }
+}
+function Invoke-PlantedBugs($Info, [int]$Count, [string]$In, [string]$Filter, [string]$ResultsDir, [string[]]$Excused = @()) {
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
-    $doc = [ordered]@{ scope = $In; base = $null; candidates = 0; planted = 0; noticed = 0; missed = @(); timedOut = @(); broken = @(); leftOut = 0; seconds = 0.0; reason = $null; message = '' }
+    $doc = New-PlantedBugsResult $In
     $none = { param($Reason, $Message) $doc.reason = $Reason; $doc.message = "No bug was planted: $Message"; $doc.seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1); return $doc }
     $project = [System.IO.Path]::GetFullPath($Info.ProjectDir)
     $gut = 'gut' -in $Info.Runners
@@ -322,7 +343,7 @@ function Invoke-PlantedBugs($Info, [int]$Count, [string]$In, [string]$Filter, [s
             return & $none 'project-behind-link' "$project is reached through a link; run it on $real"
         }
     }
-    $inRoot = { param($Path) -not ([System.IO.Path]::GetRelativePath($root, $Path) -replace '\\', '/').StartsWith('../') }
+    $inRoot = { param($Path) $below = [System.IO.Path]::GetRelativePath($root, $Path) -replace '\\', '/'; $below -ne '..' -and -not $below.StartsWith('../') -and -not [System.IO.Path]::IsPathRooted($below) }
     foreach ($path in @($codeDirs) + @($testProjects | ForEach-Object Project)) {
         if (-not (& $inRoot $path)) { return & $none 'outside-root' "$path is outside $root, which is what the copy holds" }
     }
@@ -338,11 +359,13 @@ function Invoke-PlantedBugs($Info, [int]$Count, [string]$In, [string]$Filter, [s
         if ($null -eq $changed) { return & $none 'git-failed' 'git could not list the changed lines (-PlantIn all plants in all code)' }
         if (-not $doc.base) { $doc.base = $null }
     }
+    $copied = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-CopyFiles $root $codeDirs ([bool]$place) $(if (& $inRoot $ResultsDir) { $ResultsDir })), [StringComparer]::Ordinal)
     $swaps = [System.Collections.Generic.List[object]]::new()
     foreach ($file in @($reach.Keys)) {
         if (-not (& $inRoot $file)) { continue }
         $relative = [System.IO.Path]::GetRelativePath($root, $file) -replace '\\', '/'
         $lines = $null
+        if (-not $copied.Contains($relative)) { continue }      # a script git ignores
         if ($null -ne $changed) { if (-not $changed.ContainsKey($relative)) { continue }; $lines = $changed[$relative] }
         $below = [System.IO.Path]::GetRelativePath($project, $file) -replace '\\', '/'
         if (-not (Test-PlantableFile $below $file)) { continue }
@@ -356,7 +379,7 @@ function Invoke-PlantedBugs($Info, [int]$Count, [string]$In, [string]$Filter, [s
     if ($swaps.Count -eq 0) {
         if ($null -ne $changed) {
             $since = if ($doc.base) { "since $($doc.base.Substring(0, 7))" } else { 'in this repository without a commit' }
-            return & $none 'nothing-changed' "no changed line $since has a place for one, in code the GUT or plain .NET tests can reach (-PlantIn all plants in all of it)"
+            return & $none 'nothing-changed' "no changed line (a submodule's are not seen) $since has a place for one, in code the GUT or plain .NET tests can reach (-PlantIn all plants in all of it)"
         }
         return & $none 'no-candidates' 'the code the GUT or plain .NET tests can reach has no place for one'
     }
@@ -366,7 +389,7 @@ function Invoke-PlantedBugs($Info, [int]$Count, [string]$In, [string]$Filter, [s
     $copy = Join-Path $work 'copy'
     Write-CiLog "Planting $([Math]::Min($Count, $swaps.Count)) of $($swaps.Count) possible bugs, one at a time, in a copy of $root"
     try {
-        foreach ($relative in (Get-CopyFiles $root $codeDirs ([bool]$place) $(if (& $inRoot $ResultsDir) { $ResultsDir }))) { Copy-PlantFile $root $copy $relative }
+        foreach ($relative in $copied) { Copy-PlantFile $root $copy $relative }
         $before = Get-CopyState $copy
         # Each test run on the unchanged copy first. One that finds no test (a project the -Filter leaves out) judges no bug, so the bugs only
         # it reaches make way for others.
@@ -378,6 +401,10 @@ function Invoke-PlantedBugs($Info, [int]$Count, [string]$In, [string]$Filter, [s
             foreach ($run in $next) {
                 $targets[$run] = [System.IO.Path]::GetFullPath([System.IO.Path]::Join($copy, [System.IO.Path]::GetRelativePath($root, $(if ($run -eq 'gut') { $project } else { $run }))))
                 $first = Invoke-PlantRun $(if ($run -eq 'gut') { 'gut' } else { 'dotnet' }) $targets[$run] $work $Filter (Get-ProcessTimeout)
+                $failing = @($first.Failed | Where-Object { "$(if ($run -eq 'gut') { 'gut' } else { 'dotnet' })|$_" -notin $Excused })
+                if ($first.Verdict -eq 'ran' -and $failing.Count) {
+                    return & $none 'copy-does-not-run' "$($failing.Count) test(s) fail on an unchanged copy of the game ($(@($failing | Select-Object -First 3) -join ', ')); files git ignores are not in it, but for .godot and addons"
+                }
                 if ($first.Verdict -ne 'ran') {
                     $what = if ($run -eq 'gut') { 'the GUT tests' } else { [System.IO.Path]::GetFileName($run) }
                     return & $none 'copy-does-not-run' "$what did not run on an unchanged copy of the game ($(if ($first.Said) { $first.Said } else { $first.Verdict })); files git ignores are not in it, but for .godot and addons"
@@ -401,8 +428,9 @@ function Invoke-PlantedBugs($Info, [int]$Count, [string]$In, [string]$Filter, [s
                 $limit = [int][Math]::Max(10, [Math]::Ceiling($sound[$run].Seconds * 3))
                 $result = Invoke-PlantRun $(if ($run -eq 'gut') { 'gut' } else { 'dotnet' }) $targets[$run] $work $Filter $limit
                 if ($result.Verdict -ne 'ran') { $verdict = $result.Verdict; break }
-                # A test failed that passed without the bug, or the run itself did (a crash leaves no results).
-                if (@($result.Failed | Where-Object { $_ -notin $sound[$run].Failed }).Count -or $result.Total -eq 0 -or ($result.Code -ne 0 -and $sound[$run].Code -eq 0)) { $verdict = 'noticed'; break }
+                # A test failed, all of which pass without the bug, or the run itself did (a crash leaves no results).
+                $told = @($result.Failed | Where-Object { "$(if ($run -eq 'gut') { 'gut' } else { 'dotnet' })|$_" -notin $Excused })
+                if ($told.Count -or $result.Total -eq 0 -or ($result.Code -ne 0 -and $result.Failed.Count -eq 0 -and $sound[$run].Code -eq 0)) { $verdict = 'noticed'; break }
             }
             $doc.planted++
             $entry = [ordered]@{ file = $swap.File; line = $swap.Line; from = $swap.From; to = $swap.To; code = $swap.Before.Trim() }
@@ -422,9 +450,9 @@ function Invoke-PlantedBugs($Info, [int]$Count, [string]$In, [string]$Filter, [s
 }
 
 # Runs it, prints the outcome, adds it to summary.md and the JSON. A failure to plant is a warning too: the tests themselves passed.
-function Invoke-PlantedBugsReport($Info, [int]$Count, [string]$In, [string]$Filter, [string]$ResultsDir) {
-    try { $doc = Invoke-PlantedBugs $Info $Count $In $Filter $ResultsDir }
-    catch { $doc = [ordered]@{ scope = $In; planted = 0; reason = 'failed'; message = "Planting bugs failed: $($_.Exception.Message)"; missed = @() } }
+function Invoke-PlantedBugsReport($Info, [int]$Count, [string]$In, [string]$Filter, [string]$ResultsDir, [string[]]$Excused = @()) {
+    try { $doc = Invoke-PlantedBugs $Info $Count $In $Filter $ResultsDir $Excused }
+    catch { $doc = New-PlantedBugsResult $In; $doc.reason = 'failed'; $doc.message = "Planting bugs failed: $($_.Exception.Message)" }
     Set-JsonField plantedBugs $doc
     Write-CiLog $doc.message
     $lines = @(foreach ($miss in $doc.missed) { "$($miss.file):$($miss.line) ``$($miss.from)`` changed to ``$($miss.to)`` in ``$($miss.code)``" })

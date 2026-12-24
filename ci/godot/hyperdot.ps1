@@ -635,7 +635,7 @@ function Invoke-Tests {
     # Only on a green run: a red one has something better to look at, and its gdUnit4 tests may not have run at all.
     $fixedFpsHint = Get-FixedFpsHint $info.ProjectDir $runnerSeconds $FixedFps $collect $Filter
     if ($fixedFpsHint) { Write-CiLog "Hint: $($fixedFpsHint.message)"; Set-JsonField fixedFpsHint $fixedFpsHint }
-    if ($PlantBugs -gt 0) { Invoke-PlantedBugsReport $info $PlantBugs $PlantIn $Filter $resultsDir }
+    if ($PlantBugs -gt 0) { Invoke-PlantedBugsReport $info $PlantBugs $PlantIn $Filter $resultsDir @($flakyIds + @($quarantine.Entries | Where-Object { -not $_.Expired } | ForEach-Object { "$($_.Runner)|$($_.Name)" })) }
 }
 
 # export -GameVersion, checked (and with auto, read from git) before Godot is downloaded, so a typo or a shallow clone

@@ -39,6 +39,9 @@ try {
     $text = "extends Node`r`nconst A = 3`r`nfunc f(a, b):`r`n`tvar s = `"`"`"one`r`n`ttwo + 2`r`n`t`"`"`"`r`n`treturn a + b + 1`r`n"
     $swaps = @(Get-CodeSwaps $text $false)
     Assert-True ((@($swaps | ForEach-Object { "$($_.Line):$($_.From)>$($_.To)" }) -join ' ') -eq '7:+>- 7:+>- 7:1>2') "bugs go in code only, not in a constant or a long string ($(@($swaps | ForEach-Object { "$($_.Line):$($_.From)>$($_.To)" }) -join ' '))"
+    $where = { param($Text, $CSharp) @(Get-CodeSwaps $Text $CSharp | ForEach-Object { "$($_.Line):$($_.From)" }) -join ' ' }
+    Assert-True ((& $where "const P = {`n`t`"a`": 5,`n}`nenum E {`n`tA = 1,`n}`nclass In:`n`tconst B = 2`n`tfunc f(`n`t`ta,`n`t) -> int:`n`t`tvar s = '''`n`t`t3 + 3`n`t`t'''`n`t`treturn a + 1`n" $false) -eq '15:+ 15:1') 'constants and enums of several lines, in a class too, and long strings are left alone'
+    Assert-True ((& $where "class A {`n  string p = @`"C:\`" + 1;`n  string q = @`"`"`"hi`"`" x`n 1 + 1`" + 2;`n  string r = `"a`" + 3;`n}`n" $true) -eq '2:+ 2:1 4:+ 4:2 5:+ 5:3') 'C# verbatim strings end where C# ends them'
     Assert-True ((Set-CodeSwap $text $swaps[1]) -ceq $text.Replace('a + b + 1', 'a + b - 1')) 'a planted bug changes its own place, and keeps the line endings'
     foreach ($swap in $swaps) { $swap | Add-Member File 'a.gd' }
     $order = @(Get-SwapOrder $swaps); $moved = @(Get-CodeSwaps ("# new line`r`n" + $text) $false); foreach ($swap in $moved) { $swap | Add-Member File 'a.gd' }
@@ -114,6 +117,19 @@ try {
         Assert-True ((Get-Places $doc.plantedBugs.missed) -notmatch 'rules\.gd:5 90>91') 'a test that catches a bug takes it off the list'
         $doc = Invoke-Kit $game @('-Runners', 'gut', '-PlantBugs', '1', '-PlantIn', 'all')
         Assert-True ($doc.plantedBugs.planted -eq 1 -and $doc.plantedBugs.leftOut -eq $doc.plantedBugs.candidates - 1 -and $doc.plantedBugs.candidates -gt 50) "-PlantIn all plants in all code, and says what the cap left out ($($doc.plantedBugs.leftOut))"
+
+        # A test in quarantine notices nothing; a script git ignores is no reason to stop; and tests that fail on the copy check nothing.
+        Write-Text "$game/secret.gd" "extends Node`nfunc f(a):`n`treturn a + 1`n"
+        Write-Text "$game/.gitignore" ".godot/`ntest-results/`naddons/`nsecret.gd`nlocal.cfg`n"
+        Write-Text "$game/test/test_rules.gd" "extends GutTest`n`nfunc test_price():`n`tassert_eq(Rules.price(6), 6)`n`tassert_eq(Rules.price(500), 91, `"known`")`n"
+        Write-Text "$game/quarantine.json" ('{ "tests": [ { "runner": "gut", "name": "test/test_rules.gd.test_price", "owner": "sam", "until": "' + (Get-Date).AddDays(5).ToString('yyyy-MM-dd') + '", "reason": "known" } ] }')
+        $doc = Invoke-Kit $game @('-Runners', 'gut', '-PlantBugs', '100')
+        Assert-True ($doc.ok -and $doc.plantedBugs.planted -gt 0 -and $doc.plantedBugs.noticed -eq 0) "a quarantined test does not count as noticing ($(if ($doc.ok) { $doc.plantedBugs.message } else { $doc.error.message; $doc.runnerResults[0].failures | ForEach-Object name }))"
+        Remove-Item -LiteralPath "$game/quarantine.json"
+        Write-Text "$game/local.cfg" 'x'
+        Write-Text "$game/test/test_rules.gd" "extends GutTest`n`nfunc test_local():`n`tassert_true(FileAccess.file_exists(`"res://local.cfg`"))`n"
+        $doc = Invoke-Kit $game @('-Runners', 'gut', '-PlantBugs', '3')
+        Assert-True ($doc.ok -and $doc.plantedBugs.reason -eq 'copy-does-not-run' -and $doc.plantedBugs.message -match 'test_local') "a test that fails on the unchanged copy is named, and nothing counts as missed ($($doc.plantedBugs.message))"
 
         # A red run plants nothing, and -PlantIn alone is refused.
         Write-Text "$game/test/test_rules.gd" ($test + "`tassert_eq(1, 2)`n")

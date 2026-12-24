@@ -172,5 +172,5 @@ Full contract: `docs/json.md`. Logs are on stderr; never parse them when the JSO
   2 s of 89: coverage makes the plain .NET tests the slowest part).
 - To see whether new tests would notice a bug, `test -PlantBugs 10` after they pass: it plants bugs in the lines you changed, in a
   copy, and lists the ones nothing noticed (`plantedBugs.missed[]`). Write a test for each that matters, not for those that
-  change nothing the player gets. `reason` set means nothing was checked. A C# bug takes 10 to 20 s, a GDScript one 1 to 3 s.
+  change nothing the player gets. `reason` set means nothing was checked. A C# bug takes 10 to 30 s, a GDScript one 1 to 3 s.
 - Never add a test to `quarantine.json` to get green on your own: it needs the user's agreement, an owner and an end date.
