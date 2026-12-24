@@ -33,6 +33,7 @@ in-process (`& ./hyperdot.ps1`) will not capture it in a variable.
 | `ok` | bool | The verdict |
 | `error` | object, when `ok` is false | `{ "code": "<stable-code>", "message": "<for people>" }` |
 | `log` | string, for `setup`, `build`, `test`, `export`, `bench`, `shot`, `audio`, `soak`, `credits`, `deck` | Path of the full run log, `hyperdot.log` in the command's results folder: `-Results` (default `test-results`; `bench-results`, `soak-results`, `audio-results` and `deck-results` for those commands), or `-Output` for `shot` (default `screenshots`). Search it; don't read it whole |
+| `godotFallback` | object, for `detect`, `doctor` and the commands that set Godot up; absent otherwise | The project names a Godot minor (`config/features`) the kit has no version for, so the kit's own is used: `project` (that minor), `used`, `warning`. Absent when the version was chosen (`-GodotVersion`, `GODOT_VERSION`, `GODOT_BIN`), comes from the csproj or is covered ([reference.md](reference.md)); an `export` that finds no templates for your `GODOT_BIN` installs the kit's Godot, so it does report it |
 
 Branch on `error.code`; `message` can change.
 
@@ -55,7 +56,7 @@ Branch on `error.code`; `message` can change.
 | `unsafe-results-dir` | `test -Results` would delete the project or cwd, or a non-empty folder, inside the project or not, that is not from a `test` run: no `summary.json` of one, and no `hyperdot.log` whose first line says so (the log of `build` or `export` proves nothing about the other files); a folder with only a `.gdignore`, `.DS_Store`, `Thumbs.db` or `desktop.ini` counts as empty, and the `.gdignore` is kept | - |
 | `results-busy` | Another run of the kit is using the same results folder: `test`, `build`, `export`, `bench`, `shot`, `clip`, `audio`, `soak`, `deck` and `credits` each keep theirs to themselves until they end, because `test` wipes it and each writes its log there. Nothing was started or changed; wait for the other run, or pass another `-Results` (`shot` and `clip`: `-Output`). A killed run leaves nothing held. `setup` holds nothing, and goes on without a log when the folder is in use | `error.message` (the folder) |
 | `doctor-problems` | `doctor` found `FAIL` checks | `checks[]` |
-| `invalid-arguments` | Any command: a parameter or environment variable the kit cannot use (an unknown command, flag or runner, a flag of another command, a value outside a parameter's set, a word that belongs to no parameter, several `-Scene`s for `bench` or `audio`, `-Seconds` of 0 or less, `-Frames` below 1, `-HotspotCell` of 0 or less for `playtest`, any other number outside its range (`$KitArgumentRanges` in `ci/godot/lib/Common.ps1`), `NaN`, a `-Resolution` or `-GodotVersion` of the wrong form, an empty `-TextFile`, `-MaxGrowthMbPerHour` with a `soak` `-Seconds` too short for 3 memory samples, two `sfx` sounds that would share a file, a malformed `-Sweep`, `-Expect` or `-Rounds` (`-Rounds` without `-Sweep`, or outside 1-20) or one on another command, a bad `HYPERDOT_TIMEOUT` or `HYPERDOT_IGNORE_ERRORS`, an out-of-range percentage, a misspelt sound); checked before the work starts where it can be | `error.message` |
+| `invalid-arguments` | Any command: a parameter or environment variable the kit cannot use (an unknown command, flag or runner, a flag of another command, a value outside a parameter's set, a word that belongs to no parameter, several `-Scene`s for `bench` or `audio`, `-Seconds` of 0 or less, `-Frames` below 1, `-HotspotCell` of 0 or less for `playtest`, any other number outside its range (`$KitArgumentRanges` in `ci/godot/lib/Common.ps1`), `NaN`, a `-Resolution` or `-GodotVersion` of the wrong form, an empty `-TextFile`, `-MaxGrowthMbPerHour` with a `soak` `-Seconds` too short for 3 memory samples, two `sfx` sounds that would share a file, a malformed `-Sweep`, `-Expect` or `-Rounds` (`-Rounds` without `-Sweep`, or outside 1-20) or one on another command, a bad `HYPERDOT_TIMEOUT` or `HYPERDOT_IGNORE_ERRORS`, an out-of-range percentage, a misspelt sound, a setting in one of the game's config files (`layout.json`, `juice.json`...) that is unknown or has a value the kit cannot use); checked before the work starts where it can be | `error.message` |
 | `no-plan`, `invalid-plan`, `unknown-gate`, `auto-gate`, `unknown-task`, `wip-limit`, `gate-tasks-open` | `plan` problems (`wip-limit`: too many tasks in `doing`; `gate-tasks-open`: `plan -Do done` on a gate whose linked tasks are not all done, without `-Override`) | - |
 | `command-timeout` | a GitHub call of `plan -Do sync` outlived `-TimeoutSec` and was stopped (the message names the call); `status`, `doctor` and a read-only `plan` never fail on it, they return a `partial` result | - |
 | `project-credentials`, `project-error`, `project-column-missing` | `plan -Do sync` could not use the GitHub Project (the GitHub CLI missing or refused: sign in with the project scope; a call failed; the Column field lacks an option) | - |
@@ -82,6 +83,7 @@ Branch on `error.code`; `message` can change.
 | `web-run-failed` | `export -Run`: a Web build's page (the preset's `export_path`, whatever its name) did not load or did not start in a browser, or printed a page error, failed request, console error or Godot `ERROR`/`SCRIPT ERROR` | `webRuns[]` |
 | `no-browser` | `export -Run` of a Web preset: Node.js, the playwright package or the browser is missing | `webRuns[].errors` |
 | `shot-changed` | `shot -Baseline -MaxChangedPercent <n>`: a picture differs from its baseline by more than n% of pixels, or changed size. With `shot-tolerances.json` in the `-Baseline` folder, a picture has more pixels in a band than its rule allows (or, with no rule, any pixel 3 or more off, or `-MaxChangedPercent` when given); the message names the picture, the band and the rule's `reason` ([shot-tolerances.md](shot-tolerances.md)) | `shots[].compare.tolerance` |
+| `shot-no-baseline` | `shot -Baseline` with `-MaxChangedPercent` or a `shot-tolerances.json` in the folder: no picture of the run has a baseline there (an empty or wrong folder, a renamed scene or shot step, or baselines taken with `-NameBySize` and compared without it or at another size), so nothing was compared; the message names the pictures looked for and those the folder has. When only some have none, the run is judged on the others and `warnings[]` names them. [shot-tolerances.md](shot-tolerances.md) says how to make the baselines | `shots[].compare.baseline` |
 | `shot-size` | `shot -Resolution <WxH> -RequireResolution`: a picture is not that size; the message names the cause of each (a scene that set the window or content scale, the size carried over from it, the window at startup, or the stretch aspect keep rendering at the base size) | `shots[].requested`, `shots[].sizeMatches`, `shots[].sizeCause`, `shots[].window` |
 | `shot-expect-unmet` | `shot -Expect monitor:<name>=<number>` (or `=option` with `-Options`): as a picture was taken, the game's Performance monitor read another number, or was never registered: the game did not act on its flag, and the picture is of something else. Checked after the pictures' size and before what they show | `shots[].expect[]` |
 | `shot-text` | `shot -Locale`/`-Pseudo` found text that is cut off, off screen or missing glyphs | `shots[].text` |
@@ -171,7 +173,7 @@ lines, with `file` the last flow or file that ran (any of them may have made the
 failure also carries those lines, so a failed runner always names a reason. The `flows` runner warns with rule `flow-without-check` about each
 flow that has no `assert` or `wait_until` step (`file` is the flow): it passes whatever the game does. The `gut` runner warns with rule `test-without-assert` about each
 test that GUT ran and calls risky because it asserted nothing (`file` is the test script, `message` starts with the test's name); `passed` counts it. `pending()` skips a test, and `pass_test()` counts as an assert. gdUnit4Net and GoDotTest do not report such a test, so
-their runners do not warn. A rule set to `error` in the project's `architecture.json` reports its findings as `failures` instead.
+their runners do not warn. A `simulation` entry of `architecture.json` that matches no script is a `nondeterministic-sim` warning on `architecture.json`, also when the rule is an `error`. A rule set to `error` in the project's `architecture.json` reports its findings as `failures` instead.
 Any runner that starts Godot has a warning with rule `late-exit` (`file` and `line` `null`, `message` naming the cause) when its Godot
 did not exit within 10 s of its done line and the kit stopped it (#471): the line each prints once it has nothing
 left to do (`@@validate done N`, `@@flow done N`, `@@textsize done`, `@@layout done`, `@@placement done`, `@@glyphs done`, `@@mesh done`,
@@ -519,7 +521,8 @@ also has `compare`: `baseline` (the earlier PNG with the same name, or `null` wh
 differ at quarter resolution, `null` without a baseline), `sizeChanged`, `image` (`<name>.compare.png`: before, after, and the
 changes in red) and `bands` (pixels counted at full resolution by their largest channel difference, 0 to 255: `"1"` to `"15"`,
 `"16-31"`, `"32-63"`, `"64-127"` and `"128+"`, non-empty ones only; absent when the size changed); `-MaxChangedPercent <n>` turns
-it into a check that fails with `shot-changed`, and a shot with no baseline picture is new, not changed. With
+it into a check that fails with `shot-changed`. Under a limit (that, or `shot-tolerances.json`) a shot with no baseline picture is
+new, not changed: `warnings[]` (texts, absent without any) names it, and when no shot has one the run fails with `shot-no-baseline`. With
 `shot-tolerances.json` in the `-Baseline` folder each compared shot also has `compare.tolerance`: `by` (`rule`,
 `max-changed-percent` or `strict`), `rule` (`index`, `shot`, `method`, `device`; `null` without one), `reason`, `bands[]`
 (`band`, `pixels`, `allowed`, `over`: the headroom; `other 3+` for differences no band names), `ok` and `failure`; and the
@@ -871,11 +874,12 @@ in `.gitignore`).
   later plan phase wait for it. `test` comes with `-Runners content` when only levels, props or looks changed since the last full run passed. A rule that names a skill instead has `command` `null` and `skill` (`look`: the latest test run's art
   runner had warnings). Empty when nothing is due. Nothing is run.
 - `look`: `styleGuide` (path of `docs/STYLE.md`, or `null`), `resolutions[]` (from its `Resolutions:` line), `juiceRules` (rules
-  in `juice.json`, 0 without one).
+  in `juice.json`, 0 without one, `null` with one the juice runner cannot use) and `juiceProblem` (what is wrong with it, or
+  `null`; also a warning here and a WARN in `doctor`, never a failure).
 - `warnings[]`: a draft GDD, must-have features with no tagged test, each GDD grammar problem as `GDD line <n>: <problem>.
   Fix: <fix>`, features with no plan task, tags or tasks naming
   features the GDD does not have, a failed or missing latest test run, a plan.json that cannot be read, plan overruns, repeatedly flaky tests, ended
-  quarantines, placeholders past their due date and a latest failure whose error predates the current commit.
+  quarantines, placeholders past their due date, a `juice.json` the juice runner cannot use and a latest failure whose error predates the current commit.
 
 **promo** (reads git and the GitHub API; without `-DryRun` opens one issue, creates one tag and closes the previous briefs; never
 touches the game's files): `promo [-DryRun] [-GitHubOutput]`. Changes come from `Marketing:` trailers (with `Marketing-Priority: high|normal|low`,
