@@ -28,8 +28,9 @@ function Get-LookSetup($Info) {
         $line = [regex]::Match((Get-Content -LiteralPath $style -Raw), '(?m)^Resolutions:\s*(?<r>.+)$').Groups['r'].Value
         $resolutions = @($line -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\d+x\d+$' })
     }
-    $juice = Get-JuiceConfig $Info.ProjectDir
-    return [ordered]@{ styleGuide = $style; resolutions = $resolutions; juiceRules = (Get-JuiceRuleCount $juice) }
+    $juice = Read-JuiceConfig $Info.ProjectDir
+    return [ordered]@{ styleGuide = $style; resolutions = $resolutions; juiceRules = $(if ($juice.Problem) { $null } else { Get-JuiceRuleCount $juice.Config })
+        juiceProblem = $(if ($juice.Problem) { $juice.Problem } else { $null }) }
 }
 
 # The eight kinds of fun of the MDA framework (Hunicke, LeBlanc and Zubek); a feature's "Fun:" line names the ones it serves.
@@ -615,6 +616,7 @@ function Invoke-Status($Info) {
     Set-JsonField decisions $decisions
     $look = Get-LookSetup $Info
     Set-JsonField look $look
+    if ($look.juiceProblem) { $warnings.Add("The juice runner cannot use juice.json: $($look.juiceProblem)") }
     Set-JsonField runs $runs
     Set-JsonField lastFullTest $evidence
     Set-JsonField flakyTests $flaky
@@ -659,7 +661,7 @@ function Invoke-Status($Info) {
         }
         if ($quarantine.Entries) { Write-Console "Quarantined: $(($quarantine.Entries | ForEach-Object { "$($_.Name) (until $($_.Until)$(if ($_.Expired) { ', ENDED' }))" }) -join ', ')" }
         if ($git) { Write-Console "Git: $($git.commits7Days) commit(s) this week, $($git.uncommitted) uncommitted change(s), last commit $($git.lastCommit)" }
-        Write-Console "Look: $(if ($look.styleGuide) { "style guide ($($look.resolutions -join ', '))" } else { 'no style guide (/look writes one)' }); $(if ($look.juiceRules) { "$($look.juiceRules) juice rule(s)" } else { 'no juice.json' })"
+        Write-Console "Look: $(if ($look.styleGuide) { "style guide ($($look.resolutions -join ', '))" } else { 'no style guide (/look writes one)' }); $(if ($look.juiceRules) { "$($look.juiceRules) juice rule(s)" } elseif ($look.juiceProblem) { 'a juice.json the juice runner cannot use' } else { 'no juice.json' })"
         if ($decisions) { Write-Console "Decisions: $($decisions.Count) ($(@($decisions | Where-Object { $_.status -match '^Proposed' }).Count) awaiting you)" }
         if ($placeholders.count) { Write-Console "Placeholders: $($placeholders.count) in assets.json ($($placeholders.pastDue) past due)" }
         foreach ($h in $handoffs | Select-Object -First 3) { Write-Console "Handoff $(Format-RunTime $h.time): $($h.subagent) checked $($h.checked): $($h.verdict)" }

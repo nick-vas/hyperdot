@@ -320,6 +320,17 @@ try {
     Set-Content -LiteralPath $yardGodot "$yardText`n[physics]`n`n3d/physics_engine=`"Jolt Physics`"`n" -NoNewline
     Assert-True (-not (@(Get-DoctorChecks $yard) -match 'run on GodotPhysics3D')) 'with Jolt set there is no engine note'
 
+    # A game saved by a Godot the kit has no version for runs on the kit's own (#537): a warning with both, and none for a
+    # version chosen with GODOT_BIN (below) or for the fixture, which the kit's Godot saved.
+    $kitVersion = [regex]::Match((Get-Content -LiteralPath (Join-Path $root 'ci/godot/lib/Detect.ps1') -Raw), "KitGodotVersion = '(?<v>\d+\.\d+)").Groups['v'].Value
+    $saved43 = New-FixtureCopy 'saved43' { param($t) $t -replace '(?m)^config/features=PackedStringArray\("\d+\.\d+"', 'config/features=PackedStringArray("4.3"' }
+    $ownBin = $env:GODOT_BIN; $env:GODOT_BIN = $null
+    try {
+        $old = @(Get-DoctorChecks $saved43)
+        Assert-True ([bool]($old -match "^WARN .*Godot 4\.3\b.*Godot $([regex]::Escape($kitVersion))\b")) "a game saved by 4.3 warns with both versions: $($old -match 'Godot 4\.3')"
+        Assert-True (-not (@(Get-DoctorChecks $fixture) -match '^WARN .*was saved by Godot')) "a game saved by the kit's Godot does not"
+    } finally { $env:GODOT_BIN = $ownBin }
+
     # GODOT_BIN: a project that pins "4.7" (the kit reads it as 4.7.2) accepts Godot 4.7.2, and a 4.6 one is refused (a stand-in that prints its version).
     if (-not $IsWindows) {
         $fake = Join-Path $work 'fake-godot'
@@ -346,6 +357,12 @@ try {
         try { $minor = @((& pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') doctor -Json -GodotVersion 4.7 -Project $fixture 2>$null | Out-String | ConvertFrom-Json).checks | ForEach-Object message) } finally { $env:GODOT_BIN = $savedBin; $env:HYPERDOT_INSTALLED = $savedInstalled }
         Assert-True (-not ($minor -match 'GODOT_BIN is Godot')) "a pin of only 4.7 accepts GODOT_BIN 4.7.2: $($minor -match 'GODOT_BIN')"
         Assert-True ([bool]((Get-GodotBinChecks '4.6.1.stable.official.abcdef123') -match '^FAIL GODOT_BIN is Godot 4\.6\.1')) "a project saved by $savedBy refuses GODOT_BIN 4.6.1"
+        # The user's own Godot is their choice on a game the kit has no version for: its own minor or the kit's, not a third.
+        foreach ($chosen in '4.3', $savedBy) {
+            $own = Get-GodotBinChecks "$chosen.stable.official.abcdef123" $saved43
+            Assert-True (-not ($own -match 'GODOT_BIN is Godot|was saved by Godot') -and [bool]($own -match "^OK Godot $([regex]::Escape($chosen))\.stable")) "a game saved by 4.3 accepts GODOT_BIN ${chosen}: $($own -match 'Godot')"
+        }
+        Assert-True ([bool]((Get-GodotBinChecks '4.6.1.stable.official.abcdef123' $saved43) -match '^FAIL GODOT_BIN is Godot 4\.6\.1\S*, but the project needs 4\.3')) 'a game saved by 4.3 refuses GODOT_BIN 4.6.1'
         # A Godot the kit installed for another project (CI's setup on the examples, then a benchmark game on 4.7.2) is
         # not checked as this one's: the project's commands install its own.
         $kitOther = Get-GodotBinChecks '4.6.1.stable.official.abcdef123' $fixture '1'

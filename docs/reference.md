@@ -22,7 +22,7 @@ way, before Godot starts; the ranges are `$KitArgumentRanges` in the same file.
 |---|---|---|
 | `-Project` | detected | Folder with `project.godot` |
 | `-Solution` | nearest `.sln` or `.slnx` at or above the project (no higher than the git root, if there is one) that lists its `.csproj`, else the `.csproj` | What `dotnet build` / `dotnet test` run on |
-| `-GodotVersion` | from csproj, else the minor in `config/features`, else `4.8.0` | e.g. `4.7.2`, `4.8-rc1`, `4.8-stable`; text not written like a version is `invalid-arguments`, and one Godot never published is `unknown-godot-version` |
+| `-GodotVersion` | from csproj, else the minor in `config/features`, else `4.8.0` | e.g. `4.7.2`, `4.8-rc1`, `4.8-stable`; text not written like a version is `invalid-arguments`, and one Godot never published is `unknown-godot-version`. The minors in `config/features` the kit has a version for are Godot 4.4 to 4.8; for an older or newer one it uses its own Godot, and `detect`, `doctor` and every command that starts Godot warn (`godotFallback` in the JSON). No warning when you choose the version: this flag, `GODOT_VERSION` or `GODOT_BIN` |
 | `-Runners` | detected | `validate`, `architecture`, `dotnet`, `gdunit4`, `godottest`, `gut`, `flows`, `smoke`, `juice`, `playthrough`, `l10n`, `data`, `textsize`, `layout`, `placement`, `art`; `none` to only build |
 | `-Filter` | | Passed to each runner's filter |
 | `-Retry` | `0` (off) | `test`: run a runner that failed again, up to this many times (at most 5); a test that passes only on a retry passes but is listed in `flaky[]`, `summary.md` and the run history. Tests in the project's `quarantine.json` (owner and end date each) run but do not fail the run ([json.md](json.md)) |
@@ -74,7 +74,7 @@ way, before Godot starts; the ranges are `$KitArgumentRanges` in the same file.
 | `-Wait <seconds>` | `0` | `shot`: real time to wait after `-Frames` (0 to 600), for a title card or a fade: frames run uncapped under Xvfb, so they are not time |
 | `-Flow <file,...>` | - | `shot`: play these flows (`*.flow.json`: `res://`, or a path from here or from the project) and take a picture at each of their `{ "shot": "<name>" }` steps, for a state reached by playing, each flow with a throwaway `user://` folder; not with `-Scene`, `-Frames` or `-Options`, and nothing is hidden unless `-HideGroup` is given |
 | `-Baseline` | | `shot`: a folder of earlier screenshots; each new one is compared with the one of the same name (not the `-Output` folder). `audio -Mix`: an earlier run's results (or its `audio.json`); the mix is compared with it window by window on Master (`mix.baseline`) |
-| `-MaxChangedPercent` | | `shot -Baseline`: fail with `shot-changed` when a picture differs by more than this percentage of pixels (at quarter size), or changed size; without it `-Baseline` only reports. With `shot-tolerances.json` in the `-Baseline` folder, it holds only for pictures no rule matches ([shot-tolerances.md](shot-tolerances.md)) |
+| `-MaxChangedPercent` | | `shot -Baseline`: fail with `shot-changed` when a picture differs by more than this percentage of pixels (at quarter size), or changed size, and with `shot-no-baseline` when no picture has a baseline (one that lacks it beside others that have it is a warning); without it `-Baseline` only reports. With `shot-tolerances.json` in the `-Baseline` folder, it holds only for pictures no rule matches ([shot-tolerances.md](shot-tolerances.md)) |
 | `-Locale`, `-Pseudo` | | `shot`: also take each scene in these locales (`fr,ar,ja`) and pseudolocalized, and fail (`shot-text`) on text that is cut off, off screen or missing glyphs |
 | `-ColorVision` | | `shot`: also save each picture as people with colour blindness see it, `protan,deutan,tritan`, and `achroma` (greyscale of the same CIE L*, the value view) (`<name>.<kind>.png`, `shots[].colorVision`) |
 | `-MaxOffPalettePercent` | | `shot`: fail with `shot-off-palette` when more than this percentage of a picture is in colours off the palette table in `docs/STYLE.md` (`shots[].palette`, `<name>.palette.png`); without it the check only warns, and there is none without a palette. With the flag and no palette: `no-palette` |
@@ -220,6 +220,10 @@ More on each framework, the five most popular Godot test projects, and how to se
 { "rules": { "parent-path": "error", "per-frame-alloc": "off" }, "maxAutoloads": 6, "simulation": ["sim", "src/Rules"], "colourOwner": ["style/colours.gd"] }
 ```
 
+An unknown setting or rule, a `maxAutoloads` that is not a number, and a `simulation` entry that names no folder (`res://` alone; `*` means
+every script) are `invalid-arguments`. A `simulation` entry that matches no script outside the tests is a warning. Keys that start with `$` (`"$comment"`) are comments,
+here, among the `rules`, and at every level of `juice.json`, `textsize.json` and `layout.json`.
+
 | Rule | Warns when |
 |---|---|
 | `parent-path` | a node path climbs two or more levels (`../..` in `GetNode`, `GetNodeOrNull` or `$"..."`, `GetParent().GetParent()`), outside comments |
@@ -337,7 +341,8 @@ by each `feedback` within `withinMs` (default 100) of game time:
 
 The game prints `[juice] event <name> <ms>` and `[juice] feedback <name> <ms>`, with `<ms>` its game time in milliseconds. A
 rule fails when an event went unanswered, or never happened (the bot did not reach it). Events too close to the end of the run
-to be answered are ignored. `tests/juice-fixture` is a minimal example (`-GameArgs --late` makes it fail).
+to be answered are ignored. An empty `feedback`, a `withinMs` that is not a number and an unknown setting are
+`invalid-arguments`; `status` and `doctor` only warn about them. Keys that start with `$` (`"$comment"`) are comments. `tests/juice-fixture` is a minimal example (`-GameArgs --late` makes it fail).
 
 When the events happen on different stages, `runs` lists several runs instead, each played and judged on its own with its
 own `args` (plus `-GameArgs`), `frames` (default 1800) and `rules`; `name` (letters, digits, `.`, `-`, `_`; default `run1`,
@@ -387,7 +392,8 @@ given at 1080p and scaled with each window's height: a font size under `subtitle
 warns (`subtitle-below-recommended`). The numbers come from two GDC talks ([docs/gdc/subtitles-are-changing.md](gdc/subtitles-are-changing.md)).
 The game's autoloads (a HUD, a pause menu, a subtitle box) are checked with
 the scenes, unless `autoloads` is `false` or lists the names to check. A listed screen that starts hidden fails, since nothing of it was checked: list a scene that shows it, also when it shows itself after a timer.
-`-Runners textsize` runs it without the file, with the defaults.
+`-Runners textsize` runs it without the file, with the defaults. A size of 0 turns that limit off; one that is not a number, or is below
+0, an empty `resolutions` and an unknown setting are `invalid-arguments`. Keys that start with `$` (`"$comment"`) are comments.
 
 ```json
 { "scenes": ["res://ui/menu.tscn", "res://ui/hud.tscn"], "resolutions": ["1280x800", "1280x720"], "minPx": 9, "wantPx": 12,
@@ -403,7 +409,9 @@ pointer targets, since the Deck is played with its controls and trackpads), or
 bottom)`, each profile's insets are passed to it first, so the game's own safe-area handling is measured. `checks` limits what is
 reported. The game's autoloads (a HUD, a pause menu, a subtitle box) are checked with
 the scenes, unless `autoloads` is `false` or lists the names to check. A listed screen that starts hidden fails, since nothing of it was checked: list a scene that shows it, also when it shows itself after a timer.
-`-Runners layout` runs it without the file, with the defaults.
+`-Runners layout` runs it without the file, with the defaults. A size of 0 turns that limit off (`minControlDp`, for `small-control`, is 0 by
+default). A size that is not a number or is below 0, `checks` that are empty or leave nothing to check (`small-control` alone without
+`minControlDp` or without a touch profile, `small-target` alone with its limit at 0, `unsafe-area` alone on profiles without insets), a part of a profile that is neither `touch` nor four insets, and an unknown setting are `invalid-arguments`. Keys that start with `$` (`"$comment"`) are comments.
 
 ```json
 { "scenes": ["res://ui/menu.tscn"], "profiles": ["phone_portrait", "tablet", "foldable:1812x2176@374:touch:insets=0,96,0,48"],
