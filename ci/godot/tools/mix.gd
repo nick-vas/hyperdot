@@ -141,6 +141,7 @@ func _process(_delta: float) -> bool:
 		quit(0)
 		return false
 	_attach()
+	@warning_ignore("integer_division")
 	_drain(_frame / _window_frames)
 	_note_scene()
 	_frame += 1
@@ -218,6 +219,7 @@ func _finalize() -> void:
 func _report() -> void:
 	_reported = true
 	# What the last frame mixed.
+	@warning_ignore("integer_division")
 	_drain(maxi(0, _frame - 1) / _window_frames)
 	var receivers := {}
 	for bus in AudioServer.bus_count:

@@ -117,7 +117,7 @@ func _unknown_keys(sections: Array[Dictionary], resource: Resource) -> PackedStr
 
 # The values this scene saves for its scripted nodes that no node takes. The scene's state lists every saved key, also the
 # ones the node drops, and for a node of an instanced or inherited scene only what this scene changes.
-func _lost_in_nodes(scene: PackedScene, root: Node) -> PackedStringArray:
+func _lost_in_nodes(scene: PackedScene, top: Node) -> PackedStringArray:
 	var lost := PackedStringArray()
 	if _has_missing_type(scene, {}):
 		return lost
@@ -127,7 +127,7 @@ func _lost_in_nodes(scene: PackedScene, root: Node) -> PackedStringArray:
 		count[state.get_node_path(i)] = count.get(state.get_node_path(i), 0) + 1
 	for i in state.get_node_count():
 		var path := state.get_node_path(i)
-		var node := root.get_node_or_null(path)
+		var node := top.get_node_or_null(path)
 		# Two nodes saved under one name: Godot renames the second, so the path does not say which is which.
 		if node == null or count[path] > 1:
 			continue
@@ -139,7 +139,7 @@ func _lost_in_nodes(scene: PackedScene, root: Node) -> PackedStringArray:
 		var unknown := _not_taken(node, values)
 		if not unknown.is_empty():
 			var at := str(path).trim_prefix("./")
-			lost.append("node %s keeps %s, which %s no longer has" % [str(root.name) if at == "." else at, ", ".join(unknown), _class_of(node)])
+			lost.append("node %s keeps %s, which %s no longer has" % [str(top.name) if at == "." else at, ", ".join(unknown), _class_of(node)])
 	return lost
 
 

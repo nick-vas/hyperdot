@@ -431,7 +431,9 @@ func _compare(scene_path: String, after: Image, baseline_file: String, compare_f
 		print("@@shot error %s: cannot read baseline %s" % [scene_path, baseline_file])
 		return
 	var size_changed := before.get_size() != after.get_size()
+	@warning_ignore("integer_division")
 	var w := maxi(after.get_width() / 4, 1)
+	@warning_ignore("integer_division")
 	var h := maxi(after.get_height() / 4, 1)
 	var a := after.duplicate() as Image
 	var b := before.duplicate() as Image
@@ -770,12 +772,14 @@ func _save_look(file: String) -> void:
 		# The project's default environment applies to a 3D view; a 2D picture with no WorldEnvironment has none.
 		environment = world.fallback_environment
 		source = "the project's default environment"
+	@warning_ignore("incompatible_ternary")
 	look["environment"] = {"source": source, "values": _look_values(environment)} if environment != null else null
 	var attributes: CameraAttributes = null
 	if camera != null and camera.attributes != null:
 		attributes = camera.attributes
 	elif world != null and world.camera_attributes != null:
 		attributes = world.camera_attributes
+	@warning_ignore("incompatible_ternary")
 	look["cameraAttributes"] = {"class": attributes.get_class(), "values": _look_values(attributes)} if attributes != null else null
 	var lights := []
 	for light in root.find_children("*", "Light3D", true, false) + root.find_children("*", "Light2D", true, false):
@@ -798,6 +802,7 @@ func _save_look(file: String) -> void:
 	# The sky material classes art reads from scene files; a ShaderMaterial sky has no Grading row.
 	if environment != null and environment.sky != null and environment.sky.sky_material != null and environment.sky.sky_material.get_class().ends_with("SkyMaterial"):
 		sky_material = environment.sky.sky_material
+	@warning_ignore("incompatible_ternary")
 	look["sky"] = {"class": sky_material.get_class(), "values": _look_values(sky_material)} if sky_material != null else null
 	# FogVolume nodes (#411), each with its FogMaterial's values (a fog ShaderMaterial has none here).
 	var fog_volumes := []

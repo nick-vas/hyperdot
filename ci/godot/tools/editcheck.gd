@@ -10,12 +10,12 @@ extends SceneTree
 
 
 func _initialize() -> void:
-	var args := OS.get_cmdline_user_args()
+	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if args.size() != 1:
 		print("@@editcheck usage: -- res://path")
 		quit(2)
 		return
-	var problem := _check(args[0])
+	var problem: String = _check(args[0])
 	if problem != "":
 		print("@@editcheck %s: %s" % [args[0], problem])
 	quit(1 if problem != "" else 0)
@@ -24,18 +24,18 @@ func _initialize() -> void:
 func _check(path: String) -> String:
 	if not FileAccess.file_exists(path):
 		return "file not found"
-	var resource := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	var resource: Resource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
 	if resource == null:
 		return "failed to load"
 	if resource is Script:
-		var script := resource as Script
+		var script: Script = resource as Script
 		var abstract: bool = script.has_method("is_abstract") and script.call("is_abstract")
 		if not script.can_instantiate() and not abstract:
 			return "script does not compile"
 	elif resource is Shader:
 		# Loading does not compile a shader headless; asking for its uniforms does, and prints SHADER ERROR if it is broken
 		# (validate.gd does the same, with different text so no compile cache can skip it).
-		var fresh := Shader.new()
+		var fresh: Shader = Shader.new()
 		fresh.code = (resource as Shader).code + "\n// validate\n"
-		fresh.get_shader_uniform_list()
+		var _uniforms: Array = fresh.get_shader_uniform_list()
 	return ""

@@ -303,6 +303,7 @@ func _wait_for_navigation(level: Node) -> bool:
 					warnings.append("%s %s: its navmesh missed the navigation map until it was set again; if it bakes in _ready, bake a physics frame later (await get_tree().physics_frame)"
 						% [_scene, level.get_path_to(region)])
 			return true
+		@warning_ignore("integer_division")
 		if frame == max_wait_frames / 2:
 			for probe in probes:
 				if not _navigation_answers(map, [probe]):
