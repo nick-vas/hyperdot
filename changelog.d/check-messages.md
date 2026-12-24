@@ -1,0 +1,1 @@
+Changed: `architecture.json` and `juice.json` say how to write a comment when they refuse an unknown setting, a `layout` profile may end in a colon, and `shot -Baseline` names `-Resolution` in its advice.
