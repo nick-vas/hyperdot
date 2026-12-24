@@ -53,6 +53,12 @@ try {
     # The same pictures again, with a baseline: the flow starts as it did, without what the first run saved in user:// (a black menu).
     $r = Invoke-Kit shot @('-Flow', 'res://flows/options.flow.json', '-Output', (Join-Path $temp 'again'), '-Resolution', '640x360', '-Baseline', $out, '-MaxChangedPercent', '0', '-HideGroup', 'hud')
     Assert-True ($r.error.code -eq 'shot-changed' -and (Get-Shot $r 'menu').compare.changedPercent -eq 0 -and (Get-Shot $r 'panel').compare.changedPercent -gt 0) "-Baseline compares by name, and -HideGroup hud, when given, hides the panel: $($r.error.message)"
+    # A flow's pictures are named after its steps, so baselines of its scenes (or of another flow) compare nothing: a limit fails (#533).
+    $renamed = Join-Path $temp 'renamed'
+    New-Item -ItemType Directory -Force $renamed | Out-Null
+    Copy-Item -LiteralPath (Join-Path $out 'menu.png') -Destination (Join-Path $renamed 'title.png')
+    $r = Invoke-Kit shot @('-Flow', 'res://flows/options.flow.json', '-Output', (Join-Path $temp 'renamed-after'), '-Resolution', '640x360', '-Baseline', $renamed, '-MaxChangedPercent', '0')
+    Assert-True ($r.error.code -eq 'shot-no-baseline' -and $r.error.message -match 'menu\.png' -and $r.error.message -match 'title\.png') "a flow whose steps have no baseline picture fails a limit: $($r.error.code) $($r.error.message)"
     $r = Invoke-Kit shot @('-Flow', 'res://flows/options.flow.json', '-Output', (Join-Path $temp 'pseudo'), '-Resolution', '640x360', '-Pseudo')
     $pseudo = Get-Shot $r 'panel' 'pseudo'
     Assert-True (@($r.shots).Count -eq 4 -and $pseudo -and (Split-Path $pseudo.file -Leaf) -eq 'panel.pseudo.png' -and (Get-Centre $pseudo) -eq 'ff0000') "each locale plays the flow again: $(@($r.shots | ForEach-Object { Split-Path $_.file -Leaf }) -join ', ') $($r.error.message)"

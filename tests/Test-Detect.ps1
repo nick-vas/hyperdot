@@ -4,7 +4,7 @@
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-foreach ($lib in 'Common', 'Detect', 'Localization', 'Architecture', 'Report', 'Runners') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
+foreach ($lib in 'Common', 'Detect', 'Setup', 'Localization', 'Architecture', 'Report', 'Runners') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
 $failures = @()
 $dir = Join-Path ([System.IO.Path]::GetTempPath()) "detect-$PID"
 $hasGit = [bool](Get-Command git -ErrorAction SilentlyContinue)
@@ -161,6 +161,96 @@ EndProject
     }
     if ($oldest -ne '4.4') { $failures += "the table's oldest minor should be 4.4, the oldest the kit has a GUT for: $oldest" }
     if ((Get-GodotVersionFromFeatures "config_version=5`n" '4.8.0') -ne '') { $failures += 'a project.godot without config/features should give nothing' }
+
+    # A minor the table does not hold (older, or newer than the kit's) still falls back to the kit's Godot, and says so (#537):
+    # Get-ProjectInfo's GodotFallback, detect's godotFallback and one from every command that sets Godot up.
+    $saved = @{}
+    foreach ($name in 'GODOT_BIN', 'GODOT_VERSION', 'HYPERDOT_INSTALLED', 'EVAL_GODOT_BIN', 'GODOT_TOOLS_DIR', 'GITHUB_ENV', 'GITHUB_OUTPUT') {
+        $saved[$name] = [Environment]::GetEnvironmentVariable($name)
+        [Environment]::SetEnvironmentVariable($name, $null)
+    }
+    try {
+        $kit = ConvertTo-GodotVersion $script:KitGodotVersion
+        $game = Join-Path $dir 'fallback'
+        New-Item -ItemType Directory -Force -Path $game | Out-Null
+        $gameGodot = Join-Path $game 'project.godot'
+        $read = { param([string]$Asked = '') Get-ProjectInfo -Project $game -Solution '' -GodotVersion $Asked -Runners @() -SkipRunners }
+        $range = "$oldest to $kitMinor"
+        foreach ($minor in '4.3', '4.2', '4.99') {
+            Set-Content -LiteralPath $gameGodot (& $features $minor)
+            $info = & $read
+            if ($info.GodotVersion -ne $kit) { $failures += "a game saved by $minor should fall back to ${kit}: $($info.GodotVersion)" }
+            $fallback = $info.GodotFallback
+            if (-not $fallback -or $fallback.project -ne $minor -or $fallback.used -ne $kit) { $failures += "a game saved by $minor should report the fallback: $($fallback | ConvertTo-Json -Compress -Depth 5)"; continue }
+            foreach ($part in "Godot $minor", "Godot $kit", $range, '-GodotVersion') {
+                if (-not $fallback.warning.Contains($part)) { $failures += "the warning for $minor should have '$part': $($fallback.warning)" }
+            }
+        }
+        # Nothing to say: a version the user chose, a minor the kit covers, and a project that names none.
+        if ((& $read '4.3').GodotFallback) { $failures += '-GodotVersion is a choice: no fallback to report' }
+        $env:GODOT_VERSION = '4.6.3'
+        if ((& $read).GodotFallback) { $failures += 'GODOT_VERSION is a choice: no fallback to report' }
+        $env:GODOT_VERSION = $null
+        foreach ($minor in $kitMinor, $oldest) {
+            Set-Content -LiteralPath $gameGodot (& $features $minor)
+            if ((& $read).GodotFallback) { $failures += "a game saved by $minor is covered: no fallback to report" }
+        }
+        Set-Content -LiteralPath $gameGodot "config_version=5`n"
+        if ((& $read).GodotFallback) { $failures += 'a project.godot that names no version has no fallback to report' }
+        # A C# game's Godot.NET.Sdk decides, whatever minor config/features names.
+        Set-Content -LiteralPath $gameGodot (& $features '4.99')
+        Set-Content -LiteralPath (Join-Path $game 'Game.csproj') '<Project Sdk="Godot.NET.Sdk/4.3.0" />'
+        $info = & $read
+        if ($info.GodotVersion -ne '4.3' -or $info.GodotFallback) { $failures += "Godot.NET.Sdk/4.3.0 should win over config/features, with no fallback: $($info.GodotVersion)" }
+        Remove-Item -LiteralPath (Join-Path $game 'Game.csproj')
+
+        $run = {
+            param([string[]]$Arguments)
+            $out = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') @Arguments -Project $game 2>&1
+            [pscustomobject]@{ Text = @($out | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] }) -join "`n"
+                Out = @($out | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) -join "`n" }
+        }
+        Set-Content -LiteralPath $gameGodot (& $features '4.3')
+        $r = & $run 'detect', '-Json'
+        $json = $r.Out | ConvertFrom-Json -AsHashtable
+        if (-not $json['ok'] -or -not $json['godotFallback'] -or $json['godotFallback'].project -ne '4.3' -or $json['godotFallback'].used -ne $kit) { $failures += "detect -Json should report the fallback: $($r.Out)" }
+        if ($r.Text -notmatch 'WARNING: .*Godot 4\.3') { $failures += "detect should log the fallback: $($r.Text)" }
+        # On GitHub the action passes detect's version on to the other commands, so detect makes the annotation.
+        $r = & $run 'detect', '-GitHubOutput'
+        if ($r.Out -notmatch '(?m)^::warning title=Godot version::.*Godot 4\.3') { $failures += "detect -GitHubOutput should annotate the run: $($r.Out)" }
+        # A Godot of the user's own is a choice; one the kit installed (HYPERDOT_INSTALLED) is not.
+        $env:GODOT_BIN = Join-Path $dir 'my-godot'
+        $json = (& $run 'detect', '-Json').Out | ConvertFrom-Json -AsHashtable
+        if ($json.Contains('godotFallback')) { $failures += "GODOT_BIN is a choice: detect should not warn: $($json['godotFallback'].warning)" }
+        $env:HYPERDOT_INSTALLED = '1'
+        $json = (& $run 'detect', '-Json').Out | ConvertFrom-Json -AsHashtable
+        if (-not $json['godotFallback']) { $failures += "a GODOT_BIN the kit installed is no choice: detect should warn" }
+        # setup stands for every command that runs Godot: they share the step. A stand-in that prints its version is "installed".
+        if (-not $IsWindows) {
+            $env:GODOT_BIN = $null; $env:HYPERDOT_INSTALLED = $null
+            $env:GODOT_TOOLS_DIR = Join-Path $dir 'tools'
+            $bin = (Get-GodotPaths $kit 'stable' $false).Bin
+            New-Item -ItemType Directory -Force -Path (Split-Path $bin) | Out-Null
+            Set-Content -LiteralPath $bin "#!/bin/sh`necho '$kit.stable.official.abcdef123'"
+            chmod +x $bin
+            $results = Join-Path $dir 'fallback-results'
+            $r = & $run 'setup', '-Json', '-Results', $results
+            $json = $r.Out | ConvertFrom-Json -AsHashtable
+            if (-not $json['ok'] -or -not $json['godotFallback'] -or $json['godotFallback'].project -ne '4.3') { $failures += "setup -Json should report the fallback: $($r.Out)" }
+            if ($r.Text -notmatch 'WARNING: .*Godot 4\.3') { $failures += "setup should log the fallback: $($r.Text)" }
+            $env:GODOT_BIN = $bin
+            $json = (& $run 'setup', '-Json', '-Results', $results).Out | ConvertFrom-Json -AsHashtable
+            if (-not $json['ok'] -or $json.Contains('godotFallback')) { $failures += 'setup with a GODOT_BIN of your own should not warn' }
+        }
+    } finally {
+        foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+    }
+    # The documented range is the table's, with no minor missing inside it.
+    $first, $last = @($oldest, $kitMinor | ForEach-Object { [int]($_ -split '\.')[1] })
+    foreach ($n in $first..$last) { if ("4.$n" -ne $kitMinor -and -not $script:GodotPatchByMinor.ContainsKey("4.$n")) { $failures += "4.$n is inside the documented range but not in the table" } }
+    foreach ($doc in 'README.md', 'docs/reference.md') {
+        if (-not (Get-Content -LiteralPath (Join-Path $root $doc) -Raw).Contains("Godot $oldest to $kitMinor")) { $failures += "$doc should give the supported range, 'Godot $oldest to $kitMinor'" }
+    }
 
     # The .NET SDKs a C# project needs: its Godot's, then the newest of its csprojs' when newer (the game folder's and those
     # the solution lists, Android conditions included, comments not).

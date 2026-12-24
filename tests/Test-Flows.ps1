@@ -269,6 +269,7 @@ $want = [ordered]@{
     'contains_two.flow.json'          = 'step 1 .*: \.\.counts is \[12, 30\], which has no member equal to "2, 3"'
     'contains_value.flow.json'        = 'step 1 .*: \.\.bag is \{ "gems": 3 \}, which has no key equal to 3'
     'contains_label.flow.json'        = 'step 1 .*: \.\.label is one, expected contains two'
+    'contains_number.flow.json'       = 'step 1 .*: \.\.coins is 12 coins, -3 lives, 1\.5x, expected contains 13$'
     'seed_word.flow.json'             = '^"seed" is a whole number, not "abc"'
     'seed_fraction.flow.json'         = '^"seed" is a whole number, not 1\.5'
     'vector_size.flow.json'           = 'step 1 .*: \.\.pos is the Vector2 \(3\.0, 4\.0\): compare it with 2 numbers, not \[3'
