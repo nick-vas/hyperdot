@@ -5,13 +5,14 @@
 Runs GameDevBench tasks with and without the plugin and compares the two (benchmark/gamedevbench/README.md).
 .DESCRIPTION
 Each task is one pair per model: the same session with and without the plugin, started one after the other in random order.
-A pair starts only if the budget still covers both sessions at their cap, so the spend cannot pass -BudgetUsd by more than
-the last turn of a capped session. Writes results.json (one row per session, nothing of the task's text or its hidden test),
+Claude Code checks a session's cap between turns, so a session can end a turn above it: a pair starts only if the budget
+still covers both sessions at their cap plus the model's marginUsd, one long last turn. Spending outside a session's own
+count (the key used from its shell) is not seen here; the key's own spend limit covers that. Writes results.json (one row per session, nothing of the task's text or its hidden test),
 summary.json and summary.md to -OutputDir. Exit code 0: every pair ran; 2: some did not (budget or time); 1: it was stopped.
 .PARAMETER Tasks
 Which of the comparison's tasks, by position in its fixed order: 40, 1-3, 4-40.
 .PARAMETER Summarize
-Run nothing: read these results.json files as one run and write their summary.
+Run nothing: read these results.json files (separated by commas) as one run and write their summary.
 #>
 param(
     [string]$HarnessDir = '',
@@ -31,6 +32,9 @@ Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $inv = [cultureinfo]::InvariantCulture
 $spec = Get-Content -LiteralPath $SpecPath -Raw | ConvertFrom-Json
+# `pwsh -File` hands a list over as one string.
+$Model = @($Model | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+$Summarize = @($Summarize | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 
 function Get-Mean([double[]]$Values) { if ($Values.Count) { ($Values | Measure-Object -Average).Average } else { $null } }
 function Get-Median([double[]]$Values) {
@@ -39,6 +43,15 @@ function Get-Median([double[]]$Values) {
     if ($sorted.Count % 2) { return $sorted[$middle] }
     return ($sorted[$middle - 1] + $sorted[$middle]) / 2
 }
+# The exact McNemar test: how likely a split at least this uneven is if the plugin changes nothing. Pairs that agree say nothing.
+function Get-ExactP([int]$One, [int]$Other) {
+    $n = $One + $Other
+    if (-not $n) { return 1.0 }
+    $term = [math]::Pow(0.5, $n); $sum = $term
+    for ($k = 1; $k -le [math]::Min($One, $Other); $k++) { $term *= ($n - $k + 1) / $k; $sum += $term }
+    return [math]::Min(1.0, 2 * $sum)
+}
+function Get-Value($Object, [string]$Name, $Default) { if ($Object.PSObject.Properties[$Name] -and $null -ne $Object.$Name) { $Object.$Name } else { $Default } }
 function Format-Number($Value, [string]$Format) { if ($null -eq $Value) { '-' } else { ([double]$Value).ToString($Format, $inv) } }
 
 # What the rows say, per model: only pairs whose two sessions both ran count towards the pass rates.
@@ -51,10 +64,15 @@ function Get-Comparison([object[]]$Rows) {
         })
         $differences = [double[]]@($pairs | ForEach-Object { $_.with - $_.without })
         $mean = Get-Mean $differences
-        $half = $null
-        if ($differences.Count -gt 1) {
-            $variance = ($differences | ForEach-Object { ($_ - $mean) * ($_ - $mean) } | Measure-Object -Sum).Sum / ($differences.Count - 1)
-            $half = 1.96 * [math]::Sqrt($variance / $differences.Count)
+        $onlyWith = @($pairs | Where-Object { $_.with -and -not $_.without }).Count
+        $onlyWithout = @($pairs | Where-Object { $_.without -and -not $_.with }).Count
+        $p = Get-ExactP $onlyWith $onlyWithout
+        $low = $high = $null
+        if ($pairs.Count) {
+            # Agresti and Min's interval for matched pairs: half a pair more in each of the four cells, which keeps it honest when few pairs differ.
+            $n = $pairs.Count + 2; $centre = ($onlyWith - $onlyWithout) / $n
+            $half = 1.96 * [math]::Sqrt((($onlyWith + $onlyWithout + 1) / $n - $centre * $centre) / $n)
+            $low = [math]::Max(-1.0, $centre - $half); $high = [math]::Min(1.0, $centre + $half)
         }
         $arms = [ordered]@{}
         foreach ($plugin in $false, $true) {
@@ -78,26 +96,29 @@ function Get-Comparison([object[]]$Rows) {
             pairs = $pairs.Count
             passedWith = @($pairs | Where-Object { $_.with }).Count
             passedWithout = @($pairs | Where-Object { $_.without }).Count
-            onlyWith = @($pairs | Where-Object { $_.with -and -not $_.without }).Count
-            onlyWithout = @($pairs | Where-Object { $_.without -and -not $_.with }).Count
+            onlyWith = $onlyWith
+            onlyWithout = $onlyWithout
             differencePoints = if ($null -ne $mean) { 100 * $mean } else { $null }
-            halfWidthPoints = if ($null -ne $half) { 100 * $half } else { $null }
+            lowPoints = if ($null -ne $low) { 100 * $low } else { $null }
+            highPoints = if ($null -ne $high) { 100 * $high } else { $null }
+            exactP = $p
+            verdict = if ($p -ge 0.05) { 'no difference shown' } elseif ($onlyWith -gt $onlyWithout) { 'helps' } else { 'hurts' }
             arms = $arms
         }
     }
 }
 
-function Write-Results([object[]]$Rows, [string]$State, [double]$Charged) {
+function Write-Results([object[]]$Rows, [string]$State, [double]$Charged, [double]$Reserved = 0) {
     $null = New-Item -ItemType Directory -Force $OutputDir
     $compared = @(Get-Comparison $Rows)
-    $summary = [ordered]@{ schema = 'hyperdot-gamedevbench/1'; state = $State; sessions = $Rows.Count; chargedUsd = $Charged; harness = $spec.harness.commit; godot = $spec.godot; claudeCode = $spec.claudeCode; effort = $spec.effort; models = $compared }
+    $summary = [ordered]@{ schema = 'hyperdot-gamedevbench/1'; state = $State; sessions = $Rows.Count; chargedUsd = $Charged; reservedUsd = $Reserved; harness = $spec.harness.commit; godot = $spec.godot; claudeCode = $spec.claudeCode; effort = $spec.effort; models = $compared }
     ConvertTo-Json -InputObject @($Rows) -Depth 6 | Set-Content -LiteralPath (Join-Path $OutputDir 'results.json')
     ConvertTo-Json -InputObject $summary -Depth 8 | Set-Content -LiteralPath (Join-Path $OutputDir 'summary.json')
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add("## GameDevBench with and without the plugin`n")
-    $lines.Add("$State. $($Rows.Count) sessions, `$$(Format-Number $Charged '0.00') counted against the budget (a session of unknown cost counts at its cap).`n")
-    $lines.Add('| Model | Pairs | Passed without | Passed with | Only with | Only without | Difference (points, 95%) |'); $lines.Add('|---|---:|---:|---:|---:|---:|---:|')
-    foreach ($m in $compared) { $lines.Add("| $($m.model) | $($m.pairs) | $($m.passedWithout) | $($m.passedWith) | $($m.onlyWith) | $($m.onlyWithout) | $(Format-Number $m.differencePoints '+0.0;-0.0;0.0') ± $(Format-Number $m.halfWidthPoints '0.0') |") }
+    $lines.Add("$State. $($Rows.Count) sessions, `$$(Format-Number $Charged '0.00') counted against the budget (a session of unknown cost counts at its cap and margin)$(if ($Reserved) { ", and up to `$$(Format-Number $Reserved '0.00') more by sessions that had not ended" }).`n")
+    $lines.Add('| Model | Pairs | Passed without | Passed with | Only with | Only without | Difference in points (95%) | Exact p | Verdict |'); $lines.Add('|---|---:|---:|---:|---:|---:|---:|---:|---|')
+    foreach ($m in $compared) { $lines.Add("| $($m.model) | $($m.pairs) | $($m.passedWithout) | $($m.passedWith) | $($m.onlyWith) | $($m.onlyWithout) | $(Format-Number $m.differencePoints '+0.0;-0.0;0.0') ($(Format-Number $m.lowPoints '0.0') to $(Format-Number $m.highPoints '0.0')) | $(Format-Number $m.exactP '0.000') | $($m.verdict) |") }
     $lines.Add(''); $lines.Add('| Arm | Sessions | Mean cost | Median cost | Highest | Median time | Timed out | Stopped at the cap | Not run properly | Used a skill | Ran the kit |'); $lines.Add('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|')
     foreach ($m in $compared) { foreach ($arm in 'without', 'with') {
         $a = $m.arms[$arm]
@@ -113,6 +134,8 @@ if ($Summarize.Count) {
     $rows = @(foreach ($file in $Summarize) { Get-Content -LiteralPath $file -Raw | ConvertFrom-Json | ForEach-Object { $_ } })
     $twice = @($rows | Group-Object { "$($_.model) $($_.task) $($_.plugin)" } | Where-Object Count -gt 1)
     if ($twice.Count) { throw "The same session is in more than one file: $($twice[0].Name)" }
+    $versions = @($rows | ForEach-Object { Get-Value $_ 'versions' 'unknown' } | Sort-Object -Unique)
+    if ($versions.Count -gt 1) { throw "These sessions are not one comparison: $($versions -join ' | ')" }
     Write-Results $rows "$($Summarize.Count) runs together" (($rows | Measure-Object chargedUsd -Sum).Sum)
     Get-Content -LiteralPath (Join-Path $OutputDir 'summary.md') | Write-Host
     exit 0
@@ -132,13 +155,17 @@ $queue = [System.Collections.Generic.Queue[object]]::new()
 foreach ($task in $chosen) { foreach ($m in $models) {
     $hash = [System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes("$task $($m.id)"))
     $first = [bool]($hash[0] % 2)
-    $queue.Enqueue([pscustomobject]@{ task = $task; model = $m.id; cap = [double]$m.sessionCapUsd; arms = @($first, (-not $first)) })
+    $queue.Enqueue([pscustomobject]@{ task = $task; model = $m.id; cap = [double]$m.sessionCapUsd; most = [double]$m.sessionCapUsd + [double]$m.marginUsd; arms = @($first, (-not $first)) })
 } }
 Write-Host "$($chosen.Count) tasks, $($models.Count) models, $(2 * $queue.Count) sessions, budget $($BudgetUsd.ToString('0.00', $inv)) USD"
 if ($DryRun) { foreach ($pair in $queue) { Write-Host "$($pair.task) $($pair.model): $(if ($pair.arms[0]) { 'with, then without' } else { 'without, then with' })" }; exit 0 }
 if (-not $SessionScript -and -not (Test-Path -LiteralPath (Join-Path $HarnessDir '.venv/bin/python') -PathType Leaf)) { throw "-HarnessDir needs the prepared harness (README.md): no .venv/bin/python in '$HarnessDir'" }
 if (-not (Test-Path -LiteralPath (Join-Path $PluginDir '.claude-plugin/plugin.json') -PathType Leaf)) { throw "-PluginDir is not the plugin: '$PluginDir'" }
 $null = New-Item -ItemType Directory -Force $OutputDir
+# What must be the same for sessions to be compared; the plugin by its content, which Initialize-Harness.ps1 notes beside it.
+$contentFile = "$($PluginDir.TrimEnd('/'))-content.txt"
+$content = if (Test-Path -LiteralPath $contentFile) { (Get-Content -LiteralPath $contentFile -Raw).Trim() } else { 'unknown' }
+$versions = "plugin $content, harness $($spec.harness.commit), Claude Code $($spec.claudeCode), Godot $($spec.godot), effort $($spec.effort), $($spec.timeoutSeconds) s"
 
 function Start-Session($Pair, [bool]$Plugin) {
     $run = "$($Pair.task)-$($Pair.model)-$(if ($Plugin) { 'with' } else { 'without' })"
@@ -161,28 +188,35 @@ function Get-Row($Session) {
     $result = $null
     $json = [regex]::Match($text, '(?ms)^\{\r?$.*\z')
     if ($json.Success) { try { $result = $json.Value | ConvertFrom-Json } catch { $result = $null } }
-    $row = [ordered]@{ task = $Session.pair.task; model = $Session.pair.model; plugin = $Session.plugin; passed = $false; infrastructure = $true; timedOut = $false; capped = $false; costUsd = 0.0; costKnown = $false; chargedUsd = $Session.pair.cap; seconds = 0.0; inputTokens = 0; outputTokens = 0; cacheReadTokens = 0; cacheWriteTokens = 0; toolCalls = 0; skills = @(); kitRuns = 0; hookStops = 0 }
+    $row = [ordered]@{ task = $Session.pair.task; model = $Session.pair.model; plugin = $Session.plugin; passed = $false; infrastructure = $true; timedOut = $false; capped = $false; costUsd = 0.0; costKnown = $false; chargedUsd = $Session.pair.most; seconds = 0.0; inputTokens = 0; outputTokens = 0; cacheReadTokens = 0; cacheWriteTokens = 0; toolCalls = 0; skills = @(); kitRuns = 0; hookStops = 0; versions = $versions }
     if (-not $result) { Write-Host "::warning::$($Session.run): no result from the harness: $(($errors.Trim() -split "`n")[-1])"; return [pscustomobject]$row }
-    $message = "$($result.solver_message)"
-    $row.passed = [bool]$result.success
-    $row.timedOut = $message -match 'timed out after'
-    $row.seconds = [math]::Round([double]$result.solver_duration, 1)
-    $row.costUsd = [double]$result.cost_usd
+    $message = "$(Get-Value $result 'solver_message' '')"
+    $ended = [bool](Get-Value $result 'solver_success' $false)
+    $row.seconds = [math]::Round([double](Get-Value $result 'solver_duration' 0), 1)
+    $row.costUsd = [double](Get-Value $result 'cost_usd' 0)
     $row.costKnown = $row.costUsd -gt 0
     if ($row.costKnown) { $row.chargedUsd = $row.costUsd }
-    $row.inputTokens = $result.input_tokens; $row.outputTokens = $result.output_tokens; $row.cacheReadTokens = $result.cache_read_tokens; $row.cacheWriteTokens = $result.cache_write_tokens
-    # A session that reported no tokens and did not run out of time never reached the model.
-    $row.infrastructure = -not $row.timedOut -and ([bool]$result.is_rate_limited -or -not $row.costKnown)
-    if ($row.infrastructure) { Write-Host "::warning::$($Session.run): $($message.Substring(0, [math]::Min(300, $message.Length)))" }
-    $log = if ($HarnessDir -and "$($result.result_dir)") { Join-Path $HarnessDir $result.result_dir 'agent_trajectory.log' } else { '' }
-    if ($log -and (Test-Path -LiteralPath $log)) {
-        $trace = Get-Content -LiteralPath $log -Raw
+    $row.inputTokens = Get-Value $result 'input_tokens' 0; $row.outputTokens = Get-Value $result 'output_tokens' 0
+    $row.cacheReadTokens = Get-Value $result 'cache_read_tokens' 0; $row.cacheWriteTokens = Get-Value $result 'cache_write_tokens' 0
+    $folder = "$(Get-Value $result 'result_dir' '')"
+    $log = if ($HarnessDir -and $folder) { Join-Path $HarnessDir $folder 'agent_trajectory.log' } else { '' }
+    $trace = if ($log -and (Test-Path -LiteralPath $log)) { "$(Get-Content -LiteralPath $log -Raw)" } else { '' }
+    if ($trace) {
         $row.toolCalls = [regex]::Matches($trace, 'ToolUseBlock\(id=').Count
         $row.skills = @([regex]::Matches($trace, "name='Skill', input=\{'skill': '(?:hyperdot:)?(?<n>[\w:-]+)'") | ForEach-Object { $_.Groups['n'].Value } | Sort-Object -Unique)
-        $row.kitRuns = [regex]::Matches($trace, "name='Bash', input=\{(?:(?!ToolUseBlock).)*?hyperdot\.ps1").Count
+        # Only the command itself: a hook's message names the kit's script too.
+        $quoted = "(?:'(?:[^'\\]|\\.)*'|`"(?:[^`"\\]|\\.)*`")"
+        $row.kitRuns = @([regex]::Matches($trace, "name='Bash', input=\{(?:'\w+': (?:$quoted|\w+), )*'command': (?<c>$quoted)") | Where-Object { $_.Groups['c'].Value -match 'hyperdot\.ps1' }).Count
         $row.hookStops = [regex]::Matches($trace, 'Stop hook feedback').Count
-        $row.capped = $trace -match 'error_max_budget_usd'
     }
+    $row.capped = -not $ended -and "$message $trace" -match 'error_max_budget_usd|maximum budget'
+    $row.timedOut = -not $ended -and $message -match 'timed out after'
+    # A session ends properly by itself, at its cap or at the time limit after the model has answered. Everything else (an
+    # outage, a refused key, no credit) says nothing about the task, even if the session had already cost something.
+    $answered = -not $trace -or $trace -match 'AssistantMessage\('
+    $row.infrastructure = -not (($ended -and $row.costKnown) -or $row.capped -or ($row.timedOut -and $answered))
+    $row.passed = -not $row.infrastructure -and [bool](Get-Value $result 'success' $false)
+    if ($row.infrastructure) { Write-Host "::warning::$($Session.run): $($message.Substring(0, [math]::Min(300, $message.Length)))" }
     return [pscustomobject]$row
 }
 
@@ -194,19 +228,21 @@ $clock = [System.Diagnostics.Stopwatch]::StartNew()
 try {
     while ($true) {
         while ($active.Count -lt $spec.parallel) {
-            if ($broken -ge 3) { $state = 'Stopped: three sessions did not run properly'; $queue.Clear(); $waiting.Clear(); break }
+            if ($broken -ge 3) { $state = 'Stopped: three sessions did not run properly'; $queue.Clear(); foreach ($never in $waiting) { $reserved -= $never.pair.most }; $waiting.Clear(); break }
             if ($waiting.Count) { $next = $waiting.Dequeue(); $active.Add((Start-Session $next.pair $next.plugin)); continue }
             if (-not $queue.Count) { break }
             if ($clock.Elapsed.TotalMinutes -ge $MaxMinutes) { $state = "Incomplete: stopped after $MaxMinutes minutes with $($queue.Count) pairs left"; $queue.Clear(); break }
             $pair = $queue.Peek()
-            if ($charged + $reserved + 2 * $pair.cap -gt $BudgetUsd) {
+            if ($charged + $reserved + 2 * $pair.most -gt $BudgetUsd) {
                 if ($active.Count) { break }   # what is running may cost less than its cap
-                $state = "Incomplete: the budget does not cover another pair at its cap, $($queue.Count) pairs left"; $queue.Clear(); break
+                $state = "Incomplete: the budget does not cover another pair at its most, $($queue.Count) pairs left"; $queue.Clear(); break
             }
             $null = $queue.Dequeue()
-            $reserved += 2 * $pair.cap
+            $reserved += 2 * $pair.most
             $active.Add((Start-Session $pair $pair.arms[0]))
             $waiting.Enqueue([pscustomobject]@{ pair = $pair; plugin = $pair.arms[1] })
+            # Before anything is spent, so a run that is cut off leaves behind what it may have cost.
+            Write-Results $rows.ToArray() 'Running' $charged $reserved
         }
         if (-not $active.Count) { break }
         $done = @($active | Where-Object { $_.process.HasExited })
@@ -215,13 +251,14 @@ try {
             $null = $active.Remove($session)
             $row = Get-Row $session
             $rows.Add($row)
-            $reserved -= $session.pair.cap; $charged += $row.chargedUsd
+            $reserved -= $session.pair.most; $charged += $row.chargedUsd
             if ($row.infrastructure) { $broken++ }
             Write-Host "$($rows.Count) $($session.run): $(if ($row.infrastructure) { 'did not run properly' } elseif ($row.passed) { 'passed' } else { 'failed' }), $($row.seconds.ToString('0', $inv)) s, `$$($row.costUsd.ToString('0.000', $inv)), total `$$($charged.ToString('0.00', $inv))"
-            Write-Results $rows.ToArray() 'Running' $charged
+            Write-Results $rows.ToArray() 'Running' $charged $reserved
         }
     }
 } finally {
+    if ($active.Count) { Write-Results $rows.ToArray() 'Stopped: cut off' $charged $reserved }
     foreach ($session in $active) { if (-not $session.process.HasExited) { $session.process.Kill($true) } }
 }
 Write-Results $rows.ToArray() $state $charged

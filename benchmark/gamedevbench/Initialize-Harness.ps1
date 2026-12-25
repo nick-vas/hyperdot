@@ -61,14 +61,21 @@ if (-not (Test-Path -LiteralPath $godot)) {
     Invoke-Tool unzip @('-oq', $zip, '-d', $Folder)
 }
 
-# The plugin as a user gets it, without anything about benchmarks.
+# The plugin as a user gets it, without the files that name benchmarks and without the repository's own upkeep, which no
+# skill or command reads. Its content's hash goes beside it: sessions with another plugin are another comparison.
 $plugin = Join-Path $Folder 'plugin'
 if (-not (Test-Path -LiteralPath $plugin)) {
     $null = New-Item -ItemType Directory $plugin
     $tar = Join-Path $Folder 'plugin.tar'
     Invoke-Tool git @('-C', $root, 'archive', '-o', $tar, 'HEAD')
     Invoke-Tool tar @('-xf', $tar, '-C', $plugin)
-    foreach ($path in 'benchmark', 'evals', 'tests', 'docs/token-benchmark.md', 'docs/label.md', 'docs/label') { Remove-Item -LiteralPath (Join-Path $plugin $path) -Recurse -Force }
+    foreach ($path in 'benchmark', 'evals', 'tests', 'site', 'changelog.d', 'CHANGELOG.md', 'AGENTS.md', 'CLAUDE.md', '.github/scripts', '.github/workflows/self-test.yml', '.github/workflows/token-benchmark.yml', 'docs/token-benchmark.md', 'docs/label.md', 'docs/label', 'docs/coverage.md', 'docs/self-tests.md') { Remove-Item -LiteralPath (Join-Path $plugin $path) -Recurse -Force }
+    $files = @(Get-ChildItem -LiteralPath $plugin -Recurse -File -Force | Sort-Object { $_.FullName } -Culture '')
+    $named = @($files | Select-String -Pattern 'gamedevbench' -List)
+    if ($named.Count) { throw "The plugin's copy names the benchmark: $($named.Path -join ', ')" }
+    $list = foreach ($file in $files) { "$([IO.Path]::GetRelativePath($plugin, $file.FullName)) $((Get-FileHash -LiteralPath $file.FullName).Hash)" }
+    $hash = [Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($list -join "`n"))
+    Set-Content -LiteralPath "$plugin-content.txt" -Value ([Convert]::ToHexString($hash).Substring(0, 16).ToLowerInvariant())
 }
 
 # Folders the sandbox does not show by itself (it shows /usr): PowerShell, for the kit, in both arms alike, and Claude Code.

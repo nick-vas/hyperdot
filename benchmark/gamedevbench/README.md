@@ -14,8 +14,19 @@ only when the owner has approved a larger run.
   before a run. Changing any of them starts a new comparison; earlier sessions do not count towards it.
 - The kit is not tuned on these tasks. No task text, answer or hidden test goes into this repository or a run's artifact,
   which holds only numbers per session.
-- The plugin helps if the whole 95% interval of the difference is above zero and hurts if it is all below. Anything else
-  is "no difference shown". Forty tasks are too few to decide it.
+- The plugin helps, or hurts, if the exact McNemar test on the pairs where only one arm passed gives p below 0.05. Anything
+  else is "no difference shown", whatever the interval says. Forty tasks are too few to decide it unless the difference is large.
+
+## What can be spent
+
+- `budget` limits one run. Runs do not know of each other: add up `chargedUsd` and `reservedUsd` of the earlier ones'
+  `summary.json` and give the next run what is left. The workflow runs one at a time and refuses a re-run.
+- A pair starts only if the budget covers both sessions at their cap plus a margin for one long last turn, because Claude
+  Code checks the cap between turns.
+- A session's shell can see the key and reach the API, as the harness sandboxes the program and not its tools. What a session
+  spent that way would be in no count. Use a key made for the run, in a Console workspace with a spend limit at the
+  approved amount: that is the only limit that holds whatever a session does.
+- The sign-in check makes one small request that is not counted.
 
 ## What differs from the harness as published
 
@@ -44,4 +55,5 @@ and one was not checked; `comparison.json` leaves them out and says why.
 pwsh benchmark/gamedevbench/Invoke-GameDevBench.ps1 -Summarize run1/results.json,run2/results.json -OutputDir together
 ```
 
-A session whose cost is unknown (it ran out of time) counts at its cap against the budget and is left out of the mean cost.
+A session whose cost is unknown (it ran out of time) counts at its cap and margin against the budget and is left out of the mean cost.
+Runs with another plugin, harness, Claude Code version, effort or time limit are refused as not one comparison.
