@@ -125,8 +125,11 @@ Which runtime: `rollForward: LatestMajor` makes an editor or `--path` run use th
 On GitHub's ubuntu-26.04 image 20261111 that is .NET 11, and there `godottest` under coverlet hit a CLR assert at shutdown
 (`Attempt to reattach detached thread`, `ebr.cpp:144`) after every test passed; with .NET 8 it did not (reproduced both
 ways, #264). So every Godot the kit starts gets `DOTNET_ROLL_FORWARD=Major`, which the .NET host applies over the
-runtimeconfig's setting: the runtime Godot was built for when it is installed, otherwise the lowest newer major. A value you set yourself is kept,
-and the kit's log names the one in force on its `Godot:` line. The editor you open by hand is not changed; set the
+runtimeconfig's setting: the runtime Godot was built for when it is installed, otherwise the lowest newer major. A game whose csproj
+targets a newer .NET than its Godot was built for (`net10.0` on Godot 4.7 or older) cannot load its assembly on that runtime (`Could not load
+file or assembly 'System.Runtime, Version=10.0.0.0'`, #612), so it gets `LatestMajor`, the newest runtime installed, unless `Major` already
+reaches the csproj's .NET and a still newer one is installed. An Android condition, a library or a test project does not count. A value you set yourself is kept,
+and the kit's log names the one in force on its `Godot:` or `Using GODOT_BIN` line. The editor you open by hand is not changed; set the
 variable in your environment to keep it on that runtime too.
 
 `<ServerGarbageCollector>true</ServerGarbageCollector>` is not written to the runtimeconfig (Godot game projects are

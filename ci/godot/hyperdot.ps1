@@ -472,12 +472,13 @@ function Invoke-Setup([switch]$WithTemplates) {
     # are already installed (Godot's editor installs them into the same folder), your Godot is used for exports too.
     $templatesReady = Test-Path -LiteralPath (Join-Path (Get-GodotPaths $version ($release ? $release : 'stable') $info.IsCSharp).TemplatesDir 'version.txt')
     if ((Test-OwnGodotBin) -and (-not $WithTemplates -or $templatesReady)) {
-        Write-CiLog "Using GODOT_BIN=$env:GODOT_BIN"
+        $rollForward = if ($info.IsCSharp) { "  DOTNET_ROLL_FORWARD=$(Set-DotnetRollForward ([int](Get-GodotDotnetChannel $info.GodotVersion).Split('.')[0]) $info.DotnetTarget)" } else { '' }
+        Write-CiLog "Using GODOT_BIN=$env:GODOT_BIN$rollForward"
         return
     }
     Write-GodotFallback
     if ($env:GODOT_BIN -and $WithTemplates) { Write-CiLog "No export templates for $($info.GodotVersion) yet; installing the kit's own Godot and its templates" }
-    Install-GodotTools -Version $version -Release ($release ? $release : 'stable') -Templates:$WithTemplates -Mono $info.IsCSharp -DotnetChannels @($info.DotnetChannels)
+    Install-GodotTools -Version $version -Release ($release ? $release : 'stable') -Templates:$WithTemplates -Mono $info.IsCSharp -DotnetChannels @($info.DotnetChannels) -DotnetTarget $info.DotnetTarget
     $env:HYPERDOT_INSTALLED = '1'
 }
 

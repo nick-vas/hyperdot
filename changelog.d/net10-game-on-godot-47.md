@@ -1,0 +1,1 @@
+Fixed: a game that targets a newer .NET than its Godot was built for (`net10.0` on Godot 4.7) could not load its assembly when both runtimes were installed, as `setup` leaves them: Godot now gets `DOTNET_ROLL_FORWARD=LatestMajor` for such a game instead of `Major`.

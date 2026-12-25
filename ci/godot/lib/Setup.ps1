@@ -241,12 +241,14 @@ function Get-MissingExportTemplates($Preset, [string]$TemplatesDir) {
 
 function Install-GodotTools {
     # DotnetChannels: the .NET SDKs the project needs (Get-DotnetChannels): its Godot's, then a csproj's newer one for
-    # building only, which a newer SDK serves; by default the one its Godot asks for.
-    param([string]$Version, [string]$Release = 'stable', [switch]$Templates, [bool]$Mono = $true, [string[]]$DotnetChannels = @())
+    # building only, which a newer SDK serves; by default the one its Godot asks for. DotnetTarget: the .NET major the game itself
+    # targets (Get-GameDotnetTarget), which the runtime Godot runs on must reach.
+    param([string]$Version, [string]$Release = 'stable', [switch]$Templates, [bool]$Mono = $true, [string[]]$DotnetChannels = @(), [int]$DotnetTarget = 0)
 
     if ($Mono) {
         if ($DotnetChannels.Count -eq 0) { $DotnetChannels = @(Get-GodotDotnetChannel $Version) }
         for ($i = 0; $i -lt $DotnetChannels.Count; $i++) { Install-DotnetSdk $DotnetChannels[$i] -OrNewer:($i -gt 0) }
+        $null = Set-DotnetRollForward ([int](Get-GodotDotnetChannel $Version).Split('.')[0]) $DotnetTarget
     }
     $paths = Get-GodotPaths $Version $Release $Mono
 

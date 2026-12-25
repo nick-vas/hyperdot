@@ -114,6 +114,34 @@ if (-not $IsWindows) {
         if ($got -ne $case.Want) { $failures += "with DOTNET_ROLL_FORWARD '$($case.Given)' Godot should get '$($case.Want)', got '$got'" }
     }
 
+    # A game that targets a newer .NET than its Godot's needs a runtime that loads it (#612). A stand-in dotnet lists the runtimes.
+    $netGame = Join-Path $dir 'net-game'; $netBin = Join-Path $dir 'net-bin'
+    New-Item -ItemType Directory -Force $netGame, $netBin | Out-Null
+    Copy-Item -LiteralPath (Join-Path $game 'project.godot') -Destination $netGame
+    $net8 = '<TargetFramework>net8.0</TargetFramework>'; $net10 = '<TargetFramework>net10.0</TargetFramework>'
+    $android = "$net8<TargetFramework Condition=`" '`$(GodotTargetPlatform)' == 'android' `">net9.0</TargetFramework>"
+    foreach ($case in @(
+            @{ Name = 'net10.0 on 4.7, .NET 8 and 10'; Sdk = '4.7.0'; Framework = $net10; Runtimes = '8.0.34', '10.0.16'; Want = 'LatestMajor' }
+            @{ Name = 'net10.0 on 4.7, .NET 8, 10 and 11'; Sdk = '4.7.0'; Framework = $net10; Runtimes = '8.0.34', '10.0.16', '11.0.0'; Want = 'LatestMajor' }
+            @{ Name = 'net10.0 on 4.7, .NET 10 and 11 (Major stops at 10)'; Sdk = '4.7.0'; Framework = $net10; Runtimes = '6.0.36', '10.0.16', '11.0.0'; Want = 'Major' }
+            @{ Name = 'net10.0 on 4.7, .NET 10 and a prerelease of 11'; Sdk = '4.7.0'; Framework = $net10; Runtimes = '10.0.16', '11.0.0-rc.1.2'; Want = 'LatestMajor' }
+            @{ Name = 'net8.0 on 4.7, .NET 8 and 10'; Sdk = '4.7.0'; Framework = $net8; Runtimes = '8.0.34', '10.0.16'; Want = 'Major' }
+            @{ Name = 'net8.0 on 4.7 with net9.0 for Android'; Sdk = '4.7.0'; Framework = $android; Runtimes = '8.0.34', '9.0.10'; Want = 'Major' }
+            @{ Name = 'net10.0 on 4.8, .NET 10 and 11'; Sdk = '4.8.0'; Framework = $net10; Runtimes = '10.0.16', '11.0.0'; Want = 'Major' }
+            @{ Name = 'net10.0 on 4.7 with a value of the user''s'; Sdk = '4.7.0'; Framework = $net10; Runtimes = '8.0.34', '10.0.16'; Given = 'Major'; Want = 'Major' })) {
+        Set-Content -LiteralPath (Join-Path $netGame 'Game.csproj') -Value "<Project Sdk=`"Godot.NET.Sdk/$($case.Sdk)`"><PropertyGroup>$($case.Framework)</PropertyGroup></Project>"
+        $lines = -join @($case.Runtimes | ForEach-Object { "echo 'Microsoft.NETCore.App $_ [/stand-in/shared/Microsoft.NETCore.App]'; " })
+        Set-Content -LiteralPath (Join-Path $netBin 'dotnet') -NoNewline -Value "#!/bin/sh`ncase `"`$*`" in --list-runtimes) $lines exit 0;; --list-sdks) echo '10.0.100 [/stand-in/sdk]'; exit 0;; esac`nexit 0`n"
+        chmod +x (Join-Path $netBin 'dotnet')
+        Remove-Item -LiteralPath $seen -ErrorAction SilentlyContinue
+        $saved = $env:GODOT_BIN; $savedRoll = $env:DOTNET_ROLL_FORWARD; $savedPath = $env:PATH
+        $env:GODOT_BIN = $stand; $env:DOTNET_ROLL_FORWARD = $case['Given']; $env:PATH = "$netBin$([IO.Path]::PathSeparator)$env:PATH"
+        try { $null = & $pwshPath -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot '../ci/godot/hyperdot.ps1') build -Json -Project $netGame 2>$null }
+        finally { $env:GODOT_BIN = $saved; $env:DOTNET_ROLL_FORWARD = $savedRoll; $env:PATH = $savedPath }
+        $got = if (Test-Path -LiteralPath $seen) { (Get-Content -LiteralPath $seen -Raw).Trim() } else { '(Godot not started)' }
+        if ($got -ne $case.Want) { $failures += "$($case.Name): Godot should get DOTNET_ROLL_FORWARD $($case.Want), got '$got'" }
+    }
+
     # export: an empty export_path stops before anything runs, with no Godot involved. (A missing export template cannot be
     # played with a stand-in: once templates are needed the kit installs its own Godot, so that is tested on the log reader.)
     $export = Join-Path $dir 'export-game'

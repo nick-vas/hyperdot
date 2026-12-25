@@ -73,6 +73,15 @@ function Get-DotnetChannels([string]$ProjectDir, [string]$Solution, [string]$God
     }
     return @(@("$godot.0") + @(if ($newest -gt $godot) { "$newest.0" }))
 }
+# The .NET major the game itself targets on a computer: the newest netN.0 without a condition in the project folder's Godot
+# csprojs. An Android condition builds another assembly, and a library or a test project is not what Godot loads. 0 when none.
+function Get-GameDotnetTarget([string]$ProjectDir) {
+    $majors = @(foreach ($file in @(Get-ChildItem -LiteralPath $ProjectDir -File -Filter '*.csproj')) {
+            $text = Get-Content -LiteralPath $file.FullName -Raw
+            if ($text -match 'Godot\.NET\.Sdk') { Get-CsprojDotnetMajors $text -Unconditioned }
+        })
+    return [int](@(0) + $majors | Measure-Object -Maximum).Maximum
+}
 # The Godot a project without a Godot.NET.Sdk pin was last saved with: the major.minor in config/features of project.godot
 # ("4.7"), which the editor rewrites when a newer Godot saves the project. The kit's default when it is the same minor,
 # else the newest patch of that minor in the table. So a GDScript game made on 4.7 keeps 4.7.2 when the kit moves to 4.8,
@@ -344,5 +353,6 @@ function Get-ProjectInfo {
         GoDotTestScene = $(if ($SkipRunners) { $null } else { Find-GoDotTestScene $projectDir })
         Presets        = @(Get-ExportPresets $projectDir)
         DotnetChannels = @(if ($isCSharp) { Get-DotnetChannels $projectDir $sln $version })
+        DotnetTarget   = $(if ($isCSharp) { Get-GameDotnetTarget $projectDir } else { 0 })
     }
 }
