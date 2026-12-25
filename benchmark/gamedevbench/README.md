@@ -4,7 +4,7 @@
 hidden Godot test. Here every task is a pair: the same session with and without the plugin. It answers what the kit's own
 programmes cannot, because others wrote the tasks and no answer fails on its length.
 
-It is run by hand and costs money: the Token benchmark workflow, `programme: gamedevbench`, `auth: api-key`, `tasks` a
+It is run by hand and costs money: the Token benchmark workflow, `programme: gamedevbench`, `tasks` a
 range of the fixed order (`1-3`), `budget` in USD. Budgets above `maxCostUsd` in `comparison.json` are refused; raise it
 only when the owner has approved a larger run.
 
@@ -19,12 +19,16 @@ only when the owner has approved a larger run.
 
 ## What can be spent
 
+- With `auth: subscription` a run counts against the plan's usage limits, and with `auth: api-key` it is billed. The budget is
+  counted at API list prices either way. All runs of one comparison should sign in the same way: the two may cache prompts
+  for different times, which changes the prices.
+- When the plan's limit is reached, three sessions fail and the run stops. Start the unfinished tasks again later.
 - `budget` limits one run. Runs do not know of each other: add up `chargedUsd` and `reservedUsd` of the earlier ones'
   `summary.json` and give the next run what is left. The workflow runs one at a time and refuses a re-run.
 - A pair starts only if the budget covers both sessions at their cap plus a margin for one long last turn, because Claude
   Code checks the cap between turns.
-- A session's shell can see the key and reach the API, as the harness sandboxes the program and not its tools. What a session
-  spent that way would be in no count. Use a key made for the run, in a Console workspace with a spend limit at the
+- A session's shell can see the credential and reach the API, as the harness sandboxes the program and not its tools. What a session
+  spent that way would be in no count. For `api-key`, use a key made for the run, in a Console workspace with a spend limit at the
   approved amount: that is the only limit that holds whatever a session does.
 - The sign-in check makes one small request that is not counted.
 
@@ -56,4 +60,5 @@ pwsh benchmark/gamedevbench/Invoke-GameDevBench.ps1 -Summarize run1/results.json
 ```
 
 A session whose cost is unknown (it ran out of time) counts at its cap and margin against the budget and is left out of the mean cost.
+A pair that did not run properly in one file is replaced by the same pair from another; what it cost still counts.
 Runs with another plugin, harness, Claude Code version, effort or time limit are refused as not one comparison.

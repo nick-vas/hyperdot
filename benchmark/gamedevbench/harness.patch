@@ -112,10 +112,24 @@ index 86d9fee..b896fc7 100644
              if hasattr(message, 'model') and message.model:
                  model_used = message.model
 diff --git a/gamedevbench/src/confinement.py b/gamedevbench/src/confinement.py
-index 3df7818..275d23a 100644
+index 3df7818..f77aa69 100644
 --- a/gamedevbench/src/confinement.py
 +++ b/gamedevbench/src/confinement.py
-@@ -510,6 +510,19 @@ def build_bwrap_command(
+@@ -280,7 +280,12 @@ def _secret_environment(agent: str, model: Optional[str]) -> Dict[str, str]:
+     if agent == "claude-code":
+         # Gateway deployments authenticate with ANTHROPIC_AUTH_TOKEN against
+         # ANTHROPIC_BASE_URL rather than an api.anthropic.com key.
+-        keys = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL")
++        keys = (
++            "ANTHROPIC_API_KEY",
++            "ANTHROPIC_AUTH_TOKEN",
++            "ANTHROPIC_BASE_URL",
++            "CLAUDE_CODE_OAUTH_TOKEN",
++        )
+     elif agent == "codex":
+         config_path = Path.home() / ".codex" / "config.toml"
+         config_text = (
+@@ -510,6 +515,19 @@ def build_bwrap_command(
          )
      )
      environment["GODOT_EXEC_PATH"] = "/run/gamedevbench-bin/godot"

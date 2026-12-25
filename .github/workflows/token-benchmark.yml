@@ -5,7 +5,7 @@
 #   staged  the staged game programme (benchmark/game-programme.json, benchmark/PLAN.md): genres x stages x languages,
 #           chosen by a tier (min, mid, max) and narrowed by genre, stage and language
 #   gamedevbench  an outside benchmark, GameDevBench, each task with and without the plugin (benchmark/gamedevbench/README.md).
-#           Needs auth: api-key; `tasks` is a range of its fixed order (1-3), `budget` the most it may spend, `model` one of its models
+#           `tasks` is a range of its fixed order (1-3), `budget` the most it may spend, `model` one of its models
 # Manual only: each run calls the model. The `auth` input chooses how Claude Code signs in, as in the Evals workflow
 # (.github/scripts/Initialize-ClaudeAuth.ps1): subscription, the repository secret CLAUDE_CODE_OAUTH_TOKEN from
 # `claude setup-token`, whose runs count against that plan's usage, meant for ordinary individual use; or api-key, the
@@ -306,13 +306,11 @@ jobs:
       - name: The inputs
         shell: pwsh
         env:
-          AUTH: ${{ inputs.auth }}
           TASKS: ${{ inputs.tasks }}
           BUDGET: ${{ inputs.budget }}
         run: |
           "GDB_STARTED=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" >> $env:GITHUB_ENV
           if ($env:GITHUB_RUN_ATTEMPT -ne '1') { throw 'A re-run would spend the budget again: start a new run with what is left of it' }
-          if ($env:AUTH -ne 'api-key') { throw 'GameDevBench runs with auth: api-key only: its harness hands no other credential to a session' }
           if ($env:TASKS -notmatch '^\d+(-\d+)?$') { throw "tasks must be a range such as 1-3, got '$env:TASKS'" }
           if ($env:BUDGET -notmatch '^\d+(\.\d+)?$') { throw "budget must be an amount in USD, got '$env:BUDGET'" }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

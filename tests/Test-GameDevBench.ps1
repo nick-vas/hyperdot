@@ -72,6 +72,14 @@ AssistantMessage(content=[ToolUseBlock(id='1', name='Bash', input={'command': 'l
     Assert-True ($LASTEXITCODE -ne 0 -and $text -match 'more than one file') 'the same session twice is refused'
 
     $other = Join-Path $work 'other.json'
+    # The first run lost one half of task_a; the second has the whole pair.
+    $lost = @(Get-Content -LiteralPath (Join-Path $work 'all/results.json') -Raw | ConvertFrom-Json)
+    foreach ($row in $lost) { if ($row.task -eq 'task_a' -and $row.plugin) { $row.infrastructure = $true; $row.passed = $false } }
+    ConvertTo-Json -InputObject $lost -Depth 6 | Set-Content -LiteralPath $other
+    $r = Invoke-Runner 'again' '' @('-Tasks', '1-1', '-BudgetUsd', '20')
+    $null = & pwsh -NoProfile -NonInteractive -File $runner -SpecPath $specFile -OutputDir $both -Summarize "$other,$work/again/results.json" 2>&1
+    $sum = Get-Content -LiteralPath (Join-Path $both 'summary.json') -Raw | ConvertFrom-Json
+    Assert-True ($sum.sessions -eq 8 -and $sum.models[0].pairs -eq 4 -and $sum.models[0].onlyWith -eq 1 -and [math]::Abs($sum.chargedUsd - 3.7) -lt 1e-9) "a pair that broke is replaced by its second try, and both are charged: $($sum.sessions) sessions, $($sum.chargedUsd)"
     (Get-Content -LiteralPath (Join-Path $work 'late/results.json') -Raw).Replace('plugin unknown', 'plugin 123') | Set-Content -LiteralPath $other
     $text = & pwsh -NoProfile -NonInteractive -File $runner -SpecPath $specFile -OutputDir $both -Summarize "$work/all/results.json,$other" 2>&1 | Out-String
     Assert-True ($LASTEXITCODE -ne 0 -and $text -match 'not one comparison') 'runs with different plugins are not summed up'

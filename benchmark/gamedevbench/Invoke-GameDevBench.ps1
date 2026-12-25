@@ -131,12 +131,19 @@ if (-not $OutputDir) { $OutputDir = Join-Path $PSScriptRoot "../results/gamedevb
 $OutputDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDir)
 
 if ($Summarize.Count) {
-    $rows = @(foreach ($file in $Summarize) { Get-Content -LiteralPath $file -Raw | ConvertFrom-Json | ForEach-Object { $_ } })
+    $all = @(for ($i = 0; $i -lt $Summarize.Count; $i++) { foreach ($row in @(Get-Content -LiteralPath $Summarize[$i] -Raw | ConvertFrom-Json)) { [pscustomobject]@{ file = $i; row = $row } } })
+    # A pair that a run could not finish gives way to the same pair from another run.
+    $rows = @(foreach ($pair in @($all | Group-Object { "$($_.row.model) $($_.row.task)" })) {
+        $tries = @($pair.Group | Group-Object file)
+        $whole = @($tries | Where-Object { $_.Count -eq 2 -and -not @($_.Group | Where-Object { $_.row.infrastructure }).Count })
+        $kept = if ($tries.Count -gt 1 -and $whole.Count) { $whole } else { $tries }
+        foreach ($try in $kept) { foreach ($item in $try.Group) { $item.row } }
+    })
     $twice = @($rows | Group-Object { "$($_.model) $($_.task) $($_.plugin)" } | Where-Object Count -gt 1)
     if ($twice.Count) { throw "The same session is in more than one file: $($twice[0].Name)" }
     $versions = @($rows | ForEach-Object { Get-Value $_ 'versions' 'unknown' } | Sort-Object -Unique)
     if ($versions.Count -gt 1) { throw "These sessions are not one comparison: $($versions -join ' | ')" }
-    Write-Results $rows "$($Summarize.Count) runs together" (($rows | Measure-Object chargedUsd -Sum).Sum)
+    Write-Results $rows "$($Summarize.Count) runs together" (($all.row | Measure-Object chargedUsd -Sum).Sum)
     Get-Content -LiteralPath (Join-Path $OutputDir 'summary.md') | Write-Host
     exit 0
 }
