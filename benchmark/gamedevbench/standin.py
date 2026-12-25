@@ -149,6 +149,8 @@ def main(model, task):
         tools[arm] = requests[0]["tools"]
         skills = re.findall(r"^- hyperdot:([\w-]+)(: .{20,})?", first, re.M)
         check(result["success"], f"{arm}: the session ended normally")
+        usage = result.get("token_usage") or {}
+        check(result.get("cost_usd", 0) > 0 and usage.get("total_tokens", 0) > 0, f"{arm}: the session's cost and tokens are reported")
         check(requests[0]["model"] == model, f"{arm}: the model asked for is {model}")
         check("standin00000000.png" in last, f"{arm}: Godot took a picture")
         if plugin:

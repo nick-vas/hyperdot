@@ -1,5 +1,5 @@
 diff --git a/gamedevbench/src/claude_code_solver.py b/gamedevbench/src/claude_code_solver.py
-index 86d9fee..b896fc7 100644
+index 86d9fee..345e4f9 100644
 --- a/gamedevbench/src/claude_code_solver.py
 +++ b/gamedevbench/src/claude_code_solver.py
 @@ -57,6 +57,8 @@ class ClaudeCodeSolver(BaseSolver):
@@ -69,7 +69,7 @@ index 86d9fee..b896fc7 100644
          token_usage = TokenUsage()
          total_cost = 0.0
          model_used = self.model or "claude-sonnet-4-20250514"  # Default model
-@@ -225,25 +247,22 @@ class ClaudeCodeSolver(BaseSolver):
+@@ -225,25 +247,26 @@ class ClaudeCodeSolver(BaseSolver):
                  print(message, end="", flush=True)
              full_response.append(str(message))
  
@@ -103,6 +103,10 @@ index 86d9fee..b896fc7 100644
 +                        output_tokens=sum(m.get('outputTokens', 0) for m in models),
 +                        cache_read_tokens=sum(m.get('cacheReadInputTokens', 0) for m in models),
 +                        cache_write_tokens=sum(m.get('cacheCreationInputTokens', 0) for m in models),
++                    )
++                    # The harness drops the cost of a session whose total is zero.
++                    token_usage.total_tokens = (
++                        token_usage.input_tokens + token_usage.output_tokens
 +                    )
 +                    self.reported["token_usage"] = token_usage
 +                if message.total_cost_usd:
