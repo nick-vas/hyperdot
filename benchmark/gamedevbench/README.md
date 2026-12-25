@@ -1,0 +1,47 @@
+# GameDevBench with and without the plugin
+
+[GameDevBench](https://github.com/waynchi/gamedevbench) (Apache-2.0) has 333 Godot tasks made from tutorials, each graded by a
+hidden Godot test. Here every task is a pair: the same session with and without the plugin. It answers what the kit's own
+programmes cannot, because others wrote the tasks and no answer fails on its length.
+
+It is run by hand and costs money: the Token benchmark workflow, `programme: gamedevbench`, `auth: api-key`, `tasks` a
+range of the fixed order (`1-3`), `budget` in USD. Budgets above `maxCostUsd` in `comparison.json` are refused; raise it
+only when the owner has approved a larger run.
+
+## Rules
+
+- The task order, the plugin's version (this commit), Claude Code's version, the effort and the time limit are fixed
+  before a run. Changing any of them starts a new comparison; earlier sessions do not count towards it.
+- The kit is not tuned on these tasks. No task text, answer or hidden test goes into this repository or a run's artifact,
+  which holds only numbers per session.
+- The plugin helps if the whole 95% interval of the difference is above zero and hurts if it is all below. Anything else
+  is "no difference shown". Forty tasks are too few to decide it.
+
+## What differs from the harness as published
+
+`harness.patch` changes two files, for both arms alike except the first point:
+
+- the plugin is loaded in one arm (its folder is mounted read-only in the sandbox);
+- all skills on, so both arms get the same tools (the published setting would leave the plugin's skills off);
+- Claude Code is the pinned version: the one the harness brings does not know the current models, and listed the plugin's
+  skills without their descriptions;
+- Claude Code's second sandbox, inside the harness's own, is off: with it Godot could not write its movies;
+- PowerShell and `GODOT_BIN` are visible in the sandbox;
+- each session has a spending cap, and tokens are counted once.
+
+The time limit is 20 minutes, not 10. So the scores are not comparable with the public leaderboard, only with each other.
+
+## Before any paid session
+
+`Initialize-Harness.ps1` checks that every chosen task's solution passes its test and its starting project fails it, and
+`standin.py` runs both arms in the real sandbox against a stand-in model: the skills arrive with their descriptions in one
+arm only, the tools are the same, the kit's `test` and hooks work, and Godot takes a picture. Two tasks cannot pass on Linux
+and one was not checked; `comparison.json` leaves them out and says why.
+
+## Several runs as one
+
+```powershell
+pwsh benchmark/gamedevbench/Invoke-GameDevBench.ps1 -Summarize run1/results.json,run2/results.json -OutputDir together
+```
+
+A session whose cost is unknown (it ran out of time) counts at its cap against the budget and is left out of the mean cost.

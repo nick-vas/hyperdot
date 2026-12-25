@@ -1,0 +1,116 @@
+diff --git a/gamedevbench/src/claude_code_solver.py b/gamedevbench/src/claude_code_solver.py
+index 86d9fee..c9b7023 100644
+--- a/gamedevbench/src/claude_code_solver.py
++++ b/gamedevbench/src/claude_code_solver.py
+@@ -57,6 +57,8 @@ class ClaudeCodeSolver(BaseSolver):
+         super().__init__(timeout_seconds, debug, use_mcp, use_runtime_video)
+         self.model = model
+         self.effort = effort
++        # What the CLI had reported when a session ended in an error or a timeout.
++        self.reported = {"token_usage": None, "total_cost": 0.0}
+ 
+     @staticmethod
+     def is_rate_limit_error(error_message: str) -> bool:
+@@ -112,9 +114,12 @@ class ClaudeCodeSolver(BaseSolver):
+                 options_kwargs.update(
+                     disallowed_tools=["WebFetch", "WebSearch"],
+                     setting_sources=[],
+-                    skills=[],
++                    # Both arms get the same skills setting, so only the plugin differs.
++                    skills="all",
+                     sandbox={
+-                        "enabled": True,
++                        # Off whether or not socat is installed: with this second sandbox
++                        # inside the outer one, Godot cannot write its movies.
++                        "enabled": False,
+                         "autoAllowBashIfSandboxed": True,
+                         "excludedCommands": [],
+                         "allowUnsandboxedCommands": False,
+@@ -129,6 +134,18 @@ class ClaudeCodeSolver(BaseSolver):
+                     },
+                 )
+ 
++            # The comparison's settings (benchmark/gamedevbench in the hyperdot repository).
++            if os.environ.get("GDB_PLUGIN") == "1":
++                options_kwargs["plugins"] = [
++                    {"type": "local", "path": "/run/gdb-plugin"}
++                ]
++            if os.environ.get("GDB_CLAUDE"):
++                options_kwargs["cli_path"] = os.environ["GDB_CLAUDE"]
++            if os.environ.get("GDB_MAX_BUDGET_USD"):
++                options_kwargs["max_budget_usd"] = float(
++                    os.environ["GDB_MAX_BUDGET_USD"]
++                )
++
+             if self.model:
+                 options_kwargs["model"] = self.model
+ 
+@@ -194,6 +211,7 @@ class ClaudeCodeSolver(BaseSolver):
+                 success=False,
+                 message=f"Claude Code execution timed out after {self.timeout_seconds}s",
+                 duration_seconds=duration,
++                stdout="".join(self.reported.get("full_response", [])),
+             )
+ 
+         except Exception as e:
+@@ -211,11 +229,15 @@ class ClaudeCodeSolver(BaseSolver):
+                 success=False,
+                 message=f"Error invoking Claude Code: {error_msg}",
+                 duration_seconds=duration,
++                stdout="".join(self.reported.get("full_response", [])),
++                token_usage=self.reported["token_usage"],
++                cost_usd=self.reported["total_cost"],
+                 is_rate_limited=is_rate_limited,
+             )
+ 
+     async def _run_claude_query(self, prompt: str, options: ClaudeAgentOptions) -> dict:
+         full_response = []
++        self.reported["full_response"] = full_response
+         token_usage = TokenUsage()
+         total_cost = 0.0
+         model_used = self.model or "claude-sonnet-4-20250514"  # Default model
+@@ -225,8 +247,9 @@ class ClaudeCodeSolver(BaseSolver):
+                 print(message, end="", flush=True)
+             full_response.append(str(message))
+ 
+-            # Check for ResultMessage which contains usage info
+-            if hasattr(message, 'usage') and message.usage:
++            # Only the ResultMessage: newer SDKs also give each AssistantMessage a
++            # usage, and adding those counts every token twice.
++            if hasattr(message, 'total_cost_usd') and message.usage:
+                 usage = message.usage
+                 # Accumulate token usage across all messages
+                 token_usage.input_tokens += usage.get('input_tokens', 0)
+@@ -244,6 +267,8 @@ class ClaudeCodeSolver(BaseSolver):
+             if hasattr(message, 'total_cost_usd') and message.total_cost_usd:
+                 # Accumulate cost across all messages
+                 total_cost += message.total_cost_usd
++                self.reported["token_usage"] = token_usage
++                self.reported["total_cost"] = total_cost
+ 
+             if hasattr(message, 'model') and message.model:
+                 model_used = message.model
+diff --git a/gamedevbench/src/confinement.py b/gamedevbench/src/confinement.py
+index 3df7818..275d23a 100644
+--- a/gamedevbench/src/confinement.py
++++ b/gamedevbench/src/confinement.py
+@@ -510,6 +510,19 @@ def build_bwrap_command(
+         )
+     )
+     environment["GODOT_EXEC_PATH"] = "/run/gamedevbench-bin/godot"
++    # The comparison's settings (benchmark/gamedevbench in the hyperdot repository):
++    # the same in both arms, except GDB_PLUGIN and the plugin's own folder.
++    environment["GODOT_BIN"] = "/run/gamedevbench-bin/godot"
++    for key in ("GDB_PLUGIN", "GDB_CLAUDE", "GDB_MAX_BUDGET_USD"):
++        if os.environ.get(key):
++            environment[key] = os.environ[key]
++    for folder in filter(None, os.environ.get("GDB_BIND", "").split(":")):
++        _add_bind(command, "--ro-bind", Path(folder), folder)
++    if os.environ.get("GDB_PLUGIN") == "1":
++        plugin = Path(os.environ["GDB_PLUGIN_DIR"])
++        if not (plugin / ".claude-plugin" / "plugin.json").is_file():
++            raise ConfinementError(f"No plugin at {plugin}")
++        command.extend(["--ro-bind", str(plugin), "/run/gdb-plugin"])
+     muse_auth = private_home / ".config" / "muse" / "auth.json"
+     if muse_auth.is_file():
+         environment["MUSE_AUTH_PATH"] = "/home/sandbox/.config/muse/auth.json"
