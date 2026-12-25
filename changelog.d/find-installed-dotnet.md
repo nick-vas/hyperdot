@@ -1,0 +1,1 @@
+Fixed: the .NET SDK that `setup` installs on Linux and macOS (`~/.hyperdot/dotnet`) was not found by the next run: `doctor` failed and `test` downloaded it again. Later runs now use it when the `dotnet` on `PATH` lacks the version, and `doctor` suggests `setup` there instead of `winget`.

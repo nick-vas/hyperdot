@@ -225,6 +225,10 @@ jobs:
         if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-InstallLock.ps1
+      - name: The .NET SDK that setup installed is found by the next run
+        if: matrix.part == 2
+        shell: pwsh
+        run: ./tests/Test-KitDotnet.ps1
       - name: Two runs in one results folder - the second stops with results-busy and leaves the first one's files alone
         if: matrix.part == 2
         shell: pwsh

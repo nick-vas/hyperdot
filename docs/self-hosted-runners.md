@@ -19,8 +19,8 @@ each job imports from scratch unless the action's import cache restores it.
 templates in Godot's own folder (`~/.local/share/godot/export_templates`, `%APPDATA%\Godot\export_templates`,
 `~/Library/Application Support/Godot/export_templates`), and NuGet packages in `~/.nuget/packages`. A second run finds
 Godot and its templates and does not download them, so the action's cache steps are redundant there: they still restore
-from and save to GitHub's cache over the network. Install the .NET SDK your game needs on the machine itself (the one its Godot needs, and a newer one a csproj targets; `detect` names them in `dotnetVersions`) (the kit's own install,
-in `~/.hyperdot/dotnet`, is only on the `PATH` of the job that installed it). A Godot you installed yourself works too: set
+from and save to GitHub's cache over the network. Install the .NET SDK your game needs on the machine itself (the one its Godot needs, and a newer one a csproj targets; `detect` names them in `dotnetVersions`), or let the kit install it once: on Linux and macOS `setup` puts it in
+`~/.hyperdot/dotnet`, and later runs use it when the `dotnet` on the `PATH` lacks the version. A Godot you installed yourself works too: set
 `GODOT_BIN` in the runner's environment (exports then need its templates in the folder above).
 
 **Disk clean-up.** Each Godot version and flavour (.NET or standard) adds a folder to `~/.hyperdot`, and each version's

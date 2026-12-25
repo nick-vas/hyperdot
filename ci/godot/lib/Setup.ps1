@@ -111,11 +111,29 @@ function Expand-Zip([string]$Archive, [string]$Destination) {
     [System.IO.Compression.ZipFile]::ExtractToDirectory($Archive, $Destination, $true)
 }
 
+# Where Install-DotnetSdk puts the .NET SDKs, and makes that .NET the one of this run and of what it starts.
+function Get-KitDotnetRoot { return Join-Path (Get-ToolsDir) 'dotnet' }
+function Use-KitDotnet {
+    $env:DOTNET_ROOT = Get-KitDotnetRoot
+    $env:PATH = "$env:DOTNET_ROOT$([IO.Path]::PathSeparator)$env:PATH"
+}
+
+# Whether an SDK for the channel is there: the one of the dotnet on PATH, else one an earlier run of the kit installed, which is
+# on nobody's PATH: this run then uses it (#614).
 # OrNewer: a channel only for building (a csproj's newer netN.0, Get-DotnetChannels), which any newer SDK serves.
 function Test-DotnetSdk([string]$Channel, [switch]$OrNewer) {
-    if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) { return $false }
+    $onPath = Get-Command dotnet -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue
+    if ($onPath -and (Test-DotnetHasSdk 'dotnet' $Channel -OrNewer:$OrNewer)) { return $true }
+    $own = Join-Path (Get-KitDotnetRoot) ($IsWindows ? 'dotnet.exe' : 'dotnet')
+    if (($onPath -and $onPath.Source -eq $own) -or -not (Test-Path -LiteralPath $own -PathType Leaf)) { return $false }
+    if (-not (Test-DotnetHasSdk $own $Channel -OrNewer:$OrNewer)) { return $false }
+    Use-KitDotnet
+    Write-CiLog ".NET $Channel SDK: using the kit's own in $env:DOTNET_ROOT"
+    return $true
+}
+function Test-DotnetHasSdk([string]$Dotnet, [string]$Channel, [switch]$OrNewer) {
     $major = [int]$Channel.Split('.')[0]
-    $sdks = Invoke-ExternalBounded 'dotnet' @('--list-sdks')
+    $sdks = Invoke-ExternalBounded $Dotnet @('--list-sdks')
     if ($sdks.TimedOut) { Add-PartialStep '.NET SDK' 'dotnet --list-sdks' }
     foreach ($line in $sdks.Lines) {
         if ("$line" -match '^(?<m>\d+)\.' -and ([int]$Matches.m -eq $major -or ($OrNewer -and [int]$Matches.m -gt $major))) { return $true }
@@ -128,7 +146,7 @@ function Install-DotnetSdk([string]$Channel, [switch]$OrNewer) {
     if ($IsWindows) {
         Stop-GodotCi ".NET $Channel SDK not found. Install it with: winget install Microsoft.DotNet.SDK.$($Channel.Split('.')[0])"
     }
-    $root = Join-Path (Get-ToolsDir) 'dotnet'
+    $root = Get-KitDotnetRoot
     $installed = $false
     try {
         $script = Join-Path (Get-ToolsDir) 'dotnet-install.sh'
@@ -141,8 +159,7 @@ function Install-DotnetSdk([string]$Channel, [switch]$OrNewer) {
         Write-CiLog "dotnet-install.sh failed: $($_.Exception.Message)"
     }
     if ($installed) {
-        $env:DOTNET_ROOT = $root
-        $env:PATH = "$root$([IO.Path]::PathSeparator)$env:PATH"
+        Use-KitDotnet
         return
     }
     if ($IsMacOS) { Stop-GodotCi ".NET $Channel SDK not found and dotnet-install.sh failed. Install it with: brew install --cask dotnet-sdk" }

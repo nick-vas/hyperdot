@@ -1052,7 +1052,7 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
         for ($i = 0; $i -lt $channels.Count; $i++) {
             $major = $channels[$i].Split('.')[0]
             if (Test-DotnetSdk $channels[$i] -OrNewer:($i -gt 0)) { Add-Check OK ".NET $major SDK$(if ($i -gt 0) { ' or newer' }) found" }
-            elseif (-not (Test-PartialStep '.NET SDK')) { Add-Check FAIL ".NET $major SDK not found (needed for this C# project)" "winget install Microsoft.DotNet.SDK.$major" }
+            elseif (-not (Test-PartialStep '.NET SDK')) { Add-Check FAIL ".NET $major SDK not found (needed for this C# project)" $(if ($IsWindows) { "winget install Microsoft.DotNet.SDK.$major" } else { Format-KitCommand 'setup' }) }
         }
     }
     $version, $release = $Info.GodotVersion -split '-', 2
