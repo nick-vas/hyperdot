@@ -11,8 +11,11 @@
 # itself is reported and the next one measured.
 extends SceneTree
 
+const StandIn = preload("stand_in.gd")
+
 
 func _initialize() -> void:
+	StandIn.add(self)
 	var list_file := ""
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--art-list="):

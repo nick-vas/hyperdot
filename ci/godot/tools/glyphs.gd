@@ -13,7 +13,11 @@
 #   @@glyphs-missing <n>|<code>,<code>,...                no font in the chain has these
 #   @@glyphs-system <n>|<system font names>|<code>,...    only a SystemFont in the chain could draw these
 #   @@glyphs-error <message>
+#   @@glyphs-engine <error>                               an engine error printed while the fonts were checked
+#   @@glyphs-captured                                     those lines are all of them: other errors are the game's
 extends SceneTree
+
+const StandIn = preload("stand_in.gd")
 
 # Godot's own limit on the fallback chain (font.cpp, MAX_FALLBACK_DEPTH).
 const MAX_DEPTH := 64
@@ -23,6 +27,12 @@ var _own: Dictionary = {}
 
 
 func _initialize() -> void:
+	StandIn.add(self)
+	# Godot 4.5+: this check's own errors, apart from those the game's autoloads print in the same run (#615).
+	var capture: Object = null
+	if ClassDB.class_exists("Logger"):
+		capture = load(get_script().resource_path.get_base_dir().path_join("validate_logger.gd")).new()
+		OS.call("add_logger", capture)
 	var chars_file := ""
 	var themes := PackedStringArray()
 	for arg in OS.get_cmdline_user_args():
@@ -63,6 +73,11 @@ func _initialize() -> void:
 
 	for n in _fonts.size():
 		_check(n, codes)
+	if capture:
+		OS.call("remove_logger", capture)
+		for line in capture.take():
+			print("@@glyphs-engine %s" % line)  # filtered by the runner like any engine error
+		print("@@glyphs-captured")
 	print("@@glyphs done")
 	quit()
 

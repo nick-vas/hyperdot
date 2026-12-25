@@ -19,6 +19,7 @@
 extends SceneTree
 
 const TextFonts = preload("text_fonts.gd")
+const StandIn = preload("stand_in.gd")
 
 const TEXT_CONTROLS := ["Label", "Button", "LineEdit", "RichTextLabel", "TextEdit", "OptionButton", "CheckBox", "CheckButton", "LinkButton", "MenuButton", "SpinBox"]
 
@@ -35,6 +36,7 @@ var _own_scale := ""
 
 
 func _initialize() -> void:
+	StandIn.add(self)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--") and arg.contains("="):
 			_opt[arg.get_slice("=", 0).trim_prefix("--")] = arg.substr(arg.find("=") + 1)

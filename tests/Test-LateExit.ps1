@@ -132,6 +132,8 @@ try {
         if (-not $r[0].ok) { $failures.Add("${runner}: a game that only hangs on quitting should pass: $(@($r[0].failures) | ConvertTo-Json -Depth 3 -Compress)") }
         $late = @($r[0].warnings | Where-Object { $_.rule -eq 'late-exit' })
         if ($late.Count -eq 0 -or $late[0].message -notmatch 'did not exit within 10 s') { $failures.Add("${runner}: a late-exit warning should say the game blocked its shutdown: $(@($r[0].warnings) | ConvertTo-Json -Depth 3 -Compress)") }
+        # validate plays nothing, so it cannot say what a player sees; the runs of the game can (#615).
+        elseif (($runner -eq 'validate') -eq ($late[0].message -match 'a player quitting waits for it too')) { $failures.Add("${runner}: the late-exit warning should $(if ($runner -eq 'validate') { 'not ' })say that a player waits: $($late[0].message)") }
     }
     # Seven runners, each a Godot start, its work and the grace: about 2 minutes, far from 7 times the time limit.
     if ($test.Seconds -gt 300) { $failures.Add("test returned after $([int]$test.Seconds) s, expected the grace after each runner, not the time limit") }

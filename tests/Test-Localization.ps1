@@ -189,6 +189,37 @@ if ($NoGodot) {
             $failures += "runnerResults[].glyphs should list ja's two missing kanji: $($report | ConvertTo-Json -Compress -Depth 6)"
         }
     }
+    # An autoload that reads current_scene as it starts (#615). `quiet` reads what the kit's stand-in has: nothing is printed.
+    # `loud` reads a child only the real scene has, and prints an error: no missing glyph. It also joins a thread that never
+    # ends, and the warning about that must not speak for players. Both have every glyph; in `loud -missing` two are lacking.
+    $autoload = @{
+        quiet = "extends Node`n`n`nfunc _ready() -> void:`n`tprint(`"started from [%s]`" % get_tree().current_scene.scene_file_path)`n"
+        loud = "extends Node`n`nvar _thread := Thread.new()`n`n`nfunc _ready() -> void:`n`t_thread.start(func() -> void:`n`t`twhile true:`n`t`t`tOS.delay_msec(50))`n`tprint(get_tree().current_scene.get_child(0).name)`n`n`nfunc _exit_tree() -> void:`n`t_thread.wait_to_finish()`n"
+    }
+    foreach ($case in @{ Name = 'quiet'; Missing = $false }, @{ Name = 'loud'; Missing = $false }, @{ Name = 'loud'; Missing = $true }) {
+        $what = "an autoload that reads current_scene ($($case.Name)$(if ($case.Missing) { ', glyphs missing' }))"
+        $game = "$copy-$($case.Name)-$($case.Missing)"
+        Copy-Item -Recurse $glyphs $game
+        if (-not $case.Missing) {
+            $csv = Join-Path $game 'locale/text.csv'
+            (Get-Content -LiteralPath $csv -Raw).Replace('ゲーム開始', 'ゲーム') | Set-Content -LiteralPath $csv -NoNewline -Encoding utf8NoBOM
+        }
+        Set-Content -LiteralPath (Join-Path $game 'reads.gd') -Value $autoload[$case.Name] -NoNewline
+        Set-Content -LiteralPath (Join-Path $game 'main.tscn') -Value "[gd_scene format=3]`n`n[node name=`"Main`" type=`"Node`"]`n`n[node name=`"Child`" type=`"Node`" parent=`".`"]"
+        $settings = Join-Path $game 'project.godot'
+        (Get-Content -LiteralPath $settings -Raw).Replace('config/name="L10n glyphs"', "config/name=`"L10n glyphs`"`nrun/main_scene=`"res://main.tscn`"`n`n[autoload]`n`nReads=`"*res://reads.gd`"") | Set-Content -LiteralPath $settings -NoNewline
+        $run = (& pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') test -Json -Project $game -Runners l10n -Results "$game-results" 2>$null) -join "`n" | ConvertFrom-Json
+        $l10n = @($run.runnerResults)[0]
+        $failed = @($l10n.failures | ForEach-Object { "$($_.details)" })
+        if (-not $case.Missing) { if (-not $run.ok) { $failures += "${what}: no glyph is missing, so l10n should pass: $($failed -join ' | ') $($run.error | ConvertTo-Json -Depth 5 -Compress)" } }
+        elseif ($failed.Count -ne 1 -or -not $failed[0].StartsWith($line) -or $failed[0] -match 'get_child|Index|null') { $failures += "${what}: l10n should fail for the glyphs alone: $($failed -join ' | ')" }
+        $log = Get-Content -LiteralPath (Join-Path "$game-results" 'l10n/glyphs.log') -Raw
+        if ($case.Name -eq 'quiet' -and $log -notmatch 'started from \[res://main\.tscn\]') { $failures += "${what}: current_scene should have the main scene's path: $log" }
+        if ($case.Name -eq 'loud' -and $log -notmatch 'SCRIPT ERROR|ERROR:') { $failures += "${what}: the autoload should have printed an error, so this case checks nothing: $log" }
+        $late = @($l10n.warnings | Where-Object { $_.rule -eq 'late-exit' })
+        if ($late.Count -ne $(if ($case.Name -eq 'loud') { 1 } else { 0 }) -or "$($late | ForEach-Object message)" -match 'waits for it too') { $failures += "${what}: a late-exit warning only for the thread, and not that a player waits: $($late | ConvertTo-Json -Depth 5 -Compress)" }
+        Remove-Item -Recurse -Force $game, "$game-results" -ErrorAction SilentlyContinue
+    }
     Remove-Item -Recurse -Force $copy, $results -ErrorAction SilentlyContinue
 }
 

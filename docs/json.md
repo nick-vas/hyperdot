@@ -183,7 +183,8 @@ left to do (`@@validate done N`, `@@flow done N`, `@@textsize done`, `@@layout d
 `@@style done`, GUT's `Results saved to`, GoDotTest's `Test results:`, and for `smoke`, `juice` and `playthrough` the `@@run done` that
 `tools/run.gd` prints in the last frame, or its `@@run done early <frame>` as the game quits before it). Everything was printed by then: the runner is judged on
 it, not failed on the exit code, and does not wait for the time limit. Something blocks the game's shutdown, such as a thread joined in
-`_exit_tree`: a player quitting waits for it too. Two runs have no done line. `export -Run`: a release build ignores `-s`; it is stopped
+`_exit_tree`: a player quitting waits for it too. `validate`, `l10n` and `art` load the game's autoloads but do not play the game, so their
+warning says instead that only a run of the game (`smoke`) can tell whether a player waits. Two runs have no done line. `export -Run`: a release build ignores `-s`; it is stopped
 after 300 s plus a fifth of a second per frame (`HYPERDOT_TIMEOUT`, when set, goes before that) and fails with `export-failed`. And a game with
 its own `application/run/main_loop_type` that is not a GDScript class on `SceneTree` (a C# one): it holds the run until `HYPERDOT_TIMEOUT`.
 The `dotnet` and `gdunit4` runners and `godottest -Coverage` need none: they do not wait for the game's shutdown (measured on 4.8 with an autoload
