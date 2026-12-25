@@ -77,7 +77,7 @@ AssistantMessage(content=[ToolUseBlock(id='1', name='Bash', input={'command': 'l
     Assert-True ($LASTEXITCODE -ne 0 -and $text -match 'not one comparison') 'runs with different plugins are not summed up'
     # 9 against 1: 2 * (1 + 10) / 1024.
     $made = foreach ($i in 1..12) { foreach ($plugin in $true, $false) { [ordered]@{ task = "t$i"; model = 'm'; plugin = $plugin; passed = $(if ($i -le 9) { $plugin } elseif ($i -eq 10) { -not $plugin } else { $true }); infrastructure = $false; timedOut = $false; capped = $false; costUsd = 0.1; costKnown = $true; chargedUsd = 0.1; seconds = 1; skills = @(); kitRuns = 0 } } }
-    ConvertTo-Json -InputObject @($made) | Set-Content -LiteralPath $other
+    ConvertTo-Json -InputObject @($made) -Depth 4 | Set-Content -LiteralPath $other
     $null = & pwsh -NoProfile -NonInteractive -File $runner -SpecPath $specFile -OutputDir $both -Summarize $other 2>&1
     $m = (Get-Content -LiteralPath (Join-Path $both 'summary.json') -Raw | ConvertFrom-Json).models[0]
     Assert-True ([math]::Abs($m.exactP - 0.021484375) -lt 1e-9 -and $m.verdict -eq 'helps') "nine pairs against one decide it: p $($m.exactP)"
