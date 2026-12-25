@@ -23,7 +23,7 @@ The values of `hyperdot.ps1`'s `-Command`, and the self-tests and workflow steps
 
 | Command | Covered by |
 |---|---|
-| `test` | `Test-Art.ps1`, `Test-AtmosphereCs.ps1`, `Test-AudioSpaceCs.ps1`, `Test-CommandFlags.ps1`, `Test-DotnetTempDir.ps1`, `Test-EditCheck.ps1`, `Test-ErrorCodes.ps1`, `Test-ErrorKeys.ps1` and 49 more |
+| `test` | `Test-Art.ps1`, `Test-AtmosphereCs.ps1`, `Test-AudioSpaceCs.ps1`, `Test-BuildSize.ps1`, `Test-CommandFlags.ps1`, `Test-DotnetTempDir.ps1`, `Test-EditCheck.ps1`, `Test-ErrorCodes.ps1` and 50 more |
 | `build` | `Test-BuildSize.ps1`, `Test-CrashRetry.ps1`, `Test-ErrorCodes.ps1`, `Test-ResultsDir.ps1`, `Test-ResultsLock.ps1` |
 | `export` | `Test-BuildSize.ps1`, `Test-CrashRetry.ps1`, `Test-ErrorCodes.ps1`, `Test-ExportGut.ps1`, `Test-ExportRun.ps1`, `Test-GameVersion.ps1`, `Test-GpuValidation.ps1`, `Test-ShaderBaker.ps1` and 2 more |
 | `setup` | `Test-Atmosphere.ps1`, `Test-AudioSpace.ps1`, `Test-BenchmarkIsolation.ps1`, `Test-DownloadFailed.ps1`, `Test-EngineClaims.ps1`, `Test-FieldTest.ps1`, `Test-Foliage.ps1`, `Test-GameBenchmark.ps1` and 19 more |
