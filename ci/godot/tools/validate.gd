@@ -12,12 +12,13 @@ const SKIP_DIRS := ["res://addons", "res://.godot", "res://test-results", "res:/
 
 
 func _initialize() -> void:
-	StandIn.add(self)
 	# Godot 4.5+: collect each file's errors in-process, so they are reported with its end marker on stdout.
 	var capture: Object = null
 	if ClassDB.class_exists("Logger"):
 		capture = load(get_script().resource_path.get_base_dir().path_join("validate_logger.gd")).new()
 		OS.call("add_logger", capture)
+		# Not on Godot 4.4: it crashes when an autoload changes the scene away from the stand-in.
+		StandIn.add(self)
 	var files: Array[String] = []
 	_collect("res://", files)
 	files.sort()
