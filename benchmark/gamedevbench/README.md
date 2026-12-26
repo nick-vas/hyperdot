@@ -80,4 +80,6 @@ The first 40 tasks, signed in with the subscription token; prices are API list p
 - With as many tasks splitting as here, 330 tasks would show a difference of about 5 points (Sonnet) or 6 (Haiku) four times in five.
 - Sessions of known cost, 162 of them, came to $18.70. Eight more were stopped by faults of the runner since fixed and reported
   no cost: four at task 13, and four in an earlier run that is not merged here. With those at their maximum it is $35.70.
+- Haiku's pair at position 14 ran twice, because the run was started again from position 13. The earlier result counts; with the
+  later one 26 would have passed with the plugin.
 - These sessions predate the patch's hash and the caps in `versions`; between them the patch changed only the size a message may have.
