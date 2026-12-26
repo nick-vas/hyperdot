@@ -473,6 +473,10 @@ function Invoke-Setup([switch]$WithTemplates) {
     $templatesReady = Test-Path -LiteralPath (Join-Path (Get-GodotPaths $version ($release ? $release : 'stable') $info.IsCSharp).TemplatesDir 'version.txt')
     if ((Test-OwnGodotBin) -and (-not $WithTemplates -or $templatesReady)) {
         Write-CiLog "Using GODOT_BIN=$env:GODOT_BIN"
+        # An SDK the kit installed before is used. Only setup itself installs one (doctor's fix for a missing one), and none on Windows.
+        if ($info.IsCSharp) {
+            if ($Command -eq 'setup' -and -not $IsWindows) { Install-DotnetSdks @($info.DotnetChannels) -DownloadOnly } else { $null = Select-Dotnet @($info.DotnetChannels) }
+        }
         return
     }
     Write-GodotFallback
