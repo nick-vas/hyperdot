@@ -154,10 +154,9 @@ function Test-KitDotnetVersion {
 }
 
 # The .NET of this run: the one on PATH, unless it lacks a channel and the one an earlier run of the kit installed, which is on
-# nobody's PATH, has them all (#614). A kit's .NET that lacks a channel too, or whose newest SDK is older than PATH's, or
-# that has not the one a global.json asks for, stays out of it: the one on PATH may still do, and an .slnx solution may need its
-# newer SDK. Returns the channels the
-# chosen one lacks.
+# nobody's PATH, has them all (#614). A kit's .NET stays out of it when it lacks a channel too, when its newest SDK is older than
+# PATH's (an .slnx solution may need the newer one) and when it lacks the SDK a global.json asks for: the one on PATH may still
+# do. Returns the channels the chosen one lacks.
 function Select-Dotnet([string[]]$Channels) {
     $path = @(Get-DotnetSdkVersions 'dotnet')
     $missing = @(Get-MissingDotnetChannels $Channels $path)
@@ -185,6 +184,10 @@ function Install-DotnetSdks([string[]]$Channels, [switch]$DownloadOnly) {
     # A channel's download is its newest SDK, so one of the same major or a later one brings what PATH has.
     if ((Get-NewestSdk $kit) -lt $newest -and @($wanted | Where-Object { [int]$_.Split('.')[0] -ge $newest.Major }).Count -eq 0) { $wanted += "$($newest.Major).$($newest.Minor)" }
     foreach ($channel in $wanted) { if (-not (Install-DotnetSdk $channel)) { break } }
+    if (@(Get-DotnetSdkVersions 'dotnet').Count -gt 0 -and @(Get-KitDotnetSdks).Count -gt 0 -and -not (Test-KitDotnetVersion)) {
+        Write-CiLog "WARNING: the kit's .NET in $(Get-KitDotnetRoot) lacks the SDK that global.json asks for; the dotnet on PATH is used, without .NET $($missing -join ' and ')"
+        return
+    }
     # The kit's .NET, when it has every channel, or what PATH lacks and nothing older; a download that failed may leave neither.
     $kit = @(Get-KitDotnetSdks)
     if (@(Get-MissingDotnetChannels $Channels $kit).Count -eq 0 -or
