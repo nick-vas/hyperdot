@@ -1,1 +1,0 @@
-Fixed: `export` packed the results of an earlier `test` (`test-results/summary.json` and others) into the game: a results folder inside the project now gets a `.gdignore`, one left by an older kit on the next `test`.

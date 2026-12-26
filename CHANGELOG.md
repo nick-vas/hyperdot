@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-26
+### Added
+- The Token benchmark workflow can run GameDevBench, an outside benchmark of Godot tasks, with and without the plugin, inside a budget (`programme: gamedevbench`, `benchmark/gamedevbench/`).
+
+### Fixed
+- the .NET SDK that `setup` installs on Linux and macOS (`~/.hyperdot/dotnet`) was not found by the next run: `doctor` failed and `test` downloaded it again. Later runs now use it when the `dotnet` on `PATH` lacks a version the game needs, the kit's has them all and its newest SDK is no older. `doctor` suggests `setup` there instead of `winget`, and `setup` installs the SDK also when `GODOT_BIN` names your own Godot.
+- a game that targets a newer .NET than its Godot was built for (`net10.0` on Godot 4.7) could not load its assembly when both runtimes were installed, as `setup` leaves them: Godot now gets `DOTNET_ROLL_FORWARD=LatestMajor` for such a game instead of `Major`.
+- `export` packed the results of an earlier `test` (`test-results/summary.json` and others) into the game: a results folder inside the project now gets a `.gdignore`, one left by an older kit on the next `test`.
+- `l10n` failed on `missing glyphs` with every glyph there when an autoload printed an error in the check, such as one that reads `current_scene` in `_ready`, which is null there: only errors of the check itself count now (Godot 4.5 and later). The `late-exit` warning of `validate`, `l10n`, `art` and `credits` no longer says that a player waits for the hang.
+
 ## 0.8.0 - 2026-12-24
 ### Added
 - rigging for the `animation` skill (#415): rigging.md says which `SkeletonModifier3D` to use for arms, legs, spines, heads, ragdolls, hair and faces on Godot 4.8, with numbers measured headless (spring bones lag a teleport unless `reset()`, `LookAtModifier3D`'s limit is the whole range, ragdoll `influence` 0 gives the animation back), and what 4.8 lacks. Foot placement templates (`ci/godot/templates/animation`, GDScript and C#) keep both feet on slopes and steps around a `TwoBoneIK3D`, within 5 mm in the self-tests. `game-juice` gains attack cancel windows as data, with a tested `MoveRunner` in `examples/csharp`, and an easing table checked against `Tween`'s curves. `doctor` warns about the deprecated `SkeletonIK3D`, `Skeleton3D` pose override and `_process_modification`.
