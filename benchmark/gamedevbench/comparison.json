@@ -22,6 +22,9 @@
       "sessionCapUsd": 2.5, "marginUsd": 0.75
     }
   ],
+  "unreliable": {
+    "task_0059": "left out before any session ran on it, keeping its place in the order: its own solution passes the hidden test only sometimes, because the test looks one frame after the start"
+  },
   "excluded": {
     "task_0021": "its archive is in Git LFS and was not checked",
     "task_0051": "cannot pass on Linux: upper and lower case differ in a file name",

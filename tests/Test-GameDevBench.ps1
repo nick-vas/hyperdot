@@ -65,6 +65,12 @@ AssistantMessage(content=[ToolUseBlock(id='1', name='Bash', input={'command': 'l
     Assert-True ($row.kitRuns -eq 1 -and $row.toolCalls -eq 3 -and "$($row.skills)" -eq 'look' -and $row.hookStops -eq 1) "the kit is counted by the commands run, not by a hook that names it: $($row.kitRuns)"
     $r = Invoke-Runner 'over' '' @('-Tasks', '1', '-BudgetUsd', '46')
     Assert-True ($r.code -ne 0 -and $null -eq $r.summary -and $r.text -match 'at most 45') 'a budget over the approved limit is refused'
+    $skipFile = Join-Path $work 'skip.json'
+    $skip = Get-Content -LiteralPath $specFile -Raw | ConvertFrom-Json
+    $skip | Add-Member -NotePropertyName unreliable -NotePropertyValue ([pscustomobject]@{ task_b = 'why' })
+    ConvertTo-Json -InputObject $skip -Depth 6 | Set-Content -LiteralPath $skipFile
+    $text = & pwsh -NoProfile -NonInteractive -File $runner -SpecPath $skipFile -Tasks 1-3 -BudgetUsd 5 -DryRun 2>&1 | Out-String
+    Assert-True ($LASTEXITCODE -eq 0 -and $text -match '2 tasks' -and $text -match 'task_c' -and $text -notmatch 'task_b') 'a task with an unreliable grader is left out and the others keep their places'
     $r = Invoke-Runner 'range' '' @('-Tasks', '5-9', '-BudgetUsd', '5')
     Assert-True ($r.code -ne 0 -and $r.text -match 'outside 1-6') 'a range past the list is refused'
 

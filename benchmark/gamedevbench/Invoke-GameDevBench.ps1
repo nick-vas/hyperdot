@@ -154,7 +154,10 @@ if ($Tasks -notmatch '^(?:(?<from>\d+)-)?(?<to>\d+)$') { throw "-Tasks is a coun
 $from = if ($Matches.ContainsKey('from')) { [int]$Matches['from'] } else { 1 }
 $to = [int]$Matches['to']
 if ($from -lt 1 -or $to -lt $from -or $to -gt $spec.tasks.Count) { throw "-Tasks $Tasks is outside 1-$($spec.tasks.Count)" }
-$chosen = @($spec.tasks[($from - 1)..($to - 1)])
+# A task whose grader turned out unreliable keeps its place, so the positions of the others do not move.
+$unreliable = @((Get-Value $spec 'unreliable' ([pscustomobject]@{})).PSObject.Properties | ForEach-Object Name)
+$chosen = @($spec.tasks[($from - 1)..($to - 1)] | Where-Object { $_ -notin $unreliable })
+if (-not $chosen.Count) { throw "-Tasks $Tasks has no usable task" }
 $models = @($spec.models | Where-Object { -not $Model.Count -or $_.id -in $Model })
 if (-not $models.Count) { throw "No such model in the comparison: $($Model -join ', ')" }
 if ($BudgetUsd -le 0 -or $BudgetUsd -gt $spec.maxCostUsd) { throw "-BudgetUsd must be above 0 and at most $($spec.maxCostUsd) (maxCostUsd in $(Split-Path $SpecPath -Leaf), what the owner approved)" }
