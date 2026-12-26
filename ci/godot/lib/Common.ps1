@@ -660,9 +660,33 @@ function Invoke-GitBounded([string]$Dir, [string[]]$GitArgs, [string]$What) {
 # DOTNET_ROLL_FORWARD=Major, which takes precedence over the runtimeconfig's setting (seen in the host trace), keeps the runtime Godot was built for when it is
 # installed and still allows the lowest newer major when it is not. Every process the kit starts inherits it; a value the user
 # set is kept. Returns the value in force.
-function Set-DotnetRollForward {
-    if (-not $env:DOTNET_ROLL_FORWARD) { $env:DOTNET_ROLL_FORWARD = 'Major' }
-    return $env:DOTNET_ROLL_FORWARD
+# A game whose csproj targets a newer .NET than its Godot was built for (net10.0 on Godot 4.7) cannot load its assembly on Godot's own
+# (#612): $Target, the .NET major the game targets, then gets LatestMajor when Major would pick an older one. Without a runtime newer
+# than the target LatestMajor is the target's. With one it would be that newer one, so Major stays when it already reaches the
+# target, as it does when no older runtime from Godot's own up is installed.
+$script:KitRollForward = $null
+function Set-DotnetRollForward([int]$Godot = 0, [int]$Target = 0) {
+    # A value that is not the one set here before is the user's.
+    if ($env:DOTNET_ROLL_FORWARD -and $env:DOTNET_ROLL_FORWARD -cne $script:KitRollForward) { return $env:DOTNET_ROLL_FORWARD }
+    $value = 'Major'
+    if ($Target -gt $Godot) {
+        $installed = @(Get-DotnetRuntimeMajors | Where-Object { $_ -ge $Godot } | Sort-Object)
+        $reached = $installed.Count -gt 0 -and $installed[-1] -gt $Target -and $installed[0] -ge $Target
+        if (-not $reached) { $value = 'LatestMajor' }
+    }
+    $script:KitRollForward = $value
+    $env:DOTNET_ROLL_FORWARD = $value
+    return $value
+}
+# The majors of the .NET runtimes installed; prereleases, which the roll-forward passes over, left out. None when dotnet does not
+# start: a command that builds nothing goes on without it.
+function Get-DotnetRuntimeMajors {
+    if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) { return @() }
+    try { $runtimes = Invoke-ExternalBounded 'dotnet' @('--list-runtimes') } catch {
+        Write-CiLog "WARNING: dotnet does not start, so its runtimes are not known: $($_.Exception.Message)"
+        return @()
+    }
+    return @(foreach ($line in $runtimes.Lines) { if ("$line" -match '^Microsoft\.NETCore\.App (?<m>\d+)\.[\d.]+ ') { [int]$Matches.m } })
 }
 
 # How the last Invoke-Logged run (one with -DoneLine) ended after its done line: $null when it exited by itself (with 0, or with an
