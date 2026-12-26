@@ -74,6 +74,8 @@ try {
     foreach ($case in @{ Name = 'net10.0 on 4.7, the kit without 10'; Framework = $net10; OnPath = '10.0.100'; Kit = '8.0.428', '9.0.100'; Want = 'path' },
         @{ Name = 'net8.0 with net9.0 for Android, the kit without 8'; Framework = $android; OnPath = '8.0.428'; Kit = '10.0.405'; Want = 'path' },
         @{ Name = 'net8.0 on 4.7, PATH with a newer SDK than the kit (a global.json or .slnx may need it)'; Framework = '<TargetFramework>net8.0</TargetFramework>'; OnPath = '10.0.100'; Kit = '8.0.428'; Want = 'path' },
+        @{ Name = 'net8.0 on 4.7, PATH with a newer patch of the same major'; Framework = '<TargetFramework>net8.0</TargetFramework>'; OnPath = '10.0.300'; Kit = '8.0.428', '10.0.100'; Want = 'path' },
+        @{ Name = 'net8.0 on 4.7, a preview on PATH'; Framework = '<TargetFramework>net8.0</TargetFramework>'; OnPath = '11.0.100-preview.1.25'; Kit = '8.0.428', '10.0.100'; Want = 'path' },
         @{ Name = 'net10.0 on 4.7, the kit with both'; Framework = $net10; OnPath = '10.0.100'; Kit = '8.0.428', '10.0.405'; Want = 'kit' }) {
         Set-Content -LiteralPath $csproj -Value "<Project Sdk=`"Godot.NET.Sdk/4.7.0`"><PropertyGroup>$($case.Framework)</PropertyGroup></Project>"
         Set-Sdks -OnPath @($case.OnPath) -Kit @($case.Kit)
@@ -82,6 +84,14 @@ try {
         $wantRoot = if ($case.Want -eq 'kit') { $kitRoot } else { '' }
         Assert-True ($seen -contains "$($case.Want) build root=$wantRoot" -and $seen -contains "godot --headless root=$wantRoot") "$($case.Name): build and Godot use the .NET of $($case.Want): $($seen -join '; ')"
     }
+    # A kit's dotnet that does not start (an interrupted install) is as good as none: no command ends on it.
+    Set-Sdks -OnPath @('10.0.100') -Kit @('8.0.428')
+    Set-Content -LiteralPath (Join-Path $tools 'dotnet/dotnet') -NoNewline -Value ''
+    $built = Invoke-Kit 'build'
+    $seen = @(Get-Calls)
+    Assert-True ($built.ok -and $seen -contains 'path build root=') "a kit's dotnet that does not start leaves build on PATH's: $($built | ConvertTo-Json -Depth 5 -Compress)"
+    $found = @(& $dotnetChecks (Invoke-Kit 'doctor'))
+    Assert-True (@($found | Where-Object { $_.status -eq 'fail' -and $_.fix -match 'hyperdot\.ps1 setup' }).Count -eq 1) "and doctor still names the missing SDK: $($found | ConvertTo-Json -Depth 5 -Compress)"
     Set-Content -LiteralPath $csproj -Value $first -NoNewline
 
     # Install-DotnetSdks itself: nothing is downloaded when the SDK is there, and a missing one still is.
@@ -117,12 +127,15 @@ try {
 
     # What the kit has, what PATH has and which downloads fail, to what is installed, which .NET is used and whether apt runs.
     foreach ($case in @{ Name = 'a newer SDK on PATH comes along'; OnPath = '10.0.100'; Channels = @('8.0'); Installed = '8.0,10.0'; Root = $kitRoot; Apt = $false },
+        @{ Name = 'the kit has an older 10 than PATH'; OnPath = '10.0.100'; Kit = '8.0'; KitSdks = @('8.0.100', '10.0.99'); Channels = @('8.0'); Installed = '8.0,10.0'; Root = $kitRoot; Apt = $false },
+        @{ Name = 'a kit''s dotnet that does not start is installed again'; OnPath = '9.0.100'; Broke = $true; Channels = @('10.0'); Installed = '10.0'; Root = $kitRoot; Apt = $false },
         @{ Name = 'the kit has 8, PATH 10, and 10 cannot be downloaded'; OnPath = '10.0.100'; Kit = '8.0'; Channels = @('8.0', '10.0'); Broken = @('10.0'); Installed = '8.0'; Root = $null; Apt = $true },
         @{ Name = 'nothing can be downloaded'; OnPath = '10.0.100'; Channels = @('8.0'); Broken = @('8.0', '10.0'); Installed = ''; Root = $null; Apt = $true },
         @{ Name = 'nothing can be downloaded, with the user''s own Godot'; OnPath = '10.0.100'; Channels = @('8.0'); Broken = @('8.0', '10.0'); DownloadOnly = $true; Installed = ''; Root = $null; Apt = $false }) {
         Reset-Environment
         $script:installed = @(if ($case['Kit']) { $case.Kit }); $script:broken = @($case['Broken'])
-        Set-Sdks -OnPath @($case.OnPath) -Kit $(if ($case['Kit']) { "$($case.Kit).100" } else { $null })
+        Set-Sdks -OnPath @($case.OnPath) -Kit $(if ($case['KitSdks']) { $case.KitSdks } elseif ($case['Kit']) { "$($case.Kit).100" } else { $null })
+        if ($case['Broke']) { $file = Join-Path $tools 'dotnet/dotnet'; Set-Content -LiteralPath $file -NoNewline -Value ''; chmod +x $file }
         $apt = $false
         try { Install-DotnetSdks $case.Channels -DownloadOnly:([bool]$case['DownloadOnly']) } catch { $apt = $_.Exception.Message -match 'would run (sudo|apt-get)' }
         # A Mac has no apt: it stops there with an advice, which ends the script, so that case is Linux's.

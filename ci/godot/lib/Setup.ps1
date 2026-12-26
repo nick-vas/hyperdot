@@ -118,38 +118,42 @@ function Use-KitDotnet {
     $env:PATH = "$env:DOTNET_ROOT$([IO.Path]::PathSeparator)$env:PATH"
 }
 
-# The majors of the SDKs a dotnet has; none when it is not there.
-function Get-DotnetSdkMajors([string]$Dotnet) {
+# The versions of the SDKs a dotnet has, a preview's without its suffix; none when it is not there or cannot start (an
+# interrupted install, a home folder shared with another processor).
+function Get-DotnetSdkVersions([string]$Dotnet) {
     if (-not (Get-Command $Dotnet -CommandType Application -ErrorAction SilentlyContinue)) { return @() }
-    $sdks = Invoke-ExternalBounded $Dotnet @('--list-sdks')
+    try { $sdks = Invoke-ExternalBounded $Dotnet @('--list-sdks') } catch {
+        Write-CiLog "WARNING: $Dotnet does not start and is not used: $($_.Exception.Message)"
+        return @()
+    }
     if ($sdks.TimedOut) { Add-PartialStep '.NET SDK' 'dotnet --list-sdks' }
-    return @(foreach ($line in $sdks.Lines) { if ("$line" -match '^(?<m>\d+)\.') { [int]$Matches.m } })
+    return @(foreach ($line in $sdks.Lines) { if ("$line" -match '^(?<v>\d+\.\d+\.\d+)') { [version]$Matches.v } })
 }
 # OrNewer: a channel only for building (a csproj's newer netN.0, Get-DotnetChannels), which any newer SDK serves.
 function Test-DotnetSdk([string]$Channel, [switch]$OrNewer) {
     $major = [int]$Channel.Split('.')[0]
-    return @(Get-DotnetSdkMajors 'dotnet' | Where-Object { $_ -eq $major -or ($OrNewer -and $_ -gt $major) }).Count -gt 0
+    return @(Get-DotnetSdkVersions 'dotnet' | Where-Object { $_.Major -eq $major -or ($OrNewer -and $_.Major -gt $major) }).Count -gt 0
 }
-# The channels (Get-DotnetChannels: Godot's, then a newer one for building) that none of these majors serves.
-function Get-MissingDotnetChannels([string[]]$Channels, [int[]]$Majors) {
+# The channels (Get-DotnetChannels: Godot's, then a newer one for building) that none of these SDKs serves.
+function Get-MissingDotnetChannels([string[]]$Channels, [version[]]$Sdks) {
     return @(for ($i = 0; $i -lt $Channels.Count; $i++) {
             $major = [int]$Channels[$i].Split('.')[0]
-            if (@($Majors | Where-Object { $_ -eq $major -or ($i -gt 0 -and $_ -gt $major) }).Count -eq 0) { $Channels[$i] }
+            if (@($Sdks | Where-Object { $_.Major -eq $major -or ($i -gt 0 -and $_.Major -gt $major) }).Count -eq 0) { $Channels[$i] }
         })
 }
-function Get-KitDotnetMajors { return @(Get-DotnetSdkMajors (Join-Path (Get-KitDotnetRoot) ($IsWindows ? 'dotnet.exe' : 'dotnet'))) }
-function Get-NewestMajor([int[]]$Majors) { return [int](@(0) + $Majors | Measure-Object -Maximum).Maximum }
+function Get-KitDotnetSdks { return @(Get-DotnetSdkVersions (Join-Path (Get-KitDotnetRoot) ($IsWindows ? 'dotnet.exe' : 'dotnet'))) }
+function Get-NewestSdk([version[]]$Sdks) { return @(@([version]'0.0.0') + @($Sdks) | Sort-Object -Descending)[0] }
 
 # The .NET of this run: the one on PATH, unless it lacks a channel and the one an earlier run of the kit installed, which is on
 # nobody's PATH, has them all (#614). A kit's .NET that lacks a channel too, or whose newest SDK is older than PATH's, stays out of
 # it: the one on PATH may still do, and a global.json or an .slnx solution may need its newer SDK. Returns the channels the
 # chosen one lacks.
 function Select-Dotnet([string[]]$Channels) {
-    $path = @(Get-DotnetSdkMajors 'dotnet')
+    $path = @(Get-DotnetSdkVersions 'dotnet')
     $missing = @(Get-MissingDotnetChannels $Channels $path)
     if ($missing.Count -eq 0) { return @() }
-    $kit = @(Get-KitDotnetMajors)
-    if (@(Get-MissingDotnetChannels $Channels $kit).Count -gt 0 -or (Get-NewestMajor $kit) -lt (Get-NewestMajor $path)) { return $missing }
+    $kit = @(Get-KitDotnetSdks)
+    if (@(Get-MissingDotnetChannels $Channels $kit).Count -gt 0 -or (Get-NewestSdk $kit) -lt (Get-NewestSdk $path)) { return $missing }
     Use-KitDotnet
     Write-CiLog ".NET $($Channels -join ' and ') SDK: using the kit's own in $env:DOTNET_ROOT"
     return @()
@@ -164,14 +168,16 @@ function Install-DotnetSdks([string[]]$Channels, [switch]$DownloadOnly) {
     if ($IsWindows) {
         Stop-GodotCi ".NET $($missing[0]) SDK not found. Install it with: winget install Microsoft.DotNet.SDK.$($missing[0].Split('.')[0])"
     }
-    $newest = Get-NewestMajor @(Get-DotnetSdkMajors 'dotnet')
-    $wanted = @(Get-MissingDotnetChannels $Channels @(Get-KitDotnetMajors))
-    if ((Get-NewestMajor (@(Get-KitDotnetMajors) + @($wanted | ForEach-Object { [int]$_.Split('.')[0] }))) -lt $newest) { $wanted += "$newest.0" }
+    $newest = Get-NewestSdk @(Get-DotnetSdkVersions 'dotnet')
+    $kit = @(Get-KitDotnetSdks)
+    $wanted = @(Get-MissingDotnetChannels $Channels $kit)
+    # A channel's download is its newest SDK, so one of the same major or a later one brings what PATH has.
+    if ((Get-NewestSdk $kit) -lt $newest -and @($wanted | Where-Object { [int]$_.Split('.')[0] -ge $newest.Major }).Count -eq 0) { $wanted += "$($newest.Major).$($newest.Minor)" }
     foreach ($channel in $wanted) { if (-not (Install-DotnetSdk $channel)) { break } }
     # The kit's .NET, when it has every channel, or what PATH lacks and nothing older; a download that failed may leave neither.
-    $kit = @(Get-KitDotnetMajors)
+    $kit = @(Get-KitDotnetSdks)
     if (@(Get-MissingDotnetChannels $Channels $kit).Count -eq 0 -or
-        ((Get-NewestMajor $kit) -ge $newest -and @(Get-MissingDotnetChannels $Channels $kit | Where-Object { $_ -in $missing }).Count -eq 0)) { Use-KitDotnet; return }
+        ((Get-NewestSdk $kit) -ge $newest -and @(Get-MissingDotnetChannels $Channels $kit | Where-Object { $_ -in $missing }).Count -eq 0)) { Use-KitDotnet; return }
     if ($DownloadOnly) { Write-CiLog "WARNING: the .NET $($missing -join ' and ') SDK could not be downloaded; the dotnet on PATH, if any, is used"; return }
     if ($IsMacOS) { Stop-GodotCi ".NET $($missing[0]) SDK not found and dotnet-install.sh failed. Install it with: brew install --cask dotnet-sdk" }
     # Sandboxed sessions may block Microsoft's CDN but allow the distro mirror.
