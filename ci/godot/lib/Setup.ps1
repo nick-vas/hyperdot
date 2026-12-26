@@ -146,9 +146,17 @@ function Get-MissingDotnetChannels([string[]]$Channels, [version[]]$Sdks) {
 function Get-KitDotnetSdks { return @(Get-DotnetSdkVersions (Join-Path (Get-KitDotnetRoot) ($IsWindows ? 'dotnet.exe' : 'dotnet'))) }
 function Get-NewestSdk([version[]]$Sdks) { return @(@([version]'0.0.0') + @($Sdks) | Sort-Object -Descending)[0] }
 
+# Whether the kit's .NET has the SDK that a global.json asks for: dotnet --version fails when it does not. It is read from the
+# folder the kit runs in and those above it, as the build reads it.
+function Test-KitDotnetVersion {
+    $answer = Invoke-ExternalBounded (Join-Path (Get-KitDotnetRoot) ($IsWindows ? 'dotnet.exe' : 'dotnet')) @('--version')
+    return $answer.TimedOut -or $answer.Code -eq 0
+}
+
 # The .NET of this run: the one on PATH, unless it lacks a channel and the one an earlier run of the kit installed, which is on
-# nobody's PATH, has them all (#614). A kit's .NET that lacks a channel too, or whose newest SDK is older than PATH's, stays out of
-# it: the one on PATH may still do, and a global.json or an .slnx solution may need its newer SDK. Returns the channels the
+# nobody's PATH, has them all (#614). A kit's .NET that lacks a channel too, or whose newest SDK is older than PATH's, or
+# that has not the one a global.json asks for, stays out of it: the one on PATH may still do, and an .slnx solution may need its
+# newer SDK. Returns the channels the
 # chosen one lacks.
 function Select-Dotnet([string[]]$Channels) {
     $path = @(Get-DotnetSdkVersions 'dotnet')
@@ -156,6 +164,7 @@ function Select-Dotnet([string[]]$Channels) {
     if ($missing.Count -eq 0) { return @() }
     $kit = @(Get-KitDotnetSdks)
     if (@(Get-MissingDotnetChannels $Channels $kit).Count -gt 0 -or (Get-NewestSdk $kit) -lt (Get-NewestSdk $path)) { return $missing }
+    if ($path.Count -gt 0 -and -not (Test-KitDotnetVersion)) { return $missing }
     Use-KitDotnet
     Write-CiLog ".NET $($Channels -join ' and ') SDK: using the kit's own in $env:DOTNET_ROOT"
     return @()

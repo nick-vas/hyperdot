@@ -16,14 +16,14 @@ $work = Join-Path ([System.IO.Path]::GetTempPath()) "kit-dotnet-$([guid]::NewGui
 $tools = Join-Path $work 'tools'; $bin = Join-Path $work 'bin'; $game = Join-Path $work 'game'; $calls = Join-Path $work 'calls.txt'
 New-Item -ItemType Directory -Force (Join-Path $tools 'dotnet'), $bin, $game | Out-Null
 # A stand-in that lists these SDKs and writes down who was called, with what and under which DOTNET_ROOT.
-function Set-StandIn([string]$File, [string]$Name, [string[]]$Sdks) {
+function Set-StandIn([string]$File, [string]$Name, [string[]]$Sdks, [int]$VersionCode = 0) {
     $list = -join @($Sdks | ForEach-Object { "echo '$_ [/stand-in/sdk]'; " })
-    Set-Content -LiteralPath $File -NoNewline -Value "#!/bin/sh`necho `"$Name `$1 root=`$DOTNET_ROOT`" >> '$calls'`ncase `"`$*`" in --list-sdks) $list exit 0;; *--version*) echo '4.8.stable.mono.official.abc'; exit 0;; esac`nexit 0`n"
+    Set-Content -LiteralPath $File -NoNewline -Value "#!/bin/sh`necho `"$Name `$1 root=`$DOTNET_ROOT`" >> '$calls'`ncase `"`$*`" in --list-sdks) $list exit 0;; *--version*) echo '4.8.stable.mono.official.abc'; exit $VersionCode;; esac`nexit 0`n"
     chmod +x $File
 }
-function Set-Sdks([string[]]$OnPath, [string[]]$Kit) {
+function Set-Sdks([string[]]$OnPath, [string[]]$Kit, [int]$KitVersionCode = 0) {
     Set-StandIn (Join-Path $bin 'dotnet') 'path' $OnPath
-    if ($Kit) { Set-StandIn (Join-Path $tools 'dotnet/dotnet') 'kit' $Kit } else { Remove-Item -LiteralPath (Join-Path $tools 'dotnet/dotnet') -Force -ErrorAction SilentlyContinue }
+    if ($Kit) { Set-StandIn (Join-Path $tools 'dotnet/dotnet') 'kit' $Kit $KitVersionCode } else { Remove-Item -LiteralPath (Join-Path $tools 'dotnet/dotnet') -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $calls -Force -ErrorAction SilentlyContinue
 }
 function Get-Calls { return @(if (Test-Path -LiteralPath $calls) { Get-Content -LiteralPath $calls }) }
@@ -76,9 +76,11 @@ try {
         @{ Name = 'net8.0 on 4.7, PATH with a newer SDK than the kit (a global.json or .slnx may need it)'; Framework = '<TargetFramework>net8.0</TargetFramework>'; OnPath = '10.0.100'; Kit = '8.0.428'; Want = 'path' },
         @{ Name = 'net8.0 on 4.7, PATH with a newer patch of the same major'; Framework = '<TargetFramework>net8.0</TargetFramework>'; OnPath = '10.0.300'; Kit = '8.0.428', '10.0.100'; Want = 'path' },
         @{ Name = 'net8.0 on 4.7, a preview on PATH'; Framework = '<TargetFramework>net8.0</TargetFramework>'; OnPath = '11.0.100-preview.1.25'; Kit = '8.0.428', '10.0.100'; Want = 'path' },
+        @{ Name = 'net8.0 on 4.7, a global.json that only PATH has the SDK for'; Framework = '<TargetFramework>net8.0</TargetFramework>'; OnPath = '10.0.100'; Kit = '8.0.428', '10.0.405'; KitVersionCode = 155; Want = 'path' },
         @{ Name = 'net10.0 on 4.7, the kit with both'; Framework = $net10; OnPath = '10.0.100'; Kit = '8.0.428', '10.0.405'; Want = 'kit' }) {
         Set-Content -LiteralPath $csproj -Value "<Project Sdk=`"Godot.NET.Sdk/4.7.0`"><PropertyGroup>$($case.Framework)</PropertyGroup></Project>"
-        Set-Sdks -OnPath @($case.OnPath) -Kit @($case.Kit)
+        # dotnet --version fails when it has not the SDK a global.json asks for.
+        Set-Sdks -OnPath @($case.OnPath) -Kit @($case.Kit) -KitVersionCode ([int]$case['KitVersionCode'])
         $null = Invoke-Kit 'build'
         $seen = @(Get-Calls)
         $wantRoot = if ($case.Want -eq 'kit') { $kitRoot } else { '' }

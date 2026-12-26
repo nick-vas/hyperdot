@@ -4,6 +4,7 @@
 # Each file is wrapped in marker lines; the runner attributes any ERROR printed in between to that file.
 extends SceneTree
 
+const StandIn = preload("stand_in.gd")
 const EXTENSIONS := ["gd", "tscn", "scn", "tres", "res", "gdshader"]
 # The kit's default results folders (as Find-ProjectFiles prunes them): a run or a tool may leave files there without a
 # .gdignore, such as Godot's own editor settings when its config folder was pointed inside the project.
@@ -11,6 +12,7 @@ const SKIP_DIRS := ["res://addons", "res://.godot", "res://test-results", "res:/
 
 
 func _initialize() -> void:
+	StandIn.add(self)
 	# Godot 4.5+: collect each file's errors in-process, so they are reported with its end marker on stdout.
 	var capture: Object = null
 	if ClassDB.class_exists("Logger"):
