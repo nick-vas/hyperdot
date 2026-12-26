@@ -1049,6 +1049,7 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     if ($isCSharp) {
         # Godot 4.8 needs .NET 10, 4.7 .NET 8; a newer netN.0 a csproj targets needs that SDK or a newer one (Get-DotnetChannels).
         $channels = @($Info.DotnetChannels)
+        $null = Select-Dotnet $channels
         for ($i = 0; $i -lt $channels.Count; $i++) {
             $major = $channels[$i].Split('.')[0]
             if (Test-DotnetSdk $channels[$i] -OrNewer:($i -gt 0)) { Add-Check OK ".NET $major SDK$(if ($i -gt 0) { ' or newer' }) found" }

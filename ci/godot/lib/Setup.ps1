@@ -118,57 +118,76 @@ function Use-KitDotnet {
     $env:PATH = "$env:DOTNET_ROOT$([IO.Path]::PathSeparator)$env:PATH"
 }
 
-# Whether an SDK for the channel is there: the one of the dotnet on PATH, else one an earlier run of the kit installed, which is
-# on nobody's PATH: this run then uses it (#614).
-# OrNewer: a channel only for building (a csproj's newer netN.0, Get-DotnetChannels), which any newer SDK serves.
-function Test-DotnetSdk([string]$Channel, [switch]$OrNewer) {
-    $onPath = Get-Command dotnet -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue
-    if ($onPath -and (Test-DotnetHasSdk 'dotnet' $Channel -OrNewer:$OrNewer)) { return $true }
-    $own = Join-Path (Get-KitDotnetRoot) ($IsWindows ? 'dotnet.exe' : 'dotnet')
-    if (($onPath -and $onPath.Source -eq $own) -or -not (Test-Path -LiteralPath $own -PathType Leaf)) { return $false }
-    if (-not (Test-DotnetHasSdk $own $Channel -OrNewer:$OrNewer)) { return $false }
-    Use-KitDotnet
-    Write-CiLog ".NET $Channel SDK: using the kit's own in $env:DOTNET_ROOT"
-    return $true
-}
-function Test-DotnetHasSdk([string]$Dotnet, [string]$Channel, [switch]$OrNewer) {
-    $major = [int]$Channel.Split('.')[0]
+# The majors of the SDKs a dotnet has; none when it is not there.
+function Get-DotnetSdkMajors([string]$Dotnet) {
+    if (-not (Get-Command $Dotnet -CommandType Application -ErrorAction SilentlyContinue)) { return @() }
     $sdks = Invoke-ExternalBounded $Dotnet @('--list-sdks')
     if ($sdks.TimedOut) { Add-PartialStep '.NET SDK' 'dotnet --list-sdks' }
-    foreach ($line in $sdks.Lines) {
-        if ("$line" -match '^(?<m>\d+)\.' -and ([int]$Matches.m -eq $major -or ($OrNewer -and [int]$Matches.m -gt $major))) { return $true }
-    }
-    return $false
+    return @(foreach ($line in $sdks.Lines) { if ("$line" -match '^(?<m>\d+)\.') { [int]$Matches.m } })
+}
+# OrNewer: a channel only for building (a csproj's newer netN.0, Get-DotnetChannels), which any newer SDK serves.
+function Test-DotnetSdk([string]$Channel, [switch]$OrNewer) {
+    $major = [int]$Channel.Split('.')[0]
+    return @(Get-DotnetSdkMajors 'dotnet' | Where-Object { $_ -eq $major -or ($OrNewer -and $_ -gt $major) }).Count -gt 0
+}
+# The channels (Get-DotnetChannels: Godot's, then a newer one for building) that a dotnet has no SDK for.
+function Get-MissingDotnetChannels([string[]]$Channels, [string]$Dotnet = 'dotnet') {
+    $majors = @(Get-DotnetSdkMajors $Dotnet)
+    return @(for ($i = 0; $i -lt $Channels.Count; $i++) {
+            $major = [int]$Channels[$i].Split('.')[0]
+            if (@($majors | Where-Object { $_ -eq $major -or ($i -gt 0 -and $_ -gt $major) }).Count -eq 0) { $Channels[$i] }
+        })
+}
+function Get-KitDotnet { return Join-Path (Get-KitDotnetRoot) ($IsWindows ? 'dotnet.exe' : 'dotnet') }
+
+# The .NET of this run: the one on PATH, unless it lacks a channel and the one an earlier run of the kit installed, which is on
+# nobody's PATH, has them all (#614). One that lacks a channel too stays out of it: the one on PATH may still do for the build
+# and for Godot. Returns the channels the chosen one lacks.
+function Select-Dotnet([string[]]$Channels) {
+    $missing = @(Get-MissingDotnetChannels $Channels)
+    if ($missing.Count -eq 0) { return @() }
+    $own = Get-KitDotnet
+    if (-not (Test-Path -LiteralPath $own -PathType Leaf) -or @(Get-MissingDotnetChannels $Channels $own).Count -gt 0) { return $missing }
+    Use-KitDotnet
+    Write-CiLog ".NET $($Channels -join ' and ') SDK: using the kit's own in $env:DOTNET_ROOT"
+    return @()
 }
 
-function Install-DotnetSdk([string]$Channel, [switch]$OrNewer) {
-    if (Test-DotnetSdk $Channel -OrNewer:$OrNewer) { return }
+# Installs what Select-Dotnet does not find. The kit's folder then gets every channel, also one the dotnet on PATH has: a .NET
+# sees only the SDKs and runtimes in its own folder.
+function Install-DotnetSdks([string[]]$Channels) {
+    $missing = @(Select-Dotnet $Channels)
+    if ($missing.Count -eq 0) { return }
     if ($IsWindows) {
-        Stop-GodotCi ".NET $Channel SDK not found. Install it with: winget install Microsoft.DotNet.SDK.$($Channel.Split('.')[0])"
+        Stop-GodotCi ".NET $($missing[0]) SDK not found. Install it with: winget install Microsoft.DotNet.SDK.$($missing[0].Split('.')[0])"
     }
-    $root = Get-KitDotnetRoot
-    $installed = $false
+    foreach ($channel in @(Get-MissingDotnetChannels $Channels (Get-KitDotnet))) {
+        if (Install-DotnetSdk $channel) { continue }
+        if ($channel -notin $missing) { continue }
+        if ($IsMacOS) { Stop-GodotCi ".NET $channel SDK not found and dotnet-install.sh failed. Install it with: brew install --cask dotnet-sdk" }
+        # Sandboxed sessions may block Microsoft's CDN but allow the distro mirror.
+        Write-CiLog "Microsoft's .NET download failed; installing dotnet-sdk-$channel with apt"
+        # Spelled out rather than indexing an array: PowerShell unrolls a one-item array to a plain string.
+        $useSudo = (& id -u) -ne '0'
+        foreach ($arguments in @(@('update', '-qq'), @('install', '-y', '-qq', "dotnet-sdk-$channel"))) {
+            if ($useSudo) { Invoke-Checked 'sudo' (@('apt-get') + $arguments) } else { Invoke-Checked 'apt-get' $arguments }
+        }
+    }
+    $null = Select-Dotnet $Channels
+}
+
+# Downloads one SDK into the kit's folder (Linux and macOS). Returns whether that worked.
+function Install-DotnetSdk([string]$Channel) {
     try {
         $script = Join-Path (Get-ToolsDir) 'dotnet-install.sh'
         Save-Download 'https://dot.net/v1/dotnet-install.sh' $script
         # Invoke-Logged, not Invoke-Checked: a failure here must reach the apt fallback, not end the run.
         # On a Mac the SDK has the processor of the Godot that loads it: under Rosetta the script would see x86_64 and Get-GodotPaths arm64.
         $architecture = @(if ($IsMacOS) { '--architecture'; $(if ((Get-HostArch) -eq 'arm64') { 'arm64' } else { 'x64' }) })
-        $installed = (Invoke-Logged bash (@($script, '--channel', $Channel, '--install-dir', $root, '--no-path') + $architecture)) -eq 0
+        return (Invoke-Logged bash (@($script, '--channel', $Channel, '--install-dir', (Get-KitDotnetRoot), '--no-path') + $architecture)) -eq 0
     } catch {
         Write-CiLog "dotnet-install.sh failed: $($_.Exception.Message)"
-    }
-    if ($installed) {
-        Use-KitDotnet
-        return
-    }
-    if ($IsMacOS) { Stop-GodotCi ".NET $Channel SDK not found and dotnet-install.sh failed. Install it with: brew install --cask dotnet-sdk" }
-    # Sandboxed sessions may block Microsoft's CDN but allow the distro mirror.
-    Write-CiLog "Microsoft's .NET download failed; installing dotnet-sdk-$Channel with apt"
-    # Spelled out rather than indexing an array: PowerShell unrolls a one-item array to a plain string.
-    $useSudo = (& id -u) -ne '0'
-    foreach ($arguments in @(@('update', '-qq'), @('install', '-y', '-qq', "dotnet-sdk-$Channel"))) {
-        if ($useSudo) { Invoke-Checked 'sudo' (@('apt-get') + $arguments) } else { Invoke-Checked 'apt-get' $arguments }
+        return $false
     }
 }
 
@@ -263,7 +282,7 @@ function Install-GodotTools {
 
     if ($Mono) {
         if ($DotnetChannels.Count -eq 0) { $DotnetChannels = @(Get-GodotDotnetChannel $Version) }
-        for ($i = 0; $i -lt $DotnetChannels.Count; $i++) { Install-DotnetSdk $DotnetChannels[$i] -OrNewer:($i -gt 0) }
+        Install-DotnetSdks $DotnetChannels
     }
     $paths = Get-GodotPaths $Version $Release $Mono
 

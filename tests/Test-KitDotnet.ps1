@@ -66,19 +66,51 @@ try {
     $found = @(& $dotnetChecks (Invoke-Kit 'doctor'))
     Assert-True ($found.Count -eq 1 -and $found[0].status -eq 'fail' -and $found[0].fix -match 'hyperdot\.ps1 setup' -and $found[0].fix -notmatch 'winget') "with no SDK doctor fails, and its fix is setup: $($found | ConvertTo-Json -Depth 5 -Compress)"
 
-    # Install-DotnetSdk itself: nothing is downloaded when the SDK is there, and a missing one still is.
+    # A game that needs two (Godot 4.7's .NET 8, and a newer one to build): the kit's .NET takes over only when it has both. One that
+    # lacks one leaves the build and Godot on PATH's, which may do.
+    $csproj = Join-Path $game 'Game.csproj'; $first = Get-Content -LiteralPath $csproj -Raw
+    $net10 = '<TargetFramework>net10.0</TargetFramework>'
+    $android = "<TargetFramework>net8.0</TargetFramework><TargetFramework Condition=`" '`$(GodotTargetPlatform)' == 'android' `">net9.0</TargetFramework>"
+    foreach ($case in @{ Name = 'net10.0 on 4.7, the kit without 10'; Framework = $net10; OnPath = '10.0.100'; Kit = '8.0.428', '9.0.100'; Want = 'path' },
+        @{ Name = 'net8.0 with net9.0 for Android, the kit without 8'; Framework = $android; OnPath = '8.0.428'; Kit = '10.0.405'; Want = 'path' },
+        @{ Name = 'net10.0 on 4.7, the kit with both'; Framework = $net10; OnPath = '10.0.100'; Kit = '8.0.428', '10.0.405'; Want = 'kit' }) {
+        Set-Content -LiteralPath $csproj -Value "<Project Sdk=`"Godot.NET.Sdk/4.7.0`"><PropertyGroup>$($case.Framework)</PropertyGroup></Project>"
+        Set-Sdks -OnPath @($case.OnPath) -Kit @($case.Kit)
+        $null = Invoke-Kit 'build'
+        $seen = @(Get-Calls)
+        $wantRoot = if ($case.Want -eq 'kit') { $kitRoot } else { '' }
+        Assert-True ($seen -contains "$($case.Want) build root=$wantRoot" -and $seen -contains "godot --headless root=$wantRoot") "$($case.Name): build and Godot use the .NET of $($case.Want): $($seen -join '; ')"
+    }
+    Set-Content -LiteralPath $csproj -Value $first -NoNewline
+
+    # Install-DotnetSdks itself: nothing is downloaded when the SDK is there, and a missing one still is.
     foreach ($lib in 'Common', 'Setup') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
-    function Save-Download([string]$Url, [string]$File) { $script:downloaded = $Url; throw 'no network in this test' }
+    function Save-Download([string]$Url, [string]$File) { $script:downloaded = $Url; if (-not $script:online) { throw 'no network in this test' } }
     function Invoke-Checked([string]$Program, [string[]]$Arguments) { throw "would run $Program" }
+    # dotnet-install.sh, which adds the channel it is asked for to the kit's folder.
+    function Invoke-Logged([string]$Program, [string[]]$Arguments) {
+        $script:installed += @($Arguments[$Arguments.IndexOf('--channel') + 1])
+        Set-StandIn (Join-Path $tools 'dotnet/dotnet') 'kit' @($script:installed | ForEach-Object { "$_.100" })
+        return 0
+    }
+    $script:online = $false; $script:installed = @()
     $script:downloaded = ''
     Set-Sdks -OnPath @('9.0.100') -Kit @('8.0.428', '10.0.405')
-    foreach ($channel in '10.0', '8.0') { Install-DotnetSdk $channel }
+    Install-DotnetSdks @('8.0', '10.0')
     Assert-True ($script:downloaded -eq '' -and $env:DOTNET_ROOT -eq $kitRoot -and (Get-Command dotnet -CommandType Application -TotalCount 1).Source -eq (Join-Path $kitRoot 'dotnet')) "setup downloads nothing for SDKs it installed before: '$script:downloaded', DOTNET_ROOT $env:DOTNET_ROOT"
     Assert-True (@($env:PATH -split [System.IO.Path]::PathSeparator | Where-Object { $_ -eq $kitRoot }).Count -eq 1) 'and puts its folder on PATH once'
     Reset-Environment
     Set-Sdks -OnPath @('9.0.100') -Kit @('8.0.428')
-    try { Install-DotnetSdk '10.0' } catch { Write-Host "       ($($_.Exception.Message))" }
+    try { Install-DotnetSdks @('10.0') } catch { Write-Host "       ($($_.Exception.Message))" }
     Assert-True ($script:downloaded -match 'dotnet-install') "an SDK that is nowhere is still downloaded: '$script:downloaded'"
+    # PATH has 8, 10 is missing: the kit's folder gets both, or its .NET would lack Godot's 8, and the next run needs no download.
+    Reset-Environment; $script:online = $true
+    Set-Sdks -OnPath @('8.0.428') -Kit $null
+    Install-DotnetSdks @('8.0', '10.0')
+    Assert-True (($script:installed -join ',') -eq '8.0,10.0' -and $env:DOTNET_ROOT -eq $kitRoot) "a missing SDK brings the others along: $($script:installed -join ', ')"
+    Reset-Environment; $script:downloaded = ''
+    Install-DotnetSdks @('8.0', '10.0')
+    Assert-True ($script:downloaded -eq '' -and $env:DOTNET_ROOT -eq $kitRoot) "and the next run downloads nothing: '$script:downloaded'"
 } finally {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
