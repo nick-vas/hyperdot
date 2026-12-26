@@ -132,15 +132,14 @@ $OutputDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPS
 
 if ($Summarize.Count) {
     $all = @(for ($i = 0; $i -lt $Summarize.Count; $i++) { foreach ($row in @(Get-Content -LiteralPath $Summarize[$i] -Raw | ConvertFrom-Json)) { [pscustomobject]@{ file = $i; row = $row } } })
-    # A pair that a run could not finish gives way to the same pair from another run.
+    # The first run that finished a pair counts, so a later run cannot replace a result; one that did not finish it gives way.
+    if (@($Summarize | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash } | Sort-Object -Unique).Count -lt $Summarize.Count) { throw 'The same results are given twice' }
     $rows = @(foreach ($pair in @($all | Group-Object { "$($_.row.model) $($_.row.task)" })) {
         $tries = @($pair.Group | Group-Object file)
         $whole = @($tries | Where-Object { $_.Count -eq 2 -and -not @($_.Group | Where-Object { $_.row.infrastructure }).Count })
-        $kept = if ($tries.Count -gt 1 -and $whole.Count) { $whole } else { $tries }
+        $kept = @(if ($whole.Count) { $whole[0] } else { $tries[-1] })
         foreach ($try in $kept) { foreach ($item in $try.Group) { $item.row } }
     })
-    $twice = @($rows | Group-Object { "$($_.model) $($_.task) $($_.plugin)" } | Where-Object Count -gt 1)
-    if ($twice.Count) { throw "The same session is in more than one file: $($twice[0].Name)" }
     $versions = @($rows | ForEach-Object { Get-Value $_ 'versions' 'unknown' } | Sort-Object -Unique)
     if ($versions.Count -gt 1) { throw "These sessions are not one comparison: $($versions -join ' | ')" }
     Write-Results $rows "$($Summarize.Count) runs together" (($all.row | Measure-Object chargedUsd -Sum).Sum)

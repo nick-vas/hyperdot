@@ -69,7 +69,7 @@ AssistantMessage(content=[ToolUseBlock(id='1', name='Bash', input={'command': 'l
     $sum = Get-Content -LiteralPath (Join-Path $both 'summary.json') -Raw | ConvertFrom-Json
     Assert-True ($sum.sessions -eq 12 -and $sum.models[0].pairs -eq 6) "two runs are summed up as one: $($sum.sessions) sessions"
     $text = & pwsh -NoProfile -NonInteractive -File $runner -SpecPath $specFile -OutputDir $both -Summarize "$work/all/results.json,$work/all/results.json" 2>&1 | Out-String
-    Assert-True ($LASTEXITCODE -ne 0 -and $text -match 'more than one file') 'the same session twice is refused'
+    Assert-True ($LASTEXITCODE -ne 0 -and $text -match 'given twice') 'the same results twice are refused'
 
     $other = Join-Path $work 'other.json'
     # The first run lost one half of task_a; the second has the whole pair.

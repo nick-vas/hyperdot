@@ -42,6 +42,7 @@ only when the owner has approved a larger run.
   skills without their descriptions;
 - Claude Code's second sandbox, inside the harness's own, is off: with it Godot could not write its movies;
 - PowerShell and `GODOT_BIN` are visible in the sandbox;
+- a message may be larger than 1 MiB, which a picture the agent looks at can reach;
 - each session has a spending cap, and tokens are counted once.
 
 The time limit is 20 minutes, not 10. So the scores are not comparable with the public leaderboard, only with each other.
@@ -60,5 +61,5 @@ pwsh benchmark/gamedevbench/Invoke-GameDevBench.ps1 -Summarize run1/results.json
 ```
 
 A session whose cost is unknown (it ran out of time) counts at its cap and margin against the budget and is left out of the mean cost.
-A pair that did not run properly in one file is replaced by the same pair from another; what it cost still counts.
+A pair counts from the first file in which both its sessions ran properly; what the others cost still counts.
 Runs with another plugin, harness, Claude Code version, effort or time limit are refused as not one comparison.

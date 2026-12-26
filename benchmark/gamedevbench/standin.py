@@ -27,6 +27,13 @@ BROKEN = "extends Node\nfunc _ready():\n\tundefined_call(\n"
 def steps(plugin):
     shot = "timeout 60 godot --path . --quit-after 1 --write-movie standin.png 2>&1 | tail -3; ls standin*.png && rm standin*"
     found = [("Bash", {"command": shot, "description": "picture"})]
+    # A picture of over 1 MB, which reaches the harness as one message.
+    noise = ("import struct, zlib, os; n = 700; row = lambda: b'\\0' + os.urandom(3 * n); "
+             "part = lambda k, d: struct.pack('>I', len(d)) + k + d + struct.pack('>I', zlib.crc32(k + d)); "
+             "open('/tmp/noise.png', 'wb').write(b'\\x89PNG\\r\\n\\x1a\\n' + part(b'IHDR', struct.pack('>IIBBBBB', n, n, 8, 2, 0, 0, 0)) "
+             "+ part(b'IDAT', zlib.compress(b''.join(row() for _ in range(n)))) + part(b'IEND', b''))")
+    found.append(("Bash", {"command": f'python3 -c "{noise}"', "description": "large picture"}))
+    found.append(("Read", {"file_path": "/tmp/noise.png"}))
     if plugin:
         kit = "pwsh -NoProfile -File /run/gdb-plugin/ci/godot/hyperdot.ps1 test -Json -Quiet 2>/dev/null"
         found.append(("Bash", {"command": kit, "description": "kit"}))
