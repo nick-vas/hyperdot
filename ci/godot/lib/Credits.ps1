@@ -301,7 +301,7 @@ function Invoke-Credits($Info, [string]$OutputDir) {
     $log = [System.IO.Path]::GetTempFileName()
     # After "@@notices done" (the file is written) Godot gets a short grace to exit (#471).
     $code = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $Info.ProjectDir, '-s', $tool, '--', $engineJson) $log -DoneLine '^@@notices done$'
-    $lateExit = Get-LateExit $code "the engine's notices" 'the notices are kept'
+    $lateExit = Get-LateExit $code "the engine's notices" 'the notices are kept' -AutoloadsOnly
     Set-JsonField lateExit $lateExit
     if (($code -ne 0 -and -not $lateExit) -or -not (Test-Path -LiteralPath $engineJson)) {
         # Godot's MIT text must ship with the game: nothing is written, so an earlier complete THIRD-PARTY-NOTICES.txt survives.
