@@ -14,13 +14,10 @@
 # runner judges.
 extends SceneTree
 
-const StandIn = preload("stand_in.gd")
-
 var _opt := {}
 
 
 func _initialize() -> void:
-	StandIn.add(self)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--") and arg.contains("="):
 			_opt[arg.get_slice("=", 0).trim_prefix("--")] = arg.substr(arg.find("=") + 1)

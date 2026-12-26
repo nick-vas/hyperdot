@@ -190,13 +190,16 @@ if ($NoGodot) {
         }
     }
     # An autoload that reads current_scene as it starts (#615). `quiet` reads what the kit's stand-in has: nothing is printed.
+    # `guarded` calls what only the real scene has, so the stand-in makes it print an error, which fails neither l10n nor validate
+    # and must not reach flows, textsize and layout, where it would fail: they have no stand-in.
     # `loud` reads a child only the real scene has, and prints an error: no missing glyph. It also joins a thread that never
     # ends, and the warning about that must not speak for players. Both have every glyph; in `loud -missing` two are lacking.
     $autoload = @{
         quiet = "extends Node`n`n`nfunc _ready() -> void:`n`tprint(`"started from [%s]`" % get_tree().current_scene.scene_file_path)`n"
         loud = "extends Node`n`nvar _thread := Thread.new()`n`n`nfunc _ready() -> void:`n`t_thread.start(func() -> void:`n`t`twhile true:`n`t`t`tOS.delay_msec(50))`n`tprint(get_tree().current_scene.get_child(0).name)`n`n`nfunc _exit_tree() -> void:`n`t_thread.wait_to_finish()`n"
+        guarded = "extends Node`n`n`nfunc _ready() -> void:`n`tif get_tree().current_scene != null:`n`t`tget_tree().current_scene.start()`n"
     }
-    foreach ($case in @{ Name = 'quiet'; Missing = $false }, @{ Name = 'loud'; Missing = $false }, @{ Name = 'loud'; Missing = $true }) {
+    foreach ($case in @{ Name = 'guarded'; Missing = $false }, @{ Name = 'quiet'; Missing = $false }, @{ Name = 'loud'; Missing = $false }, @{ Name = 'loud'; Missing = $true }) {
         $what = "an autoload that reads current_scene ($($case.Name)$(if ($case.Missing) { ', glyphs missing' }))"
         $game = "$copy-$($case.Name)-$($case.Missing)"
         Copy-Item -Recurse $glyphs $game
@@ -218,6 +221,13 @@ if ($NoGodot) {
         if ($case.Name -eq 'loud' -and $log -notmatch 'SCRIPT ERROR|ERROR:') { $failures += "${what}: the autoload should have printed an error, so this case checks nothing: $log" }
         $late = @($l10n.warnings | Where-Object { $_.rule -eq 'late-exit' })
         if ($late.Count -ne $(if ($case.Name -eq 'loud') { 1 } else { 0 }) -or "$($late | ForEach-Object message)" -match 'waits for it too') { $failures += "${what}: a late-exit warning only for the thread, and not that a player waits: $($late | ConvertTo-Json -Depth 5 -Compress)" }
+        if ($case.Name -eq 'guarded') {
+            New-Item -ItemType Directory -Force (Join-Path $game 'test/flows') | Out-Null
+            Set-Content -LiteralPath (Join-Path $game 'test/flows/child.flow.json') -Value '{ "name": "child", "scene": "res://main.tscn", "steps": [ { "assert": { "node": "Child", "exists": true } } ] }'
+            Add-Content -LiteralPath (Join-Path $game 'main.tscn') -Value "`n[node name=`"Title`" type=`"Label`" parent=`".`"]`noffset_left = 300.0`noffset_top = 300.0`noffset_right = 860.0`noffset_bottom = 400.0`ntheme_override_font_sizes/font_size = 64`ntext = `"Menu`""
+            $run = (& pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') test -Json -Project $game -Runners 'validate,flows,textsize,layout' -Results "$game-results" 2>$null) -join "`n" | ConvertFrom-Json
+            if (-not $run.ok) { $failures += "${what}: validate, flows, textsize and layout should pass: $(@($run.runnerResults | ForEach-Object { $_.failures }) | ConvertTo-Json -Depth 5 -Compress) $($run.error | ConvertTo-Json -Depth 5 -Compress)" }
+        }
         Remove-Item -Recurse -Force $game, "$game-results" -ErrorAction SilentlyContinue
     }
     Remove-Item -Recurse -Force $copy, $results -ErrorAction SilentlyContinue

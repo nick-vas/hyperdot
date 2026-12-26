@@ -27,12 +27,13 @@ var _own: Dictionary = {}
 
 
 func _initialize() -> void:
-	StandIn.add(self)
-	# Godot 4.5+: this check's own errors, apart from those the game's autoloads print in the same run (#615).
+	# Godot 4.5+: this check's own errors, apart from those the game's autoloads print in the same run (#615). Without that no
+	# stand-in either: an autoload that checks current_scene for null could print an error because of it, which would count.
 	var capture: Object = null
 	if ClassDB.class_exists("Logger"):
 		capture = load(get_script().resource_path.get_base_dir().path_join("validate_logger.gd")).new()
 		OS.call("add_logger", capture)
+		StandIn.add(self)
 	var chars_file := ""
 	var themes := PackedStringArray()
 	for arg in OS.get_cmdline_user_args():

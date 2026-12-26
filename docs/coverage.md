@@ -239,7 +239,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Sfxr.cs` | `Test-Sfx.ps1` |
 | `shot.gd` | `Test-Capture.ps1`, `Test-ColorVision.ps1`, `Test-Deck.ps1`, `Test-ErrorCodes.ps1`, `Test-GpuValidation.ps1`, `Test-Palette.ps1`, `Test-ShotChanged.ps1`, `Test-StrictWarnings.ps1` |
 | `stage.gd` | Test-Audio.ps1 (through mix.gd), Test-BenchHotspots.ps1 (through bench.gd), Test-BenchSweep.ps1 (through bench.gd), Test-Capture.ps1 (through shot.gd), Test-ColorVision.ps1 (through shot.gd), Test-Deck.ps1 (through bench.gd), Test-Deck.ps1 (through shot.gd), Test-ErrorCodes.ps1 (through bench.gd) and 8 more |
-| `stand_in.gd` | Test-Art.ps1 (through meshes.gd), Test-Art.ps1 (through styles.gd), Test-Deck.ps1 (through flows.gd), Test-Deck.ps1 (through layout.gd), Test-Deck.ps1 (through textsize.gd), Test-Deck.ps1 (through validate.gd), Test-ErrorCodes.ps1 (through flows.gd), Test-ErrorCodes.ps1 (through validate.gd) and 30 more |
+| `stand_in.gd` | Test-Deck.ps1 (through validate.gd), Test-ErrorCodes.ps1 (through validate.gd), Test-ErrorKeys.ps1 (through validate.gd), Test-Flaky.ps1 (through validate.gd), Test-Flows.ps1 (through validate.gd), Test-Layout.ps1 (through validate.gd), Test-Localization.ps1 (through glyphs.gd), Test-Localization.ps1 (through validate.gd) and 8 more |
 | `styles.gd` | `Test-Art.ps1` |
 | `Test-Skills.ps1` | `Test-SkillFixtures.ps1`, `Test-UpdatePins.ps1`, self-test.yml lint |
 | `text_fonts.gd` | `Test-TextFonts.ps1` |

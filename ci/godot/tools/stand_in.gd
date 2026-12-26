@@ -1,7 +1,9 @@
-# A current_scene for the tools Godot starts with -s, loaded from beside them. Godot loads no main scene for such a script, so
-# current_scene is null in the autoloads' _ready, which it never is when the game starts: an autoload that reads it there
-# printed an error the game itself never prints (#615). The stand-in is an empty node with the main scene's path. It is gone
-# from the first frame on, when every autoload is ready, so the tools find the tree as they did without it.
+# A current_scene for the checks that load no scene (validate.gd, glyphs.gd), loaded from beside them. Godot loads no main scene
+# for a script started with -s, so current_scene is null in the autoloads' _ready, which it never is when the game starts: an
+# autoload that read its path there printed an error the game itself never prints, and a game then hung on quitting (#615).
+# The stand-in is an empty node with the main scene's path, gone from the first frame on.
+# Only for a check that no autoload's error fails: the stand-in has neither the main scene's type nor its script and children, so
+# an autoload that checks for null and then uses one of those prints an error that it does not print without a stand-in.
 extends RefCounted
 
 

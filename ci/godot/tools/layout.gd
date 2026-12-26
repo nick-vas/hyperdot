@@ -14,7 +14,6 @@
 # profile, "@@layout-seen <profile>|<scene>|<checked>|<hidden>|<1: a screen that shows nothing>" per scene and "@@layout-error <scene>|<message>" when a scene cannot be loaded. Exits 0; the runner judges.
 extends SceneTree
 
-const StandIn = preload("stand_in.gd")
 const BUILTIN := {
 	# A Pixel 7-class phone: 1080x2400 at about 420 dpi; a status bar or cutout at the top, the gesture bar at the bottom.
 	"phone_portrait": {"size": Vector2i(1080, 2400), "dpi": 420.0, "touch": true, "insets": [0, 128, 0, 66]},
@@ -32,7 +31,6 @@ var _opt := {}
 
 
 func _initialize() -> void:
-	StandIn.add(self)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--") and arg.contains("="):
 			_opt[arg.get_slice("=", 0).trim_prefix("--")] = arg.substr(arg.find("=") + 1)

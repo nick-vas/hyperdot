@@ -5,12 +5,10 @@
 extends SceneTree
 
 const FlowPlayer = preload("flow_player.gd")
-const StandIn = preload("stand_in.gd")
 const SKIP_DIRS := ["res://addons", "res://.godot"]
 
 
 func _initialize() -> void:
-	StandIn.add(self)
 	var filter := ""
 	var user_args := OS.get_cmdline_user_args()
 	if user_args.size() > 0:
