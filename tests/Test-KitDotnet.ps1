@@ -73,6 +73,7 @@ try {
     $android = "<TargetFramework>net8.0</TargetFramework><TargetFramework Condition=`" '`$(GodotTargetPlatform)' == 'android' `">net9.0</TargetFramework>"
     foreach ($case in @{ Name = 'net10.0 on 4.7, the kit without 10'; Framework = $net10; OnPath = '10.0.100'; Kit = '8.0.428', '9.0.100'; Want = 'path' },
         @{ Name = 'net8.0 with net9.0 for Android, the kit without 8'; Framework = $android; OnPath = '8.0.428'; Kit = '10.0.405'; Want = 'path' },
+        @{ Name = 'net8.0 on 4.7, PATH with a newer SDK than the kit (a global.json or .slnx may need it)'; Framework = '<TargetFramework>net8.0</TargetFramework>'; OnPath = '10.0.100'; Kit = '8.0.428'; Want = 'path' },
         @{ Name = 'net10.0 on 4.7, the kit with both'; Framework = $net10; OnPath = '10.0.100'; Kit = '8.0.428', '10.0.405'; Want = 'kit' }) {
         Set-Content -LiteralPath $csproj -Value "<Project Sdk=`"Godot.NET.Sdk/4.7.0`"><PropertyGroup>$($case.Framework)</PropertyGroup></Project>"
         Set-Sdks -OnPath @($case.OnPath) -Kit @($case.Kit)
@@ -89,11 +90,13 @@ try {
     function Invoke-Checked([string]$Program, [string[]]$Arguments) { throw "would run $Program" }
     # dotnet-install.sh, which adds the channel it is asked for to the kit's folder.
     function Invoke-Logged([string]$Program, [string[]]$Arguments) {
-        $script:installed += @($Arguments[$Arguments.IndexOf('--channel') + 1])
+        $channel = $Arguments[$Arguments.IndexOf('--channel') + 1]
+        if ($channel -in $script:broken) { return 1 }
+        $script:installed += @($channel)
         Set-StandIn (Join-Path $tools 'dotnet/dotnet') 'kit' @($script:installed | ForEach-Object { "$_.100" })
         return 0
     }
-    $script:online = $false; $script:installed = @()
+    $script:online = $false; $script:installed = @(); $script:broken = @()
     $script:downloaded = ''
     Set-Sdks -OnPath @('9.0.100') -Kit @('8.0.428', '10.0.405')
     Install-DotnetSdks @('8.0', '10.0')
@@ -111,6 +114,20 @@ try {
     Reset-Environment; $script:downloaded = ''
     Install-DotnetSdks @('8.0', '10.0')
     Assert-True ($script:downloaded -eq '' -and $env:DOTNET_ROOT -eq $kitRoot) "and the next run downloads nothing: '$script:downloaded'"
+
+    # What the kit has, what PATH has and which downloads fail, to what is installed, which .NET is used and whether apt runs.
+    foreach ($case in @{ Name = 'a newer SDK on PATH comes along'; OnPath = '10.0.100'; Channels = @('8.0'); Installed = '8.0,10.0'; Root = $kitRoot; Apt = $false },
+        @{ Name = 'the kit has 8, PATH 10, and 10 cannot be downloaded'; OnPath = '10.0.100'; Kit = '8.0'; Channels = @('8.0', '10.0'); Broken = @('10.0'); Installed = '8.0'; Root = $null; Apt = $true },
+        @{ Name = 'nothing can be downloaded'; OnPath = '10.0.100'; Channels = @('8.0'); Broken = @('8.0', '10.0'); Installed = ''; Root = $null; Apt = $true },
+        @{ Name = 'nothing can be downloaded, with the user''s own Godot'; OnPath = '10.0.100'; Channels = @('8.0'); Broken = @('8.0', '10.0'); DownloadOnly = $true; Installed = ''; Root = $null; Apt = $false }) {
+        Reset-Environment
+        $script:installed = @(if ($case['Kit']) { $case.Kit }); $script:broken = @($case['Broken'])
+        Set-Sdks -OnPath @($case.OnPath) -Kit $(if ($case['Kit']) { "$($case.Kit).100" } else { $null })
+        $apt = $false
+        try { Install-DotnetSdks $case.Channels -DownloadOnly:([bool]$case['DownloadOnly']) } catch { $apt = $_.Exception.Message -match 'would run (sudo|apt-get)' }
+        # A Mac has no apt: it stops there with an advice, which ends the script, so that case is Linux's.
+        Assert-True (($script:installed -join ',') -eq $case.Installed -and "$env:DOTNET_ROOT" -eq "$($case.Root)" -and $apt -eq $case.Apt) "$($case.Name): installed '$($script:installed -join ',')', DOTNET_ROOT '$env:DOTNET_ROOT', apt $apt"
+    }
 } finally {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

@@ -194,7 +194,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Promo.ps1` | 27/27 | `Test-Promo.ps1` |
 | `Report.ps1` | 29/40 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Telemetry.ps1`, `Test-Calendar.ps1`, `Test-ArchitectureFixtures.ps1` and 32 more |
 | `Runners.ps1` | 7/18 | `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-StaleTres.ps1`, `Test-CoverageTool.ps1`, `Test-Detect.ps1`, `Test-FailureProblems.ps1`, `Test-FixedFps.ps1`, `Test-SelectJobs.ps1` and 13 more |
-| `Setup.ps1` | 11/24 | `Test-DownloadFailed.ps1`, `Test-BenchSweep.ps1`, `Test-Flows.ps1`, `Test-InstallLock.ps1`, `Test-Art.ps1`, `Test-Detect.ps1`, `Test-ExportGut.ps1`, `Test-GameVersion.ps1` and 42 more |
+| `Setup.ps1` | 11/25 | `Test-DownloadFailed.ps1`, `Test-BenchSweep.ps1`, `Test-Flows.ps1`, `Test-InstallLock.ps1`, `Test-Art.ps1`, `Test-Detect.ps1`, `Test-ExportGut.ps1`, `Test-GameVersion.ps1` and 42 more |
 | `Sfx.ps1` | 5/6 | `Test-SelectJobs.ps1`, `Test-Sfx.ps1` |
 | `ShotCompare.ps1` | 0/15 | `Test-ShotChanged.ps1` |
 | `Soak.ps1` | 6/14 | `Test-Soak.ps1` |

@@ -475,7 +475,7 @@ function Invoke-Setup([switch]$WithTemplates) {
         Write-CiLog "Using GODOT_BIN=$env:GODOT_BIN"
         # An SDK the kit installed before is used. Only setup itself installs one (doctor's fix for a missing one), and none on Windows.
         if ($info.IsCSharp) {
-            if ($Command -eq 'setup' -and -not $IsWindows) { Install-DotnetSdks @($info.DotnetChannels) } else { $null = Select-Dotnet @($info.DotnetChannels) }
+            if ($Command -eq 'setup' -and -not $IsWindows) { Install-DotnetSdks @($info.DotnetChannels) -DownloadOnly } else { $null = Select-Dotnet @($info.DotnetChannels) }
         }
         return
     }
