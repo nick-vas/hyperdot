@@ -102,11 +102,13 @@ try {
     function Invoke-Logged([string]$Program, [string[]]$Arguments) {
         $channel = $Arguments[$Arguments.IndexOf('--channel') + 1]
         if ($channel -in $script:broken) { return 1 }
+        if ($script:unrepaired) { return 0 }
         $script:installed += @($channel)
         Set-StandIn (Join-Path $tools 'dotnet/dotnet') 'kit' @($script:installed | ForEach-Object { "$_.100" })
         return 0
     }
-    $script:online = $false; $script:installed = @(); $script:broken = @()
+    function Write-CiLog([string]$Message) { $script:log += "$Message`n"; Write-Host "       $Message" }
+    $script:online = $false; $script:unrepaired = $false; $script:log = ''; $script:installed = @(); $script:broken = @()
     $script:downloaded = ''
     Set-Sdks -OnPath @('9.0.100') -Kit @('8.0.428', '10.0.405')
     Install-DotnetSdks @('8.0', '10.0')
@@ -128,7 +130,7 @@ try {
     # What the kit has, what PATH has and which downloads fail, to what is installed, which .NET is used and whether apt runs.
     foreach ($case in @{ Name = 'a newer SDK on PATH comes along'; OnPath = '10.0.100'; Channels = @('8.0'); Installed = '8.0,10.0'; Root = $kitRoot; Apt = $false },
         @{ Name = 'the kit has an older 10 than PATH'; OnPath = '10.0.100'; Kit = '8.0'; KitSdks = @('8.0.100', '10.0.99'); Channels = @('8.0'); Installed = '8.0,10.0'; Root = $kitRoot; Apt = $false },
-        @{ Name = 'a kit''s dotnet that does not start is installed again'; OnPath = '9.0.100'; Broke = $true; Channels = @('10.0'); Installed = '10.0'; Root = $kitRoot; Apt = $false },
+        @{ Name = 'a kit''s dotnet that does not start, which dotnet-install.sh leaves as it is'; OnPath = '9.0.100'; Broke = $true; Channels = @('10.0'); Installed = ''; Root = $null; Apt = $true; Log = 'delete the folder .* and run setup again' },
         @{ Name = 'the kit has 8, PATH 10, and 10 cannot be downloaded'; OnPath = '10.0.100'; Kit = '8.0'; Channels = @('8.0', '10.0'); Broken = @('10.0'); Installed = '8.0'; Root = $null; Apt = $true },
         @{ Name = 'nothing can be downloaded'; OnPath = '10.0.100'; Channels = @('8.0'); Broken = @('8.0', '10.0'); Installed = ''; Root = $null; Apt = $true },
         @{ Name = 'nothing can be downloaded, with the user''s own Godot'; OnPath = '10.0.100'; Channels = @('8.0'); Broken = @('8.0', '10.0'); DownloadOnly = $true; Installed = ''; Root = $null; Apt = $false }) {
@@ -136,10 +138,12 @@ try {
         $script:installed = @(if ($case['Kit']) { $case.Kit }); $script:broken = @($case['Broken'])
         Set-Sdks -OnPath @($case.OnPath) -Kit $(if ($case['KitSdks']) { $case.KitSdks } elseif ($case['Kit']) { "$($case.Kit).100" } else { $null })
         if ($case['Broke']) { $file = Join-Path $tools 'dotnet/dotnet'; Set-Content -LiteralPath $file -NoNewline -Value ''; chmod +x $file }
+        $script:unrepaired = [bool]$case['Broke']; $script:log = ''
         $apt = $false
         try { Install-DotnetSdks $case.Channels -DownloadOnly:([bool]$case['DownloadOnly']) } catch { $apt = $_.Exception.Message -match 'would run (sudo|apt-get)' }
         # A Mac has no apt: it stops there with an advice, which ends the script, so that case is Linux's.
         Assert-True (($script:installed -join ',') -eq $case.Installed -and "$env:DOTNET_ROOT" -eq "$($case.Root)" -and $apt -eq $case.Apt) "$($case.Name): installed '$($script:installed -join ',')', DOTNET_ROOT '$env:DOTNET_ROOT', apt $apt"
+        if ($case['Log']) { Assert-True ($script:log -match $case.Log) "and it says how to repair it: $script:log" }
     }
 } finally {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }

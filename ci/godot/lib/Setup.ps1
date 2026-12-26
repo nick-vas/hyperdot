@@ -123,7 +123,9 @@ function Use-KitDotnet {
 function Get-DotnetSdkVersions([string]$Dotnet) {
     if (-not (Get-Command $Dotnet -CommandType Application -ErrorAction SilentlyContinue)) { return @() }
     try { $sdks = Invoke-ExternalBounded $Dotnet @('--list-sdks') } catch {
-        Write-CiLog "WARNING: $Dotnet does not start and is not used: $($_.Exception.Message)"
+        # Not repaired here: dotnet-install.sh skips an SDK whose folder is there, and another run may be installing it right now.
+        $fix = if ($Dotnet.StartsWith((Get-KitDotnetRoot))) { "; delete the folder $(Get-KitDotnetRoot) and run setup again" } else { '' }
+        Write-CiLog "WARNING: $Dotnet does not start, so it counts as having no SDK$fix ($($_.Exception.Message))"
         return @()
     }
     if ($sdks.TimedOut) { Add-PartialStep '.NET SDK' 'dotnet --list-sdks' }
