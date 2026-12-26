@@ -160,7 +160,7 @@ if ($isCSharp) {
         return [bool]@($majors | Where-Object { $_ -ge $buildMajor }).Count
     }
     if (-not (Test-DotnetMajor)) {
-        foreach ($candidate in @("$env:DOTNET_ROOT") + $(if ($IsWindows) { @('C:\Program Files\dotnet') } else { @('/usr/lib/dotnet', '/usr/share/dotnet', "$HOME/.dotnet") })) {
+        foreach ($candidate in @("$env:DOTNET_ROOT") + $(if ($IsWindows) { @('C:\Program Files\dotnet') } else { @('/usr/lib/dotnet', '/usr/share/dotnet', "$HOME/.dotnet", "$(if ($env:GODOT_TOOLS_DIR) { $env:GODOT_TOOLS_DIR } else { "$HOME/.hyperdot" })/dotnet") })) {
             if ($candidate -and (Test-Path -LiteralPath (Join-Path $candidate $(if ($IsWindows) { 'dotnet.exe' } else { 'dotnet' })))) {
                 $env:PATH = "$candidate$([IO.Path]::PathSeparator)$env:PATH"
                 if (Test-DotnetMajor) { Write-Info "Found a local .NET at $candidate (added to PATH for this run)"; break }

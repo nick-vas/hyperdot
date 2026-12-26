@@ -472,7 +472,13 @@ function Invoke-Setup([switch]$WithTemplates) {
     # are already installed (Godot's editor installs them into the same folder), your Godot is used for exports too.
     $templatesReady = Test-Path -LiteralPath (Join-Path (Get-GodotPaths $version ($release ? $release : 'stable') $info.IsCSharp).TemplatesDir 'version.txt')
     if ((Test-OwnGodotBin) -and (-not $WithTemplates -or $templatesReady)) {
-        $rollForward = if ($info.IsCSharp) { "  DOTNET_ROLL_FORWARD=$(Set-DotnetRollForward ([int](Get-GodotDotnetChannel $info.GodotVersion).Split('.')[0]) $info.DotnetTarget)" } else { '' }
+        # An SDK the kit installed before is used. Only setup itself installs one (doctor's fix for a missing one), and none on Windows.
+        # Before the roll-forward, which goes by the runtimes of the .NET chosen here.
+        $rollForward = ''
+        if ($info.IsCSharp) {
+            if ($Command -eq 'setup' -and -not $IsWindows) { Install-DotnetSdks @($info.DotnetChannels) -DownloadOnly } else { $null = Select-Dotnet @($info.DotnetChannels) }
+            $rollForward = "  DOTNET_ROLL_FORWARD=$(Set-DotnetRollForward ([int](Get-GodotDotnetChannel $info.GodotVersion).Split('.')[0]) $info.DotnetTarget)"
+        }
         Write-CiLog "Using GODOT_BIN=$env:GODOT_BIN$rollForward"
         return
     }

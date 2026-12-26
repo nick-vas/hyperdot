@@ -678,10 +678,14 @@ function Set-DotnetRollForward([int]$Godot = 0, [int]$Target = 0) {
     $env:DOTNET_ROLL_FORWARD = $value
     return $value
 }
-# The majors of the .NET runtimes installed; prereleases, which the roll-forward passes over, left out.
+# The majors of the .NET runtimes installed; prereleases, which the roll-forward passes over, left out. None when dotnet does not
+# start: a command that builds nothing goes on without it.
 function Get-DotnetRuntimeMajors {
     if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) { return @() }
-    $runtimes = Invoke-ExternalBounded 'dotnet' @('--list-runtimes')
+    try { $runtimes = Invoke-ExternalBounded 'dotnet' @('--list-runtimes') } catch {
+        Write-CiLog "WARNING: dotnet does not start, so its runtimes are not known: $($_.Exception.Message)"
+        return @()
+    }
     return @(foreach ($line in $runtimes.Lines) { if ("$line" -match '^Microsoft\.NETCore\.App (?<m>\d+)\.[\d.]+ ') { [int]$Matches.m } })
 }
 
