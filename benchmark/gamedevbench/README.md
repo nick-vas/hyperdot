@@ -63,3 +63,18 @@ pwsh benchmark/gamedevbench/Invoke-GameDevBench.ps1 -Summarize run1/results.json
 A session whose cost is unknown (it ran out of time) counts at its cap and margin against the budget and is left out of the mean cost.
 A pair counts from the first file in which both its sessions ran properly; what the others cost still counts.
 Runs with another plugin, harness, Claude Code version, effort or time limit are refused as not one comparison.
+
+## The pilot (2026-12-26)
+
+The first 40 tasks, signed in with the subscription token; prices are API list prices as Claude Code reports them.
+
+| Model | Passed without | Passed with | Only with | Only without | Difference in points (95%) | Exact p | Mean cost without / with | Mean time without / with |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Haiku 5.5 | 29 | 27 | 2 | 4 | -5.0 (-17.0 to 7.5) | 0.69 | $0.021 / $0.032 | 107 s / 160 s |
+| Sonnet 5.6 | 31 | 33 | 3 | 1 | +5.0 (-5.6 to 15.1) | 0.63 | $0.169 / $0.245 | 95 s / 134 s |
+
+- No difference shown on either model. The plugin raised the cost by 48% (Haiku) and 45% (Sonnet).
+- No session loaded a skill. The Stop hook fired in all 80 plugin sessions, and all 80 ran the kit, all but three no more often
+  than the hook asked. So what the pilot tried is mostly the test run before finishing, not the skills.
+- With as many tasks splitting as here, 330 tasks would reliably show a difference of about 5 to 6 points.
+- Known sessions cost $18.70. Eight more, stopped by faults of the runner since fixed, reported no cost.
