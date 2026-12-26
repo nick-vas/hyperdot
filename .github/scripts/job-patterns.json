@@ -28,7 +28,7 @@
   ],
   "measure": [
     "^ci/godot/lib/(Measure|Audio|SoundUsage|SoundStyle|TextSize|Layout|Deck|Palette|ShotCompare|Playthrough|Soak|Credits|Localization|Clip|Art|Juice|Placement|Runners)\\.ps1$",
-    "^ci/godot/tools/(bench|shot|textsize|text_fonts|layout|notices|glyphs|Palette|editcheck|meshes|mix|run|run_marker|stage|placement|styles|validate|flows|flow_player)\\.(gd|cs)$",
+    "^ci/godot/tools/(bench|shot|textsize|text_fonts|layout|notices|glyphs|Palette|editcheck|meshes|mix|run|run_marker|stage|stand_in|placement|styles|validate|flows|flow_player)\\.(gd|cs)$",
     "^hooks/edit-check\\.ps1$",
     "^docs/json\\.md$",
     "^\\.agents/skills/(materials|lighting|godot-shaders-vfx|performance|game-audio|look|world|asset-pipeline|procgen|physics)/",

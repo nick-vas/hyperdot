@@ -1025,8 +1025,9 @@ if ($Command -in 'setup', 'build', 'test', 'export', 'bench', 'shot', 'audio', '
 }
 # doctor and calendar write no run log (their findings are their output) but are recorded, so status's rules see when they last ran.
 if ($Command -in 'doctor', 'calendar') { Start-RunHistory $Command $info.ProjectDir }
-# Screenshots, recordings and measurements run from the game's folder land inside it.
-if ($Command -in 'bench', 'shot', 'audio', 'soak', 'deck', 'calendar', 'clip') { Add-OutputGdignore $commandResultsDir $info.ProjectDir }
+# Test results, screenshots, recordings and measurements of a run from the game's folder land inside it. For test this comes after
+# Assert-SafeToClear, so the folder is the kit's, and before Godot imports the project; its wipe keeps the file.
+if ($Command -in 'test', 'bench', 'shot', 'audio', 'soak', 'deck', 'calendar', 'clip') { Add-OutputGdignore $commandResultsDir $info.ProjectDir }
 $script:ExportVersion = if ($Command -eq 'export' -and $GameVersion) { Resolve-ExportVersion } else { $null }
 # What a run that starts Godot on the game changes in the game's files (git), listed in the JSON as changedProjectFiles.
 if ($Command -in 'test', 'build', 'export', 'bench', 'shot', 'deck', 'soak', 'audio', 'playtest', 'clip' -and $script:JsonMode) {

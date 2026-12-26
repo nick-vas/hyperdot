@@ -577,11 +577,15 @@ function Invoke-GlyphCheck([string]$ProjectDir, [string]$ResultsDir) {
     # After "@@glyphs done" Godot gets a short grace to exit (#471).
     $exit = Invoke-Logged $env:GODOT_BIN @('--headless', '--path', $ProjectDir, '-s', $tool, '--', "--glyph-chars=$charsFile", "--glyph-themes=$($themes -join ',')") $log -DoneLine '^@@glyphs done$'
     Stop-LogGroup
-    if (Get-LateExit $exit 'the last font' 'every font it checked is judged') { $exit = 0 }
+    if (Get-LateExit $exit 'the last font' 'every font it checked is judged' -AutoloadsOnly) { $exit = 0 }
     $config = Get-L10nConfig $ProjectDir
-    $result = ConvertFrom-GlyphLog @(Get-Content -LiteralPath $log) $characters @($config.glyphIgnoreFonts)
+    $lines = @(Get-Content -LiteralPath $log)
+    $result = ConvertFrom-GlyphLog $lines $characters @($config.glyphIgnoreFonts)
     $problems = @(@($result.Failures) + @($result.Errors))
-    $errors = @(Get-GodotErrorsLocated @(Get-Content -LiteralPath $log))
+    # The game's autoloads run too, and what they print is no missing glyph (validate and smoke judge them): only the errors of
+    # the check itself count. Godot 4.4 cannot tell them apart, so there every error in the log does.
+    $own = if ($lines -contains '@@glyphs-captured') { @($lines | Where-Object { $_.StartsWith('@@glyphs-engine ') } | ForEach-Object { $_.Substring('@@glyphs-engine '.Length) }) } else { $lines }
+    $errors = @(Get-GodotErrorsLocated $own)
     if ($exit -ne 0) { $problems += "Godot exited with $exit" }
     elseif ($errors) { $problems += $errors }
     elseif ($result.Fonts -eq 0) { $problems += 'glyphs.gd named no font' }

@@ -691,14 +691,17 @@ function Get-DotnetRuntimeMajors {
 # -DoneGraceSec after its done line (124) because something blocks the game's shutdown (a thread joined in _exit_tree), or, with
 # -CrashToo (shot), it crashed on the way out; without it a crash stays the caller's to judge. $Done says what was done ("its last
 # picture (after res://main.tscn)"), $Kept what the run keeps ("the pictures are kept"). The record is also added to
-# $script:RunLateExits, which a test runner turns into a late-exit warning (runnerResults[].warnings).
+# $script:RunLateExits, which a test runner turns into a late-exit warning (runnerResults[].warnings). -AutoloadsOnly: a check
+# that reads files with the game's autoloads loaded but plays nothing, so its late exit says nothing sure about players (#615).
 $script:RunLateExits = [System.Collections.Generic.List[object]]::new()
-function Get-LateExit([int]$Code, [string]$Done, [string]$Kept, [switch]$CrashToo) {
+function Get-LateExit([int]$Code, [string]$Done, [string]$Kept, [switch]$CrashToo, [switch]$AutoloadsOnly) {
     $run = $script:LastLoggedRun
     if (-not $run -or -not $run.DoneSeen -or -not ($Code -eq 124 -or ($CrashToo -and (Test-GodotCrashCode $Code)))) { return $null }
     $stopped = $Code -eq 124
     $message = if ($stopped) {
-        "Godot did not exit within $($run.GraceSec) s of $Done and was stopped; $Kept. Something blocks the game's shutdown, such as a thread joined in _exit_tree: a player quitting waits for it too"
+        "Godot did not exit within $($run.GraceSec) s of $Done and was stopped; $Kept. Something blocks the game's shutdown, such as a thread joined in _exit_tree: " +
+            $(if ($AutoloadsOnly) { "this check loads the game's autoloads but does not play the game, so only a run of the game (the smoke runner) can tell whether a player quitting waits too" }
+                else { 'a player quitting waits for it too' })
     } else { "Godot crashed (exit $Code) after $Done; $Kept. The game fails on the way out: a player quitting hits it too" }
     $late = [ordered]@{ graceSec = $run.GraceSec; stopped = $stopped; exitCode = $(if ($stopped) { $null } else { $Code }); message = $message }
     Write-CiLog "WARN: $message"
@@ -849,7 +852,7 @@ function Test-GodotCrashCode([int]$Code) { return ($Code -ge 128 -or $Code -lt 0
 # -DoneLine, #471) had printed everything: it is judged as an exit with 0, and Get-LateExit records the late exit as a warning.
 function Get-ShutdownCrashVerdict([int]$Code, [string[]]$Lines, [bool]$JudgedAll, [string[]]$ErrorsBefore, [string]$What) {
     if ($Code -eq 124 -and $script:LastLoggedRun -and $script:LastLoggedRun.DoneSeen) {
-        $null = Get-LateExit $Code 'the end of its run' "every $What was judged"
+        $null = Get-LateExit $Code 'the end of its run' "every $What was judged" -AutoloadsOnly:($What -eq 'file')
         $Code = 0
     }
     if ($Code -eq 0) { return [pscustomobject]@{ Failure = (@($ErrorsBefore) -join "`n"); Warning = '' } }

@@ -3,7 +3,7 @@
 # read as a .pck file, embedded at the end of an executable and inside a .zip, with imported and exported files counted
 # under their sources. With Godot and its export templates (not with -NoGodot): a copy of examples/gdscript with an SVG
 # and a WAV, exported for Linux by `export -Json`, whose exports[].size names the folders and kinds of file in the pack,
-# and again with the pack embedded.
+# and again with the pack embedded. The results of `test` runs in the game are not in the pack.
 param([switch]$NoGodot)
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
@@ -101,6 +101,14 @@ try {
         $w.Flush(); [System.IO.File]::WriteAllBytes((Join-Path $game 'sounds/jump.wav'), $wav.ToArray())
         $preset = { param([int]$Index, [string]$Name, [string]$Embed) "[preset.$Index]`n`nname=`"$Name`"`nplatform=`"Linux`"`nrunnable=$($Index -eq 0 ? 'true' : 'false')`ncustom_features=`"`"`nexport_filter=`"all_resources`"`ninclude_filter=`"`"`nexclude_filter=`"test/*, addons/gut/*`"`nexport_path=`"../build/$Name/game.x86_64`"`n`n[preset.$Index.options]`n`nbinary_format/embed_pck=$Embed`nbinary_format/architecture=`"x86_64`"`n`n" }
         Set-Content -LiteralPath (Join-Path $game 'export_presets.cfg') ((& $preset 0 'Linux' 'false') + (& $preset 1 'Embedded' 'true'))
+        # test's results in the game must not be packed (#613): the default folder, as an older kit left it (no .gdignore), and
+        # one under another name.
+        $kit = Join-Path $root 'ci/godot/hyperdot.ps1'
+        $results = @(foreach ($folder in 'test-results', 'reports/run') { Join-Path $game $folder })
+        foreach ($folder in $results) { & pwsh -NoProfile -NonInteractive -File $kit test -Json -Runners architecture -Project $game -Results $folder *> $null }
+        Remove-Item -LiteralPath (Join-Path $results[0] '.gdignore') -Force -ErrorAction SilentlyContinue
+        & pwsh -NoProfile -NonInteractive -File $kit test -Json -Runners architecture -Project $game -Results $results[0] *> $null
+        foreach ($folder in $results) { Assert-True ((Test-Path -LiteralPath (Join-Path $folder 'summary.json')) -and (Test-Path -LiteralPath (Join-Path $folder '.gdignore'))) "test leaves its results and a .gdignore in $folder" }
         $out = Join-Path $work 'out'
         $json = (& pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') export -Json -Project $game -Output $out 2>$null) -join "`n" | ConvertFrom-Json
         Assert-True ($json.ok) "the export passes: $(if (-not $json.ok) { $json.error | ConvertTo-Json -Depth 10 -Compress })"
@@ -110,6 +118,7 @@ try {
             $folders = @($linux.pack.byFolder | ForEach-Object folder); $types = @($linux.pack.byType | ForEach-Object type)
             Assert-True ($folders -contains 'art' -and $folders -contains 'sounds' -and $types -contains '.svg' -and $types -contains '.wav' -and $types -contains '.gd') "the pack by folder ($($folders -join ', ')) and by kind ($($types -join ', '))"
             Assert-True ($folders -notcontains 'test') 'excluded folders are not in the pack'
+            Assert-True ($folders -notcontains 'test-results' -and $folders -notcontains 'reports') "test's results are not in the pack: $($folders -join ', ')"
             $inside = @($json.exports | Where-Object preset -eq 'Embedded')[0].size.pack
             Assert-True ($null -ne $inside -and $inside.file -eq 'game.x86_64 (embedded)' -and $inside.files -eq $linux.pack.files) "an embedded pack is read the same: $($inside | ConvertTo-Json -Compress -Depth 4)"
             Assert-True (-not @($json.exports)[0].PSObject.Properties['debug']) 'a release export carries no debug field'

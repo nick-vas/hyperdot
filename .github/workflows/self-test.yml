@@ -312,6 +312,10 @@ jobs:
         if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-TokenBenchmark.ps1
+      - name: The GameDevBench comparison pairs its sessions and keeps to its budget (against a stand-in harness)
+        if: matrix.part == 3
+        shell: pwsh
+        run: ./tests/Test-GameDevBench.ps1
       - name: The benchmark moves to a new Godot in one step, and lists what a person must read
         if: matrix.part == 3
         shell: pwsh
