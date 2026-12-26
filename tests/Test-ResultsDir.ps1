@@ -69,6 +69,7 @@ try {
         $results = Join-Path $project 'test-results'
         $d = Invoke-KitTest $results
         if (-not $d.ok) { $failures += "a new folder inside the project should be accepted: $($d.error | ConvertTo-Json -Depth 10 -Compress)" }
+        if (-not (Test-Path -LiteralPath (Join-Path $results '.gdignore'))) { $failures += 'results inside the project should get a .gdignore, or the next export packs them (#613)' }
         Set-Content -LiteralPath (Join-Path $results 'old.txt') -Value 'from an earlier run'
         $d = Invoke-KitTest $results
         if (-not $d.ok) { $failures += "the kit's own results folder should be accepted again: $($d.error | ConvertTo-Json -Depth 10 -Compress)" }
@@ -92,6 +93,7 @@ try {
             $d = Invoke-KitTest $outside
             if (-not $d.ok) { $failures += "$what should be accepted: $($d.error | ConvertTo-Json -Depth 10 -Compress)" }
         }
+        if (Test-Path -LiteralPath (Join-Path $outside '.gdignore')) { $failures += 'results outside the project need no .gdignore' }
         $built = Join-Path $work 'built'
         foreach ($dir in $built, $keep) {
             foreach ($run in 1, 2) { & pwsh -NoProfile -NonInteractive -File $kit build -Project $project -Results $dir -Json *> $null }   # twice: the second log replaces the first
