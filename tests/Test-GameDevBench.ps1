@@ -20,8 +20,8 @@ if ($env:MODE -eq 'broken') { [Console]::Error.WriteLine('no such thing'); exit 
 $cost = if ($env:MODE -eq 'dear') { [double]$env:GDB_MAX_BUDGET_USD + 0.25 } elseif ($env:MODE -eq 'outage') { 0.02 } elseif ($plugin) { 0.2 } else { 0.1 }
 $late = $task -eq 'task_c'
 Write-Output 'Imported project resources'
-[ordered]@{ task_name = $task; success = ($task -eq 'task_b' -or ($task -eq 'task_a' -and $plugin)); message = 'SECRET grader text'; solver_success = -not ($late -or $env:MODE -eq 'outage')
-    solver_message = $(if ($env:MODE -eq 'outage') { 'Error invoking Claude Code: credit balance is too low' } elseif ($late) { 'Claude Code execution timed out after 9s' } else { 'SECRET answer' }); solver_duration = 10; is_rate_limited = $false
+[ordered]@{ task_name = $task; success = ($task -eq 'task_b' -or ($task -eq 'task_a' -and $plugin)); message = 'SECRET grader text'; solver_success = -not ($late -or $env:MODE -in 'outage', 'link', 'outer')
+    solver_message = $(if ($env:MODE -eq 'outage') { 'Error invoking Claude Code: credit balance is too low SECRET text' } elseif ($env:MODE -eq 'link') { 'Solver workspace contains a forbidden symlink: SECRET' } elseif ($env:MODE -eq 'outer') { 'Confined solver exceeded outer timeout (9s)' } elseif ($late) { 'Claude Code execution timed out after 9s' } else { 'SECRET answer' }); solver_duration = 10; is_rate_limited = $false
     input_tokens = 1; output_tokens = 2; cache_read_tokens = 3; cache_write_tokens = 4; cost_usd = $(if ($late) { 0 } else { $cost }); result_dir = $(if ($env:MODE -eq 'trace') { 'trace' } else { '' }) } | ConvertTo-Json
 '@
 $specFile = Join-Path $work 'spec.json'
@@ -51,6 +51,11 @@ try {
     Assert-True ($r.code -eq 1 -and $r.summary.state -match '^Stopped' -and $r.summary.sessions -le 5 -and $r.summary.models[0].pairs -eq 0) "three broken sessions stop the run: $($r.summary.state), $($r.summary.sessions) sessions"
     $r = Invoke-Runner 'outage' 'outage' @('-Tasks', '6', '-BudgetUsd', '45')
     Assert-True ($r.code -eq 1 -and $r.summary.models[0].pairs -eq 0) "sessions an outage ended after they had cost something are not failures of the model: $($r.summary.state)"
+    Assert-True ($r.text -match 'the account has no credit' -and $r.text -notmatch 'SECRET') 'the log names the kind of error and quotes nothing'
+    foreach ($mode in 'link', 'outer') {
+        $r = Invoke-Runner $mode $mode @('-Tasks', '2-2', '-BudgetUsd', '20')
+        Assert-True ($r.code -eq 0 -and $r.summary.models[0].pairs -eq 1 -and $r.summary.models[0].arms.with.infrastructure -eq 0) "a session's own fault counts as its failure ($mode)"
+    }
     $null = New-Item -ItemType Directory -Force (Join-Path $work 'harness/trace')
     Set-Content -LiteralPath (Join-Path $work 'harness/trace/agent_trajectory.log') -Value @'
 AssistantMessage(content=[ToolUseBlock(id='1', name='Bash', input={'command': 'ls'})])UserMessage(content='Stop hook feedback: run hyperdot.ps1 test')AssistantMessage(content=[ToolUseBlock(id='2', name='Bash', input={'description': "the kit's test", 'command': 'pwsh -File /x/hyperdot.ps1 test'})])AssistantMessage(content=[ToolUseBlock(id='3', name='Skill', input={'skill': 'hyperdot:look'})])
@@ -80,6 +85,17 @@ AssistantMessage(content=[ToolUseBlock(id='1', name='Bash', input={'command': 'l
     $null = & pwsh -NoProfile -NonInteractive -File $runner -SpecPath $specFile -OutputDir $both -Summarize "$other,$work/again/results.json" 2>&1
     $sum = Get-Content -LiteralPath (Join-Path $both 'summary.json') -Raw | ConvertFrom-Json
     Assert-True ($sum.sessions -eq 8 -and $sum.models[0].pairs -eq 4 -and $sum.models[0].onlyWith -eq 1 -and [math]::Abs($sum.chargedUsd - 3.7) -lt 1e-9) "a pair that broke is replaced by its second try, and both are charged: $($sum.sessions) sessions, $($sum.chargedUsd)"
+    Assert-True ($sum.dropped.with -eq 1 -and $sum.dropped.without -eq 1 -and $sum.dropped.brokenWith -eq 1 -and $sum.dropped.brokenWithout -eq 0) 'the summary says which tries were dropped'
+    # The same pair with the opposite results: the earlier run counts in either order.
+    $early = Join-Path $work 'early.json'
+    $flipped = @(Get-Content -LiteralPath (Join-Path $work 'again/results.json') -Raw | ConvertFrom-Json)
+    foreach ($row in $flipped) { $row.passed = -not $row.passed; $row.startedAt = '2000-01-01 00:00:00' }
+    ConvertTo-Json -InputObject $flipped -Depth 6 | Set-Content -LiteralPath $early
+    $found = foreach ($files in "$early,$work/again/results.json", "$work/again/results.json,$early") {
+        $null = & pwsh -NoProfile -NonInteractive -File $runner -SpecPath $specFile -OutputDir $both -Summarize $files 2>&1
+        (Get-Content -LiteralPath (Join-Path $both 'summary.json') -Raw | ConvertFrom-Json).models[0].differencePoints
+    }
+    Assert-True ("$found" -eq '-100 -100') "the earlier run counts, whatever the order of the files: $found"
     (Get-Content -LiteralPath (Join-Path $work 'late/results.json') -Raw).Replace('plugin unknown', 'plugin 123') | Set-Content -LiteralPath $other
     $text = & pwsh -NoProfile -NonInteractive -File $runner -SpecPath $specFile -OutputDir $both -Summarize "$work/all/results.json,$other" 2>&1 | Out-String
     Assert-True ($LASTEXITCODE -ne 0 -and $text -match 'not one comparison') 'runs with different plugins are not summed up'

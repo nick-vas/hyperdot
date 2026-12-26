@@ -108,15 +108,16 @@ function Get-Comparison([object[]]$Rows) {
     }
 }
 
-function Write-Results([object[]]$Rows, [string]$State, [double]$Charged, [double]$Reserved = 0) {
+function Write-Results([object[]]$Rows, [string]$State, [double]$Charged, [double]$Reserved = 0, [object[]]$Dropped = @()) {
     $null = New-Item -ItemType Directory -Force $OutputDir
     $compared = @(Get-Comparison $Rows)
-    $summary = [ordered]@{ schema = 'hyperdot-gamedevbench/1'; state = $State; sessions = $Rows.Count; chargedUsd = $Charged; reservedUsd = $Reserved; harness = $spec.harness.commit; godot = $spec.godot; claudeCode = $spec.claudeCode; effort = $spec.effort; models = $compared }
+    $summary = [ordered]@{ schema = 'hyperdot-gamedevbench/1'; state = $State; sessions = $Rows.Count; chargedUsd = $Charged; reservedUsd = $Reserved; dropped = [ordered]@{ without = @($Dropped | Where-Object { -not $_.plugin }).Count; with = @($Dropped | Where-Object plugin).Count; brokenWithout = @($Dropped | Where-Object { $_.infrastructure -and -not $_.plugin }).Count; brokenWith = @($Dropped | Where-Object { $_.infrastructure -and $_.plugin }).Count }; harness = $spec.harness.commit; godot = $spec.godot; claudeCode = $spec.claudeCode; effort = $spec.effort; models = $compared }
     ConvertTo-Json -InputObject @($Rows) -Depth 6 | Set-Content -LiteralPath (Join-Path $OutputDir 'results.json')
     ConvertTo-Json -InputObject $summary -Depth 8 | Set-Content -LiteralPath (Join-Path $OutputDir 'summary.json')
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add("## GameDevBench with and without the plugin`n")
     $lines.Add("$State. $($Rows.Count) sessions, `$$(Format-Number $Charged '0.00') counted against the budget (a session of unknown cost counts at its cap and margin)$(if ($Reserved) { ", and up to `$$(Format-Number $Reserved '0.00') more by sessions that had not ended" }).`n")
+    if ($Dropped.Count) { $lines.Add("$($Dropped.Count) sessions of tries that do not count are left out below but charged above: $($summary.dropped.brokenWithout) without and $($summary.dropped.brokenWith) with the plugin did not run properly.`n") }
     $lines.Add('| Model | Pairs | Passed without | Passed with | Only with | Only without | Difference in points (95%) | Exact p | Verdict |'); $lines.Add('|---|---:|---:|---:|---:|---:|---:|---:|---|')
     foreach ($m in $compared) { $lines.Add("| $($m.model) | $($m.pairs) | $($m.passedWithout) | $($m.passedWith) | $($m.onlyWith) | $($m.onlyWithout) | $(Format-Number $m.differencePoints '+0.0;-0.0;0.0') ($(Format-Number $m.lowPoints '0.0') to $(Format-Number $m.highPoints '0.0')) | $(Format-Number $m.exactP '0.000') | $($m.verdict) |") }
     $lines.Add(''); $lines.Add('| Arm | Sessions | Mean cost | Median cost | Highest | Median time | Timed out | Stopped at the cap | Not run properly | Used a skill | Ran the kit |'); $lines.Add('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|')
@@ -132,17 +133,19 @@ $OutputDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPS
 
 if ($Summarize.Count) {
     $all = @(for ($i = 0; $i -lt $Summarize.Count; $i++) { foreach ($row in @(Get-Content -LiteralPath $Summarize[$i] -Raw | ConvertFrom-Json)) { [pscustomobject]@{ file = $i; row = $row } } })
+    $versions = @($all | ForEach-Object { Get-Value $_.row 'versions' 'unknown' } | Sort-Object -Unique)
+    if ($versions.Count -gt 1) { throw "These sessions are not one comparison: $($versions -join ' | ')" }
     # The first run that finished a pair counts, so a later run cannot replace a result; one that did not finish it gives way.
     if (@($Summarize | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash } | Sort-Object -Unique).Count -lt $Summarize.Count) { throw 'The same results are given twice' }
     $rows = @(foreach ($pair in @($all | Group-Object { "$($_.row.model) $($_.row.task)" })) {
-        $tries = @($pair.Group | Group-Object file)
+        # By the time they started, whatever the order of the files (rows without a time keep that order).
+        $tries = @($pair.Group | Group-Object file | Sort-Object -Stable { @($_.Group | ForEach-Object { "$(Get-Value $_.row 'startedAt' '')" } | Sort-Object)[0] })
         $whole = @($tries | Where-Object { $_.Count -eq 2 -and -not @($_.Group | Where-Object { $_.row.infrastructure }).Count })
         $kept = @(if ($whole.Count) { $whole[0] } else { $tries[-1] })
         foreach ($try in $kept) { foreach ($item in $try.Group) { $item.row } }
     })
-    $versions = @($rows | ForEach-Object { Get-Value $_ 'versions' 'unknown' } | Sort-Object -Unique)
-    if ($versions.Count -gt 1) { throw "These sessions are not one comparison: $($versions -join ' | ')" }
-    Write-Results $rows "$($Summarize.Count) runs together" (($all.row | Measure-Object chargedUsd -Sum).Sum)
+    $dropped = @($all.row | Where-Object { $row = $_; -not @($rows | Where-Object { [object]::ReferenceEquals($_, $row) }).Count })
+    Write-Results $rows "$($Summarize.Count) runs together" (($all.row | Measure-Object chargedUsd -Sum).Sum) 0 $dropped
     Get-Content -LiteralPath (Join-Path $OutputDir 'summary.md') | Write-Host
     exit 0
 }
@@ -171,7 +174,10 @@ $null = New-Item -ItemType Directory -Force $OutputDir
 # What must be the same for sessions to be compared; the plugin by its content, which Initialize-Harness.ps1 notes beside it.
 $contentFile = "$($PluginDir.TrimEnd('/'))-content.txt"
 $content = if (Test-Path -LiteralPath $contentFile) { (Get-Content -LiteralPath $contentFile -Raw).Trim() } else { 'unknown' }
-$versions = "plugin $content, harness $($spec.harness.commit), Claude Code $($spec.claudeCode), Godot $($spec.godot), effort $($spec.effort), $($spec.timeoutSeconds) s"
+$patchFile = Join-Path $PSScriptRoot $(Get-Value $spec.harness 'patch' 'harness.patch')
+$patch = (Get-FileHash -LiteralPath $patchFile).Hash.Substring(0, 12).ToLowerInvariant()
+$caps = @($spec.models | ForEach-Object { "$($_.id) $(([double]$_.sessionCapUsd).ToString($inv))" }) -join ' and '
+$versions = "plugin $content, harness $($spec.harness.commit), patch $patch, caps $caps, Claude Code $($spec.claudeCode), Godot $($spec.godot), effort $($spec.effort), $($spec.timeoutSeconds) s"
 
 function Start-Session($Pair, [bool]$Plugin) {
     $run = "$($Pair.task)-$($Pair.model)-$(if ($Plugin) { 'with' } else { 'without' })"
@@ -185,7 +191,21 @@ function Start-Session($Pair, [bool]$Plugin) {
     $start.Environment['GDB_PLUGIN_DIR'] = (Resolve-Path -LiteralPath $PluginDir).Path
     $start.Environment['GDB_MAX_BUDGET_USD'] = $Pair.cap.ToString($inv)
     $process = [System.Diagnostics.Process]::Start($start)
-    return [pscustomobject]@{ pair = $Pair; plugin = $Plugin; run = $run; process = $process; out = $process.StandardOutput.ReadToEndAsync(); err = $process.StandardError.ReadToEndAsync() }
+    return [pscustomobject]@{ pair = $Pair; plugin = $Plugin; run = $run; process = $process; started = [datetime]::UtcNow.ToString('yyyy-MM-dd HH:mm:ss', $inv); out = $process.StandardOutput.ReadToEndAsync(); err = $process.StandardError.ReadToEndAsync() }
+}
+
+# The log is public and an error can quote what the session was reading, so only its kind is shown.
+function Get-Reason([string]$Text) {
+    switch -Regex ($Text) {
+        'hit your .*limit|usage limit' { return "the plan's usage limit" }
+        'credit balance' { return 'the account has no credit' }
+        '\b401\b|invalid api key|authenticat' { return 'the credential was refused' }
+        '\b429\b|rate.?limit|overloaded|\b5\d\d\b' { return 'the API was limited or failing' }
+        'maximum buffer size' { return 'a message was too large for the SDK' }
+        '\b(?<kind>[A-Za-z]+(?:Error|Exception))\b' { return "a $($Matches['kind'])" }
+        '^Task completed' { return 'it ended without a cost' }
+        default { return 'another error' }
+    }
 }
 
 # One row from a finished session. The grader's message and the answer describe the hidden test, so they stay out.
@@ -194,8 +214,8 @@ function Get-Row($Session) {
     $result = $null
     $json = [regex]::Match($text, '(?ms)^\{\r?$.*\z')
     if ($json.Success) { try { $result = $json.Value | ConvertFrom-Json } catch { $result = $null } }
-    $row = [ordered]@{ task = $Session.pair.task; model = $Session.pair.model; plugin = $Session.plugin; passed = $false; infrastructure = $true; timedOut = $false; capped = $false; costUsd = 0.0; costKnown = $false; chargedUsd = $Session.pair.most; seconds = 0.0; inputTokens = 0; outputTokens = 0; cacheReadTokens = 0; cacheWriteTokens = 0; toolCalls = 0; skills = @(); kitRuns = 0; hookStops = 0; versions = $versions }
-    if (-not $result) { Write-Host "::warning::$($Session.run): no result from the harness: $(($errors.Trim() -split "`n")[-1])"; return [pscustomobject]$row }
+    $row = [ordered]@{ task = $Session.pair.task; model = $Session.pair.model; plugin = $Session.plugin; passed = $false; infrastructure = $true; timedOut = $false; capped = $false; costUsd = 0.0; costKnown = $false; chargedUsd = $Session.pair.most; seconds = 0.0; inputTokens = 0; outputTokens = 0; cacheReadTokens = 0; cacheWriteTokens = 0; toolCalls = 0; skills = @(); kitRuns = 0; hookStops = 0; startedAt = $Session.started; versions = $versions }
+    if (-not $result) { Write-Host "::warning::$($Session.run): no result from the harness: $(Get-Reason $errors)"; return [pscustomobject]$row }
     $message = "$(Get-Value $result 'solver_message' '')"
     $ended = [bool](Get-Value $result 'solver_success' $false)
     $row.seconds = [math]::Round([double](Get-Value $result 'solver_duration' 0), 1)
@@ -216,13 +236,15 @@ function Get-Row($Session) {
         $row.hookStops = [regex]::Matches($trace, 'Stop hook feedback').Count
     }
     $row.capped = -not $ended -and "$message $trace" -match 'error_max_budget_usd|maximum budget'
-    $row.timedOut = -not $ended -and $message -match 'timed out after'
+    $row.timedOut = -not $ended -and $message -match 'timed out after|exceeded outer timeout'
     # A session ends properly by itself, at its cap or at the time limit after the model has answered. Everything else (an
     # outage, a refused key, no credit) says nothing about the task, even if the session had already cost something.
+    # A file the session left that the harness refuses is the session's own doing: a failure, never tried again.
+    $refused = -not $ended -and $message -match 'Solver workspace contains'
     $answered = -not $trace -or $trace -match 'AssistantMessage\('
-    $row.infrastructure = -not (($ended -and $row.costKnown) -or $row.capped -or ($row.timedOut -and $answered))
+    $row.infrastructure = -not (($ended -and $row.costKnown) -or $row.capped -or ($row.timedOut -and $answered) -or $refused)
     $row.passed = -not $row.infrastructure -and [bool](Get-Value $result 'success' $false)
-    if ($row.infrastructure) { Write-Host "::warning::$($Session.run): $($message.Substring(0, [math]::Min(300, $message.Length)))" }
+    if ($row.infrastructure) { Write-Host "::warning::$($Session.run): $(Get-Reason $message)" }
     return [pscustomobject]$row
 }
 

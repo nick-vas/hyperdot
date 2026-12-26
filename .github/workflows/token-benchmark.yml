@@ -299,9 +299,6 @@ jobs:
     # One at a time: a run knows only its own budget.
     concurrency:
       group: gamedevbench
-    env:
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.auth != 'api-key' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
-      HYPERDOT_API_KEY: ${{ inputs.auth == 'api-key' && secrets.ANTHROPIC_API_KEY || '' }}
     steps:
       - name: The inputs
         shell: pwsh
@@ -329,18 +326,18 @@ jobs:
           npm install -g "@anthropic-ai/claude-code@$version"
           if ($LASTEXITCODE) { throw 'Claude Code was not installed' }
           ./benchmark/gamedevbench/Initialize-Harness.ps1 -Folder "$env:RUNNER_TEMP/gdb" -Tasks $env:TASKS
-      - name: The credential works
+      # The only step with the credential: the ones above run downloaded packages and projects.
+      - name: Sign in and run the pairs
         shell: pwsh
         env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.auth != 'api-key' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          HYPERDOT_API_KEY: ${{ inputs.auth == 'api-key' && secrets.ANTHROPIC_API_KEY || '' }}
           AUTH: ${{ inputs.auth }}
-        run: ./.github/scripts/Initialize-ClaudeAuth.ps1 -Auth $env:AUTH -What 'run the benchmark'
-      - name: Run the pairs
-        shell: pwsh
-        env:
           TASKS: ${{ inputs.tasks }}
           BUDGET: ${{ inputs.budget }}
           MODEL: ${{ inputs.model }}
         run: |
+          ./.github/scripts/Initialize-ClaudeAuth.ps1 -Auth $env:AUTH -What 'run the benchmark'
           $params = @{ HarnessDir = "$env:RUNNER_TEMP/gdb/gamedevbench"; PluginDir = "$env:RUNNER_TEMP/gdb/plugin"; Tasks = $env:TASKS; BudgetUsd = [double]::Parse($env:BUDGET, [cultureinfo]::InvariantCulture); OutputDir = 'benchmark/results/gamedevbench' }
           if ($env:MODEL) { $params.Model = @($env:MODEL -split ',') }
           # The job ends after 345 minutes; a pair that has just started needs up to 45.

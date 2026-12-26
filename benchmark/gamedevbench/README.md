@@ -61,8 +61,8 @@ pwsh benchmark/gamedevbench/Invoke-GameDevBench.ps1 -Summarize run1/results.json
 ```
 
 A session whose cost is unknown (it ran out of time) counts at its cap and margin against the budget and is left out of the mean cost.
-A pair counts from the first file in which both its sessions ran properly; what the others cost still counts.
-Runs with another plugin, harness, Claude Code version, effort or time limit are refused as not one comparison.
+A pair counts from the earliest run in which both its sessions ran properly; what the others cost still counts.
+Runs with another plugin, harness, patch, session cap, Claude Code version, effort or time limit are refused as not one comparison.
 
 ## The pilot (2026-12-26)
 
@@ -74,7 +74,10 @@ The first 40 tasks, signed in with the subscription token; prices are API list p
 | Sonnet 5.6 | 31 | 33 | 3 | 1 | +5.0 (-5.6 to 15.1) | 0.63 | $0.169 / $0.245 | 95 s / 134 s |
 
 - No difference shown on either model. The plugin raised the cost by 48% (Haiku) and 45% (Sonnet).
-- No session loaded a skill. The Stop hook fired in all 80 plugin sessions, and all 80 ran the kit, all but three no more often
-  than the hook asked. So what the pilot tried is mostly the test run before finishing, not the skills.
-- With as many tasks splitting as here, 330 tasks would reliably show a difference of about 5 to 6 points.
-- Known sessions cost $18.70. Eight more, stopped by faults of the runner since fixed, reported no cost.
+- No session called a skill. The Stop hook fired in all 80 plugin sessions, and all 80 ran the kit, all but three no more often
+  than the hook asked. What else the plugin did, the check after each edit and the skills' descriptions in the context, was
+  not measured on its own.
+- With as many tasks splitting as here, 330 tasks would show a difference of about 5 points (Sonnet) or 6 (Haiku) four times in five.
+- Sessions of known cost, 162 of them, came to $18.70. Eight more were stopped by faults of the runner since fixed and reported
+  no cost: four at task 13, and four in an earlier run that is not merged here. With those at their maximum it is $35.70.
+- These sessions predate the patch's hash and the caps in `versions`; between them the patch changed only the size a message may have.
