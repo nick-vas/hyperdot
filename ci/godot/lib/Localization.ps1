@@ -582,7 +582,7 @@ function Invoke-GlyphCheck([string]$ProjectDir, [string]$ResultsDir) {
     $lines = @(Get-Content -LiteralPath $log)
     $result = ConvertFrom-GlyphLog $lines $characters @($config.glyphIgnoreFonts)
     $problems = @(@($result.Failures) + @($result.Errors))
-    # The game's autoloads run too, and what they print is no missing glyph (validate and smoke judge them): only the errors of
+    # The game's autoloads run too, and what they print is no missing glyph (smoke judges it, and validate what _init prints): only the errors of
     # the check itself count. Godot 4.4 cannot tell them apart, so there every error in the log does.
     $own = if ($lines -contains '@@glyphs-captured') { @($lines | Where-Object { $_.StartsWith('@@glyphs-engine ') } | ForEach-Object { $_.Substring('@@glyphs-engine '.Length) }) } else { $lines }
     $errors = @(Get-GodotErrorsLocated $own)
