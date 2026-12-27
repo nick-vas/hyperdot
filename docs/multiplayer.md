@@ -62,8 +62,13 @@ The research behind the `multiplayer` skill, the C# example's `Net/` model, the 
 | `MultiplayerSynchronizer.replication_interval` 0.05 under the harness (Godot 4.8) | Three runs of one seed gave two different traffic hashes; stepping frames without sleeping left 63 differences between peers. Godot times intervals by `OS.get_ticks_usec` (`scene_replication_interface.cpp`) and `auth_timeout` by `get_ticks_msec`, which no script can fake: the harness refuses intervals, or sets them to 0 with `zero_intervals` |
 | A client's reliable `rpc()` broadcast, relayed by the host, while a fourth peer joins and another has a 2 s outage (Godot 4.8) | It runs once on exactly the peers the caller's `SceneMultiplayer` knew when it called; a peer announced to the caller later (within a round trip of joining, or held up by the outage) never gets it. A test expects the caller's `get_peers()` at the call, not everyone connected |
 | The harness with reliable packets made losable, or with its seed ignored (`tests/Test-NetSim.ps1`) | The RPC scenario fails naming each call and peer (`hit#4 ran 0 times on peer 2`); the traffic scenario fails on the hash |
+| Eight `soak_bot.gd` bots in two rooms on `tests/soak-fixture-ws` (GDScript, WebSocket), all dropping at once every 6 s, 20 s at 4 times speed (Godot 4.8.0) | No engine error with `server_relay` off and the socket's state checked before each send; 25 errors (`ready_state != STATE_OPEN`) with no check, 75 with the check and the relay left on: the engine's own departure notices go to closing sockets |
+| `WebSocketPeer.heartbeat_interval` on the server's peers, through `lag_proxy.gd` (Godot 4.8.0) | 0 (the default): a peer silent for 5 s stays connected. 1.0: dropped 1.5 s into a blackout |
+| A reliable RPC over `WebSocketMultiplayerPeer` with the default buffers (Godot 4.8.0) | 56,008 bytes arrive; 72,008 are not sent, the server logs `ERR_OUT_OF_MEMORY` and the client keeps what it had |
 
 ## Not confirmed
+
+- systemd and Docker running the `servers` skill's `run-server.sh`: the script was tested by sending it SIGTERM directly.
 
 - Valve's and Bernier's pages sit behind a proof-of-work wall; they were read from verbatim mirrors.
 - Whether GitHub's hosted Ubuntu runners load `sch_netem` for `tc ... netem`.

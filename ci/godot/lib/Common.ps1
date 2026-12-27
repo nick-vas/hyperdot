@@ -1532,7 +1532,7 @@ $script:KitCommandFlags = [ordered]@{
     deck      = @('Scene', 'Seconds', 'Warmup', 'Frames', 'BudgetMs', 'MaxDrawCalls', 'MaxLoadMs', 'GameArgs', 'Locale', 'Pseudo', 'GpuValidation',
         'Resolution', 'MaxAllocBytesPerFrame')
     soak      = @('Clients', 'Seconds', 'Warmup', 'GameArgs', 'MaxGrowthMbPerHour', 'MaxMetricGrowth', 'JunkPps', 'PlayersPerClient',
-        'StopGraceSeconds', 'RequireCleanStop')
+        'StopGraceSeconds', 'RequireCleanStop', 'StopByFile')
     audio     = @('Mix', 'TargetLufs', 'MaxOnsetMs', 'Seconds', 'Scene', 'GameArgs', 'SoundSet', 'Baseline')
     sfx       = @('Sound', 'Count', 'Seed', 'Vary', 'Amount', 'PeakDb')
     playtest  = @('Sessions', 'Schema', 'HotspotCell')

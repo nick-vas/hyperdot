@@ -164,9 +164,10 @@ edited by hand since the kit wrote it is reported, not overwritten; the files of
 ### soak
 Run one headless server and several headless clients together; fails on crashes, errors and memory leaks.
 
-    hyperdot.ps1 soak -Json -Clients 8 -Seconds 600 [-MaxGrowthMbPerHour 50] [-MaxMetricGrowth managed_heap_after_gc_mb=5] [-RequireCleanStop]
+    hyperdot.ps1 soak -Json -Clients 8 -Seconds 600 [-MaxGrowthMbPerHour 50] [-MaxMetricGrowth managed_heap_after_gc_mb=5] [-RequireCleanStop [-StopByFile]]
 
 Each [soak] metric the game prints is also tracked over time: its growth per hour is reported, and -MaxMetricGrowth fails one that climbs.
+A GDScript game starts its bot from ci/godot/templates/soak/soak_bot.gd. GDScript cannot catch SIGTERM, so its server is stopped with -StopByFile.
 
 ### credits
 Write CREDITS.md, credits.json and THIRD-PARTY-NOTICES.txt from assets.json; fails when an entry lacks the credit or notice its licence needs, warns about asset files with no entry.
@@ -399,7 +400,8 @@ Stutters, hitches and frame drops: measure with bench, then fix. Also the frame 
 batching and the shader baker (rendering.md).
 
 ### multiplayer
-Netcode models, prediction, interpolation and lag compensation.
+Netcode models, prediction, interpolation and lag compensation; turn-based games in rooms over WebSocket (rooms.md), with
+ci/godot/templates/netsim/lag_proxy.gd to test them on a slow link.
 
 ### servers
 Dedicated servers and matchmaking: health checks, join tokens, floods, moderation.

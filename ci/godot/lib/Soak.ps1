@@ -4,6 +4,7 @@
 #   started with   --soak-role=server|client --soak-port=<port>, and
 #                  the server --soak-clients=<processes> --soak-players=<clients x -PlayersPerClient>,
 #                  each client --soak-id=<n> --soak-players=<-PlayersPerClient>  (plus -GameArgs)
+#                  with -StopByFile, the server --soak-stop-file=<path>: it stops, with 0, once that file exists
 #   prints         [soak] ready            once listening (server) or connected (client)
 #                  [soak] metric <name> <number>
 #                  [soak] fail <reason>
@@ -12,9 +13,25 @@
 # is its growth per hour, the same three slopes as memory, and -MaxMetricGrowth name=limit fails a run whose metric grows
 # faster (soak-metric-growth). The game prints no times: a value is dated when the kit read it, right to one sample interval.
 
-function Get-FreeUdpPort {
-    $socket = [System.Net.Sockets.UdpClient]::new(0)
-    try { return ([System.Net.IPEndPoint]$socket.Client.LocalEndPoint).Port } finally { $socket.Dispose() }
+# A port free for UDP (ENet) and TCP (WebSocket) alike: the kit does not know which the game listens on.
+function Get-FreeSoakPort {
+    foreach ($attempt in 1..20) {
+        $udp = [System.Net.Sockets.UdpClient]::new(0)
+        try {
+            $port = ([System.Net.IPEndPoint]$udp.Client.LocalEndPoint).Port
+            $tcp = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, $port)
+            try { $tcp.Start(); return $port }
+            catch [System.Net.Sockets.SocketException] { Write-Verbose "Port $port is free for UDP, not for TCP (try $attempt)" }
+            finally { $tcp.Stop() }
+        } finally { $udp.Dispose() }
+    }
+    Stop-GodotCi 'No port is free for both UDP and TCP on this machine' 'soak-failed'
+}
+
+# Whether anything on this machine listens for UDP on a port: the junk flood means nothing against a WebSocket server.
+function Test-UdpListener([int]$Port) {
+    $listeners = [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveUdpListeners()
+    return @($listeners | Where-Object { $_.Port -eq $Port }).Count -gt 0
 }
 
 # The "[soak] metric <name> <value>" lines of a process's log: the values as numbers (the last one of each name), and the
@@ -235,13 +252,17 @@ function Get-LeakMemoryMb([System.Diagnostics.Process]$Process) {
 
 function Invoke-Soak {
     param($Info, [int]$Clients, [double]$Seconds, [double]$Warmup, [string]$ResultsDir, [string[]]$GameArgs, [double]$MaxGrowthMbPerHour, [int]$JunkPps,
-        [double]$StopGraceSeconds = 30, [switch]$RequireCleanStop, [int]$PlayersPerClient = 1, [string]$MaxMetricGrowth)
+        [double]$StopGraceSeconds = 30, [switch]$RequireCleanStop, [int]$PlayersPerClient = 1, [string]$MaxMetricGrowth, [switch]$StopByFile)
     # A 100-player game cannot start 100 Godot processes on one machine (about 16 GB): one client process then holds several
     # players (issue 304). The game reads --soak-players; the server is told the players as well as the processes.
     $players = $Clients * $PlayersPerClient
     $metricLimits = ConvertFrom-MetricLimits $MaxMetricGrowth
     New-Item -ItemType Directory -Force $ResultsDir | Out-Null
-    $port = Get-FreeUdpPort
+    $port = Get-FreeSoakPort
+    $stopFile = Join-Path $ResultsDir 'stop-server'
+    if (Test-Path -LiteralPath $stopFile) { Remove-Item -LiteralPath $stopFile }
+    $stopArgs = @(if ($StopByFile) { "--soak-stop-file=$stopFile" })
+    $udpListener = $true
     $extra = @(Split-GameArgs $GameArgs)
     $procs = [System.Collections.Generic.List[object]]::new()
     $flood = $null
@@ -258,7 +279,7 @@ function Invoke-Soak {
     try {
         $serverLog = Join-Path $ResultsDir 'server.log'
         $procs.Add([pscustomobject]@{ Name = 'server'; Log = $serverLog; Samples = [System.Collections.Generic.List[object]]::new(); Series = [ordered]@{}; LogOffset = [long]0
-            Process = Start-SoakProcess $Info.ProjectDir $serverLog (@('--soak-role=server', "--soak-port=$port", "--soak-clients=$Clients", "--soak-players=$players") + $extra) })
+            Process = Start-SoakProcess $Info.ProjectDir $serverLog (@('--soak-role=server', "--soak-port=$port", "--soak-clients=$Clients", "--soak-players=$players") + $stopArgs + $extra) })
         Start-Sleep -Milliseconds 500   # the server listens before the first client knocks
         for ($i = 1; $i -le $Clients; $i++) {
             $log = Join-Path $ResultsDir "client-$i.log"
@@ -283,6 +304,7 @@ function Invoke-Soak {
                     # The first read only skips what the warm-up printed: those values would be dated at its end.
                     Read-SoakMetricSeries $p $t -Discard:$firstSample
                 }
+                if ($firstSample -and $JunkPps -gt 0) { $udpListener = Test-UdpListener $port }
                 $firstSample = $false
                 $nextSample += $sampleEvery
             }
@@ -302,15 +324,16 @@ function Invoke-Soak {
             $p.Process.WaitForExit(5000) | Out-Null
         }
         # Then the server, the way a host stops it: SIGTERM, and a grace period before the kill. Godot has no handler of
-        # its own, so without one in the game (C#'s PosixSignalRegistration) it dies at once, mid-match, with 143.
+        # its own, so without one in the game (C#'s PosixSignalRegistration) it dies at once, mid-match, with 143. A GDScript
+        # server cannot have one: with -StopByFile it is asked by a file it polls for instead, which works on Windows too.
         $server = $procs[0].Process
-        if (-not $server.HasExited -and -not $IsWindows) {
+        if (-not $server.HasExited -and ($StopByFile -or -not $IsWindows)) {
             $clock = [System.Diagnostics.Stopwatch]::StartNew()
-            & kill -s TERM $server.Id 2>$null
+            if ($StopByFile) { [System.IO.File]::WriteAllText($stopFile, '') } else { & kill -s TERM $server.Id 2>$null }
             $quit = $server.WaitForExit([int]($StopGraceSeconds * 1000))
             if (-not $quit) { try { $server.Kill($true) } catch [System.InvalidOperationException] { Write-Verbose 'already gone' }; $server.WaitForExit(5000) | Out-Null }
             $stop = [ordered]@{
-                signal = 'SIGTERM'; graceSeconds = $StopGraceSeconds
+                signal = $StopByFile ? 'file' : 'SIGTERM'; graceSeconds = $StopGraceSeconds
                 exitCode = $quit ? $server.ExitCode : $null
                 seconds = $quit ? [Math]::Round($clock.Elapsed.TotalSeconds, 2) : $null
                 clean = $quit -and $server.ExitCode -eq 0
@@ -398,12 +421,16 @@ function Invoke-Soak {
     $summary['warnings'] = $growthWarnings
     $summary['stop'] = $stop
     if ($stop -and -not $stop.clean) {
-        $how = if ($null -eq $stop.exitCode) { "it was still running after $StopGraceSeconds s and was killed" } elseif ($stop.exitCode -eq 143) { 'it died at once with 143, so the game has no handler' } else { "it exited with $($stop.exitCode)" }
-        Write-CiLog "The server did not stop cleanly on SIGTERM: $how. A deploy or scale-down would end its matches mid-play and lose what was not saved; servers shows the handler."
+        $how = if ($null -eq $stop.exitCode) { "it was still running after $StopGraceSeconds s and was killed" } elseif ($stop.exitCode -eq 143) { 'it died at once with 143, so the game has no handler (a GDScript server cannot have one: poll a file, -StopByFile)' } else { "it exited with $($stop.exitCode)" }
+        Write-CiLog "The server did not stop cleanly on $($StopByFile ? 'its stop file' : 'SIGTERM'): $how. A deploy or scale-down would end its matches mid-play and lose what was not saved; servers shows both ways to stop."
     }
     if ($JunkPps -gt 0) {
         $sent = if ($flood -and (Test-Path -LiteralPath $flood.CountFile)) { [long](Get-Content -LiteralPath $flood.CountFile -Raw).Trim() } else { 0 }
         $summary['junk'] = [ordered]@{ pps = $JunkPps; packetsSent = $sent }
+        if (-not $udpListener) {
+            $growthWarnings += [ordered]@{ process = $server.name; message = "nothing listened for UDP on port $port, so -JunkPps measured nothing: the flood is for ENet servers, and a WebSocket server listens on TCP" }
+            $summary['warnings'] = $growthWarnings
+        }
         Write-CiLog ("Junk flood: {0} pps requested, {1:N0} packets sent to 127.0.0.1:{2}" -f $JunkPps, $sent, $port)
     }
     $summary | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $ResultsDir 'soak.json') -Encoding utf8
@@ -418,7 +445,7 @@ function Invoke-Soak {
     if ($errorDetails) { Set-EngineErrors $errorDetails }
     if ($problems) { Stop-GodotCi "Soak failed: $(($problems | Select-Object -First 10) -join '; ')" 'soak-failed' }
     if ($RequireCleanStop -and $stop -and -not $stop.clean) {
-        Stop-GodotCi "The server did not quit with 0 within $StopGraceSeconds s of SIGTERM (exit code $($stop.exitCode))" 'soak-unclean-stop'
+        Stop-GodotCi "The server did not quit with 0 within $StopGraceSeconds s of $($StopByFile ? 'its stop file appearing' : 'SIGTERM') (exit code $($stop.exitCode))" 'soak-unclean-stop'
     }
     if ($errors) {
         Stop-GodotCi "Soak: $($errors.Count) engine error(s), first: $($errors[0])" 'engine-errors'

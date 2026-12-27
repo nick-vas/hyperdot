@@ -1,0 +1,46 @@
+# The fixture's bot on the soak_bot.gd template: 4 players a room, votes, and a check that a dropped player gets the same
+# seat and score back.
+extends "res://tools/soak_bot.gd"
+
+var _room := {}
+
+
+func _ready() -> void:
+	Net.snapshot_received.connect(_on_snapshot)
+	super()
+
+
+func _host(port: int) -> Error:
+	return Net.host(port)
+
+
+func _join(port: int) -> Error:
+	return Net.join("ws://127.0.0.1:%d" % port)
+
+
+func _on_joined() -> void:
+	Net.enter.rpc_id(1, "ROOM%d" % ((bot_id - 1) / Net.MAX_SEATS), "token-%d" % bot_id)
+
+
+func _act() -> void:
+	if not _room.is_empty():
+		Net.vote.rpc_id(1, _room.turn, rng.randi_range(0, 2))
+
+
+func _on_snapshot(room: Dictionary) -> void:
+	if not _room.is_empty():
+		if room.seat != _room.seat:
+			fail("bot %d had seat %d and got %d" % [bot_id, _room.seat, room.seat])
+		if room.turn < _room.turn or room.scores[room.seat] < _room.scores[_room.seat]:
+			fail("bot %d's room went back: %s after %s" % [bot_id, room, _room])
+	_room = room
+
+
+func _metrics() -> Dictionary:
+	if bot_id == 0:
+		return {"rooms": Net.rooms.size(), "connections": multiplayer.get_peers().size()}
+	return {"turn": _room.get("turn", 0)}
+
+
+func _drain() -> void:
+	print("drained %d rooms" % Net.rooms.size())
