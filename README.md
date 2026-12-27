@@ -40,7 +40,8 @@ framework the project uses, plays UI flows, exports and launches the build, and 
 The agent is done when `test -Json` says `ok: true`, not when it says so. With the Claude Code plugin, a Stop hook pushes
 toward that: once for each set of changes it stops Claude from ending its turn while Godot files changed since the last full
 passing test run, and tells it to run the tests. If the tests ran and failed, or Claude stops again, it lets the turn end,
-so Claude must report the result. It checks only that; it does not judge the design or the code.
+so Claude must report the result. It also shows you each change to the game's design record once: a pillar, a rejected idea, an
+accepted decision, an autoload nobody decided on. It does not judge the design or the code.
 
 What the agent reads back when a test fails:
 
@@ -172,7 +173,8 @@ and it works with no editor bridge, no plan and no GitHub Project. Everything un
 | **Coverage floor** | `-MinCoverage 60` | merged report, fails below the floor |
 | **Test the tests** | `test -PlantBugs 10` | after a green run, plants bugs one at a time in a throwaway copy, in the lines changed on this branch (`-PlantIn all`: anywhere), and lists those no GUT or plain .NET test noticed; never fails the run |
 | **Drive the game** | `-GameArgs '--autoplay','--seed=3'` | your game's own flags, passed to smoke runs, `export -Run`, `bench` and `shot` |
-| **Keep "done" honest** | the plugin's Stop hook | once for each set of changes, stops Claude from ending its turn while Godot files changed since the last full passing `test` run started (every runner of the project, no `-Filter`; `-Runners content` is enough when only scenes and resources changed and none of them changes a script or its wiring), and tells it to run the tests; if the tests ran and failed, or Claude stops again, the turn ends and Claude must report the result. A reply that presents pictures the `godot-verifier` failed is blocked once too, unless it opens with the verdict. It only checks that the tests passed after the last edit: it is not a design or code review |
+| **Keep "done" honest** | the plugin's Stop hook | once for each set of changes, stops Claude from ending its turn while Godot files changed since the last full passing `test` run started (every runner of the project, no `-Filter`; `-Runners content` is enough when only scenes and resources changed and none of them changes a script or its wiring), and tells it to run the tests; if the tests ran and failed, or Claude stops again, the turn ends and Claude must report the result. A reply that presents pictures the `godot-verifier` failed is blocked once too, unless it opens with the verdict. It is not a design or code review |
+| **Keep to the design** | the same Stop hook, `status` | shows each change to the game's design record once, with its file and line, for you to confirm: a pillar, a rejected idea, a `won't` feature or an accepted decision changed or removed, a decision newly Accepted, a new autoload no accepted decision allows, a `must` feature's last tagged test gone. By rule, without a model: a feature that strays without touching these gets through ([docs/plan.md](docs/plan.md#the-design-record)) |
 
 ### Ship
 

@@ -845,7 +845,7 @@ start with `PASS`, `FAIL`, `SHOW`, `DO NOT SHOW` or `NOT RUN` (the kit could not
 in `.gitignore`).
 
 **status** (read-only; it never fails on what it finds):
-- `gdd`: `path`, `draft`, `pitch`, `featureCount`, `firstSession[]`, `problems[]` (the GDD grammar problems `doctor` fails
+- `gdd`: `path`, `draft`, `pitch`, `pillars[]` (the list items under "Pillars"), `featureCount`, `firstSession[]`, `problems[]` (the GDD grammar problems `doctor` fails
   on: `feature`, `line`, `problem`, `fix`), `supportFeatures[]` (`id`, `title`, `priority` of each must or should feature
   whose `Fun:` line is `none`: work the game needs that serves no kind of fun, listed for a design review, not a problem),
   `rejected[]` (every idea the owner turned down, for an agent to read before proposing a feature: `idea`, `date`,
@@ -864,7 +864,13 @@ in `.gitignore`).
 - `content[]`: the GDD's Content table as `plan -Do size` gives `kinds[]` (#370).
 - `plan`: `path`, `board`, `currentPhase`, `openGates[]` (`id`, `text`, `auto`, `detail`: why an automatic gate is open, or `null`, `openTasks`: the linked tasks that hold it, #367), `wipLimit`, `columns`, `tasks[]` as for `plan`, `currentMilestone` and `unplanned[]` as for `plan`; `null` without a plan, or with one `plan` would refuse as `invalid-plan` (a warning says why).
 - `partial`: `null`, or, when `-TimeoutSec` (default 120) ran out before everything was read, `{ reason: "timeout", timeoutSec, skipped[], note }`: `skipped[]` holds `step` (`git activity`, `git repository`, `feature tags`, `project inventory`, `project files`, ...) and `waitingOn` (the git subcommand, the folder it was reading, or the time limit) of each step that was cut short or skipped; its fields in the result are `null` or empty. The same field is on `plan`'s and `doctor`'s results.
-- `decisions[]`: `number`, `title`, `status` (Proposed, Accepted, ...), `feature`, `path` of each file in `docs/decisions/`.
+- `decisions[]`: `number`, `title`, `status` (Proposed, Accepted, ...), `feature`, `autoloads[]` (the autoloads its `Autoloads:` line allows), `checks[]` (its `Check:` lines) and `path` of each file in `docs/decisions/`.
+  A `Check:` line of an accepted decision that names nothing (no test tagged `GDD:F<n>`, no such `.flow.json` file, an `architecture` rule
+  that is unknown or not set to error, any other text but `review`) is a warning, and so are accepted decisions without one.
+- `design`: what changed in the game's design record and was not shown by the Stop hook yet: `since` (what it is measured from: the last
+  check, or a commit) and `changes[]` (`rule`, `file`, `line`, `removed` (`true` when the line is the one before the change), `text`), each
+  also a warning; `null` for a game with neither a GDD nor decisions. The rules are in [plan.md](plan.md#the-design-record). `status` only reads; the hook keeps the
+  record it last saw in `.godot/hyperdot-design.json`.
 - `runs`: the latest history entry per command (`test`, `build`, ...), as in `.godot/hyperdot-history.jsonl`.
 - `testDuration`: `runners` (the usual scope), `runs` and `medianSeconds` (the last 10 passing test runs of that scope without
   `-Filter`), `previousRuns` and `previousMedianSeconds` (the 10 before them), `budgetSeconds` (`testBudgetSeconds` in

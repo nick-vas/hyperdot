@@ -50,8 +50,11 @@ $script:GddRejectedForm = '- yyyy-mm-dd, rejected: <the idea>: <the owner''s wor
 # and its one fix; nothing here guesses what a malformed line meant. Rejected ideas are read the same way: a line under
 # Changes or Cut list whose date is followed by "rejected" is one, or a malformed one for Get-GddRejectionProblems. Text in
 # HTML comments and code fences is not read for them, and a heading in either does not change the section.
-function Read-Gdd([string]$Path) {
-    $text = Get-Content -LiteralPath $Path -Raw
+# Pillars are the list items under "## Pillars", an item's following lines included. $Text stands in for the file (the design
+# gate reads a GDD out of a commit).
+function Read-Gdd([string]$Path, [string]$Text = '') {
+    if (-not $PSBoundParameters.ContainsKey('Text')) { $Text = "$(Get-Content -LiteralPath $Path -Raw)" }
+    $pillars = [System.Collections.Generic.List[object]]::new(); $inPillar = $false
     $features = [System.Collections.Generic.List[object]]::new()
     $rejected = [System.Collections.Generic.List[object]]::new()
     $rejectedMalformed = [System.Collections.Generic.List[object]]::new()
@@ -74,6 +77,9 @@ function Read-Gdd([string]$Path) {
             if ($start -ge 0) { $inComment = $true; $visible = $visible.Substring(0, $start) }
         }
         if ($visible -match '^##\s+(?<s>.+?)\s*$') { $section = $Matches.s } elseif ($visible -match '^#\s') { $section = '' }
+        if ($section -match '^Pillars\b' -and $visible -match '^\s*(?:[-*]|\d+[.)])\s+(?<p>\S.*?)\s*$') { $pillars.Add([ordered]@{ text = $Matches.p; line = $number }); $inPillar = $true }
+        elseif ($inPillar -and $visible.Trim() -and $visible -notmatch '^\s*(#|[-*]\s|\d+[.)](\s|$))') { $pillars[$pillars.Count - 1].text += " $($visible.Trim())" }
+        else { $inPillar = $false }
         if ($section -match '^(Changes|Cut list)\b' -and $visible -match $script:GddRejectedCandidate) {
             $m = [regex]::Match($visible, $script:GddRejectedLine)
             $day = [datetime]::MinValue
@@ -120,7 +126,7 @@ function Read-Gdd([string]$Path) {
         [ordered]@{ id = "S$($m.Groups['n'].Value)"; text = $m.Groups['t'].Value }
     })
     return [ordered]@{
-        path = $Path; draft = ($text -match '(?i)Status:\s*draft'); pitch = $pitch; firstSession = $steps
+        path = $Path; draft = ($text -match '(?i)Status:\s*draft'); pitch = $pitch; pillars = @($pillars); firstSession = $steps
         features = @($features | ForEach-Object { $_.doneWhen = @($_.doneWhen); $_.priorityLines = @($_.priorityLines); $_.funLines = @($_.funLines); $_ })
         rejectedLines = @($rejected); rejectedMalformed = @($rejectedMalformed)
     }
@@ -203,6 +209,26 @@ function Get-SupportFeatures($Gdd) {
     })
 }
 
+# What keeps a decision, one a line (templates/ADR.md): "Check: GDD:F3", "Check: test/flows/shop.flow.json",
+# "Check: architecture too-many-autoloads" or "Check: review".
+$script:DecisionCheckLine = '^\s*(?:[-*]\s+)?Check:\s*(?<c>.*?)\s*$'
+
+# One decision from its text (templates/ADR.md). "Autoloads:" names the autoloads it allows. HTML comments are not read for it
+# or for the checks.
+function ConvertTo-Decision([string]$Text, [string]$Path) {
+    $heading = [regex]::Match($Text, '(?m)^#\s+(?<n>\d+)\.\s+(?<t>.+?)\s*$')
+    $lines = @(($Text -replace '(?s)<!--.*?-->', '') -split "`r?`n")
+    return [ordered]@{
+        number = $heading.Success ? $heading.Groups['n'].Value : $null
+        title = $heading.Success ? $heading.Groups['t'].Value : [System.IO.Path]::GetFileNameWithoutExtension($Path)
+        status = [regex]::Match($Text, '(?m)^Status:\s*(?<s>.+?)\s*$').Groups['s'].Value
+        feature = [regex]::Match($Text, '(?m)^Feature:\s*(?<f>F\d+)').Groups['f'].Value
+        autoloads = @(foreach ($line in $lines) { if ($line -match '^Autoloads:\s*(?<a>.+?)\s*$') { $Matches.a -split ',' | ForEach-Object { $_.Trim().Trim('`') } | Where-Object { $_ -and $_ -ne 'none' } } })
+        checks = @(foreach ($line in $lines) { if ($line -match $script:DecisionCheckLine -and $Matches.c) { $Matches.c.Trim('`') } })
+        path = $Path
+    }
+}
+
 # Architecture decisions (docs/decisions/NNNN-title.md, templates/ADR.md), wherever the GDD would be.
 function Get-Decisions($Info) {
     $dirs = @((Join-Path $Info.ProjectDir 'docs/decisions'))
@@ -211,15 +237,7 @@ function Get-Decisions($Info) {
     $dir = $dirs | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     if (-not $dir) { return @() }
     return @(Get-ChildItem -LiteralPath $dir -File -Filter '*.md' | Sort-Object Name | ForEach-Object {
-        $text = Get-Content -LiteralPath $_.FullName -Raw
-        $heading = [regex]::Match($text, '(?m)^#\s+(?<n>\d+)\.\s+(?<t>.+?)\s*$')
-        [ordered]@{
-            number = $heading.Success ? $heading.Groups['n'].Value : $null
-            title = $heading.Success ? $heading.Groups['t'].Value : $_.BaseName
-            status = [regex]::Match($text, '(?m)^Status:\s*(?<s>.+?)\s*$').Groups['s'].Value
-            feature = [regex]::Match($text, '(?m)^Feature:\s*(?<f>F\d+)').Groups['f'].Value
-            path = $_.FullName
-        }
+        ConvertTo-Decision "$(Get-Content -LiteralPath $_.FullName -Raw)" $_.FullName
     })
 }
 
@@ -579,6 +597,14 @@ function Invoke-Status($Info) {
 
     $decisions = @(Get-Decisions $Info)
     foreach ($d in $decisions | Where-Object { $_.status -match '^Proposed' }) { $warnings.Add("Decision $($d.number) $($d.title) awaits the user's answer") }
+    foreach ($problem in @(Get-DecisionCheckProblems $decisions $Info $tags)) { $warnings.Add($problem) }
+    # What changed in the design record since the Stop hook last showed it (DesignGate.ps1). status only reads it.
+    $design = $null
+    $script:TreeTimeLeft = { $left = Get-DeadlineLeftMs; $null -eq $left ? [long]::MaxValue : $left }
+    try { $design = Get-DesignReport $Info.ProjectDir }
+    catch [System.TimeoutException] { Add-PartialStep 'changes to the design record' 'git' }
+    finally { $script:TreeTimeLeft = $null }
+    if ($design) { foreach ($change in $design.Changes) { $warnings.Add("Design record changed, not shown to the owner yet: $(Format-DesignChange $change)") } }
 
     # Placeholders in assets.json (stand-ins to replace before release; doctor fails on one past its due date).
     $placeholderReport = Get-AssetPlaceholders $Info.ProjectDir
@@ -604,7 +630,7 @@ function Invoke-Status($Info) {
     [array]::Reverse($allHandoffs)
     $handoffs = @($allHandoffs | Select-Object -First 20)
 
-    Set-JsonField gdd ($gdd ? [ordered]@{ path = $gdd.path; draft = $gdd.draft; pitch = $gdd.pitch; featureCount = $features.Count
+    Set-JsonField gdd ($gdd ? [ordered]@{ path = $gdd.path; draft = $gdd.draft; pitch = $gdd.pitch; pillars = @($gdd.pillars | ForEach-Object { $_.text }); featureCount = $features.Count
         firstSession = $firstSession; problems = @($gddProblems); supportFeatures = @(Get-SupportFeatures $gdd); rejected = $rejected } : $null)
     Set-JsonField features $features
     # The GDD's Content table, built against planned where the kit can count (#370); plan -Do size projects the rest.
@@ -614,6 +640,8 @@ function Invoke-Status($Info) {
     if ($contentRead) { foreach ($problem in $contentRead.Problems) { if (-not $warnings.Contains($problem)) { $warnings.Add($problem) } } }
     Set-JsonField plan $plan
     Set-JsonField decisions $decisions
+    Set-JsonField design $(if ($design) { [ordered]@{ since = $design.Since; changes = @($design.Changes | ForEach-Object {
+        [ordered]@{ rule = $_.rule; file = $_.file; line = $_.line; removed = $_.removed; text = $_.text } }) } } else { $null })
     $look = Get-LookSetup $Info
     Set-JsonField look $look
     if ($look.juiceProblem) { $warnings.Add("The juice runner cannot use juice.json: $($look.juiceProblem)") }

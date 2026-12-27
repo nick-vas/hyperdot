@@ -384,6 +384,10 @@ jobs:
         if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-StopGate.ps1
+      - name: Each change to a game's design record is reported once, and legitimate edits are not
+        if: matrix.part == 3
+        shell: pwsh
+        run: ./tests/Test-DesignGate.ps1
       - name: The label's index, classes, minimum, verification and rescaling
         if: matrix.part == 3
         shell: pwsh

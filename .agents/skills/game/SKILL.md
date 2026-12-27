@@ -71,13 +71,14 @@ watches it fail before the code (`godot-test-loop`); `playthrough.stub.json` bec
 Tests passing is not the whole picture. Look for at most five problems, design first, each one line with its evidence;
 leave out anything without evidence, and fix nothing here (each finding becomes a task in step 4 or a question in step 6):
 
-- **Design:** a feature serving none of the game's main kinds of fun, except the `must` and `should` support work `status`
+- **Design:** each of `design.changes` (a pillar, rejected idea, `won't` feature or accepted decision changed, an autoload no
+  decision allows) the user has not answered; a feature serving none of the game's main kinds of fun, except the `must` and `should` support work `status`
   lists as `gdd.supportFeatures` (format problems are `doctor`'s, above); tasks in
   `doing` for `could` features while `must` features are missing; code for something the GDD does not have; a core loop
   (the GDD's) that no tagged test or flow plays through.
 - **Architecture:** the `architecture` runner's `warnings` in the latest `test -Json` you ran (run
   `test -Json -Quiet -Runners architecture` if there is none this session), most frequent rule first; an autoload in
-  `inventory.autoloads` that no file in `docs/decisions/` names; `docs/ARCHITECTURE.md` missing once the game has an
+  `inventory.autoloads` that no accepted decision's `autoloads` names; a decision whose `Check:` keeps nothing (`warnings`); `docs/ARCHITECTURE.md` missing once the game has an
   autoload or a decision, or its autoloads and main scene differ from `inventory` (the `godot-architect` subagent writes
   and updates it); decisions still `Proposed`; a `todoCount` that keeps
   growing; `handoffs` where the verifier's latest verdict for a check is a FAIL with nothing passing after it, or an
