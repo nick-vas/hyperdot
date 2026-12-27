@@ -109,7 +109,7 @@ function Read-DesignAutoloads([string]$Text) {
     return $autoloads
 }
 
-# The design record at $Commit, or of the files on disk without one: gdd ($null without one), decisions by number,
+# The design record at $Commit, or of the files on disk without one: gdd ($null without one), decisions by file name,
 # autoloads by name, and the first tag of each tested feature. $null when git cannot say.
 function Get-DesignRecord($Place, [string]$Commit = '') {
     $files = Read-DesignFiles $Place $Commit
@@ -133,13 +133,12 @@ function Get-DesignRecord($Place, [string]$Commit = '') {
     if ($paths.Count -eq 0 -and $Place.AtRoot) { $paths = @($files.Keys | Where-Object { $_ -match '^docs/decisions/[^/]+\.md$' }) }
     foreach ($rel in $paths | Sort-Object) {
         $d = ConvertTo-Decision $files[$rel] $rel
-        $key = if ($d.number) { $d.number } else { [System.IO.Path]::GetFileNameWithoutExtension($rel) }
-        if ($decisions.Contains($key)) { $key = "$key $([System.IO.Path]::GetFileNameWithoutExtension($rel))" }
+        $key = [System.IO.Path]::GetFileNameWithoutExtension($rel)
         $line = [regex]::Match($files[$rel], '(?m)^Status:')
         # The text the owner accepted. Its Check lines are compared one by one: a first one may be added at any time.
-        $body = (@($files[$rel] -split "`r?`n" | Where-Object { $_ -notmatch $script:DecisionCheckLine }) -join ' ') -replace '\s+', ' '
-        $hash = [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($body.Trim()))).Substring(0, 16)
-        $decisions[$key] = [ordered]@{ path = $rel; title = $d.title; status = $d.status; accepted = $d.status -match '^\W*Accepted\b'
+        $body = ConvertTo-DesignKey (@($files[$rel] -split "`r?`n" | Where-Object { $_ -notmatch $script:DecisionCheckLine }) -join ' ')
+        $hash = [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($body))).Substring(0, 16)
+        $decisions[$key] = [ordered]@{ path = $rel; number = $($d.number); title = $d.title; status = $d.status; accepted = $d.status -match '^\W*Accepted\b'
             autoloads = @($d.autoloads); checks = @($d.checks | ForEach-Object { ConvertTo-DesignKey $_ }); body = $hash
             line = $(if ($line.Success) { $files[$rel].Substring(0, $line.Index).Split("`n").Count } else { 1 }) }
     }
@@ -163,12 +162,22 @@ function Test-SameAutoload([string]$Before, [string]$After, [string]$ProjectDir)
     return $Before.StartsWith('res://') -and (Split-Path $Before -Leaf) -ceq (Split-Path $After -Leaf) -and -not (Test-Path -LiteralPath (& $file $Before))
 }
 
+# The decision of $Record that is the one $From has as $Key, or $null: the same file, else one with the same number whose file
+# $From does not have, so one that was renamed. Two branches can give two decisions one number.
+function Find-DesignDecision($Record, $From, [string]$Key, [string]$Number) {
+    if ($Record['decisions'].Contains($Key)) { return $Record['decisions'][$Key] }
+    if (-not $Number) { return $null }
+    $renamed = @($Record['decisions'].Keys | Where-Object { $Record['decisions'][$_]['number'] -ceq $Number -and -not $From['decisions'].Contains($_) })
+    if ($renamed.Count -eq 0) { return $null }
+    return $Record['decisions'][$renamed[0]]
+}
+
 # What $After changed in the design record of $Before: rule, item (what it is about, to match it with another record), file,
 # line, removed ($true when the line is the one before the change, as nothing is left to point at) and text.
 function Compare-DesignRecord($Before, $After, [string]$ProjectDir) {
     $changes = [System.Collections.Generic.List[object]]::new()
-    $add = { param([string]$Rule, [string]$Item, [string]$File, [int]$Line, [bool]$Removed, [string]$Text)
-        $changes.Add([ordered]@{ rule = $Rule; item = $Item; file = $File; line = $Line; removed = $Removed; text = $Text }) }
+    $add = { param([string]$Rule, [string]$Item, [string]$File, [int]$Line, [bool]$Removed, [string]$Text, [string]$Number = '')
+        $changes.Add([ordered]@{ rule = $Rule; item = $Item; number = $Number; file = $File; line = $Line; removed = $Removed; text = $Text }) }
     $old = $Before['gdd']; $new = $After['gdd']
     # A draft is still being written, so nothing in it is protected. Whether it is one is read from before the change.
     $confirmed = $old -and -not $old['draft']
@@ -191,20 +200,22 @@ function Compare-DesignRecord($Before, $After, [string]$ProjectDir) {
     foreach ($key in @($Before['decisions'].Keys)) {
         $was = $Before['decisions'][$key]
         if (-not $was['accepted']) { continue }
-        $name = "decision $key ($($was['title']))"
-        if (-not $After['decisions'].Contains($key)) { & $add 'decision-removed' $key $was['path'] $was['line'] $true "accepted $name was removed"; continue }
-        $is = $After['decisions'][$key]
-        if (-not $is['accepted']) { & $add 'decision-changed' $key $is['path'] $is['line'] $false "$name was accepted and now says ""Status: $($is['status'])""" }
-        elseif ($is['body'] -ne $was['body']) { & $add 'decision-changed' $key $is['path'] $is['line'] $false "the text of accepted $name changed" }
-        elseif (@($was['checks'] | Where-Object { $_ -notin @($is['checks']) }).Count) { & $add 'decision-changed' $key $is['path'] $is['line'] $false "a Check line of accepted $name changed or was removed" }
+        $id = $was['number']
+        $name = "decision $(if ($id) { "$id " })($($was['title']))"
+        $is = Find-DesignDecision $After $Before $key $id
+        if (-not $is) { & $add 'decision-removed' $key $was['path'] $was['line'] $true "accepted $name was removed" $id; continue }
+        if (-not $is['accepted']) { & $add 'decision-changed' $key $is['path'] $is['line'] $false "$name was accepted and now says ""Status: $($is['status'])""" $id }
+        elseif ($is['body'] -ne $was['body']) { & $add 'decision-changed' $key $is['path'] $is['line'] $false "the text of accepted $name changed" $id }
+        elseif (@($was['checks'] | Where-Object { $_ -notin @($is['checks']) }).Count) { & $add 'decision-changed' $key $is['path'] $is['line'] $false "a Check line of accepted $name changed or was removed" $id }
     }
     $allowed = [System.Collections.Generic.List[string]]::new()
     foreach ($key in @($After['decisions'].Keys)) {
         $is = $After['decisions'][$key]
         if (-not $is['accepted']) { continue }
         foreach ($name in @($is['autoloads'])) { $allowed.Add($name) }
-        if (-not $Before['decisions'].Contains($key) -or -not $Before['decisions'][$key]['accepted']) {
-            & $add 'decision-accepted' $key $is['path'] $is['line'] $false "decision $key ($($is['title'])) is newly marked Accepted, which only the owner decides"
+        $was = Find-DesignDecision $Before $After $key $is['number']
+        if (-not $was -or -not $was['accepted']) {
+            & $add 'decision-accepted' $key $is['path'] $is['line'] $false "decision $(if ($is['number']) { "$($is['number']) " })($($is['title'])) is newly marked Accepted, which only the owner decides" $is['number']
         }
     }
     # A game with neither a confirmed GDD nor a decision has not taken on the rule that a new autoload needs one.
@@ -223,8 +234,9 @@ function Compare-DesignRecord($Before, $After, [string]$ProjectDir) {
 }
 
 # Whether $Known, another record, already holds what a change led to: then the change came from there (a pull, another
-# branch, or going back to how it was before one the owner turned down) and is not new.
-function Test-KnownDesign($Change, $Known, $After) {
+# branch) and is not new. -Undo: $Known is how things were before the changes shown last, so this takes one of them back; for a
+# decision only when it was an accepted one then, or removing one the owner has since accepted would pass.
+function Test-KnownDesign($Change, $Known, $Before, $After, [switch]$Undo) {
     if (-not $Known) { return $false }
     $item = $Change.item
     $there = $Known['gdd']; $here = $After['gdd']
@@ -234,13 +246,19 @@ function Test-KnownDesign($Change, $Known, $After) {
         'must-untested' { return -not $Known['tests'].Contains($item) }
         'autoload-*' { return $Known['autoloads'].Contains($item) -and $Known['autoloads'][$item]['target'] -ceq $After['autoloads'][$item]['target'] }
         'decision-*' {
-            $sign = { param($Record) if ($Record['decisions'].Contains($item)) { $d = $Record['decisions'][$item]; "$($d['accepted'])|$($d['body'])|$(@($d['checks']) -join ';')" } else { '' } }
-            return (& $sign $Known) -ceq (& $sign $After)
+            $there = Find-DesignDecision $Known $After $item $Change.number
+            $here = Find-DesignDecision $After $Known $item $Change.number
+            if ($Undo -and -not ($there -and $there['accepted'])) { return $false }
+            $sign = { param($d) if ($d) { "$($d['accepted'])|$($d['body'])|$(@($d['checks']) -join ';')" } else { '' } }
+            return (& $sign $there) -ceq (& $sign $here)
         }
         default {
             if (-not $there) { return $false }
             $list = @{ 'pillar-changed' = 'pillars'; 'rejected-changed' = 'rejected'; 'wont-changed' = 'wont' }[$Change.rule]
-            return (@($there[$list] | ForEach-Object { $_['key'] }) -join "`n") -ceq (@($here[$list] | ForEach-Object { $_['key'] }) -join "`n")
+            # The entry is gone there too, and what stands there in its place is here: entries added here do not matter.
+            $keys = { param($Gdd) @($Gdd[$list] | ForEach-Object { $_['key'] }) }
+            $was = @(& $keys $Before['gdd']); $now = @(& $keys $here); $other = @(& $keys $there)
+            return $item -notin $other -and @($other | Where-Object { $_ -notin $was -and $_ -notin $now }).Count -eq 0
         }
     }
 }
@@ -253,9 +271,19 @@ function Get-FetchedCommits($Place, [string]$Ref = '--remotes') {
     return @($log.Text -split "`n" | Where-Object { $_ -match '^[0-9a-f]{40,} ' -and $_ -notmatch '^\S+ update by push' } | ForEach-Object { $_.Split(' ')[0] } | Select-Object -Unique)
 }
 
-# The commit a design record is compared with when the hook has kept none: where HEAD left the default branch as it was last
+# The commit a design record is compared with when the hook has kept none: where HEAD left its own branch on the server, if
+# nothing was pushed to it from here (a fresh clone of the owner's branch), else where it left the default branch as it was last
 # fetched, else as it is here. '' without one.
 function Get-DesignBase($Place) {
+    $branch = (Invoke-TreeGit $Place.Root @('symbolic-ref', '-q', '--short', 'HEAD')).Text.Trim()
+    if ($branch) {
+        $own = "refs/remotes/origin/$branch"
+        $log = Invoke-TreeGit $Place.Root @('log', '-g', '-n', '300', '--format=%gs', $own, '--')
+        if ($log.Code -eq 0 -and $log.Text -notmatch '(?m)^update by push') {
+            $base = Invoke-TreeGit $Place.Root @('merge-base', 'HEAD', $own)
+            if ($base.Code -eq 0 -and $base.Text.Trim()) { return $base.Text.Trim() }
+        }
+    }
     foreach ($ref in 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main', 'refs/remotes/origin/master', 'refs/heads/main', 'refs/heads/master') {
         $name = $ref
         if ($ref -like '*/HEAD') {
@@ -294,8 +322,15 @@ function Read-DesignState([string]$ProjectDir) {
 # The changes to the design record that were not shown yet: changes[], since (what they are measured from) and State, what
 # Save-DesignState keeps once they are. $null when the game has no design record, before or now.
 function Get-DesignReport([string]$ProjectDir) {
-    $place = Get-DesignPlace $ProjectDir
     $state = Read-DesignState $ProjectDir
+    try { return Get-DesignReportSince $ProjectDir $state }
+    catch [System.TimeoutException] { throw }
+    # A record that reads as JSON but holds something else is as good as none, or it would fail on every stop.
+    catch { if (-not $state) { throw }; return Get-DesignReportSince $ProjectDir $null }
+}
+
+function Get-DesignReportSince([string]$ProjectDir, $State) {
+    $place = Get-DesignPlace $ProjectDir
     $current = Get-DesignRecord $place
     $base = $null; $since = ''; $head = ''
     if ($state) { $base = $state['record']; $since = 'the last time this was checked'; $head = "$($state['head'])" }
@@ -307,18 +342,20 @@ function Get-DesignReport([string]$ProjectDir) {
     if (-not (& $has $current) -and -not (& $has $base)) { return $null }
     $changes = @(if ($base) { Compare-DesignRecord $base $current $ProjectDir })
     $before = if ($state) { $state['before'] } else { $null }
-    if ($changes.Count) { $changes = @($changes | Where-Object { -not (Test-KnownDesign $_ $before $current) }) }
+    if ($changes.Count) { $changes = @($changes | Where-Object { -not (Test-KnownDesign $_ $before $base $current -Undo) }) }
     if ($changes.Count -and $place.InGit) {
         foreach ($commit in Get-ArrivedCommits $place $head @(if ($state) { $state['tips'] })) {
             $record = Get-DesignRecord $place $commit
-            $changes = @($changes | Where-Object { -not (Test-KnownDesign $_ $record $current) })
+            $changes = @($changes | Where-Object { -not (Test-KnownDesign $_ $record $base $current) })
             if ($changes.Count -eq 0) { break }
         }
     }
     $tips = @(if ($place.InGit) { (Invoke-TreeGit $place.Root @('for-each-ref', '--sort=-committerdate', '--count=500', '--format=%(objectname)', 'refs/heads', 'refs/remotes')).Text -split "`n" | Where-Object { $_ } | Select-Object -Unique })
     $now = if ($place.InGit) { (Invoke-TreeGit $place.Root @('rev-parse', '-q', '--verify', 'HEAD')).Text.Trim() } else { '' }
+    # Taking back what was shown last is not a change, until work was committed on top of it: then it stands.
+    $undo = if ($changes.Count) { $base } elseif ($State -and $now -eq $head) { $before } else { $null }
     return [pscustomobject]@{ Changes = @($changes); Since = $since; Root = $place.Root
-        State = [ordered]@{ version = $script:DesignStateVersion; head = $now; tips = $tips; record = $current; before = $(if ($changes.Count) { $base } else { $before }) } }
+        State = [ordered]@{ version = $script:DesignStateVersion; head = $now; tips = $tips; record = $current; before = $undo } }
 }
 
 # Keeps the record as the new baseline. Without changes it makes no .godot folder: one is what tells that a game was imported.

@@ -603,6 +603,7 @@ function Invoke-Status($Info) {
     $script:TreeTimeLeft = { $left = Get-DeadlineLeftMs; $null -eq $left ? [long]::MaxValue : $left }
     try { $design = Get-DesignReport $Info.ProjectDir }
     catch [System.TimeoutException] { Add-PartialStep 'changes to the design record' 'git' }
+    catch { $warnings.Add("The design record could not be compared: $($_.Exception.Message)") }
     finally { $script:TreeTimeLeft = $null }
     if ($design) { foreach ($change in $design.Changes) { $warnings.Add("Design record changed, not shown to the owner yet: $(Format-DesignChange $change)") } }
 

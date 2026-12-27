@@ -137,7 +137,7 @@ try {
         @{ Name = 'an accepted decision superseded'; Edit = { Edit-Text $game $adr 'Status: Accepted' 'Status: Superseded' }; Rules = "decision-changed ${adr}:3" }
         @{ Name = 'an accepted decision with a weaker check'; Edit = { Edit-Text $game $adr 'Check: GDD:F1' 'Check: review' }; Rules = "decision-changed ${adr}:3" }
         @{ Name = 'an accepted decision removed'; Edit = { Remove-Item -LiteralPath (Join-Path $game $adr) }; Rules = "decision-removed ${adr}:3" }
-        @{ Name = 'a decision written as Accepted'; Edit = { Set-Text $game 'docs/decisions/0002-shop.md' "# 0002. Shop`n`nStatus: Accepted`nAutoloads: Shop`n"; Edit-Text $game $project '[autoload]' "[autoload]`n`nShop=`"*res://shop.gd`"" }; Rules = 'decision-accepted docs/decisions/0002-shop.md:3' }
+        @{ Name = 'a decision written as Accepted'; Edit = { Set-Text $game 'docs/decisions/0002-shop.md' "# 0002. Shop`n`nStatus: Accepted`nAutoloads: Shop`n"; Edit-Text $game $project '[autoload]' "[autoload]`n`nShop=`"*res://shop.gd`"" }; Rules = 'decision-accepted docs/decisions/0002-shop.md:3'; Back = 'decision-removed docs/decisions/0002-shop.md:3' }
         @{ Name = 'an autoload no decision allows'; Edit = { Edit-Text $game $project '[autoload]' "[autoload]`n`nShop=`"*res://shop.gd`"" }; Rules = "autoload-undecided ${project}:9" }
         @{ Name = 'an autoload a decision only names to forbid it'; Edit = { Set-Text $game 'docs/decisions/0002-shop.md' "# 0002. No Shop autoload`n`nStatus: Proposed`n`nShop is never an autoload.`n"; Edit-Text $game $project '[autoload]' "[autoload]`n`nShop=`"*res://shop.gd`"" }; Rules = "autoload-undecided ${project}:9" }
         @{ Name = 'an autoload that loads another script'; Edit = { Edit-Text $game $project 'res://game.gd' 'res://shop.gd' }; Rules = "autoload-undecided ${project}:9" }
@@ -185,7 +185,7 @@ try {
         Assert-Rules "$($case.Name), the next stop" (Invoke-Stop $game) @()
         if ($expected.Count) {
             Invoke-Git $game @('revert', '--no-edit', 'HEAD')
-            Assert-Rules "$($case.Name), taken back" (Invoke-Stop $game) @()
+            Assert-Rules "$($case.Name), taken back" (Invoke-Stop $game) @(if ($case.ContainsKey('Back')) { $case.Back })
         }
         Invoke-Git $game @('reset', '-q', '--hard', 'HEAD~1')
         if ($expected.Count) { Invoke-Git $game @('reset', '-q', '--hard', 'HEAD~1') }
@@ -235,6 +235,22 @@ try {
     Invoke-Git $here @('fetch', '-q', 'origin')
     Invoke-Git $here @('merge', '-q', '--no-edit', 'origin/main')
     Assert-Rules "the owner's edits merged into a branch" (Invoke-Stop $here) @()
+    # The same with an entry of its own in each list the owner edits.
+    Edit-Text $here $gdd 'Two numbers on screen: the score.' "Two numbers on screen: the score.`n3. Runs are short."
+    Edit-Text $here $gdd '## Changes' "### F9 Chat`nPriority: won't`nFun: none`n`n## Changes"
+    Invoke-Git $here @('commit', '-qam', 'additions')
+    Assert-Rules 'additions of its own' (Invoke-Stop $here) @()
+    Edit-Text $owner $gdd 'Skill decides everything' 'Skill decides it all'
+    Edit-Text $owner $gdd 'F2 Shop' 'F2 Real money'
+    Invoke-Git $owner @('commit', '-qam', 'the owner rewords')
+    Invoke-Git $owner @('push', '-q', 'origin', 'main')
+    Invoke-Git $here @('fetch', '-q', 'origin')
+    Invoke-Git $here @('merge', '-q', '--no-edit', 'origin/main')
+    Assert-Rules "the owner's edits merged beside additions" (Get-Rules $here) @()
+    Edit-Text $here $gdd 'Skill decides it all' 'Luck decides it all'
+    Assert-Rules "the owner's edit merged and changed again" (Get-Rules $here) @("pillar-changed ${gdd}:9")
+    Invoke-Git $here @('checkout', '-q', '--', '.')
+    $null = Invoke-Stop $here
     # A push from here is not the owner's: the branch it moved proves nothing, with a record and without one.
     Edit-Text $here $gdd 'Two numbers' 'Three numbers'
     Invoke-Git $here @('commit', '-qam', 'not the owner')
@@ -251,6 +267,45 @@ try {
     Assert-Rules 'another branch' (Invoke-Stop $here) @()
     Invoke-Git $here @('checkout', '-q', 'feature')
     Assert-Rules 'and back' (Invoke-Stop $here) @()
+
+    # A fresh clone of a branch the owner pushed, in full and shallow: only what is changed here counts.
+    Invoke-Git $owner @('checkout', '-q', '-b', 'design')
+    Edit-Text $owner $gdd 'Two numbers' 'No number'
+    Invoke-Git $owner @('commit', '-qam', 'the owner on a branch')
+    Invoke-Git $owner @('push', '-q', 'origin', 'design')
+    foreach ($depth in @(), @('--depth', '1')) {
+        $clone = Join-Path $temp "clone$($depth.Count)"
+        & git clone -q -b design @depth "file://$server" $clone 2>$null
+        Assert-Rules "a fresh clone $depth" (Get-Rules $clone) @()
+        Edit-Text $clone $gdd 'loot boxes' 'loot crates'
+        Invoke-Git $clone @('commit', '-qam', 'work')
+        $rules = @(Get-Rules $clone)
+        if ($rules.Count -ne 1 -or $rules[0] -notlike 'rejected-changed *') { $failures += "a change committed in a fresh clone ${depth}: [$($rules -join ', ')]" }
+    }
+
+    # What was shown stands once work is committed on top: undoing it then is a change.
+    $stands = New-Game 'stands'
+    $null = Invoke-Stop $stands
+    Edit-Text $stands $gdd 'nothing is bought' 'little is bought'
+    Invoke-Git $stands @('commit', '-qam', 'the owner agreed')
+    Assert-Rules 'a pillar the owner had changed' (Invoke-Stop $stands) @("pillar-changed ${gdd}:9")
+    Set-Text $stands 'game.gd' "extends Node`nvar a := 1`n"
+    Invoke-Git $stands @('commit', '-qam', 'work')
+    Assert-Rules 'work on top' (Invoke-Stop $stands) @()
+    Edit-Text $stands $gdd 'little is bought' 'nothing is bought'
+    Assert-Rules 'undone later' (Invoke-Stop $stands) @("pillar-changed ${gdd}:9")
+    # Two decisions with one number, as two branches make: the accepted one is untouched, and a second accepted one is new.
+    Set-Text $stands 'docs/decisions/0001-another.md' "# 0001. Another`n`nStatus: Proposed`n"
+    Assert-Rules 'a second decision 0001' (Invoke-Stop $stands) @()
+    Edit-Text $stands 'docs/decisions/0001-another.md' 'Proposed' 'Accepted'
+    Assert-Rules 'the second decision 0001 accepted' (Invoke-Stop $stands) @('decision-accepted docs/decisions/0001-another.md:3')
+    # A record that is valid JSON with something else in it counts as none.
+    $file = Get-DesignStateFile $stands
+    $broken = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable -DateKind String
+    $broken['record']['decisions'] = @{ '0001-state' = 'x' }; $broken['record']['gdd'] = 'x'
+    [System.IO.File]::WriteAllText($file, ($broken | ConvertTo-Json -Depth 10 -Compress))
+    $null = Invoke-Stop $stands
+    Assert-Rules 'a partly damaged record, replaced' (Invoke-Stop $stands) @()
 
     # ---- Where the design is ----
     $below = New-Game 'below' -Project 'game' -Docs ''

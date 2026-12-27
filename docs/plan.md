@@ -339,8 +339,8 @@ you asked for it, or undo it. `status` lists the changes not shown yet (`design`
 | `autoload-undecided` | a new autoload, or one that loads something else, that no accepted decision names on its `Autoloads:` line |
 
 Not reported: anything while the GDD is a draft (decisions and autoloads still are once there is a decision), additions, changes of
-case, spacing, wrapping or emphasis, a moved file, an autoload saved by its uid, and changes that arrived by a pull, a merge or a
-branch switch. A game with neither a GDD nor decisions is left alone.
+case, spacing, wrapping or emphasis, a moved file, an autoload saved by its uid, changes that arrived by a pull, a merge or a
+branch switch, and taking back a change right after it was shown (once something is committed on top, that counts as a change too). A game with neither a GDD nor decisions is left alone.
 
 A decision ([ADR.md](../ci/godot/templates/ADR.md)) says what it allows and what keeps it:
 
@@ -354,12 +354,19 @@ Check: architecture too-many-autoloads
 `architecture.json`) or `review` (only a person can tell). `status` warns about one that names nothing and about accepted
 decisions without any.
 
-The first time, without a record, the hook compares with the commit where the branch left the default branch. After that it uses its
+The first time, without a record, the hook compares with the commit where the branch left its copy on the
+server, if nothing was pushed to it from here, else the default branch. After that it uses its
 own record in `.godot/hyperdot-design.json`, never a passing test run: that run already holds the change.
 
-What it cannot do: tell who approved a change; see a feature that strays from the design without touching the record (a shop
-built as a plain class); or see a change that was already committed and pushed to the default branch before the hook first
-ran. A typo fixed in a pillar is shown once like any other rewording. `HYPERDOT_DESIGN_GATE=off` turns it off.
+What it cannot do:
+
+- tell who approved a change, or see a feature that strays from the design without touching the record (a shop built as a plain class);
+- see a change committed to the default branch, here or on the server, before the hook first ran;
+- see a change the agent itself pushed, merged on the server and pulled back within one turn: it looks like the owner's;
+- without git, see changes before the game has a `.godot` folder, where the record is kept. Deleting that folder loses the record, so
+  a change on a branch may be shown again.
+
+A typo fixed in a pillar is shown once like any other rewording. `HYPERDOT_DESIGN_GATE=off` turns it off.
 
 ## Jam mode, risks, money and exit criteria
 

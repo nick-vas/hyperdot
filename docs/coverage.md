@@ -176,7 +176,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Credits.ps1` | 6/10 | `Test-Credits.ps1`, `Test-ErrorCodes.ps1` |
 | `Data.ps1` | 0/24 | `Test-Data.ps1`, `Test-FailureProblems.ps1` |
 | `Deck.ps1` | 3/6 | `Test-Deck.ps1` |
-| `DesignGate.ps1` | 0/19 | `Test-DesignGate.ps1` |
+| `DesignGate.ps1` | 0/21 | `Test-DesignGate.ps1` |
 | `Detect.ps1` | 11/21 | `Test-Addons.ps1`, `Test-BuildSize.ps1`, `Test-DoctorFixture.ps1`, `Test-Plan.ps1`, `Test-Steam.ps1`, `Test-BenchmarkRepin.ps1`, `Test-Detect.ps1`, `Test-EngineClaims.ps1` and 51 more |
 | `Doctor.ps1` | 13/29 | `Test-DoctorFixture.ps1`, `Test-Addons.ps1`, `Test-RepoHygiene.ps1`, `Test-Steam.ps1`, `Test-EngineClaims.ps1`, `Test-SelectJobs.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1` and 9 more |
 | `Help.ps1` | 9/11 | `Test-Help.ps1`, `Test-ReadmeLists.ps1`, `Test-ErrorCodes.ps1` |
