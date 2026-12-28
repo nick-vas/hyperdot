@@ -41,7 +41,7 @@ function Add-Run([string]$Game, [double]$Seconds = 1, [switch]$Content, [datetim
     Add-Content -LiteralPath (Join-Path $Game '.godot/hyperdot-history.jsonl') -Value ($line | ConvertTo-Json -Compress -Depth 4)
 }
 # Every line of the history, oldest first.
-function Get-History([string]$Game) { return @(Get-Content -LiteralPath (Join-Path $Game '.godot/hyperdot-history.jsonl') | ConvertFrom-Json) }
+function Get-RunLines([string]$Game) { return @(Get-Content -LiteralPath (Join-Path $Game '.godot/hyperdot-history.jsonl') | ConvertFrom-Json) }
 
 function Get-HookInput([string]$Cwd, [switch]$Again, [string]$Mode = 'default') {
     return [ordered]@{ cwd = $Cwd -replace '\\', '/'; stop_hook_active = [bool]$Again; permission_mode = $Mode; session_id = 's' } | ConvertTo-Json -Compress -Depth 4
@@ -342,8 +342,8 @@ function Test-Live {
     $hold = Start-ThreadJob { param($Lock) Start-Sleep 25; $Lock.Dispose() } -ArgumentList $lock
     Assert-Gate 'the hook runs the tests on the edit' (Invoke-Gate $game) '' 'ran the full test after .* passed in \d+ s \(.*gut \d+/\d+'
     $null = $hold | Wait-Job | Remove-Job
-    $line = (Get-History $game)[-1]
-    Assert-True ($line.ok -and $line.by -eq 'stop-hook' -and $line.scope.full -and @(Get-History $game).Count -eq 2 -and -not (Get-History $game)[0].PSObject.Properties['by']) "the history has its run, marked: $($line | ConvertTo-Json -Compress -Depth 4)"
+    $line = (Get-RunLines $game)[-1]
+    Assert-True ($line.ok -and $line.by -eq 'stop-hook' -and $line.scope.full -and @(Get-RunLines $game).Count -eq 2 -and -not (Get-RunLines $game)[0].PSObject.Properties['by']) "the history has its run, marked: $($line | ConvertTo-Json -Compress -Depth 4)"
     $read = Get-Content -LiteralPath (Join-Path $game 'plan/plan.json') -Raw | ConvertFrom-Json
     Assert-True ([bool]$read.phases[1].PSObject.Properties['startedAt']) 'and the next phase began once the plan was free'
     Assert-Gate 'the next stop is quiet' (Invoke-Gate $game) '' ''
@@ -354,7 +354,7 @@ function Test-Live {
     Assert-Gate 'a second stop without a change' (Invoke-Gate $game -Again) '' ''
 
     # Another run in the same results folder.
-    $history = @(Get-History $game).Count
+    $history = @(Get-RunLines $game).Count
     Set-Text $score "$source`n# again`n"
     Assert-True (Enter-ResultsLock (Join-Path $game 'test-results')) 'the results folder is free'
     Assert-Gate 'another run in the way' (Invoke-Gate $game) 'started this run itself, but it stopped before a verdict, with `results-busy`' ''
@@ -366,7 +366,7 @@ function Test-Live {
     Assert-Gate 'no Godot' (Invoke-Gate $game) '(?s)with `install-needed`.*Godot .* is not installed' ''
     $env:GODOT_TOOLS_DIR = $saved['GODOT_TOOLS_DIR']; $env:GODOT_BIN = $saved['GODOT_BIN']
     Assert-True (@(Get-ChildItem -LiteralPath (Join-Path $temp 'no-tools') -Recurse -File -ErrorAction SilentlyContinue | Where-Object Length -gt 0).Count -eq 0) 'nothing was downloaded'
-    Assert-True (@(Get-History $game).Count -eq $history) 'neither left a line in the history'
+    Assert-True (@(Get-RunLines $game).Count -eq $history) 'neither left a line in the history'
 
     # The hook killed while Godot runs.
     Set-Text $score "$source`n# last`n"
@@ -401,7 +401,7 @@ function Test-Packages {
     $csproj = Join-Path $game 'Example.csproj'
     $text = Get-Content -LiteralPath $csproj -Raw
     Set-Text $csproj ($text -replace '</Project>\s*$', "<ItemGroup><PackageReference Include=`"No.Such.Package.Hyperdot`" Version=`"1.0.0`" /></ItemGroup></Project>`n")
-    $lines = @(Get-History $game).Count
+    $lines = @(Get-RunLines $game).Count
     $got = & $code (& $build '1')
     Assert-True ($got -match '^install-needed: .*No\.Such\.Package\.Hyperdot') "a package that is not there: $got"
     # Shouldly is on the machine in the version the example names, so an older one would quietly be that one.
@@ -426,7 +426,7 @@ function Test-Packages {
     Set-Text $csproj ($text -replace 'Godot\.NET\.Sdk/[\d.]+', 'Godot.NET.Sdk/4.8.99')
     $got = & $code (& $build '1')
     Assert-True ($got -match '^install-needed: ') "an SDK that is not there: $got"
-    Assert-True (@(Get-History $game).Count -eq $lines) 'what is not installed left no line in the history'
+    Assert-True (@(Get-RunLines $game).Count -eq $lines) 'what is not installed left no line in the history'
 }
 
 New-Item -ItemType Directory -Force $temp | Out-Null
