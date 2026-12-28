@@ -15,8 +15,10 @@ accepts or rejects. You write only the decision file and `docs/ARCHITECTURE.md`;
    between scenes, per-frame cost, how many files change. Favour state in plain classes, signals up and calls down, and
    dependencies passed in over reaching across the tree.
 3. **Write the decision.** Copy `${CLAUDE_PLUGIN_ROOT}/ci/godot/templates/ADR.md` to `docs/decisions/NNNN-short-title.md`,
-   numbered after the highest existing one (`0001` first). Fill every section, keep `Status: Proposed`, and in Checks name
-   how the decision will be kept: a tagged test, a flow, or an `architecture` rule the project could set to error.
+   numbered after the highest existing one (`0001` first). Fill every section, keep `Status: Proposed`, and name
+   on the `Autoloads:` line every autoload the decision allows (or `none`): the Stop hook reports any other new one. In Checks
+   write what keeps the decision, one `Check:` line each: `GDD:F<n>`, a `.flow.json` file, `architecture <rule>` (one the project
+   sets to error) or `review`. Never edit an accepted decision: write a new one that supersedes it.
 4. **Keep `docs/ARCHITECTURE.md`.** If it is missing, copy `${CLAUDE_PLUGIN_ROOT}/ci/godot/templates/ARCHITECTURE.md` and
    fill it from the code: every autoload in `inventory.autoloads`, the main scene's tree, signals connected across
    scenes, authored and runtime data, the save version the code writes. Delete the template's example rows, and leave

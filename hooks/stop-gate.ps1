@@ -8,8 +8,11 @@
 # It has a time budget (HYPERDOT_STOP_GATE_SECONDS, 20) inside the timeout hooks.json gives it, since a hook that times out
 # lets the turn end without a word: when the budget runs out it blocks once per session and says so.
 # It also blocks, once per verdict, a reply that presents pictures the godot-verifier subagent did not pass (Get-PictureBlock).
-# It checks only that the tests passed after the last edit. It is not a design or code review: a change that passes its
-# tests but is badly structured or off scope gets through (that is the godot-architect subagent's and /game's job).
+# It shows each change to the game's design record once too: a pillar, a rejected idea, a won't feature or an accepted decision
+# edited or removed, a decision newly Accepted, a new autoload no decision allows, a must feature's last tagged test gone
+# (ci/godot/lib/DesignGate.ps1). HYPERDOT_DESIGN_GATE=off turns off this part alone.
+# It is not a design or code review: a change that passes its tests and leaves the record alone, but is badly structured or
+# off scope, gets through (that is the godot-architect subagent's and /game's job).
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
 
@@ -331,6 +334,38 @@ function Get-TestBlock([string]$ProjectDir, [string]$Cwd, [bool]$StopAgain, [boo
     return $block
 }
 
+# The changes to the projects' design records that were not shown yet, as one text ('' for none), and what to save once it is
+# given. A GDD at the root of a repository with several games is reported once. A project that cannot be read is a note.
+function Get-DesignBlock([string[]]$Projects, [string]$Cwd, [System.Collections.Generic.List[string]]$Notes) {
+    $seen = [System.Collections.Generic.HashSet[string]]::new()
+    $since = ''
+    $save = [System.Collections.Generic.List[object]]::new()
+    foreach ($project in $Projects) {
+        try {
+            $report = Get-DesignReport $project
+            if (-not $report) { continue }
+            $save.Add([pscustomobject]@{ Project = $project; Report = $report })
+            foreach ($change in $report.Changes) {
+                $shown = [ordered]@{} + $change
+                $shown.file = [System.IO.Path]::GetRelativePath($Cwd, [System.IO.Path]::Join($report.Root, $change.file)) -replace '\\', '/'
+                $null = $seen.Add("- $(Format-DesignChange $shown)")
+                $since = $report.Since
+            }
+        } catch {
+            # Not a reason to stop: the test gate has its own answer, and the next stop looks again.
+            $Notes.Add("Hyperdot's Stop hook could not compare the design record of $($project -replace '\\', '/'): $($_.Exception.Message)")
+            if ($_.Exception -is [System.TimeoutException]) { break }
+        }
+    }
+    $text = if ($seen.Count -eq 0) { '' } else {
+        "The game's design record changed since ${since}:`n$(@($seen) -join "`n")`n" +
+        'The owner decides these. In your reply, show the owner each one with its reason and ask whether it stands, or say where in this conversation ' +
+        'the owner asked for it. Undo a change nobody asked for. Do not mark a decision Accepted yourself, and do not report the owner as having approved what they have not. ' +
+        'This is said once for each change.'
+    }
+    return [pscustomobject]@{ Text = $text; Save = $save }
+}
+
 function Write-Block([string]$Reason) { [ordered]@{ decision = 'block'; reason = $Reason } | ConvertTo-Json -Depth 10 -Compress }
 # Lets the turn end, but tells the user the check did not happen.
 function Write-Unchecked([string]$Message) { [ordered]@{ systemMessage = $Message } | ConvertTo-Json -Depth 10 -Compress }
@@ -350,7 +385,7 @@ try {
     $cwd = if ($hookInput['cwd']) { $hookInput['cwd'] } else { $PWD.Path }
     # A folder with .gdignore is not a game (this kit's own repository has one at its root).
     if (Test-Path -LiteralPath (Join-Path $cwd '.gdignore')) { exit 0 }
-    . (Join-Path $PSScriptRoot '../ci/godot/lib/WorkingTree.ps1')
+    foreach ($lib in 'WorkingTree', 'Status', 'DesignGate') { . (Join-Path $PSScriptRoot "../ci/godot/lib/$lib.ps1") }
     $script:TreeCache = @{}
     $script:TreeTimeLeft = { [long]($budget * 1000) - $clock.ElapsedMilliseconds }
 
@@ -384,12 +419,23 @@ try {
             break
         } catch { $notes.Add("Hyperdot's Stop hook failed on $($project -replace '\\', '/'), so it was not checked: $($_.Exception.Message)") }
     }
-    if ($blocks.Count -gt 0) {
+    # After the tests, so that a slow comparison cannot hide what they need, and in the same message.
+    $designText = ''
+    if (-not $late -and $env:HYPERDOT_DESIGN_GATE -ne 'off') {
+        $design = Get-DesignBlock $projects $cwd $notes
+        $designText = $design.Text
+        # Kept before it is said: a record that cannot be kept would block every stop, so then it is told without blocking.
+        foreach ($entry in $design.Save) {
+            try { Save-DesignState $entry.Project $entry.Report }
+            catch { if ($entry.Report.Changes.Count) { $notes.Add("$designText`n(Not kept, so this may be repeated: $($_.Exception.Message))"); $designText = '' } }
+        }
+    }
+    if ($blocks.Count -gt 0 -or $designText) {
         foreach ($block in $blocks) {
             New-Item -ItemType Directory -Force (Split-Path $block.State) | Out-Null
             Set-Content -LiteralPath $block.State -Value $block.Stamp -NoNewline
         }
-        Write-Block ((@($blocks | ForEach-Object Reason) + $notes) -join "`n`n")
+        Write-Block ((@($blocks | ForEach-Object Reason) + @(if ($designText) { $designText }) + $notes) -join "`n`n")
     } elseif ($late) { throw $late }
     elseif ($notes.Count -gt 0) { Write-Unchecked ($notes -join "`n`n") }
     exit 0

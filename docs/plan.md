@@ -288,8 +288,8 @@ app. `plan` itself stays offline: only `calendar` reads the network, and it cach
 `### F3 Lives and game over`, each with a `Priority:` line (must, should, could, won't) and `Done when:` bullets. Tests that
 prove a feature carry a `GDD:F3` tag in their name or a comment; `examples/csharp` shows the convention. The other
 sections (audience and expected rating, the loop at three scales, the first session step by step, world rules, what
-failing costs, content counts and length, open questions, changes) are for people and agents; `status` reads only the
-pitch and the features.
+failing costs, content counts and length, open questions, changes) are for people and agents; `status` reads the
+pitch, the pillars, the features and the rejected ideas, and the Stop hook guards some of them ([below](#the-design-record)).
 
 `status -Json` reads all of that, plus the plan, the latest runs, git activity and an inventory of the project, without
 judging anything ([json.md](json.md)). The `game` skill (`/game`) does the judging; start every session with it:
@@ -319,6 +319,57 @@ GitHub CLI at once (a cloud task gets only a fresh clone of a GitHub repository)
 
 It runs only while the app is open and the computer awake; a missed Friday runs once when the PC wakes. The skill is not
 manual-only on purpose: a scheduled prompt can start only skills Claude is allowed to invoke.
+
+## The design record
+
+A game drifts from its design one reasonable change at a time, and tests do not notice: a shop in a game whose pillar says
+nothing is bought passes them all. So the plugin's Stop hook compares the game's design record with the one it last saw, by
+rule and without a model, and shows each change once, with its file and line. The agent then has to put it to you, say where
+you asked for it, or undo it. `status` lists the changes not shown yet (`design` in [json.md](json.md)). What counts:
+
+| Rule | Reported when |
+|---|---|
+| `gdd-removed`, `gdd-draft` | the confirmed GDD is deleted, or says `Status: draft` again |
+| `pillar-changed` | a list item under "Pillars" is reworded or removed |
+| `rejected-changed` | a `rejected` line under "Changes" or "Cut list" is reworded or removed |
+| `wont-changed` | a `won't` feature is removed, renamed or given another priority |
+| `must-untested` | the last test tagged with a `must` feature's `GDD:F<n>` is gone |
+| `decision-changed`, `decision-removed` | an accepted decision's text, status or a `Check:` line changes, or its file is gone |
+| `decision-accepted` | a decision is newly `Accepted`, which only the owner decides |
+| `autoload-undecided` | a new autoload, or one that loads something else, that no accepted decision names on its `Autoloads:` line, or one whose decision is no longer accepted |
+
+Not reported: anything while the GDD is a draft (decisions and autoloads still are once there is a decision), additions, changes of
+case, spacing, wrapping or emphasis, a moved file, an autoload saved by its uid, changes that arrived by a pull, a merge or a
+branch switch, and taking back a change right after it was shown (from the stop after that on, undoing it is a change like any other,
+and so is accepting a decision again that was shown as newly accepted). A game with neither a GDD nor decisions is left alone.
+
+A decision ([ADR.md](../ci/godot/templates/ADR.md)) says what it allows and what keeps it:
+
+```
+Autoloads: Music, Settings
+Check: GDD:F3
+Check: architecture too-many-autoloads
+```
+
+`Check:` is `GDD:F<n>` (a tagged test), a `.flow.json` file, `architecture <rule>` (a rule set to error in
+`architecture.json`) or `review` (only a person can tell). `status` warns about one that names nothing and about accepted
+decisions without any.
+
+The first time, without a record, the hook compares with the commit where the branch left its copy on the
+server, if nothing was pushed to it from here, else the default branch. After that it uses its
+own record in `.godot/hyperdot-design.json`, never a passing test run: that run already holds the change.
+
+What it cannot do:
+
+- tell who approved a change, or see a feature that strays from the design without touching the record (a shop built as a plain class);
+- see a change committed to the default branch, here or on the server, before the hook first ran, or one that a fresh clone finds on
+  its own branch on the server, such as what an earlier cloud session pushed;
+- see a change the agent itself pushed, merged on the server and pulled back within one turn: it looks like the owner's;
+- see a change committed on another branch or worktree of this machine, if a stop came between that commit and its merge;
+- without git, see changes before the game has a `.godot` folder, where the record is kept. Deleting that folder loses the record, so
+  a change on a branch may be shown again.
+
+A typo fixed in a pillar is shown once like any other rewording. `HYPERDOT_DESIGN_GATE=off` turns it off.
 
 ## Jam mode, risks, money and exit criteria
 
