@@ -82,6 +82,20 @@ class HoldsObjectLater extends Balls:
 		return state
 
 
+## A state with one more value in it.
+class Holds extends Balls:
+	var held: Variant
+
+	func _init(value: Variant) -> void:
+		super()
+		held = value
+
+	func save() -> Variant:
+		var state: Dictionary = super()
+		state["held"] = held
+		return state
+
+
 ## The whole state as bytes, as a rollback buffer often keeps it.
 class Bytes extends Balls:
 	func save() -> Variant:
@@ -133,6 +147,18 @@ func test_order_and_objects_are_reported() -> void:
 
 func test_an_object_that_joins_later_is_reported() -> void:
 	assert_eq(SyncTest.run(HoldsObjectLater.new(), inputs(30)), "save() holds an object at .team[0]: save its values, a copy would share it")
+
+
+func test_what_refers_to_an_object_is_reported() -> void:
+	var unit := RefCounted.new()
+	var freed := Node.new()
+	freed.free()
+	for row: Array in [[{unit: "red"}, ".held (one of its keys)"], [{[unit]: 1}, ".held (one of its keys)"], [[unit.get_reference_count], ".held[0]"],
+			[unit.script_changed, ".held"], [[freed], ".held[0]"]]:
+		assert_eq(SyncTest.run(Holds.new(row[0]), inputs(3)), "save() holds an object at %s: save its values, a copy would share it" % row[1])
+	var empty: Array[Node] = [null]
+	for fine: Variant in [null, empty, {1: null, "a": [&"b", ^"c", Vector2.ONE, PackedInt32Array([1])]}]:
+		assert_eq(SyncTest.run(Holds.new(fine), inputs(3)), "", "no object in %s" % [fine])
 
 
 func test_a_state_of_bytes_works() -> void:

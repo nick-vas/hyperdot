@@ -94,25 +94,35 @@ public static class DeterminismCheck
     static IReadOnlyList<string> Differences(IEnumerable<(string Name, object? Value)> first, IEnumerable<(string Name, object? Value)> again)
     {
         // As text: a float's shortest round-trip form, so two values that differ in one bit read differently (and -0 from 0).
-        static string Text(object? value) => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "";
-        // A list's own text is its type's name: name its items instead.
-        static IEnumerable<(string Name, string Text)> Flat(string name, object? value) =>
-            value is System.Collections.IEnumerable items and not string
-                ? Items(name, items.Cast<object?>().ToList())
-                : new[] { (name, Text(value)) };
-        static IEnumerable<(string Name, string Text)> Items(string name, List<object?> items) =>
-            items.SelectMany((item, i) => Flat($"{name}[{i}]", item)).Prepend(($"{name}.Count", Text(items.Count)));
-        var before = first.SelectMany(f => Flat(f.Name, f.Value)).ToList();
-        var after = again.SelectMany(f => Flat(f.Name, f.Value)).ToList();
-        var lines = new List<string>();
-        for (int i = 0; i < Math.Max(before.Count, after.Count); i++)
+        static string Text(object? value) => value == null ? "null" : Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        // A list's own text is its type's name: give its length and name its items instead.
+        static List<(string Name, string Text)> Flat(string name, object? value)
         {
-            string name = i < before.Count ? before[i].Name : after[i].Name;
-            if (i >= before.Count) lines.Add($"{name}: missing, then {after[i].Text}");
-            else if (i >= after.Count) lines.Add($"{name}: {before[i].Text}, then missing");
-            else if (before[i].Name != after[i].Name) { lines.Add($"{name}: then {after[i].Name} in its place"); break; }
-            else if (before[i].Text != after[i].Text) lines.Add($"{name}: {before[i].Text}, then {after[i].Text}");
+            if (value is not System.Collections.IEnumerable items || value is string) return [(name, Text(value))];
+            var parts = new List<(string Name, string Text)>();
+            int count = 0;
+            foreach (object? item in items) parts.AddRange(Flat($"{name}[{count++}]", item));   // read now: an iterator may reuse its item
+            parts.Insert(0, ($"{name}.Count", Text(count)));
+            return parts;
         }
+        // Matched by name, so a list that grows does not hide what is described after it. A name used twice: the first with
+        // the first, the second with the second.
+        static List<((string Name, int Nth) Key, string Text)> Named(IEnumerable<(string Name, object? Value)> values)
+        {
+            var seen = new Dictionary<string, int>();
+            return values.SelectMany(v => Flat(v.Name, v.Value))
+                .Select(v => ((v.Name, seen[v.Name] = seen.GetValueOrDefault(v.Name) + 1), v.Text)).ToList();
+        }
+        var before = Named(first);
+        var after = Named(again);
+        var later = after.ToDictionary(v => v.Key, v => v.Text);
+        var lines = new List<string>();
+        foreach (var (key, text) in before)
+        {
+            if (!later.Remove(key, out string? then)) lines.Add($"{key.Name}: {text}, then missing");
+            else if (then != text) lines.Add($"{key.Name}: {text}, then {then}");
+        }
+        foreach (var (key, text) in after.Where(v => later.ContainsKey(v.Key))) lines.Add($"{key.Name}: missing, then {text}");
         if (lines.Count == 0) lines.Add("no named value differs: the names or Save() leave out something Checksum() covers, or a value's text does not show its contents");
         return lines;
     }

@@ -38,7 +38,7 @@ function Invoke-SyncFixture([string]$Filter = '', [string]$Find = '', [string]$R
 }
 
 $whole = Invoke-SyncFixture
-Assert-True ($whole.Ok -and $whole.Passed -eq 8) "every scenario passes ($($whole.Passed) of 8): $($whole.Failures -join '; ')"
+Assert-True ($whole.Ok -and $whole.Passed -eq 9) "every scenario passes ($($whole.Passed) of 9): $($whole.Failures -join '; ')"
 foreach ($line in [regex]::Matches($whole.Log, 'sync_test: .*')) { Write-Host "       $($line.Value.Trim())" }
 $shallow = Invoke-SyncFixture 'test_a_stale_value_needs_the_whole_window' 'states.size() > depth + 1' 'states.size() > 2'
 Assert-True (-not $shallow.Ok -and @($shallow.Failures -match 'stale_value').Count -gt 0) "a depth that is ignored fails the stale value: $($shallow.Failures -join '; ')"

@@ -308,15 +308,35 @@ public sealed class RollbackTests(ITestOutputHelper output)
         Assert.Empty(plain.Fields);
     }
 
-    // A list's own text is only its type: its items are named, and its length.
-    [Fact]
-    public void ADivergenceInAListNamesTheItem()
+    // Describes the first state it is asked about as one list of values, and the second as another.
+    static IReadOnlyList<string> FieldsOf((string, object?)[] first, (string, object?)[] again)
     {
-        IEnumerable<(string, object?)> Lists(Duel d) =>
-            [("Meters", new[] { 1L, d.Meter }), ("Grows", Enumerable.Range(0, (int)(d.Meter % 100))), ("X", 5)];
-        var fields = DeterminismCheck.SyncTest(new PoseCacheSim(), Inputs(3600), depth: 7, describe: Lists)!.Fields;
-        Assert.Matches(@"^Meters\[1\]: \d+, then \d+$", fields[0]);
-        Assert.Matches(@"^Grows\.Count: \d+, then \d+$", fields[1]);
+        int asked = 0;
+        return DeterminismCheck.SyncTest(new PoseCacheSim(), Inputs(3600), depth: 7, describe: _ => asked++ == 0 ? first : again)!.Fields;
+    }
+
+    // A list's own text is only its type: its items are named, and its length. One that changes length hides nothing after it.
+    [Fact]
+    public void ADivergenceInAListNamesTheItemsAndWhatComesAfter()
+    {
+        Assert.Equal(["V[1]: 2, then 3", "After: 1, then 2"], FieldsOf([("V", new[] { 1, 2 }), ("After", 1)], [("V", new[] { 1, 3 }), ("After", 2)]));
+        Assert.Equal(["V.Count: 1, then 3", "After: 1, then 2", "V[1]: missing, then 8", "V[2]: missing, then 9"],
+            FieldsOf([("V", new[] { 7 }), ("After", 1)], [("V", new[] { 7, 8, 9 }), ("After", 2)]));
+        Assert.Equal(["V.Count: 2, then 0", "V[0]: 7, then missing", "V[1]: 8, then missing"],
+            FieldsOf([("V", new[] { 7, 8 }), ("X", 5)], [("V", Array.Empty<int>()), ("X", 5)]));
+        Assert.Equal(["V: null, then missing", "V.Count: missing, then 1", "V[0]: missing, then 7"], FieldsOf([("V", null)], [("V", new[] { 7 })]));
+        Assert.Equal(["A: 2, then 3"], FieldsOf([("A", 1), ("A", 2)], [("A", 1), ("A", 3)]));
+    }
+
+    [Fact]
+    public void AnIteratorThatReusesItsItemIsReadAsItGoes()
+    {
+        static IEnumerable<int[]> Reused(int second)
+        {
+            var item = new int[1];
+            foreach (int value in new[] { 1, second, 3 }) { item[0] = value; yield return item; }
+        }
+        Assert.Equal(["V[1][0]: 10, then 20"], FieldsOf([("V", Reused(10))], [("V", Reused(20))]));
     }
 
     // A step that draws from outside the state differs in the newest tick, the one no later save holds.

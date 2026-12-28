@@ -39,6 +39,7 @@ public sealed class Cards
         var roll = rng.RandiRange(1, 6);
         var next = GD.RandFromSeed(5);
         Shuffle(deck, rng);
+        float heading = Mathf.LerpAngle(0f, 1f, 0.5f);  // a remainder and a product: exact
         float length = facing.Length();
         // deck.Shuffle() in a comment is fine
         var order = length;  // and so is deck.Shuffle() after code, or facing.Rotated(0.1f)
