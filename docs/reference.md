@@ -109,6 +109,7 @@ way, before Godot starts; the ranges are `$KitArgumentRanges` in the same file.
 | `-Title`, `-Column`, `-Board` | | `plan add` title; `add`/`move` column (an id or the board list it maps to, such as "To Do"); `sync` GitHub Project (experimental; `<owner>/<number>`, its URL, or just an owner such as `@me` to make a new project); `link -Column` the item's column, `link -Board` the plan's project |
 | `-Profile` | `full` | `plan -Do init`: `jam` writes a plan for a game jam of 2 to 9 days, sized in days (`ci/godot/templates/plan-jam.json`) instead of the seven phases |
 | `-Handoff`, `-Checked`, `-Verdict` | | `status`: record one subagent handoff (the subagent's name, what it checked, its verdict) in `.godot/hyperdot-handoffs.jsonl` instead of reporting; the newest 200 are kept and `status` returns them as `handoffs[]` ([json.md](json.md)). `plan -Do check`: `-Verdict` is the design check's answer (`KEPT`, `BROKEN` or `NOT RUN`, then a summary) and `-Checked` the tree it judged; both are kept on the task ([plan.md](plan.md#the-design-check)) |
+| `-SaveStructure` | off | `status`: save the code's structure in `plan/structure.json` instead of reporting; `status` then names what got worse since ([plan.md](plan.md#code-structure-over-time)) |
 | `-Feature`, `-Item` | | `plan add`/`link`: the GDD feature a task delivers (`F3`); `link`: the task's project item id (`PVTI_...`) |
 | `-Gate`, `-Phase`, `-Override` | | `plan add`/`link -Gate`: the gate a task is evidence for (its phase follows, and the gate waits for it); `plan add`/`link -Phase`: file a task in another phase; `plan done -Override`: mark a gate done although its tasks are open (recorded) |
 | `-McpDiagnostics` | off | `init`: also register minimal-godot-mcp (GDScript diagnostics, game console) |
@@ -225,8 +226,9 @@ More on each framework, the five most popular Godot test projects, and how to se
 { "rules": { "parent-path": "error", "per-frame-alloc": "off" }, "maxAutoloads": 6, "simulation": ["sim", "src/Rules"], "colourOwner": ["style/colours.gd"] }
 ```
 
-An unknown setting or rule, a `maxAutoloads` that is not a number, and a `simulation` entry that names no folder (`res://` alone; `*` means
-every script) are `invalid-arguments`. A `simulation` entry that matches no script outside the tests is a warning. Keys that start with `$` (`"$comment"`) are comments,
+An unknown setting or rule, a `maxAutoloads` or `maxFunctionLines` that is not a number, and a `simulation` entry that names no folder (`res://` alone; `*` means
+every script) are `invalid-arguments`. A `simulation` entry that matches no script outside the tests is a warning. `maxFunctionLines` (default 50, 0 for no limit) is no rule: it is the size above
+which `status` counts a function as oversized ([plan.md](plan.md#code-structure-over-time)). Keys that start with `$` (`"$comment"`) are comments,
 here, among the `rules`, and at every level of `juice.json`, `textsize.json` and `layout.json`.
 
 | Rule | Warns when |

@@ -665,6 +665,12 @@ function Invoke-Status($Info) {
     $look = Get-LookSetup $Info
     Set-JsonField look $look
     if ($look.juiceProblem) { $warnings.Add("The juice runner cannot use juice.json: $($look.juiceProblem)") }
+    # What got worse in the code since plan/structure.json was saved (Structure.ps1); last, as it reads every script.
+    $structureReport = Get-StructureReport $Info
+    $structure = $structureReport.Structure
+    if ($structureReport.Problem) { $warnings.Add($structureReport.Problem) }
+    if ($structure) { foreach ($change in @(Format-StructureChanges $structure)) { $warnings.Add($change) } }
+    Set-JsonField structure $structure
     Set-JsonField runs $runs
     Set-JsonField lastFullTest $evidence
     Set-JsonField flakyTests $flaky
@@ -718,6 +724,9 @@ function Invoke-Status($Info) {
             Write-Console "Run next: $what ($($c.reason))"
         }
         if ($inventory) { Write-Console "Project: $($inventory.sceneCount) scenes, $($inventory.scriptCount) scripts, $($inventory.testFileCount) test files, $($inventory.todoCount) TODO(s)" }
+        if ($structure) {
+            Write-Console "Structure: $(if ($structure.worse) { 'worse than' } else { 'no worse than' }) the baseline of $($structure.saved)$(if ($structure.leftOut) { "; not compared: $(($structure.leftOut | ForEach-Object { "$($_.rule) ($($_.reason))" }) -join '; ')" })"
+        }
         foreach ($w in $warnings) { Write-Console "WARNING: $w" -ForegroundColor Yellow }
     }
 }

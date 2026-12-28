@@ -61,7 +61,8 @@ the vertical slice. The rule decides what gets written, never what may fail: a r
 - **`bench`, `shot` and `audio -Mix` need a display** (a headless Linux box needs Xvfb; see [usage.md](usage.md)). `test`, `doctor`, `plan`, `status` and `credits` do not.
 - **`calendar` reads the network** (Valve's, itch.io's, Epic's and LootRadar's pages, each cached 6 hours); `-Offline` reads only the cache.
 - **One change, two commands:** a scene edit is `test` then `shot`; a csproj or preset edit is `doctor` then `test`.
-- **A milestone is a bundle:** `test`, `doctor`, `export -Run`, `bench`, `status`. `status` last, so it reads the runs you just made.
+- **A milestone is a bundle:** `test`, `doctor`, `export -Run`, `bench`, `status`. `status` last, so it reads the runs you just made. Then
+  `status -SaveStructure`, once you have read what it says got worse.
 
 ## What `status` suggests
 
