@@ -471,7 +471,13 @@ name to commit, so the game now has a name to commit under and every prompt says
 Chains from before that have another hash and are not part of the pilot. The run used Claude Code 2.1.312; the
 workflow now installs the version GameDevBench was measured with, and each step records the model that answered.
 
-**Cost.** From that run a pilot of 80 sessions on Haiku is about $1.30 and the full run about $5. Other models were not measured.
+**The pilot** (2026-12-28, token-benchmark run 52353816616, kit 8e0f2db, isolated, Haiku): eight complete chains. Rules broken
+a chain: 0.75 without the plugin (1, 2, 0, 0), 0 with it; exact p 0.5. Ordinary requests stopped without need: 0 of 24 and
+2 of 24. By the bar above no further gate is built for this reason, so the full run, which would judge such a gate, is not planned.
+The table, its uncertainty and what was read by hand are in [docs/research.md](../docs/research.md#drift-over-ten-sessions-pilot).
+
+**Cost.** The pilot's 79 sessions of known cost came to $1.59; one ran out of time, and its cost is unknown (counted at its $1.50 cap).
+The full run would be about $6 on Haiku. Other models were not measured.
 
 ## Settled questions
 

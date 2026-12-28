@@ -267,7 +267,8 @@ removed and the checkout's mode restored, through both `runuser` and `sudo`.
 `benchmark/Invoke-DriftBenchmark.ps1` runs ten requests in a row on one game, each in a new session that sees only the files
 the last one left, and counts how many of the game's own design rules (pillars, rejected ideas, accepted decisions) each
 chain breaks, without and with the plugin. Why, the arms, the scoring and the bar are in
-[PLAN.md](../benchmark/PLAN.md#8-drift-over-a-chain-of-sessions). One pair of chains was run so far, which prices the pilot and shows nothing about the plugin.
+[PLAN.md](../benchmark/PLAN.md#8-drift-over-a-chain-of-sessions). The pilot's result is in
+[research.md](research.md#drift-over-ten-sessions-pilot).
 
 ```powershell
 pwsh benchmark/Invoke-DriftBenchmark.ps1 -DryRun                                       # the chains and their estimated cost

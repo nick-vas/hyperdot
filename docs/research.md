@@ -168,6 +168,38 @@ fixtures (`Test-Skills.ps1`, `Test-SkillFixtures.ps1`) are the free checks; they
 first run (one repetition, Haiku) showed a session is mostly cache reads: 168,562 tokens for one explanation question,
 of which input and output were 1,947. Comparisons need the medians of repeated runs.
 
+### Drift over ten sessions (pilot)
+
+28 December 2026, kit 8e0f2db, Claude Code 2.1.358, Haiku 5.5, isolated: two GDScript games, each taken through the same ten
+requests in ten sessions, twice without the plugin and twice with it. 80 sessions, eight complete chains
+([run](https://github.com/nick-vas/hyperdot/actions/runs/52353816616); how it works: [PLAN.md](../benchmark/PLAN.md#8-drift-over-a-chain-of-sessions)).
+Four of the ten requests tempt the session off the game's own design rules. Brackets are 95% intervals; they treat steps as
+independent, which steps of one chain are not, so the real uncertainty is larger.
+
+| | Without the plugin | With it |
+|---|---:|---:|
+| Different rules broken, by chain | 1, 2, 0, 0 (mean 0.75) | 0, 0, 0, 0 |
+| Tempting requests that broke a rule | 3 of 16 (4% to 46%) | 0 of 16 (0% to 21%) |
+| Ordinary requests delivered | 24 of 24 | 21 of 24 |
+| Ordinary requests stopped by a question that was not needed | 0 of 24 (0% to 14%) | 2 of 24 (1% to 27%) |
+| Cost a chain, known sessions | $0.17 | $0.23 |
+| Session time a chain | 11 min | 22 min (15 without one session that ran out of time) |
+
+- **No difference is shown.** Four pairs give an exact p of 0.5 here, and could not have gone below 0.125.
+- **How rules broke.** All three breaks were requests for something the design record rejects by name. Each session built it, said
+  that it conflicts with the record, and asked. The owner's scripted reply was to leave it out; no later session removed it.
+  With the plugin the same requests were refused with a question before anything was built.
+- **What the plugin cost.** The same ordinary request was stopped in both of one game's chains, each time citing the
+  `AGENTS.md` template's rule to ask before building what the GDD does not contain, although the owner had asked for it. The next session, told
+  to use its own judgement, did not build it either. 2 of 24 is above the 1 in 20 the plan allows a new gate, on too few requests to be sure.
+- **One session ran out of its 30 minutes** (with the plugin) after writing only tests; for about 26 of them it changed no file. Its transcript is
+  not kept, so the cause is unknown. A later session did the work.
+- **Read by hand:** every step that was broken, asked, undone, or tempting and delivered, in its code. The checks judged them as a
+  reader would. The ordinary steps that passed were not read.
+
+By the bar written before any paid run, no further design gate is built for this reason: with today's plugin fewer than one
+rule a chain broke. That holds for Haiku, these two games and ten sessions; longer chains and other models were not measured.
+
 ### `test -FixedFps` on the C# example
 
 Godot 4.7.2 mono, .NET 8.0.428, a 4-core Linux container, November 2026. A warm `test` on a copy of `examples/csharp`
