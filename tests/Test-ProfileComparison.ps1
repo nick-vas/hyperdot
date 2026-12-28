@@ -15,6 +15,10 @@ $failures = [System.Collections.Generic.List[string]]::new()
 function Assert-True([bool]$Condition, [string]$What) {
     if ($Condition) { Write-Host "ok     $What" } else { Write-Host "FAILED $What" -ForegroundColor Red; $failures.Add($What) }
 }
+# PowerShell wraps an error to the console's width, with a bar before each line: the words of the message as one line.
+function Get-PlainError([string]$Text) {
+    return ($Text -replace '\x1b\[[\d;]*m') -replace '\s*\r?\n[\s\d]*\|?\s*', ' '
+}
 function New-Row([string]$Side, [int]$Task, [int]$Repetition, [double]$Cost, [bool]$Success, [bool]$Broke = $false) {
     return [ordered]@{ profile = $Side; task = "T$Task"; repetition = $Repetition; configuration = 'm + plugin'; success = $Success; costUsd = $Cost; turns = 5
         gameReasons = $(if ($Success) { '' } else { 'tests fail: x' }); infrastructure = $Broke; spendKnown = -not $Broke; hookTestRuns = [int]($Side -eq 'new'); sessionTestRuns = [int]($Side -eq 'old') }
@@ -60,7 +64,7 @@ try {
     Assert-True ($got.Doc.accepted -and $got.Doc.passRate.points -eq 0 -and $got.Doc.cand.answerPassedToo -eq 50) 'an answer over its word limit is shown and does not decide'
     foreach ($row in @($rows | Select-Object -First 8)) { $row.configuration = 'n + plugin' }
     $got = Invoke-Compare (Save-Rows 'models' $rows)
-    Assert-True ($got.Code -eq 1 -and $got.Text -match 'compare one at a time') 'results of two models are refused'
+    Assert-True ($got.Code -eq 1 -and (Get-PlainError $got.Text) -match 'compare one at a time') 'results of two models are refused'
 
     # A broken session takes its pair out, unless a continuation ran it again.
     $rows = New-Rows 0.8
@@ -70,7 +74,7 @@ try {
     $again = Save-Rows 'again' @(New-Row 'new' 7 1 0.06 $true)
     Assert-True ((Invoke-Compare "$first,$again").Doc.pairs -eq 80) 'a continuation completes it'
     $got = Invoke-Compare "$clear,$first"
-    Assert-True ($got.Code -eq 1 -and $got.Text -match 'Two results for') 'two results for one session are refused'
+    Assert-True ($got.Code -eq 1 -and (Get-PlainError $got.Text) -match 'Two results for') 'two results for one session are refused'
 
     # The programme's own optional profiles: not in a plain run, together in a shard when they are named.
     $programme = Join-Path $root 'benchmark/game-programme.json'
@@ -107,8 +111,8 @@ try {
     $doc.profiles = @(@{ id = 'P'; env = @{ PATH = '/x' } })
     $spec = Join-Path $work 'spec.json'
     $doc | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $spec -Encoding utf8
-    $out = (& pwsh -NoProfile -NonInteractive -File $bench -SpecPath $spec -DryRun 2>&1) -join ' '
-    Assert-True ($LASTEXITCODE -ne 0 -and $out -match 'only HYPERDOT_ variables') 'a profile that sets PATH is refused'
+    $out = (& pwsh -NoProfile -NonInteractive -File $bench -SpecPath $spec -DryRun 2>&1) -join "`n"
+    Assert-True ($LASTEXITCODE -ne 0 -and (Get-PlainError $out) -match 'only HYPERDOT_ variables') 'a profile that sets PATH is refused'
 
     # The runner, with the real hook.
     if (-not $env:GODOT_BIN -or -not (Test-Path -LiteralPath $env:GODOT_BIN)) {
