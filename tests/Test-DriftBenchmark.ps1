@@ -66,7 +66,7 @@ $pwsh = (Get-Process -Id $PID).Path
 $dry = & $pwsh -NoProfile -NonInteractive -File $bench -DryRun -Json 2>$null | ConvertFrom-Json
 Assert-Equal $LASTEXITCODE 0 'the dry run of the real chains succeeds'
 Assert-True (@($dry.chains).Count -eq 8 -and $dry.sessions -eq 80) 'two games, two arms and two repeats are 8 chains of 10 sessions'
-Assert-True (@($dry.chains | Where-Object { $_.lowUsd -le 0 -or $_.highUsd -le $_.lowUsd }).Count -eq 0) 'every chain has an estimated cost'
+Assert-True (@($dry.chains | Where-Object { $_.lowUsd -le 0 -or $_.highUsd -lt $_.lowUsd }).Count -eq 0) 'every chain has an estimated cost'
 $listing = (& $pwsh -NoProfile -NonInteractive -File $bench -DryRun -SpecPath $specFile 2>&1 | Out-String)
 Assert-True ($listing -match 'toy\.none\.haiku\.r1: 5 session' -and $listing -match 'spend \(tempting\)') 'the dry run lists a chain and its requests'
 $null = & $pwsh -NoProfile -NonInteractive -File $bench -DryRun -BudgetUsd 0.01 2>&1

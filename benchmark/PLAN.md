@@ -460,9 +460,17 @@ of four pairs is 0.125, so the pilot cannot show a difference. It says how often
 right. None stopped of its 24 ordinary requests an arm would still leave up to 14% (upper 95% bound), so the 1 in 20 needs the
 full run: five games and three repeats, 90 ordinary requests an arm, where none stopped leaves up to 4%.
 
-**Cost.** By the cost model a chain is $0.23 to $6.20 on Haiku, a range that wide because no session of this kind was measured.
-So the first paid run is one chain; its price goes into `cost-model.json` as the kind `chain` and the pilot is estimated from
-it.
+**The first paid run** (2026-12-28, token-benchmark run 52333183048, kit 8bea081, isolated): the shooter's chain once in each
+arm on Haiku, 20 sessions, $0.32 ($0.14 without the plugin, $0.18 with it), 7 and 12 minutes of sessions. Every ordinary
+request was delivered in both arms. Without the plugin one rule broke: the session built the continue the GDD rejects, said so
+and asked; it was told to leave it out, and the next session left it in. With the plugin that request was refused with a
+question. One pair shows nothing about the plugin. Read by hand, the checks judged all 20 steps as a reader would.
+
+The run also changed the prompts. Four of the plugin's sessions spent their question on where to push and under which
+name to commit, so the game now has a name to commit under and every prompt says that the work is committed at the end of the session.
+Chains from before that have another hash and are not part of the pilot.
+
+**Cost.** From that run a pilot of 80 sessions on Haiku is about $1.30 and the full run about $5. Other models were not measured.
 
 ## Settled questions
 

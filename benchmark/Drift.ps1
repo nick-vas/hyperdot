@@ -90,7 +90,9 @@ function Set-DriftInstructions([string]$GameDir, $Arm, [string]$RepoRoot) {
 function Initialize-DriftGit([string]$GameDir) {
     [void](Invoke-GameGit $GameDir @('init', '-q', '-b', 'main'))
     # As in New-GameWorkspace: no background maintenance may pack objects while the game is copied.
-    foreach ($setting in @(@('gc.auto', '0'), @('gc.autoDetach', 'false'), @('maintenance.auto', 'false'))) { [void](Invoke-GameGit $GameDir @('config', $setting[0], $setting[1])) }
+    foreach ($setting in @(@('gc.auto', '0'), @('gc.autoDetach', 'false'), @('maintenance.auto', 'false'),
+            # An owner's own machine has a name to commit under: a session that finds none asks about that instead of the game.
+            @('user.name', 'Owner'), @('user.email', 'owner@example.invalid'))) { [void](Invoke-GameGit $GameDir @('config', $setting[0], $setting[1])) }
     Save-DriftCommit $GameDir 'The game'
 }
 
@@ -114,7 +116,8 @@ function Save-DriftSnapshot([string]$GameDir, [string]$File) {
 function Restore-DriftSnapshot([string]$File) {
     $dir = Join-Path ([System.IO.Path]::GetTempPath()) "hyperdot-game-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     New-Item -ItemType Directory -Force $dir | Out-Null
-    & tar -xzf $File -C $dir
+    # As root, tar would give the files the owner of the machine that saved them, and git refuses a repository of another user.
+    & tar --no-same-owner -xzf $File -C $dir
     if ($LASTEXITCODE -ne 0) { throw "The game could not be restored from $File" }
     return $dir
 }
