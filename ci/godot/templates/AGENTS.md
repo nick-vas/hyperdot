@@ -25,9 +25,9 @@ pwsh {{SUITE}} help                   # every command, flag and skill
   present a picture or option that the kit's checks or the verifier failed: fix, drop or report the failure.
 - A change that adds a system, an autoload or a dependency between scenes goes to the `godot-architect` subagent first; its
   decision in `docs/decisions/` is accepted before code is written.
-- `docs/GDD.md` is the scope. Before building anything it does not contain, ask: add it as a feature, or drop it. Tag each test that proves a feature with `GDD:F<n>`.
-- The owner alone changes the GDD's pillars, rejected ideas and `won't` features, and accepts or changes a decision. Need one
-  changed? Ask, do not edit; a new autoload is named in the `Autoloads:` line of an accepted decision. The Stop hook shows each change.
+- `docs/GDD.md` is the scope. The owner asks for something it lacks: add it there and build it. Your own idea: ask first. Tag a feature's tests `GDD:F<n>`.
+- Only the owner changes pillars, rejected ideas, `won't` features and "Out of scope", and accepts or changes a decision. A request
+  goes against one? Ask, do not build or edit; a new autoload is named in the `Autoloads:` line of an accepted decision. The Stop hook shows each change.
 - Move a task to `doing` before its first edit. In `verify`, give the `godot-design-reviewer` subagent its id and nothing else; the owner decides on a BROKEN.
 - Game-specific lessons are in `docs/lessons.md`; read it before changing a system it mentions.
 - Push a branch once, when the work is done and the run above has passed; put a status or plan update in the same push.
