@@ -384,6 +384,14 @@ jobs:
         if: matrix.part == 3
         shell: pwsh
         run: ./tests/Test-StopGate.ps1
+      - name: The Stop hook runs the tests itself, asks Claude when it cannot, and leaves nothing running
+        if: matrix.part == 3
+        shell: pwsh
+        run: ./tests/Test-StopRun.ps1
+      - name: Two runs that change one plan take turns
+        if: matrix.part == 3
+        shell: pwsh
+        run: ./tests/Test-PlanLock.ps1
       - name: Each change to a game's design record is reported once, and legitimate edits are not
         if: matrix.part == 3
         shell: pwsh
@@ -668,6 +676,9 @@ jobs:
       - name: test refuses a -Results folder inside the project that the kit did not make
         shell: pwsh
         run: ./tests/Test-ResultsDir.ps1
+      - name: The Stop hook runs a real game's tests (passing, failing, busy, no Godot, a plan phase that closes, killed)
+        shell: pwsh
+        run: ./tests/Test-StopRun.ps1 -Live
       - name: Agent efficiency (-Quiet, failure details, run history, Stop hook, init -Agents / -CopySkills)
         shell: pwsh
         run: |
@@ -1344,6 +1355,9 @@ jobs:
       - name: A crashed import or export is repeated, a failure or a hang is not
         shell: pwsh
         run: ./tests/Test-CrashRetry.ps1
+      - name: The Stop hook's own test run, and that a killed hook leaves nothing running (a job object here, a watchdog on Linux)
+        shell: pwsh
+        run: ./tests/Test-StopRun.ps1
       - name: detect and doctor answer with one valid JSON document, and doctor passes
         shell: pwsh
         run: |

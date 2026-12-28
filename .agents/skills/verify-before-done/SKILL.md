@@ -9,13 +9,18 @@ description: Use when about to say a Godot change is done, fixed, passing or rea
 
 ```
 NO "DONE", "FIXED" OR "PASSING" WITHOUT A FRESH test -Json THAT SHOWS ok: true
-(a content run, -Runners content, counts only for the scene-only changes of gate step 1)
+(yours, or the Stop hook's; a content run, -Runners content, counts only for the scene-only changes of gate step 1)
 ```
 
 Evidence before claims. If you have not run it in this message, you cannot say it passes. Violating the letter of this rule
-is violating its spirit. With the kit's plugin enabled, a Stop hook backs it up: once for each set of changes, it stops you from ending
-your turn while Godot files changed since the last full passing `test` run started, and tells you to run the tests. If the tests ran
-and failed, or you stop again, it lets the turn end, so report the result, or say why the tests could not run. It also shows once each change to the
+is violating its spirit.
+
+With the kit's plugin enabled, a Stop hook backs it up: once for each set of changes, when Godot files changed since the last full
+passing `test` run started, it runs the tests as you end your turn. **So you need not run the full suite only to finish**: end the turn
+saying what you changed and that the tests run now, never that they pass. Passing, the turn ends and the user sees the result; failing,
+you get the failures. When it cannot run them it tells you to: then go through the gate below. Run the gate yourself before you
+claim a result, commit or open a pull request. If the tests ran and failed, or you stop again, it lets the turn end, so report the
+result, or say why the tests could not run. It also shows once each change to the
 game's design record (pillars, rejected ideas, `won't` features, accepted decisions, autoloads no decision allows, a `must` feature's last
 tagged test): put each in front of the user and ask, or undo it. It says nothing about whether the design or the code is good.
 

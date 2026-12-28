@@ -1,0 +1,4 @@
+Changed: the plugin's Stop hook runs the due tests itself instead of telling Claude to (#627): passing tests end the turn with one line for the user, failing ones go to Claude with name, file, line and message. **This runs the game's code outside Claude Code's permission prompts and Bash sandbox**; `HYPERDOT_STOP_RUN=off` leaves the run to Claude, as before.
+It starts a run only when earlier passing ones say it fits (`HYPERDOT_STOP_RUN_SECONDS`, 120), downloads nothing, and takes Godot with it when it is stopped. In every other case Claude is asked, as before.
+Its runs are in the run history like any other, marked `by: "stop-hook"`.
+New: `HYPERDOT_NO_INSTALL=1` keeps any kit run from downloading (`install-needed`). Plan commands that change `plan.json` take turns (`plan-busy` after 60 s), so the two Stop hooks cannot overwrite each other's change.

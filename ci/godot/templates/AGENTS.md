@@ -19,7 +19,7 @@ pwsh {{SUITE}} help                   # every command, flag and skill
   vertical slice, the phase `/game` reports, only pure logic and fixed rules). Tuning: exported values, no test copies them.
   Levels, props, looks: no new test. A fixed bug always gets its regression test. Never skip, delete or loosen a test to get green.
 - Done means a fresh `test -Json -Quiet` with `ok: true`; when only `.tscn`/`.tres` files changed, `-Runners content`, unless
-  the Stop hook asks for the full run (`verify-before-done`).
+  the Stop hook asks for the full run (`verify-before-done`). The plugin's Stop hook runs it when you end your turn: until it has, say so, not "done".
 - Engine-free logic lives in plain classes, testable without Godot. Test code and packages stay out of release builds; run `doctor` after touching csproj, `project.godot` or export presets.
 - Screenshots, benchmarks and export launches go to the `godot-verifier` subagent, which returns a short verdict. Never
   present a picture or option that the kit's checks or the verifier failed: fix, drop or report the failure.

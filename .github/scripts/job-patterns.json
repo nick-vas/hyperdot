@@ -17,6 +17,7 @@
   ],
   "local-windows": [
     "^ci/godot/",
+    "^hooks/stop-(gate|run)\\.ps1$",
     "^\\.github/workflows/godot\\.yml$"
   ],
   "init": [

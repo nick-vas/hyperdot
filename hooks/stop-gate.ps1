@@ -1,6 +1,7 @@
 #Requires -Version 7.6
 # Stop hook: Claude may not end its turn while the game's code or scenes changed after the last passing full test run
-# started. It reads each project's run history (.godot/hyperdot-history.jsonl, written by hyperdot.ps1) and compares the
+# started. The hook runs those tests itself when it can (stop-run.ps1; HYPERDOT_STOP_RUN=off leaves them to Claude), and tells
+# Claude to when it cannot. It reads each project's run history (.godot/hyperdot-history.jsonl, written by hyperdot.ps1) and compares the
 # tree that run tested with the files as they are (ci/godot/lib/WorkingTree.ps1, which status uses too). Every project at
 # or below the working folder is checked. Each set of changes is blocked once: if Claude stops again without a new test run,
 # it is let through, because it was told and must now explain why the tests were not run (no Godot on this machine, for
@@ -195,8 +196,8 @@ function Find-GateProjects([string]$Cwd) {
 }
 
 # What to do about one project: $null to let the turn through; else Reason, why to block, with the State file and Stamp that
-# record the block (written only once it is given), or Message, what to tell the user while the turn ends. $Main is the
-# shallowest project.
+# record the block (written only once it is given), or Message, what to tell the user while the turn ends. Scope is the run that
+# answers it, 'full' or 'content', with Tests, the runs on record; '' when the hook must not run it itself. $Main is the shallowest project.
 function Get-TestBlock([string]$ProjectDir, [string]$Cwd, [bool]$StopAgain, [bool]$Main) {
     $history = Join-Path $ProjectDir '.godot/hyperdot-history.jsonl'
     # The history from before the Hyperdot rename, moved once (the kit does the same on its next run).
@@ -260,7 +261,7 @@ function Get-TestBlock([string]$ProjectDir, [string]$Cwd, [bool]$StopAgain, [boo
         # Tests ran here, but never all of them, so nothing says what the committed changes broke. Said once.
         if ($current -and $older.Count -eq 0 -and $tests.Count -gt 0 -and -not $StopAgain -and 'no-full-run' -notin $given -and
             @($tests | Where-Object { Test-FullRun $_ }).Count -eq 0) {
-            return [pscustomobject]@{ State = $state; Stamp = 'no-full-run'; Message = ''
+            return [pscustomobject]@{ State = $state; Stamp = 'no-full-run'; Message = ''; Scope = ''; Tests = $tests
                 Reason = "Tests ran on this game, but no full test run is recorded, so its committed changes were never tested as a whole. Run $command (without -Filter or -Runners) and fix what fails before finishing. If the tests cannot run here, $noRun" }
         }
         return $null
@@ -299,14 +300,16 @@ function Get-TestBlock([string]$ProjectDir, [string]$Cwd, [bool]$StopAgain, [boo
         $during = @(Get-ChangesSinceRun $lastRun[0] $ProjectDir $current)
     }
     if ($during.Count -gt 0 -and $StopAgain -and 'during-run' -in $given) {
-        return [pscustomobject]@{ State = ''; Stamp = ''; Reason = ''
+        return [pscustomobject]@{ State = ''; Stamp = ''; Reason = ''; Scope = ''; Tests = @()
             Message = "Game files changed again while the full test run was going, so the turn ends without a run that covers them: $(& $format $during). If the tests write them, have them write to user:// or add the files to .gitignore." }
     }
 
     # Block each set of changes once.
     $stamp = "$($newest.Ticks)"
     if ($stamp -in $given) { return $null }
-    $block = [pscustomobject]@{ State = $state; Stamp = $(if ($during.Count) { "$stamp`nduring-run" } else { $stamp }); Reason = ''; Message = '' }
+    $block = [pscustomobject]@{ State = $state; Stamp = $(if ($during.Count) { "$stamp`nduring-run" } else { $stamp }); Reason = ''; Message = ''; Tests = $tests
+        # Files the newest run changed would change again: Claude is told, and the hook does not run it once more.
+        Scope = $(if ($during.Count) { '' } elseif ($contentOnly) { 'content' } else { 'full' }) }
 
     $shown = & $format $files
     $when = if ($lastOk.Count -gt 0) { "since the last passing full test run started ($((Get-RunStart $lastOk[0]).ToString('o')))" } else { 'and no passing full test run is recorded' }
@@ -332,6 +335,38 @@ function Get-TestBlock([string]$ProjectDir, [string]$Cwd, [bool]$StopAgain, [boo
         "or -Runners, so with the game's tests and every other check; it tests the files as they are when it starts) and fix what fails before finishing. If the tests " +
         "cannot run here, $noRun"
     return $block
+}
+
+# Lets the hook answer a block of Get-TestBlock itself, by running the tests. Returns what is left of it: the same object with
+# the failures as its Reason, or with why there was no verdict added to it, or with a Message for the user after a passing run.
+function Resolve-TestBlock($Block, [string]$ProjectDir, [string]$Cwd, [bool]$StopAgain, [bool]$Main) {
+    if (-not $Block.Scope -or (Get-NoRunReason $ProjectDir $Block.Scope $Block.Tests "$($hookInput['permission_mode'])" $budget)) { return $Block }
+    $what = if ($Block.Scope -eq 'content') { "``test -Runners content``" } else { 'the full ``test``' }
+    $where = if ($ProjectDir -ne $Cwd) { " in $([System.IO.Path]::GetRelativePath($Cwd, $ProjectDir) -replace '\\', '/')" } else { '' }
+    try { $run = Invoke-StopRun $ProjectDir $Cwd $Block.Scope (Get-RunTimeLeft $budget) }
+    catch { $Block.Reason += " (Hyperdot's Stop hook tried to run it and could not: $($_.Exception.Message))"; return $Block }
+    # The game as the run left it. The comparison gets its time anew: the run's is counted on its own.
+    $after = $null
+    $script:TreeCache = @{}
+    $clock.Restart()
+    try { $after = Get-TestBlock $ProjectDir $Cwd $StopAgain $Main }
+    catch [System.TimeoutException] { Write-Verbose 'The verdict stands without it.' }
+    # Kept with whatever is said below, so that files the tests write into the game do not start a run at every stop.
+    if ($after -and $after.Stamp) { $Block.Stamp = $after.Stamp }
+    $seconds = [int][Math]::Ceiling($run.Seconds)
+    if ($run.Verdict -eq 'red') {
+        $Block.Reason = Format-RunFailures $run.Doc "$what$where"
+    } elseif ($run.Verdict -eq 'none') {
+        $Block.Reason += " Hyperdot's Stop hook started this run itself, but $($run.Problem)."
+    } elseif ($after -and $after.Reason -and -not $after.Scope) {
+        # Files changed while it ran: Claude is told once, as after a run of its own.
+        $Block.Reason = $after.Reason
+    } else {
+        $Block.Reason = ''
+        $Block.Message = "Hyperdot ran $($what -replace '`')$where after this turn's changes: passed in $seconds s ($(Format-RunCounts $run.Doc))."
+        if ($after) { $Block.Message += " $(if ($after.Message) { $after.Message } else { 'Game files changed again while it ran, so it does not cover them.' })" }
+    }
+    return $Block
 }
 
 # The changes to the projects' design records that were not shown yet, as one text ('' for none), and what to save once it is
@@ -386,6 +421,7 @@ try {
     # A folder with .gdignore is not a game (this kit's own repository has one at its root).
     if (Test-Path -LiteralPath (Join-Path $cwd '.gdignore')) { exit 0 }
     foreach ($lib in 'WorkingTree', 'Status', 'DesignGate') { . (Join-Path $PSScriptRoot "../ci/godot/lib/$lib.ps1") }
+    . (Join-Path $PSScriptRoot 'stop-run.ps1')
     $script:TreeCache = @{}
     $script:TreeTimeLeft = { [long]($budget * 1000) - $clock.ElapsedMilliseconds }
 
@@ -408,11 +444,14 @@ try {
     # Each project on its own: one that cannot be checked, or takes the rest of the time, does not hide what another needs.
     $blocks = [System.Collections.Generic.List[object]]::new()
     $notes = [System.Collections.Generic.List[string]]::new()
+    $passed = [System.Collections.Generic.List[object]]::new()   # what the hook's own run answered: kept like a block
     $late = $null
     foreach ($project in $projects) {
         try {
-            $result = Get-TestBlock $project $cwd ([bool]$hookInput['stop_hook_active']) ($project -eq $projects[0])
-            if ($result -and $result.Reason) { $blocks.Add($result) } elseif ($result) { $notes.Add($result.Message) }
+            $asked = @($project, $cwd, [bool]$hookInput['stop_hook_active'], ($project -eq $projects[0]))
+            $result = Get-TestBlock @asked
+            if ($result -and $result.Reason) { $result = Resolve-TestBlock $result @asked }
+            if ($result -and $result.Reason) { $blocks.Add($result) } elseif ($result) { $notes.Add($result.Message); if ($result.Stamp) { $passed.Add($result) } }
         } catch [System.TimeoutException] {
             $late = $_.Exception
             $notes.Add("There was no time left to check $($project -replace '\\', '/').")
@@ -430,11 +469,11 @@ try {
             catch { if ($entry.Report.Changes.Count) { $notes.Add("$designText`n(Not kept, so this may be repeated: $($_.Exception.Message))"); $designText = '' } }
         }
     }
+    foreach ($block in @($blocks) + @($passed)) {
+        New-Item -ItemType Directory -Force (Split-Path $block.State) | Out-Null
+        Set-Content -LiteralPath $block.State -Value $block.Stamp -NoNewline
+    }
     if ($blocks.Count -gt 0 -or $designText) {
-        foreach ($block in $blocks) {
-            New-Item -ItemType Directory -Force (Split-Path $block.State) | Out-Null
-            Set-Content -LiteralPath $block.State -Value $block.Stamp -NoNewline
-        }
         Write-Block ((@($blocks | ForEach-Object Reason) + @(if ($designText) { $designText }) + $notes) -join "`n`n")
     } elseif ($late) { throw $late }
     elseif ($notes.Count -gt 0) { Write-Unchecked ($notes -join "`n`n") }

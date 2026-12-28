@@ -518,7 +518,7 @@ function Invoke-Build {
     if ($info.Solution) {
         Start-LogGroup "dotnet build $($info.Solution)"
         $buildLog = [System.IO.Path]::GetTempFileName()
-        $code = Invoke-Logged dotnet @('build', $info.Solution, '-c', 'Debug') $buildLog
+        $code = Invoke-Logged dotnet (@('build', $info.Solution, '-c', 'Debug') + @(if (Test-NoInstall) { '--no-restore' })) $buildLog
         Stop-LogGroup
         if ($code -ne 0) {
             Set-JsonField diagnostics @(Get-DotnetDiagnostics $buildLog)
@@ -1057,7 +1057,12 @@ switch ($Command) {
         if ($Promo) { New-PromoWorkflow $info }
         Write-CiLog "Done. Next: $(Format-KitCommand 'doctor'), then $(Format-KitCommand 'test')"
     }
-    'plan' { Invoke-Plan $info $Do $Id $Game $Title $Column $Board $Feature $Item $PlanProfile -GateId $Gate -PhaseId $Phase -Override:$Override }
+    'plan' {
+        $planLock = if ($Do -ne 'status') { Enter-PlanLock (Get-PlanPath $info) 60 } else { $true }
+        if (-not $planLock) { Stop-GodotCi "Another run has been changing $(Get-PlanPath $info) for 60 s. Wait for it to finish, or stop it, and retry." 'plan-busy' }
+        try { Invoke-Plan $info $Do $Id $Game $Title $Column $Board $Feature $Item $PlanProfile -GateId $Gate -PhaseId $Phase -Override:$Override }
+        finally { if ($planLock -is [System.IDisposable]) { $planLock.Dispose() } }
+    }
     'status' { if ($Handoff) { Add-Handoff $info.ProjectDir $Handoff $Checked $Verdict } else { Invoke-Status $info } }
     'telemetry' { Invoke-Telemetry $info $Topic $Last }
     'palette' { Invoke-PaletteCommand -Info $info -OutputDir ([System.IO.Path]::GetFullPath($(if ($PSBoundParameters.ContainsKey('Output')) { $Output } else { Join-Path $info.ProjectDir 'style/palette' }))) }

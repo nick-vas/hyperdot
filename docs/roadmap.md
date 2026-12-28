@@ -215,6 +215,10 @@ a check that guards a contract.
   a mocked GitHub API and GitHub Models. The first real run on a game, a dry run by hand after `init -Promo` (with `clips:
   true` for the clips), is the check of what the mock cannot show: the check-run name of a reusable workflow's job, GitHub
   Models' answer format, the kit's action setting Godot up in the clips job, and the artifact link in the comment.
+- **What the Stop hook's own test run saves (#627).** Not measured: the comparison costs money, so the owner decides. The old
+  hook is the new one with `HYPERDOT_STOP_RUN=off`, so one version of the kit can play both sides, but the runner of the game
+  programme can neither set that per side nor count the runs marked `by: "stop-hook"` yet. A first run in a fresh copy of a game is
+  still Claude's, as nothing says how long it takes, so one-prompt tasks show no saving: it needs sessions of several prompts.
 - **A looser Stop hook in a prototype (#456, part C).** The idea: at stage 0-1 (`stages` in `ci/godot/workflow.json`) a run
   without the game's own tests would also cover code changes, with the plan's phase recorded in the history so that the hook
   need not work it out. Not built: it loosens the gate for code, so it needs evidence first, a comparison of today's rule

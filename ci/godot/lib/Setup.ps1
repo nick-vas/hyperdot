@@ -169,12 +169,20 @@ function Select-Dotnet([string[]]$Channels) {
     return @()
 }
 
+# HYPERDOT_NO_INSTALL=1: the run uses what is on the machine and stops where it would download something. The plugin's Stop
+# hook sets it, as nobody is there to agree to an install.
+function Test-NoInstall { return $env:HYPERDOT_NO_INSTALL -eq '1' }
+function Assert-MayInstall([string]$What) {
+    if (Test-NoInstall) { Stop-GodotCi "$What is not installed, and HYPERDOT_NO_INSTALL=1 keeps this run from downloading it" 'install-needed' }
+}
+
 # Installs what Select-Dotnet does not find. The kit's folder then gets every channel and the newest SDK on PATH as well, since a
 # .NET sees only the SDKs and runtimes in its own folder. -DownloadOnly, for a Godot of the user's own, whose setup installed no
 # .NET before: what cannot be downloaded is a warning, and nothing is installed with apt.
 function Install-DotnetSdks([string[]]$Channels, [switch]$DownloadOnly) {
     $missing = @(Select-Dotnet $Channels)
     if ($missing.Count -eq 0) { return }
+    Assert-MayInstall "The .NET $($missing -join ' and ') SDK"
     if ($IsWindows) {
         Stop-GodotCi ".NET $($missing[0]) SDK not found. Install it with: winget install Microsoft.DotNet.SDK.$($missing[0].Split('.')[0])"
     }
@@ -316,6 +324,8 @@ function Install-GodotTools {
         $null = Set-DotnetRollForward ([int](Get-GodotDotnetChannel $Version).Split('.')[0]) $DotnetTarget
     }
     $paths = Get-GodotPaths $Version $Release $Mono
+    if (-not (Test-Path -LiteralPath $paths.Bin)) { Assert-MayInstall "Godot $($paths.Tag)" }
+    if ($Templates -and -not (Test-Path -LiteralPath (Join-Path $paths.TemplatesDir 'version.txt'))) { Assert-MayInstall "The export templates of Godot $($paths.Tag)" }
 
     Use-InstallLock (Split-Path -Leaf $paths.ToolsDir) {
         if (Test-Path -LiteralPath $paths.Bin) {
@@ -399,6 +409,7 @@ function Install-Addon([string]$ProjectDir, [string]$Spec) {
         Write-CiLog "$addon already at $repo@$ref"
         return
     }
+    Assert-MayInstall "$repo@$ref"
     Write-CiLog "Installing $repo@$ref -> $dest"
     $tmp = Join-Path ([IO.Path]::GetTempPath()) "godot-addon-$([guid]::NewGuid())"
     Invoke-Checked git @('-c', 'advice.detachedHead=false', 'clone', '-q', '--depth', '1', '--branch', $ref,

@@ -184,6 +184,29 @@ function Exit-ResultsLock {
     if ($script:ResultsLock) { $script:ResultsLock.Dispose(); $script:ResultsLock = $null }
 }
 
+# plan.json is read, changed and written back by every plan command that changes it, and by a run that begins a phase: two at
+# once (the plugin's two Stop hooks run in parallel) would lose one's change, so each holds this lock from its read to its
+# write. Waits up to $WaitSec seconds. Returns the lock, for the caller to dispose; $null when another has it for longer; and
+# $true when no lock file can be written, where plans are changed without one as before.
+function Enter-PlanLock([string]$PlanPath, [double]$WaitSec) {
+    $key = [System.IO.Path]::GetFullPath($PlanPath) -replace '\\', '/'
+    if ($IsWindows -or $IsMacOS) { $key = $key.ToLowerInvariant() }
+    $hash = [System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($key))
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        try {
+            $locks = Join-Path (Get-ToolsDir) 'locks'
+            New-Item -ItemType Directory -Force $locks | Out-Null
+            $file = Join-Path $locks "plan-$([Convert]::ToHexString($hash).Substring(0, 32).ToLowerInvariant()).lock"
+            return [System.IO.File]::Open($file, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+        } catch {
+            if ($_.Exception.GetBaseException().HResult -notin 0x80070020, 11, 35) { return $true }
+            if ($watch.Elapsed.TotalSeconds -ge $WaitSec) { return $null }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
+
 # -TestResults: test's own log, once Assert-SafeToClear let the folder pass.
 function Start-RunLog([string]$Path, [switch]$TestResults) {
     New-Item -ItemType Directory -Force (Split-Path $Path) | Out-Null
@@ -286,12 +309,16 @@ function Select-GateHistory([string[]]$Lines) {
 
 function Add-RunHistory([bool]$Ok, [string]$Code) {
     if (-not $script:HistoryCommand) { return }
+    # A run that only found something missing on this machine says nothing about the game: a line for it would stand as its newest run.
+    if ($Code -eq 'install-needed') { return }
     $file = Join-Path $script:HistoryProject '.godot/hyperdot-history.jsonl'
     $entry = [ordered]@{
         time = (Get-Date).ToUniversalTime().ToString('o'); started = $script:HistoryStart.ToUniversalTime().ToString('o')
         command = $script:HistoryCommand; ok = $Ok; code = $Code
         seconds = [math]::Round(((Get-Date) - $script:HistoryStart).TotalSeconds, 1)
     }
+    # Who started it, when that is not a person or an agent: the plugin's Stop hook names itself.
+    if ($env:HYPERDOT_RUN_BY -match '^[a-z][a-z-]{0,29}$') { $entry['by'] = $env:HYPERDOT_RUN_BY }
     if ($script:HistoryTestRun) {
         foreach ($key in $script:HistoryTestRun.Keys) { $entry[$key] = $script:HistoryTestRun[$key] }
     } elseif ($script:JsonDoc.Contains('runnerResults')) {
