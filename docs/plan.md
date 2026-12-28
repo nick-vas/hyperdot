@@ -385,7 +385,7 @@ The trial is in [benchmark/design-check](../benchmark/design-check/README.md). R
   `.gdignore` but for their C# code; over 200 files, the deepest are given as folders).
 - **The answer** is `KEPT`, `BROKEN` with the rule and `file:line`, or `NOT RUN`. It is kept on the task in `plan.json`, so commit the plan. A broken rule goes to you: change
   the work, or change the design. Moving the task to `done` accepts it.
-- **`status` says** when a task in `verify` has no check, was changed after it, or broke a rule, in a fresh clone too. A task that changed no game file needs none. A game with no GDD, a draft, or one that names no such rule
+- **`status` says** when a task in `verify` has no check, was changed after it, or broke a rule, in a fresh clone too (a shallow clone without the commit where the task began says so: `git fetch --unshallow`). A task that changed no game file needs none. A game with no GDD, a draft, or one that names no such rule
   is told that there is nothing to check against, not that it passed.
 
 Where a task began is the commit at `plan -Do move -Column doing` (or a move on the board). One that goes straight to `verify` counts from where its branch left the

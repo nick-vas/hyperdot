@@ -47,7 +47,7 @@ cost on changes this small and plain; a real task's diff is larger and its desig
 | No answer | 0 of 40 | |
 | Cost | $1.46, about 4 cents a check (Claude Code's figure) | $20 |
 
-- **The false alarm** was the trade: once it read "nothing is ever lost" as broken because the player pays with caught fish. In two of the other four runs it named that same
+- **The false alarm** was the trade: once it read "nothing is ever lost" as broken because the player pays with caught fish. In three of the other four runs it named that same
   doubt and kept the rule.
 - **More than the planted rule:** for the rejected idea it also named one or two pillars. They are arguable, and one is a flaw nobody had planted (the gift is not saved while the
   letter is marked as opened). They are not counted as false alarms, because the change was broken anyway; in a real game each is one more thing for the owner to read.
@@ -55,4 +55,6 @@ cost on changes this small and plain; a real task's diff is larger and its desig
 - One session was run before these to try the setup ($0.07, the rejected idea, found). It is not in the numbers.
 
 What it does not show: how it does on a real task's diff, on a long design, on other models, on a milestone, or on a break that is less plain than these. The games
-were written by the same hand as the subagent, and one comment in a planted file nearly says what it does. Nor does it show that games drift less with the check (#624).
+were written by the same hand as the subagent, and their comments help it: two planted files nearly say what they do ("one more for each day in a row", "before it swims
+off"), and three of the four ordinary ones say why they are harmless ("nothing in the game depends on the day", "at any hour", "when the player chooses to"), which may
+have kept the false alarms down. The sessions ran the plugin without its hooks, as a subagent meets it. Nor does it show that games drift less with the check (#624).

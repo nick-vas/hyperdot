@@ -339,6 +339,28 @@ try {
         $moved = Invoke-Kit $shallow @('plan', '-Do', 'move', '-Id', 't2', '-Column', 'verify')
         Assert-True ($moved.designCheck.tasks[0].state -eq 'no-change' -and @(Get-CheckWarnings (Invoke-Kit $shallow @('status'))).Count -eq 0) 'a broken rule mended by taking the work out is mended'
 
+        # A shallow clone without the commit where a task began cannot say that nothing changed, nor that a broken rule is mended.
+        $origin = New-Game 'origin' -NoDecision
+        Invoke-Kit $origin @('plan', '-Do', 'add', '-Title', 'Shop', '-Column', 'doing') | Out-Null
+        Set-Text $origin 'shop.gd' "extends Node`n"
+        Invoke-Kit $origin @('plan', '-Do', 'move', '-Id', 't1', '-Column', 'verify') | Out-Null
+        Save-Commit $origin 'shop'
+        $cut = Join-Path $temp 'cut'
+        Invoke-Git $temp @('clone', '-q', '--depth', '1', "file://$origin", $cut) | Out-Null
+        $status = Invoke-Kit $cut @('status')
+        Assert-True ($status.designCheck.tasks[0].state -eq 'none' -and ($status.warnings -match 'lacks the commit where t1 began')) 'a due check is due in a shallow clone too, which says what it lacks'
+        Assert-True ((Invoke-Kit $cut @('plan', '-Do', 'check', '-Id', 't1')).designCheck.problem -match 'git fetch --unshallow') 'and gives no brief from a start it cannot find'
+        $brief = (Invoke-Kit $origin @('plan', '-Do', 'check', '-Id', 't1')).designCheck
+        Invoke-Kit $origin @('plan', '-Do', 'check', '-Id', 't1', '-Checked', $brief.tree, '-Verdict', 'BROKEN: P1 shop.gd:1 a shop') | Out-Null
+        Set-Text $origin 'shop.gd' "extends Node2D`n"
+        Save-Commit $origin 'edited'
+        $cut = Join-Path $temp 'cut again'
+        Invoke-Git $temp @('clone', '-q', '--depth', '1', "file://$origin", $cut) | Out-Null
+        $status = Invoke-Kit $cut @('status')
+        Assert-True ($status.designCheck.tasks[0].state -eq 'stale' -and ($status.warnings -match 'no check since says it is mended')) 'a broken rule stays named there'
+        Invoke-Git $cut @('fetch', '-q', '--unshallow') | Out-Null
+        Assert-True ((Invoke-Kit $cut @('plan', '-Do', 'check', '-Id', 't1')).designCheck.files -contains 'shop.gd') 'with the history the brief is there'
+
         # Tasks that touch nothing of the game, and hand edits.
         Invoke-Kit $game @('plan', '-Do', 'add', '-Title', 'Write risks', '-Column', 'doing') | Out-Null
         Set-Text $game 'docs/RISKS.md' 'more notes'

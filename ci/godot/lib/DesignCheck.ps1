@@ -49,11 +49,16 @@ function Get-FallbackStart($Place, $Task) {
     return [ordered]@{ commit = $before; source = 'added' }
 }
 
-# Where a task began: the commit its start was recorded at, else the fallback. A commit that left this branch's history (a
+# Where a task began: the commit its start was recorded at, else the fallback. Source shallow: the commit was recorded, but this
+# clone lacks the history to find it, and the oldest commit it has says nothing. A commit that left this branch's history (a
 # rebase, a squash merge) stands for where the two parted.
 function Get-TaskStart($Place, $Task) {
     $commit = "$(Get-DesignCheckField $Task 'startCommit')"
-    if (-not (Test-DesignCommit $Place $commit)) { return Get-FallbackStart $Place $Task }
+    if (-not (Test-DesignCommit $Place $commit)) {
+        $start = Get-FallbackStart $Place $Task
+        if ($start -and $commit -and (Invoke-TreeGit $Place.Root @('rev-parse', '--is-shallow-repository')).Text.Trim() -eq 'true') { $start.source = 'shallow' }
+        return $start
+    }
     $shared = (Invoke-TreeGit $Place.Root @('merge-base', $commit, 'HEAD')).Text.Trim()
     return [ordered]@{ commit = $(if ($shared) { $shared } else { $commit }); source = "$(Get-DesignCheckField $Task 'startSource')" }
 }
@@ -205,7 +210,8 @@ function Find-DesignSubject($Plan, [string]$Id) {
     return $null
 }
 
-# Where the subject's work began, and unknown, the tasks nobody can say it of. A milestone begins with the first of its tasks: one
+# Where the subject's work began, and the tasks nobody can say it of (unknown), git could only guess it of (guessed), or this shallow
+# clone does not show it of (shallow). A milestone begins with the first of its tasks: one
 # without a start of its own counts with its fallback, or its work would be left out without a word.
 function Get-SubjectStart($Place, $Subject) {
     $starts = @(foreach ($task in $Subject.tasks) { $start = Get-TaskStart $Place $task; if ($start) { [ordered]@{ id = "$($task.id)"; commit = $start.commit; source = $start.source } } })
@@ -213,7 +219,9 @@ function Get-SubjectStart($Place, $Subject) {
     $commits = @($starts | ForEach-Object commit | Select-Object -Unique)
     $shared = if ($commits.Count -gt 1) { (Invoke-TreeGit $Place.Root (@('merge-base', '--octopus') + $commits)).Text.Trim() } else { '' }
     return [ordered]@{ commit = $(if ($shared) { $shared } else { $commits[0] }); source = $(if ($Subject.milestone) { 'milestone' } else { $starts[0].source })
-        unknown = @($starts | Where-Object { $_.source -eq 'head' } | ForEach-Object id) }
+        unknown = @($starts | Where-Object { $_.source -eq 'head' } | ForEach-Object id)
+        guessed = @($starts | Where-Object { $_.source -notin 'doing', 'branch', 'shallow' } | ForEach-Object id)
+        shallow = @($starts | Where-Object { $_.source -eq 'shallow' } | ForEach-Object id) }
 }
 
 # What the subagent judges, or `problem`, why there is nothing to judge: the rules of the record as it was before the work began
@@ -226,6 +234,7 @@ function Get-DesignBrief($Info, $Subject, [string]$Tree = '') {
     $brief.root = $place.Root
     $brief.start = Get-SubjectStart $place $Subject
     if (-not $brief.start) { $brief.problem = 'The repository has no commit yet, so nothing says what the work changed.'; return $brief }
+    if ($brief.start.shallow.Count) { $brief.problem = "This shallow clone lacks the commit where $($brief.start.shallow -join ', ') began. Get the history first: git fetch --unshallow"; return $brief }
     $from = $brief.start.commit
     if (-not $Tree) { $Tree = Get-WorkingTreeId $Info.ProjectDir }
     if (-not $Tree) { $brief.problem = 'git could not read the working folder.'; return $brief }
@@ -322,17 +331,17 @@ function Invoke-DesignCheck($Info, [string]$Path, [string]$Id, [string]$Tree, [s
 }
 
 # Whether the subject changed no game file since it began, so that there is nothing to judge (any more).
-function Test-NoChange($Place, [string]$ProjectDir, $Subject) {
+function Test-NoChange($Place, [string]$ProjectDir, $Start) {
     $tree = Get-WorkingTreeId $ProjectDir
-    $start = Get-SubjectStart $Place $Subject
-    if (-not $start -or -not $tree) { return $false }
-    $files = Get-DesignCheckFiles $Place $ProjectDir $start.commit $tree
+    if (-not $Start -or -not $tree -or $Start.shallow.Count) { return $false }
+    $files = Get-DesignCheckFiles $Place $ProjectDir $Start.commit $tree
     return $null -ne $files -and $files.Count -eq 0
 }
 
 # Where the check of a task or milestone stands: none, no-change (nothing to judge), stale (a task: the files it judged changed since,
 # or the work was taken up again; a milestone: a task was added or taken up again), kept, broken or not-run.
-function Get-DesignCheckState($Place, [string]$ProjectDir, $Subject, $Check) {
+# $Start is where it began (Get-SubjectStart).
+function Get-DesignCheckState($Place, [string]$ProjectDir, $Subject, $Check, $Start) {
     $verdict = "$(Get-DesignCheckField $Check 'verdict')"
     if ($verdict -eq 'NOT RUN') { return 'not-run' }
     $state = 'none'
@@ -347,8 +356,10 @@ function Get-DesignCheckState($Place, [string]$ProjectDir, $Subject, $Check) {
         }
         if ($same) { return $verdict.ToLowerInvariant() }
         $state = 'stale'
+        # From a guessed start, no change is no proof that what was found is mended.
+        if ($Start -and $Start.guessed.Count) { return $state }
     }
-    return $(if (Test-NoChange $Place $ProjectDir $Subject) { 'no-change' } else { $state })
+    return $(if (Test-NoChange $Place $ProjectDir $Start) { 'no-change' } else { $state })
 }
 
 # The design checks that status lists: the tasks in verify (or $Ids, those just moved) and the milestones whose tasks are all
@@ -363,10 +374,18 @@ function Get-DesignCheckReport($Plan, $Info, [string[]]$Ids = @()) {
     if ($tasks.Count + $built.Count -eq 0 -or -not (Get-TreePlace $Info.ProjectDir)) { return $null }
     $place = Get-DesignPlace $Info.ProjectDir
     $entry = { param([string]$Id, [string]$State, $Check) [ordered]@{ id = $Id; state = $State; verdict = (Get-DesignCheckField $Check 'verdict'); summary = (Get-DesignCheckField $Check 'summary'); checkedAt = (Get-DesignCheckField $Check 'checkedAt') } }
-    $listed = @(foreach ($task in $tasks) { & $entry "$($task.id)" (Get-DesignCheckState $place $Info.ProjectDir (Find-DesignSubject $Plan "$($task.id)") (Get-DesignCheckField $task 'designCheck')) (Get-DesignCheckField $task 'designCheck') })
+    $starts = @{}
+    $listed = @(foreach ($task in $tasks) {
+        $subject = Find-DesignSubject $Plan "$($task.id)"
+        $check = Get-DesignCheckField $task 'designCheck'
+        $starts[$subject.id] = Get-SubjectStart $place $subject
+        & $entry $subject.id (Get-DesignCheckState $place $Info.ProjectDir $subject $check $starts[$subject.id]) $check
+    })
     $milestones = @(foreach ($group in $built) {
         $check = Get-DesignCheckField (Get-DesignCheckField $Plan 'milestoneChecks') $group.Name
-        & $entry $group.Name (Get-DesignCheckState $place $Info.ProjectDir (Find-DesignSubject $Plan $group.Name) $check) $check
+        $subject = Find-DesignSubject $Plan $group.Name
+        $starts[$group.Name] = Get-SubjectStart $place $subject
+        & $entry $group.Name (Get-DesignCheckState $place $Info.ProjectDir $subject $check $starts[$group.Name]) $check
     })
     $all = @($listed + $milestones)
     $due = @($all | Where-Object { $_.state -eq 'none' } | ForEach-Object id)
@@ -377,7 +396,7 @@ function Get-DesignCheckReport($Plan, $Info, [string[]]$Ids = @()) {
     $some = $rules
     if (-not $some) {
         foreach ($id in $due) {
-            $start = Get-SubjectStart $place (Find-DesignSubject $Plan $id)
+            $start = $starts[$id]
             if ($start) { $some = @(Get-DesignRules (Get-DesignRecord $place $start.commit)).Count }
             if ($some) { break }
         }
@@ -385,10 +404,13 @@ function Get-DesignCheckReport($Plan, $Info, [string[]]$Ids = @()) {
     $how = { param([string[]]$Which) "give the godot-design-reviewer subagent the id alone ($($Which -join ', '))" }
     $stale = @($all | Where-Object { $_.state -eq 'stale' } | ForEach-Object id)
     # Straight to verify on main, or by hand: the start is a guess, so "no change" is not known to be true.
-    $guessed = @($tasks | Where-Object { (Get-DesignCheckField $_ 'startSource') -notin 'doing', 'branch' } | ForEach-Object { "$($_.id)" })
-    $unsure = @($listed | Where-Object { $_.state -eq 'no-change' -and $_.id -in $guessed } | ForEach-Object id)
+    $guessed = @($all | Where-Object { $starts[$_.id] -and $starts[$_.id].guessed.Count } | ForEach-Object id)
+    # Of a milestone only as it is moved: nothing could end the warning later.
+    $unsure = @($(if ($Ids.Count) { $all } else { $listed }) | Where-Object { $_.state -eq 'no-change' -and $_.id -in $guessed } | ForEach-Object id)
+    $cut = @($all | Where-Object { $_.state -in 'none', 'stale' -and $starts[$_.id] -and $starts[$_.id].shallow.Count } | ForEach-Object id)
     $warnings = @(
-        if ($unsure.Count) { "No change found to check against the design for $($unsure -join ', '), but where the work began was not recorded (it never was in doing): if it changed the game before it was in the plan, nobody judged that" }
+        if ($cut.Count) { "This shallow clone lacks the commit where $($cut -join ', ') began, so whether the design check is due, and of what, cannot be told here: git fetch --unshallow, then ask again" }
+        if ($unsure.Count) { "No change found to check against the design for $($unsure -join ', '), but where the work began is a guess (it never was in doing, or its commit is gone): if it changed the game before it was in the plan, nobody judged that" }
         # One line for the game, not one for each task.
         if (-not $some -and $due.Count + $notRun.Count) { "Design check of $(@($due + @($notRun | ForEach-Object id)) -join ', '): $(Get-NoRulesReason $record)" }
         elseif ($due.Count) { "No design check yet for $($due -join ', '): $(& $how $due)" }

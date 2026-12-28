@@ -837,8 +837,8 @@ is used for two sections (#390). The gate check `milestones` reads docs/MILESTON
 missing); a gate with `"contentCounts": true` is held while must content is short of the Content table's count.
 
 **plan -Do check** `-Id <task or milestone>` returns `designCheck`, what the design check judges ([plan.md](plan.md#the-design-check)): `id`,
-`title`, `feature`, `problem` (why there is nothing to judge: no rule, no change, no git; else `null`), `start` (`commit`, `source`: `doing`, `branch`,
-`added`, `head` (nobody can say) or `milestone`; `unknown[]`, the tasks with `head`), `tree` (the working folder as a git tree), `root` (the repository), `rules[]` (`id`, `kind`: `pillar`, `rejected`, `wont`, `out-of-scope` or
+`title`, `feature`, `problem` (why there is nothing to judge: no rule, no change, no git, a shallow clone without the start; else `null`), `start` (`commit`, `source`: `doing`, `branch`,
+`added`, `head` (nobody can say), `shallow` (this clone lacks the commit) or `milestone`; `unknown[]`, `guessed[]` and `shallow[]`, the tasks with `head`, with any but `doing`, `branch` and `shallow`, and with `shallow`), `tree` (the working folder as a git tree), `root` (the repository), `rules[]` (`id`, `kind`: `pillar`, `rejected`, `wont`, `out-of-scope` or
 `decision`, `text`, `source` (for `git show`), `line`, `addedSince`), `recordFrom` (`start`, or `now` when there was no rule at the start), `recordChanges[]` (what the work did to
 the record, as text), `files[]` (below the repository; assets and add-ons too; over 200, the deepest as their folder, ending in `/`), `diff` and `record` (the commands to use). With `-Verdict '<KEPT, BROKEN or NOT RUN>: <summary>'` and `-Checked <tree>` it
 keeps the answer in `plan.json` and returns `id`, `verdict` and `summary`; a NOT RUN does not replace an earlier KEPT or BROKEN, which `stands` then names. An unknown id is `unknown-task`; another first word, no summary or one over 2000
