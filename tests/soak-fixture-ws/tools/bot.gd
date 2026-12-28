@@ -17,6 +17,10 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	# Sit out a drop that comes before the seat's token has: without it the bot comes back as a new player, its old seat
+	# stays taken, and the room is full for one of the four.
+	if _joined and _token == "":
+		_rejoin_round = _current_round()
 	super(delta)
 	if _joined and _answer_by > 0 and Time.get_ticks_msec() > _answer_by:
 		_answer_by = 0
