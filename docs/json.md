@@ -844,7 +844,7 @@ on another command fail with `invalid-arguments`, before anything is written; so
 start with `PASS`, `FAIL`, `SHOW`, `DO NOT SHOW` or `NOT RUN` (the kit could not run), as the Stop hook reads it. `.godot/` is never committed (`init` puts it
 in `.gitignore`).
 
-**status -SaveStructure** writes `plan/structure.json` instead of reporting. It returns `structureSaved` (`path`, `codeLines`, `findings`,
+**status -SaveStructure** writes `plan/structure.json` beside `project.godot` instead of reporting. It returns `structureSaved` (`path`, `codeLines`, `findings`,
 `functions`, `oversizedFunctions`) and `structureReplaced` (`structure`, as below, against the baseline it replaced; `null` without one). It fails with
 `command-timeout` when the scan ran out of time, and with `invalid-arguments` together with `-Handoff`.
 
@@ -877,9 +877,9 @@ in `.gitignore`).
   record it last saw in `.godot/hyperdot-design.json`.
 - `structure`: the code's structure against `plan/structure.json` ([plan.md](plan.md#code-structure-over-time)); `null` without that file, with
   one that cannot be compared (a warning says why) or when the time ran out (`structure` in `partial`). `path`, `saved` (yyyy-MM-dd), `commit`, `worse`,
-  `codeLinesThen` and `codeLinesNow`; `rules[]` (each `architecture` rule compared: `rule`, `then` and `now` (findings), `per` (`1000 code lines` or
-  `scene`), `rateThen` and `rateNow` (`null` when there were none to divide by), `worse`, `files[]` (`file`, `then`, `now`, `lines[]`, the first 10; empty unless worse));
-  `functions` (`limit`, `then` and `now` (oversized functions), `ofThen` and `ofNow` (all functions), `percentThen`, `percentNow`, `worse`, `added[]` and
+  `codeLinesThen` and `codeLinesNow`; `rules[]` (each `architecture` rule compared: `rule`, `then` and `now` (findings), `per` (`1000 code lines`, `scene` or
+  `project`; `too-many-autoloads` counts the autoloads over the limit), `rateThen` and `rateNow` (`null` when there were none to divide by), `worse`, `files[]` (`file`, `then`, `now`, `lines[]`, the first 10; empty unless worse));
+  `functions` (`limit`, `then` and `now` (oversized functions), `ofThen` and `ofNow` (all functions), `percentThen`, `percentNow`, `linesOverThen` and `linesOverNow` (their code lines above the limit), `worse`, `added[]` and
   `grown[]` (`file`, `line`, `name`, `then` (`null` for an added one), `now`, in code lines); `null` when not compared); `leftOut[]` (`rule` or `oversized functions`, `reason`).
   What is worse is also a warning.
 - `runs`: the latest history entry per command (`test`, `build`, ...), as in `.godot/hyperdot-history.jsonl`.

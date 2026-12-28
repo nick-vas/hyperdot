@@ -76,7 +76,7 @@ func last():
 	pass
 '@
     $got = @(Get-ScriptFunctions ([string[]]((Get-ScriptCode ($gd -replace "`r") $false) -split "`n")) $false | ForEach-Object { "$($_.Line) $($_.Name) $($_.Lines)" }) -join '; '
-    Assert-True ($got -eq '2 shot 11; 18 one 1; 20 deep 3; 24 deep2 1; 28 last 2') "GDScript functions and their code lines: $got"
+    Assert-True ($got -eq '2 shot 11; 18 one 1; 20 In.deep 3; 24 In.deep2 1; 28 last 2') "GDScript functions and their code lines: $got"
     $cs = @'
 using Godot;
 namespace A.B;
@@ -108,11 +108,20 @@ public partial class Hero(int hp) : Node, IFoo<int>
     enum E { X = (1), Y }
     struct S { void In() { } }
     ~Hero() { }
+    [Rpc(X = new[] { 1 })] void Tagged() { }
+#if DEBUG
+    void M(int a) {
+#else
+    void M() {
+#endif
+        Go();
+    }
+    void After() { }
 }
 #endregion
 '@
     $got = @(Get-ScriptFunctions ([string[]]((Get-ScriptCode ($cs -replace "`r") $true) -split "`n")) $true | ForEach-Object { "$($_.Line) $($_.Name) $($_.Lines)" }) -join '; '
-    Assert-True ($got -eq '12 Hero 1; 14 Pair 6; 24 operator == 1; 25 Expr 2; 29 In 1; 30 ~Hero 1') "C# methods and their code lines: $got"
+    Assert-True ($got -eq '12 Hero.Hero 1; 14 Hero.Pair 6; 24 Hero.operator == 1; 25 Hero.Expr 2; 29 S.In 1; 30 Hero.~Hero 1; 31 Hero.Tagged 1; 33 Hero.M 2; 39 Hero.After 1') "C# methods and their code lines: $got"
 
     # --- planted decay is named, clean growth is not ------------------------------------------------------------------
     $game = New-Game 'decay'
@@ -126,7 +135,7 @@ public partial class Hero(int hp) : Node, IFoo<int>
     $r = Get-Report $game
     $lookup = @($r.Structure.rules | Where-Object { $_.rule -eq 'per-frame-lookup' })[0]
     Assert-True ($lookup.worse -and $lookup.then -eq 1 -and $lookup.now -eq 3 -and @($lookup.files).Count -eq 1 -and $lookup.files[0].file -eq 'res://enemy.gd' -and ($lookup.files[0].lines -join ',') -eq '4,5') 'added findings are reported with rule, file and lines'
-    Assert-True ($r.Structure.functions.worse -and (@($r.Structure.functions.added | ForEach-Object { "$($_.file):$($_.line) $($_.name) $($_.now)" }) -join '; ') -eq 'res://enemy.gd:6 huge 56; res://Boss.cs:3 Fight 52') "added oversized functions are reported in both languages: $($r.Text)"
+    Assert-True ($r.Structure.functions.worse -and (@($r.Structure.functions.added | ForEach-Object { "$($_.file):$($_.line) $($_.name) $($_.now)" }) -join '; ') -eq 'res://enemy.gd:6 huge 56; res://Boss.cs:3 Boss.Fight 52') "added oversized functions are reported in both languages: $($r.Text)"
     Assert-True ($r.Text -match 'per-frame-lookup 1 to 3' -and $r.Text -match 'functions over 50 code lines 1 to 3, 25% to') 'the warnings carry both'
 
     $game = New-Game 'growth'
@@ -141,6 +150,33 @@ public partial class Hero(int hp) : Node, IFoo<int>
     $r = Get-Report $game
     Assert-True ($r.Structure.worse -and $r.Text -match 'player\.gd:5 big \(61 to 86\)' -and $r.Text -notmatch 'long') "an oversized function that grew by half the limit is reported: $($r.Text)"
 
+    # Overloads and classes that share a method name, functions split, replaced and moved.
+    $method = { param([string]$Class, [int]$Count) "class $Class`n{`n    void Enter()`n    {`n$(Get-Body $Count '        X++;')`n    }`n}`n" }
+    $small = (1..40 | ForEach-Object { "func f$_() -> void:`n`tpass" }) -join "`n"
+    foreach ($case in @(
+            @{ Name = 'a new class with the same method name is not the old one grown'; File = 'S.cs'; Then = (& $method 'A' 60); Now = (& $method 'A' 63) + (& $method 'B' 100); More = $small; Want = '^$' },
+            @{ Name = 'splitting a giant function is no decay'; File = 'a.gd'; Then = "func giant() -> void:`n$(Get-Body 400)"; Now = "func giant() -> void:`n$(Get-Body 61)`nfunc part() -> void:`n$(Get-Body 60)"; More = ''; Want = '^$' },
+            @{ Name = 'an oversized function renamed and much longer is decay'; File = 'a.gd'; Then = "func old() -> void:`n$(Get-Body 60)"; Now = "func fresh() -> void:`n$(Get-Body 300)"; More = ''; Want = 'a\.gd:1 fresh \(301\)' },
+            @{ Name = 'a moved function beside a new one is not named'; File = 'a.gd'; Then = "func old() -> void:`n$(Get-Body 60)"; Now = "func fresh() -> void:`n$(Get-Body 70)"; More = "func old() -> void:`n$(Get-Body 60)"; Want = '(?-s)^(?!.*b\.gd).*fresh' })) {
+        $game = New-Game "functions-$([guid]::NewGuid().ToString('n').Substring(0, 6))"
+        Set-Text $game 'b.gd' "extends Node`n"
+        Set-Text $game $case.File $case.Then
+        Save-Baseline $game
+        Set-Text $game $case.File $case.Now
+        Set-Text $game 'b.gd' "extends Node`n$($case.More)`n"
+        $r = Get-Report $game
+        Assert-True ($r.Structure -and $r.Text -match $case.Want) "$($case.Name): $($r.Text)"
+    }
+
+    # The autoload rule has one finding however many there are.
+    $game = New-Game 'autoloads'
+    $autoloads = { param([int]$Count) "config_version=5`n`n[autoload]`n`n" + ((1..$Count | ForEach-Object { "A$_=`"*res://a$_.gd`"" }) -join "`n") + "`n" }
+    Set-Text $game 'project.godot' (& $autoloads 9)
+    Save-Baseline $game
+    Assert-True (-not (Get-Report $game).Structure.worse) 'the same autoloads are no decay'
+    Set-Text $game 'project.godot' (& $autoloads 12)
+    Assert-True ((Get-Report $game).Text -match 'too-many-autoloads 1 to 4, .*project\.godot \(\+3\)') 'more autoloads in a game already over the limit are decay'
+
     # --- moved and renamed files -----------------------------------------------------------------------------------
     $game = New-Game 'renamed'
     Save-Baseline $game
@@ -150,6 +186,19 @@ public partial class Hero(int hp) : Node, IFoo<int>
     Set-Text $game 'foe.gd' "extends Node`nfunc _process(_delta: float) -> void:`n`tget_node(`"A`").show()`n`tget_node(`"B`").show()`n"
     $r = Get-Report $game
     Assert-True ($r.Structure.worse -and $r.Text -match 'foe\.gd' -and $r.Text -notmatch 'hero\.gd') "decay beside a renamed file names only the file that added it: $($r.Text)"
+
+    $game = New-Game 'case'
+    Save-Baseline $game
+    Move-Item -LiteralPath (Join-Path $game 'player.gd') (Join-Path $game 'moving.gd')
+    Move-Item -LiteralPath (Join-Path $game 'moving.gd') (Join-Path $game 'Player.gd')
+    Set-Text $game 'foe.gd' "extends Node`nfunc _process(_delta: float) -> void:`n`tget_node(`"A`").show()`n`tget_node(`"B`").show()`n"
+    $r = Get-Report $game
+    Assert-True ($r.Structure.worse -and $r.Text -match 'foe\.gd' -and $r.Text -cnotmatch 'Player\.gd') "a file renamed only in case is matched: $($r.Text)"
+    $game = New-Game 'renamed-more'
+    Save-Baseline $game
+    Remove-Item -LiteralPath (Join-Path $game 'player.gd')
+    Set-Text $game 'hero.gd' "extends Node`nfunc _process(_delta: float) -> void:`n`tget_node(`"A`").show()`n`tget_node(`"B`").show()`n"
+    Assert-True ((Get-Report $game).Text -match 'hero\.gd:3,4 \(\+1\)') 'a renamed file with more findings is named for those it added'
 
     # --- what cannot be compared is left out, and said ---------------------------------------------------------------
     $game = New-Game 'rules'
@@ -206,12 +255,12 @@ public partial class Hero(int hp) : Node, IFoo<int>
 
     # --- a changed scan needs a revision -------------------------------------------------------------------------------
     # The code of the scan without its comments, the rules' texts, the settings and the runner.
-    $code = foreach ($part in @(@{ File = 'Architecture'; Skip = 'Get-ArchitectureConfig', 'Invoke-ArchitectureRunner' }, @{ File = 'Structure'; Only = 'Get-ScriptFunctions' })) {
+    $code = foreach ($part in @(@{ File = 'Architecture'; Skip = 'Get-ArchitectureConfig', 'Invoke-ArchitectureRunner' }, @{ File = 'Structure'; Only = 'Get-ScriptFunctions', 'Remove-CsBranches' })) {
         $tokens = $null; $errors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root "ci/godot/lib/$($part.File).ps1"), [ref]$tokens, [ref]$errors)
         $skip = @($ast.EndBlock.Statements | Where-Object {
             $name = if ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) { $_.Name } else { "$($_.Left)" }
-            $part['Only'] ? $name -notin @($part.Only) + '$script:CsMethodHeader' + '$script:CsTypeHeader' : $name -in @($part.Skip) + '$script:ArchitectureRules' + '$script:ArchitectureRevisions' })
+            $part['Only'] ? $name -notin @($part.Only) + '$script:CsMethodHeader' + '$script:CsTypeHeader' + '$script:CsAttribute' : $name -in @($part.Skip) + '$script:ArchitectureRules' + '$script:ArchitectureRevisions' })
         foreach ($t in $tokens) {
             if ($t.Kind -in 'Comment', 'NewLine', 'LineContinuation', 'EndOfInput') { continue }
             if (@($skip | Where-Object { $t.Extent.StartOffset -ge $_.Extent.StartOffset -and $t.Extent.EndOffset -le $_.Extent.EndOffset }).Count) { continue }

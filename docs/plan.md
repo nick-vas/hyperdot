@@ -374,7 +374,7 @@ A typo fixed in a pillar is shown once like any other rewording. `HYPERDOT_DESIG
 ## Code structure over time
 
 `architecture` warns about the code as it is now, so a game can get a little worse with every task while each run stays green.
-`status -SaveStructure` saves a point to compare with, `plan/structure.json`; commit it. From then on `status` scans the code
+`status -SaveStructure` saves a point to compare with, `plan/structure.json` beside `project.godot`; commit it. From then on `status` scans the code
 again and names what got worse, with the files (`structure` in [json.md](json.md)). It never fails, and it proposes no clean-up:
 in [a study of clean-up within a task](https://arxiv.org/pdf/2612.01914) it did not solve more tasks.
 
@@ -383,8 +383,8 @@ command shows once more what it accepts. Nothing saves it for you, and without t
 
 | Reported | When |
 |---|---|
-| an `architecture` rule | it has more findings, and more per 1,000 code lines (`audio-on-master`: per scene) |
-| oversized functions | there are more, and they are a larger share of all functions |
+| an `architecture` rule | it has more findings, and more per 1,000 code lines (`audio-on-master`: per scene; `too-many-autoloads`: more autoloads over the limit, whatever the code's size) |
+| oversized functions | there are more, they are a larger share of all functions, and they are more lines over the limit (so splitting a giant function is no decay); or a new one replaced one shorter by half the limit or more |
 | a function that was oversized | it grew by half the limit or more |
 
 A function is oversized above 50 code lines (`maxFunctionLines` in `architecture.json`, 0 for no limit), in GDScript and C#
@@ -392,7 +392,9 @@ alike. A code line holds a letter, digit or underscore: blank lines, comments, t
 is not longer for its style. 50 is also [ESLint's default](https://eslint.org/docs/rules/max-lines-per-function), which counts blank lines and comments too.
 
 A rule is left out, and `status` says so, when it was switched on or off, reads other settings, or finds something else after an update
-of the kit or a move across Godot 4.8. A new severity alone changes nothing. Moved and renamed files are matched by name or by count.
+of the kit or a move across Godot 4.8. A new severity alone changes nothing. Moved and renamed files are matched by name or count, functions by name and size, so
+beside real decay a file or function that was renamed and changed at once may be named for more than it added. The first branch of a C# `#if` is read.
+The scan makes `status` slower once there is a baseline: 9 s instead of 2 s with 600 scripts, in one try.
 
 **Not measured:** whether games made with the kit get worse at all (#624), and every threshold here: any rise counts, 50 lines, half
 the limit. They are choices. Limits: complexity and duplicated code are not looked at, property accessors are not
