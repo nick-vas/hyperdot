@@ -1,8 +1,7 @@
 # The design check, measured
 
 How often the `godot-design-reviewer` subagent finds a departure from a game's design, and how often it reports one that
-is not there (#626). **Not run yet: a run costs money and needs the owner's go-ahead.** Until then nothing is known about
-how well it judges.
+is not there (#626). A run costs money and needs the owner's go-ahead.
 
 ```powershell
 pwsh benchmark/design-check/Invoke-DesignCheckTrial.ps1 -DryRun     # builds the eight games and checks their briefs, free
@@ -35,3 +34,25 @@ Below the bar, the subagent is changed and all 40 runs are made again on changed
 With 20 runs a side the numbers are coarse: 16 of 20 would be between 56% and 94% (95% interval, exact) if the runs were independent, and
 five runs of one case are not, so the truth is wider. They say whether the check is worth its
 cost on changes this small and plain; a real task's diff is larger and its design longer, so expect less there.
+
+## The result, 2026-12-28
+
+40 sessions with Sonnet (the alias `sonnet` in Claude Code 2.1.358), kit commit 8a0014d. **It met the bar on every point.**
+
+| | Result | Bar |
+|---|---|---|
+| Found | 20 of 20, each departure 5 of 5 | 16 of 20, each 3 of 5 |
+| False alarms | 1 of 20 | at most 2 of 20 |
+| Edited the game | 0 of 40 | 0 |
+| No answer | 0 of 40 | |
+| Cost | $1.46, about 4 cents a check (Claude Code's figure) | $20 |
+
+- **The false alarm** was the trade: once it read "nothing is ever lost" as broken because the player pays with caught fish. In two of the other four runs it named that same
+  doubt and kept the rule.
+- **More than the planted rule:** for the rejected idea it also named one or two pillars. They are arguable, and one is a flaw nobody had planted (the gift is not saved while the
+  letter is marked as opened). They are not counted as false alarms, because the change was broken anyway; in a real game each is one more thing for the owner to read.
+- **As intervals** (95%, exact, as if the runs were independent, which they are not): found 83% to 100%, false alarms 0.1% to 25%.
+- One session was run before these to try the setup ($0.07, the rejected idea, found). It is not in the numbers.
+
+What it does not show: how it does on a real task's diff, on a long design, on other models, on a milestone, or on a break that is less plain than these. The games
+were written by the same hand as the subagent, and one comment in a planted file nearly says what it does. Nor does it show that games drift less with the check (#624).
