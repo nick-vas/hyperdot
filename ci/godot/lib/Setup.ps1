@@ -169,9 +169,6 @@ function Select-Dotnet([string[]]$Channels) {
     return @()
 }
 
-# HYPERDOT_NO_INSTALL=1: the run uses what is on the machine and stops where it would download something. The plugin's Stop
-# hook sets it, as nobody is there to agree to an install.
-function Test-NoInstall { return $env:HYPERDOT_NO_INSTALL -eq '1' }
 function Assert-MayInstall([string]$What) {
     if (Test-NoInstall) { Stop-GodotCi "$What is not installed, and HYPERDOT_NO_INSTALL=1 keeps this run from downloading it" 'install-needed' }
 }

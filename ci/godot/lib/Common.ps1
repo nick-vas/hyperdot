@@ -15,6 +15,10 @@ function Write-Console {
 
 function Write-CiLog([string]$Message) { Write-Console "[hyperdot] $Message" }
 
+# HYPERDOT_NO_INSTALL=1: the run uses what is on the machine and stops where it would download something. The plugin's Stop
+# hook sets it, as nobody is there to agree to an install.
+function Test-NoInstall { return $env:HYPERDOT_NO_INSTALL -eq '1' }
+
 # HYPERDOT_COVERAGE names a folder: a run started with it set writes there, one line each the first time, the command,
 # every function of the kit it enters and the error code it stops with, so tests/Get-KitCoverage.ps1 can tell what the
 # self-tests exercise. A breakpoint on each function's name records the entry; nothing changes when it is not set.
