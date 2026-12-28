@@ -24,7 +24,7 @@ The values of `hyperdot.ps1`'s `-Command`, and the self-tests and workflow steps
 | Command | Covered by |
 |---|---|
 | `test` | `Test-Art.ps1`, `Test-AtmosphereCs.ps1`, `Test-AudioSpaceCs.ps1`, `Test-BuildSize.ps1`, `Test-CommandFlags.ps1`, `Test-DotnetTempDir.ps1`, `Test-EditCheck.ps1`, `Test-ErrorCodes.ps1` and 52 more |
-| `build` | `Test-BuildSize.ps1`, `Test-CrashRetry.ps1`, `Test-ErrorCodes.ps1`, `Test-ResultsDir.ps1`, `Test-ResultsLock.ps1` |
+| `build` | `Test-BuildSize.ps1`, `Test-CrashRetry.ps1`, `Test-ErrorCodes.ps1`, `Test-ResultsDir.ps1`, `Test-ResultsLock.ps1`, `Test-StopRun.ps1` |
 | `export` | `Test-BuildSize.ps1`, `Test-CrashRetry.ps1`, `Test-ErrorCodes.ps1`, `Test-ExportGut.ps1`, `Test-ExportRun.ps1`, `Test-GameVersion.ps1`, `Test-GpuValidation.ps1`, `Test-ShaderBaker.ps1` and 2 more |
 | `setup` | `Test-Atmosphere.ps1`, `Test-AudioSpace.ps1`, `Test-BenchmarkIsolation.ps1`, `Test-DownloadFailed.ps1`, `Test-EngineClaims.ps1`, `Test-FieldTest.ps1`, `Test-Foliage.ps1`, `Test-GameBenchmark.ps1` and 19 more |
 | `detect` | `Test-CommandFlags.ps1`, `Test-Detect.ps1`, `Test-ErrorCodes.ps1`, `Test-ExportGut.ps1`, `Test-ExportRun.ps1`, `Test-FixedFps.ps1`, `Test-Localization.ps1`, `Test-OldState.ps1` and 7 more |
@@ -197,7 +197,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Promo.ps1` | 27/27 | `Test-Promo.ps1` |
 | `Report.ps1` | 29/40 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Telemetry.ps1`, `Test-Calendar.ps1`, `Test-ArchitectureFixtures.ps1` and 32 more |
 | `Runners.ps1` | 7/18 | `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-StaleTres.ps1`, `Test-CoverageTool.ps1`, `Test-Detect.ps1`, `Test-FailureProblems.ps1`, `Test-FixedFps.ps1`, `Test-SelectJobs.ps1` and 13 more |
-| `Setup.ps1` | 11/28 | `Test-DownloadFailed.ps1`, `Test-BenchSweep.ps1`, `Test-Flows.ps1`, `Test-InstallLock.ps1`, `Test-Art.ps1`, `Test-Detect.ps1`, `Test-ExportGut.ps1`, `Test-GameVersion.ps1` and 42 more |
+| `Setup.ps1` | 11/29 | `Test-DownloadFailed.ps1`, `Test-BenchSweep.ps1`, `Test-Flows.ps1`, `Test-InstallLock.ps1`, `Test-Art.ps1`, `Test-Detect.ps1`, `Test-ExportGut.ps1`, `Test-GameVersion.ps1` and 42 more |
 | `Sfx.ps1` | 5/6 | `Test-SelectJobs.ps1`, `Test-Sfx.ps1` |
 | `ShotCompare.ps1` | 0/15 | `Test-ShotChanged.ps1` |
 | `Soak.ps1` | 5/15 | `Test-Soak.ps1` |

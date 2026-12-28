@@ -173,10 +173,12 @@ try {
         $doc = (& pwsh -NoProfile -NonInteractive -File $ci status -Json -Project $dir 2>$null | Out-String) | ConvertFrom-Json
         $rule = @($doc.suggestedCommands | Where-Object { $_.command -eq 'test' } | ForEach-Object { "$($_.rule) $($_.args)".Trim() }) -join ','
         $saved = $env:HYPERDOT_STOP_GATE
+        $savedRun = $env:HYPERDOT_STOP_RUN
         try {
             $env:HYPERDOT_STOP_GATE = $null
+            $env:HYPERDOT_STOP_RUN = 'off'   # what it asks for, not its own run
             $said = [ordered]@{ cwd = $dir -replace '\\', '/'; stop_hook_active = $false } | ConvertTo-Json -Compress -Depth 4 | & pwsh -NoProfile -NonInteractive -File $hook | Out-String
-        } finally { $env:HYPERDOT_STOP_GATE = $saved }
+        } finally { $env:HYPERDOT_STOP_GATE = $saved; $env:HYPERDOT_STOP_RUN = $savedRun }
         $asks = if (-not $said.Trim()) { 'nothing' } elseif ($said -match '-Runners content') { 'content' } elseif ($said -match '"decision":"block"') { 'full' } else { $said }
         return "$rule; hook: $asks"
     }

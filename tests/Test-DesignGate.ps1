@@ -17,6 +17,7 @@ $failures = @()
 $planted = 0; $legitimate = 0
 foreach ($lib in 'WorkingTree', 'Status', 'DesignGate') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
 $env:HYPERDOT_STOP_GATE = $null
+$env:HYPERDOT_STOP_RUN = 'off'   # what the hook asks Claude for; its own run is Test-StopRun.ps1's
 $env:HYPERDOT_DESIGN_GATE = $null
 
 $gddText = @'

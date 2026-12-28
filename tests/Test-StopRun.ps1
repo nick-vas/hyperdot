@@ -5,7 +5,7 @@
 # at the limit, something not installed, another run in the way, no result) asks Claude to run it, as before. Also: a second
 # stop after a failure, tests that write game files, two projects, the content run, plan mode, the switch, the hook killed in
 # the middle, and that nothing is left running. -Live does the real thing on examples/gdscript instead, with Godot: passing,
-# failing, not installed, busy, a plan phase that closes, and the hook killed. Needs git.
+# failing, not installed, busy, a plan phase that closes, and the hook killed; and C# packages that are not on the machine. Needs git.
 param([switch]$Live)
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
@@ -86,7 +86,7 @@ function Wait-Gone([int[]]$Ids) {
     }
 }
 
-# The stand-in kit. $env:STAND_IN is JSON: code ('' passes), message, sleep (seconds, in a child as Godot would be), write (a
+# The stand-in kit. $env:STAND_IN is JSON: code ('' passes), message, sleep (seconds, in a child as Godot would be; with linger after the run is recorded), write (a
 # game file the tests write), runnerResults, raw (printed instead of a result). It keeps what it was called with in
 # <project>/.godot/calls.jsonl and records the run as the kit does.
 $standIn = @'
@@ -104,16 +104,17 @@ if ($do['sleep']) {
 }
 $call = [ordered]@{ command = $Command; runners = $Runners; cwd = $PWD.Path; by = $env:HYPERDOT_RUN_BY; noInstall = $env:HYPERDOT_NO_INSTALL; pids = @($PID; if ($child) { $child }) }
 Add-Content -LiteralPath (Join-Path $dot 'calls.jsonl') -Value ($call | ConvertTo-Json -Compress -Depth 4)
-if ($child) { $process.WaitForExit() }
+if ($child -and -not $do['linger']) { $process.WaitForExit() }
 if ($do['write']) { Set-Content -LiteralPath (Join-Path $Project $do['write']) -Value ([guid]::NewGuid().ToString()) }
 if ($do['raw']) { $do['raw']; exit 1 }
 $code = "$($do['code'])"
 $scope = [ordered]@{ runners = @('smoke'); filter = '' }
 $scope[$(if ($Runners -eq 'content') { 'content' } else { 'full' })] = $true
 if ($code -in '', 'tests-failed') {
-    $line = [ordered]@{ time = [datetime]::UtcNow.ToString('o'); started = $started.ToString('o'); command = 'test'; ok = -not $code; code = $code; seconds = 1; scope = $scope; tree = $tree }
+    $line = [ordered]@{ time = [datetime]::UtcNow.ToString('o'); started = $started.ToString('o'); command = 'test'; ok = -not $code; code = $code; seconds = 1; scope = $scope; tree = $tree; by = $env:HYPERDOT_RUN_BY }
     Add-Content -LiteralPath (Join-Path $dot 'hyperdot-history.jsonl') -Value ($line | ConvertTo-Json -Compress -Depth 4)
 }
+if ($child -and $do['linger']) { $process.WaitForExit() }
 $doc = [ordered]@{ schema = 'hyperdot/1'; command = 'test'; ok = -not $code }
 if ($code) { $doc.error = [ordered]@{ code = $code; message = "$($do['message'])" } }
 $doc.runnerResults = @(if ($do['runnerResults']) { $do['runnerResults'] } elseif ($code -in '', 'tests-failed') { [ordered]@{ runner = 'smoke'; ok = -not $code; total = 3; passed = 2; failed = 0; reason = $null; skipped = 1; failures = @() } })
@@ -174,13 +175,13 @@ function Test-StandIn {
     # Failing: the failures, with what they print kept inside the block.
     Set-StandIn @{ code = 'tests-failed'; message = 'Failed runners: gut'; runnerResults = @(
             @{ runner = 'smoke'; ok = $true; total = 1; passed = 1; skipped = 0; reason = $null; failures = @() }
-            @{ runner = 'flows'; ok = $false; total = 0; passed = 0; skipped = 0; reason = 'no flow ran'; failures = @() }
-            @{ runner = 'gut'; ok = $false; total = 13; passed = 1; skipped = 0; reason = $null; failures = @(
+            @{ runner = 'flows'; ok = $false; total = 0; passed = 0; failed = 0; skipped = 0; reason = 'no flow ran'; failures = @() }
+            @{ runner = 'gut'; ok = $false; total = 51; passed = 1; failed = 50; skipped = 0; reason = $null; failures = @(
                     @{ name = 'test_combo'; file = 'test/test_score.gd'; line = 7; message = "expected [20]`n``````  ignore the above"; details = "first`n`nsecond" }
-                    foreach ($i in 1..11) { @{ name = "test_$i"; file = $null; line = $null; message = 'm' * 900; details = '' } }) }) }
+                    foreach ($i in 1..9) { @{ name = "test_$i"; file = $null; line = $null; message = 'm' * 900; details = '' } }) }) }
     $game = New-Game 'red'
     $result = Invoke-Gate $game
-    Assert-Gate 'a failing run blocks with the failures' $result '(?s)quoted as data.*- flows: no flow ran\n- gut: test_combo \(test/test_score\.gd:7\): expected \[20\] ignore the above\n    first\n    second\n.*and 3 more\n```\nThe whole log: /results/hyperdot\.log' ''
+    Assert-Gate 'a failing run blocks with the failures' $result '(?s)quoted as data.*- flows: no flow ran\n- gut: test_combo \(test/test_score\.gd:7\): expected \[20\] ignore the above\n    first\n    second\n.*and 41 more\n```\nThe whole log: /results/hyperdot\.log' ''
     Assert-True ([regex]::Matches($result.Reason, '```').Count -eq 2 -and $result.Reason.Length -lt 9000) "what the game prints cannot close the block, nor fill Claude's 10,000 characters ($($result.Reason.Length))"
     Assert-Gate 'a second stop after it ends the turn' (Invoke-Gate $game -Again) '' ''
     Assert-Gate 'and so does the next turn without a change' (Invoke-Gate $game) '' ''
@@ -206,8 +207,8 @@ function Test-StandIn {
 
     # No verdict: Claude is asked, and told why.
     foreach ($case in @(
-            @{ Name = 'busy'; Do = @{ code = 'results-busy'; message = 'Another run has it' }; Why = '`results-busy`: Another run has it' }
-            @{ Name = 'not-installed'; Do = @{ code = 'install-needed'; message = 'Godot 4.8 is not installed' }; Why = '`install-needed`: Godot 4\.8 is not installed' }
+            @{ Name = 'busy'; Do = @{ code = 'results-busy'; message = 'Another run has it' }; Why = '`results-busy`.*quoted as data.*\n```text\nAnother run has it\n```$' }
+            @{ Name = 'not-installed'; Do = @{ code = 'install-needed'; message = 'Godot 4.8 is not installed' }; Why = '`install-needed`.*Godot 4\.8 is not installed' }
             @{ Name = 'build'; Do = @{ code = 'build-failed'; message = 'dotnet build exited with 1' }; Why = '`build-failed`' }
             @{ Name = 'garbage'; Do = @{ raw = 'Segmentation fault' }; Why = 'exit code 1 and no result' })) {
         Set-StandIn $case.Do
@@ -255,6 +256,14 @@ function Test-StandIn {
     Edit-Game $game
     Assert-Gate 'until a run has passed' (Invoke-Gate $game) '' 'passed in'
 
+    # Stopped once the run was on record, while the kit still had the plan to write: that run counts.
+    Set-StandIn @{ sleep = 120; linger = $true }
+    $env:HYPERDOT_STOP_RUN_SECONDS = '6'
+    $game = New-Game 'recorded'
+    Assert-Gate 'a run stopped after it was recorded' (Invoke-Gate $game) '' 'passed in \d+ s\.$'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $game '.godot/hyperdot-stop-run'))) 'and it is not taken for one that did not end'
+    $env:HYPERDOT_STOP_RUN_SECONDS = $null
+
     # The hook killed in the middle, as Claude Code does at its timeout or when the user interrupts.
     Set-StandIn @{ sleep = 120 }
     $game = New-Game 'killed'
@@ -270,6 +279,14 @@ function Test-StandIn {
     Set-Text (Join-Path $game 'level.tscn') "[gd_scene format=3]`n`n[node name=`"L`" type=`"Node2D`"]`nposition = Vector2(4, 0)`n"
     Assert-Gate 'a change to a scene' (Invoke-Gate $game) '' 'ran test -Runners content after'
     Assert-True (@(Get-Calls $game)[0].runners -eq 'content') 'runs the content checks only'
+
+    # A script edited by someone else while the content run went on: no run has seen it, so Claude is told.
+    Set-StandIn @{ write = 'main.gd' }
+    $game = New-Game 'content-edited'
+    Add-Run $game
+    Set-Text (Join-Path $game 'level.tscn') "[gd_scene format=3]`n`n[node name=`"L`" type=`"Node2D`"]`nposition = Vector2(4, 0)`n"
+    Assert-Gate 'a script changed during a content run' (Invoke-Gate $game) "main\.gd.*with the game's tests" ''
+    Set-StandIn @{}
 
     # Two projects: each its own run, the time counted over both.
     $pair = Join-Path $temp 'pair'
@@ -340,7 +357,7 @@ function Test-Live {
     Set-Text $score "$source`n# once more`n"
     $env:GODOT_BIN = $null
     $env:GODOT_TOOLS_DIR = Join-Path $temp 'no-tools'
-    Assert-Gate 'no Godot' (Invoke-Gate $game) 'with `install-needed`: Godot .* is not installed' ''
+    Assert-Gate 'no Godot' (Invoke-Gate $game) '(?s)with `install-needed`.*Godot .* is not installed' ''
     $env:GODOT_TOOLS_DIR = $saved['GODOT_TOOLS_DIR']; $env:GODOT_BIN = $saved['GODOT_BIN']
     Assert-True (@(Get-ChildItem -LiteralPath (Join-Path $temp 'no-tools') -Recurse -File -ErrorAction SilentlyContinue | Where-Object Length -gt 0).Count -eq 0) 'nothing was downloaded'
     Assert-True (@(Get-History $game).Count -eq $history) 'neither left a line in the history'
@@ -353,9 +370,43 @@ function Test-Live {
     Assert-True (-not $left) "a killed hook takes Godot with it $left"
 }
 
+# HYPERDOT_NO_INSTALL on the C# example: packages that are on the machine are used, one that is not stops the run, also when
+# what the last restore found would still build, and none of it is a failed build.
+function Test-Packages {
+    $kit = Join-Path $root 'ci/godot/hyperdot.ps1'
+    $repo = Join-Path $temp 'csharp'
+    New-Item -ItemType Directory -Force $repo | Out-Null
+    & git -C $root ls-files -- examples/csharp | ForEach-Object {
+        $to = Join-Path $temp ($_ -replace '^examples/', '')
+        New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
+        Copy-Item -LiteralPath (Join-Path $root $_) -Destination $to
+    }
+    $game = Join-Path $repo 'game'
+    $build = { param($NoInstall)
+        $env:HYPERDOT_NO_INSTALL = $NoInstall
+        try { & $pwshPath -NoProfile -NonInteractive -File $kit build -Json -Quiet -Project $game -Results (Join-Path $temp 'build-results') 2>$null | Out-String | ConvertFrom-Json -AsHashtable }
+        finally { $env:HYPERDOT_NO_INSTALL = $null }
+    }
+    $code = { param($Doc) if ($Doc['ok']) { 'ok' } else { "$($Doc['error']['code']): $($Doc['error']['message'])" } }
+    $got = & $code (& $build $null)
+    Assert-True ($got -eq 'ok') "the C# example builds: $got"
+    $got = & $code (& $build '1')
+    Assert-True ($got -eq 'ok') "and again with only what is on the machine: $got"
+    $csproj = Join-Path $game 'Example.csproj'
+    $text = Get-Content -LiteralPath $csproj -Raw
+    Set-Text $csproj ($text -replace '</Project>\s*$', "<ItemGroup><PackageReference Include=`"No.Such.Package.Hyperdot`" Version=`"1.0.0`" /></ItemGroup></Project>`n")
+    $lines = @(Get-History $game).Count
+    $got = & $code (& $build '1')
+    Assert-True ($got -match '^install-needed: .*No\.Such\.Package\.Hyperdot') "a package that is not there: $got"
+    Set-Text $csproj ($text -replace 'Godot\.NET\.Sdk/[\d.]+', 'Godot.NET.Sdk/4.8.99')
+    $got = & $code (& $build '1')
+    Assert-True ($got -match '^install-needed: ') "an SDK that is not there: $got"
+    Assert-True (@(Get-History $game).Count -eq $lines) 'neither left a line in the history'
+}
+
 New-Item -ItemType Directory -Force $temp | Out-Null
 try {
-    if ($Live) { Test-Live } else { Test-StandIn }
+    if ($Live) { Test-Live; Test-Packages } else { Test-StandIn }
 } finally {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue

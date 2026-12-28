@@ -9,6 +9,7 @@
 param([switch]$NoGodot)
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
+$env:HYPERDOT_STOP_RUN = 'off'   # what the Stop hook asks Claude for; its own run is Test-StopRun.ps1's
 $root = Split-Path $PSScriptRoot
 foreach ($lib in 'Common', 'Report', 'WorkingTree', 'Status') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
 $kit = Join-Path $root 'ci/godot/hyperdot.ps1'

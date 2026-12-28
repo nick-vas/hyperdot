@@ -176,6 +176,38 @@ function Assert-MayInstall([string]$What) {
     if (Test-NoInstall) { Stop-GodotCi "$What is not installed, and HYPERDOT_NO_INSTALL=1 keeps this run from downloading it" 'install-needed' }
 }
 
+# Under HYPERDOT_NO_INSTALL the packages a C# solution asks for are resolved from those on this machine alone, and the builds after
+# it restore nothing (--no-restore). Without this a build would go by what the last restore found and pass with a package
+# reference that was changed since. The MSBuild SDKs (Godot.NET.Sdk/4.8.0) are looked for by hand: MSBuild downloads those as it
+# reads a project, whatever sources the restore is given.
+function Restore-InstalledPackages([string]$Solution) {
+    $packages = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $HOME '.nuget/packages' }
+    $sdks = [System.Collections.Generic.HashSet[string]]::new()
+    $folder = Split-Path $Solution
+    foreach ($file in @(Find-ProjectFiles -Root $folder -Filter '*.csproj') + @(Find-ProjectFiles -Root $folder -Filter 'Directory.Build.*')) {
+        $text = [System.IO.File]::ReadAllText($file.FullName)
+        foreach ($m in [regex]::Matches($text, 'Sdk="(?<n>[\w.]+)/(?<v>[^"]+)"')) { $null = $sdks.Add("$($m.Groups['n'].Value)/$($m.Groups['v'].Value)") }
+        foreach ($m in [regex]::Matches($text, '<Sdk\s+Name="(?<n>[^"]+)"\s+Version="(?<v>[^"]+)"')) { $null = $sdks.Add("$($m.Groups['n'].Value)/$($m.Groups['v'].Value)") }
+    }
+    for ($dir = [System.IO.DirectoryInfo]::new($folder); $dir; $dir = $dir.Parent) {
+        $global = Join-Path $dir.FullName 'global.json'
+        if (-not (Test-Path -LiteralPath $global)) { continue }
+        if ([System.IO.File]::ReadAllText($global) -match '"msbuild-sdks"\s*:\s*\{(?<s>[^}]*)\}') {
+            foreach ($m in [regex]::Matches($Matches.s, '"(?<n>[^"]+)"\s*:\s*"(?<v>[^"]+)"')) { $null = $sdks.Add("$($m.Groups['n'].Value)/$($m.Groups['v'].Value)") }
+        }
+        break
+    }
+    foreach ($sdk in $sdks) { if (-not (Test-Path -LiteralPath (Join-Path $packages $sdk.ToLowerInvariant()))) { Assert-MayInstall "The MSBuild SDK $sdk" } }
+    $none = Join-Path ([System.IO.Path]::GetTempPath()) "hyperdot-no-source-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    $log = [System.IO.Path]::GetTempFileName()
+    New-Item -ItemType Directory -Force $none | Out-Null
+    try {
+        if ((Invoke-Logged dotnet @('restore', $Solution, '--source', $none) $log) -eq 0) { return }
+        $missing = @(Get-Content -LiteralPath $log | ForEach-Object { if ($_ -match 'error (NU\d+: .+?)( No packages exist.*)?( \[.*\])?$') { $Matches[1] } } | Select-Object -Unique -First 3)
+        Assert-MayInstall "A package of $(Split-Path $Solution -Leaf)$(if ($missing) { " ($($missing -join '; '))" })"
+    } finally { Remove-Item -LiteralPath $none, $log -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 # Installs what Select-Dotnet does not find. The kit's folder then gets every channel and the newest SDK on PATH as well, since a
 # .NET sees only the SDKs and runtimes in its own folder. -DownloadOnly, for a Godot of the user's own, whose setup installed no
 # .NET before: what cannot be downloaded is a warning, and nothing is installed with apt.

@@ -357,13 +357,13 @@ function Resolve-TestBlock($Block, [string]$ProjectDir, [string]$Cwd, [bool]$Sto
     if ($run.Verdict -eq 'red') {
         $Block.Reason = Format-RunFailures $run.Doc "$what$where"
     } elseif ($run.Verdict -eq 'none') {
-        $Block.Reason += " Hyperdot's Stop hook started this run itself, but $($run.Problem)."
-    } elseif ($after -and $after.Reason -and -not $after.Scope) {
-        # Files changed while it ran: Claude is told once, as after a run of its own.
+        $Block.Reason += " Hyperdot's Stop hook started this run itself, but $($run.Problem)"
+    } elseif ($after -and $after.Reason -and (-not $after.Scope -or -not $StopAgain)) {
+        # Files changed while it ran, by the tests or by someone else: Claude is told once, as after a run of its own.
         $Block.Reason = $after.Reason
     } else {
         $Block.Reason = ''
-        $Block.Message = "Hyperdot ran $($what -replace '`')$where after this turn's changes: passed in $seconds s ($(Format-RunCounts $run.Doc))."
+        $Block.Message = "Hyperdot ran $($what -replace '`')$where after this turn's changes: passed in $seconds s$(if ($run.Doc) { " ($(Format-RunCounts $run.Doc))" })."
         if ($after) { $Block.Message += " $(if ($after.Message) { $after.Message } else { 'Game files changed again while it ran, so it does not cover them.' })" }
     }
     return $Block

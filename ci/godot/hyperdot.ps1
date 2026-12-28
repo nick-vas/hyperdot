@@ -518,6 +518,7 @@ function Invoke-Build {
     if ($info.Solution) {
         Start-LogGroup "dotnet build $($info.Solution)"
         $buildLog = [System.IO.Path]::GetTempFileName()
+        if (Test-NoInstall) { Restore-InstalledPackages $info.Solution }
         $code = Invoke-Logged dotnet (@('build', $info.Solution, '-c', 'Debug') + @(if (Test-NoInstall) { '--no-restore' })) $buildLog
         Stop-LogGroup
         if ($code -ne 0) {

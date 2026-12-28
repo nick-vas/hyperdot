@@ -702,6 +702,7 @@ jobs:
           $history = @(Get-Content (Join-Path $game '.godot/hyperdot-history.jsonl') | ConvertFrom-Json)
           if ($history[-1].ok -or $history[-1].code -ne 'tests-failed') { throw "history: $($history | ConvertTo-Json)" }
           # The Stop hook blocks once while changed code has no passing run, lets a second stop through, and is quiet after a green full run.
+          $env:HYPERDOT_STOP_RUN = 'off'   # its own run: Test-StopRun.ps1
           $hook = { param($active) "{""cwd"":""$($game -replace '\\', '/')"",""stop_hook_active"":$active}" | pwsh -NoProfile -File ./hooks/stop-gate.ps1 }
           $first = & $hook 'false'
           if (($first | ConvertFrom-Json).decision -ne 'block') { throw "the Stop hook should block: $first" }
