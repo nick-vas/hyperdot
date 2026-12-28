@@ -84,8 +84,9 @@ static func _copy(state: Variant) -> Variant:
 
 
 static func _find_object(value: Variant, path: String) -> String:
-	# By type: `is` raises an error on a freed object. A Callable or a Signal refers to its object.
-	if typeof(value) in [TYPE_OBJECT, TYPE_CALLABLE, TYPE_SIGNAL]:
+	# By type: `is` raises an error on a freed object. A Callable or a Signal refers to its object, unless
+	# it is empty.
+	if typeof(value) == TYPE_OBJECT or (typeof(value) in [TYPE_CALLABLE, TYPE_SIGNAL] and not value.is_null()):
 		return path if path != "" else "the top"
 	if value is Dictionary:
 		for key: Variant in value:

@@ -128,8 +128,8 @@ first values, and `TheChecksumIgnoresTheProcess` checks FNV-1a against its publi
 for playback (numbers in [gdc/retro-city-rampage-replays.md](gdc/retro-city-rampage-replays.md)).
 
 For GDScript, `ci/godot/templates/determinism/sync_test.gd` is the same test: `SyncTest.run(sim, inputs, depth)` answers ""
-or the tick, the path of the field and both values. On `tests/sync-test-fixture` (3,600 ticks, Godot 4.8.0) it took 63 ms
-at depth 1 and 171 ms at depth 7; a value refreshed every 8 ticks outside `save()` passes at depth 1 and is named at depth 7.
+or the tick, the path of the field and both values. On `tests/sync-test-fixture` (3,600 ticks, Godot 4.8.0) it took about 80 ms
+at depth 1 and 200 ms at depth 7; a value refreshed every 8 ticks outside `save()` passes at depth 1 and is named at depth 7.
 
 ## Not confirmed
 

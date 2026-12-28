@@ -324,7 +324,10 @@ public sealed class RollbackTests(ITestOutputHelper output)
             FieldsOf([("V", new[] { 7 }), ("After", 1)], [("V", new[] { 7, 8, 9 }), ("After", 2)]));
         Assert.Equal(["V.Count: 2, then 0", "V[0]: 7, then missing", "V[1]: 8, then missing"],
             FieldsOf([("V", new[] { 7, 8 }), ("X", 5)], [("V", Array.Empty<int>()), ("X", 5)]));
-        Assert.Equal(["V: null, then missing", "V.Count: missing, then 1", "V[0]: missing, then 7"], FieldsOf([("V", null)], [("V", new[] { 7 })]));
+        Assert.Equal(["V: <null>, then missing", "V.Count: missing, then 1", "V[0]: missing, then 7"], FieldsOf([("V", null)], [("V", new[] { 7 })]));
+        Assert.Equal(["the same values in another order: A, then B"], FieldsOf([("A", 1), ("B", 2)], [("B", 2), ("A", 1)]));
+        Assert.Equal(["U.Count: 2, then 1", "U[1]: 2, then missing"],
+            FieldsOf([("U", new[] { 1, 2 }), ("U", new[] { 3, 4 })], [("U", new[] { 1 }), ("U", new[] { 3, 4 })]));
         Assert.Equal(["A: 2, then 3"], FieldsOf([("A", 1), ("A", 2)], [("A", 1), ("A", 3)]));
     }
 

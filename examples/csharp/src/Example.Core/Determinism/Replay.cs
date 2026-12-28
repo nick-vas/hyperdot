@@ -94,7 +94,7 @@ public static class DeterminismCheck
     static IReadOnlyList<string> Differences(IEnumerable<(string Name, object? Value)> first, IEnumerable<(string Name, object? Value)> again)
     {
         // As text: a float's shortest round-trip form, so two values that differ in one bit read differently (and -0 from 0).
-        static string Text(object? value) => value == null ? "null" : Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        static string Text(object? value) => value == null ? "<null>" : Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "";
         // A list's own text is its type's name: give its length and name its items instead.
         static List<(string Name, string Text)> Flat(string name, object? value)
         {
@@ -106,12 +106,15 @@ public static class DeterminismCheck
             return parts;
         }
         // Matched by name, so a list that grows does not hide what is described after it. A name used twice: the first with
-        // the first, the second with the second.
-        static List<((string Name, int Nth) Key, string Text)> Named(IEnumerable<(string Name, object? Value)> values)
+        // the first, the second with the second, their items too.
+        static List<((string Described, int Nth, string Name) Key, string Text)> Named(IEnumerable<(string Name, object? Value)> values)
         {
             var seen = new Dictionary<string, int>();
-            return values.SelectMany(v => Flat(v.Name, v.Value))
-                .Select(v => ((v.Name, seen[v.Name] = seen.GetValueOrDefault(v.Name) + 1), v.Text)).ToList();
+            return values.SelectMany(v =>
+            {
+                int nth = seen[v.Name] = seen.GetValueOrDefault(v.Name) + 1;
+                return Flat(v.Name, v.Value).Select(part => ((v.Name, nth, part.Name), part.Text));
+            }).ToList();
         }
         var before = Named(first);
         var after = Named(again);
@@ -123,6 +126,9 @@ public static class DeterminismCheck
             else if (then != text) lines.Add($"{key.Name}: {text}, then {then}");
         }
         foreach (var (key, text) in after.Where(v => later.ContainsKey(v.Key))) lines.Add($"{key.Name}: missing, then {text}");
+        // The same values: a loop over a dictionary whose order follows its history, say.
+        int moved = lines.Count > 0 ? -1 : before.Zip(after).ToList().FindIndex(pair => pair.First.Key != pair.Second.Key);
+        if (moved >= 0) lines.Add($"the same values in another order: {before[moved].Key.Name}, then {after[moved].Key.Name}");
         if (lines.Count == 0) lines.Add("no named value differs: the names or Save() leave out something Checksum() covers, or a value's text does not show its contents");
         return lines;
     }

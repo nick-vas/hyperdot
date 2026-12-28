@@ -157,7 +157,7 @@ func test_what_refers_to_an_object_is_reported() -> void:
 			[unit.script_changed, ".held"], [[freed], ".held[0]"]]:
 		assert_eq(SyncTest.run(Holds.new(row[0]), inputs(3)), "save() holds an object at %s: save its values, a copy would share it" % row[1])
 	var empty: Array[Node] = [null]
-	for fine: Variant in [null, empty, {1: null, "a": [&"b", ^"c", Vector2.ONE, PackedInt32Array([1])]}]:
+	for fine: Variant in [null, empty, Callable(), [Signal()], {1: null, "a": [&"b", ^"c", Vector2.ONE, PackedInt32Array([1])]}]:
 		assert_eq(SyncTest.run(Holds.new(fine), inputs(3)), "", "no object in %s" % [fine])
 
 
