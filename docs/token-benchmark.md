@@ -49,6 +49,8 @@ CLI's raw JSON. `-Json` prints `summary.json` on stdout.
   `Read`, `Grep`, `Glob`).
 - `profiles[]`: `id`, `description`, and any of `appendSystemPrompt`, `listContext` (add the task's `context` paths to
   the prompt), `maxTurns`, `effort`, and `steps` (prompts sent one after another in the same session, by resuming it).
+- a profile may also be `optional` (it runs only when `-ProfileId` names it), set the kit's own variables (`env`, names that
+  start with `HYPERDOT_`) and, for game tasks, start each session in a game with a passing test run on record (`history`).
 - `tasks[]`: `id`, `category`, `title`, `prompt`, `context` (paths in this repository), and `expected`:
   - `mustInclude`: each must appear as a whole word, ignoring case ("CI" is not found in "specific"). An edge that is a
     letter or digit must not touch another, so `test_` still finds `test_score`. A term starting with `re:` is a regular

@@ -21,6 +21,21 @@
     {
       "id": "A-baseline",
       "description": "The task as asked, in the game's folder"
+    },
+    {
+      "id": "hook-asks",
+      "optional": true,
+      "history": true,
+      "env": {
+        "HYPERDOT_STOP_RUN": "off"
+      },
+      "description": "A game with a passing test run on record; the Stop hook asks Claude to run the tests"
+    },
+    {
+      "id": "hook-runs",
+      "optional": true,
+      "history": true,
+      "description": "The same; the Stop hook runs the tests itself"
     }
   ],
   "programme": {

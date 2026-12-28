@@ -152,6 +152,44 @@ function New-GameWorkspace($Spec, $TaskSpec, [string]$RepoRoot) {
     return [pscustomobject]@{ Dir = $dir; Kept = $kept; Tests = (Get-GameTestCount $dir); TestFiles = @(Get-GameTestFiles $dir) }
 }
 
+# A profile with "history" starts its sessions in a game that was worked on before: the import cache of the game's source
+# (the runner tested it before the first session) and one passing test run on record, with the time the source's own run
+# took. What the Stop hook does depends on that record: without it no run of its own is ever due. The record names the files
+# as the session finds them, whatever the task broke in them, so that only the session's own changes count as untested.
+function Initialize-GameHistory($Rules, [string]$Source, [string]$Dir) {
+    $from = Join-Path (Get-GameProjectDir $Rules $Source) '.godot'
+    $project = Get-GameProjectDir $Rules $Dir
+    $lines = @(if (Test-Path -LiteralPath (Join-Path $from 'hyperdot-history.jsonl')) { Get-Content -LiteralPath (Join-Path $from 'hyperdot-history.jsonl') })
+    $passed = @(foreach ($line in $lines) { $run = $line | ConvertFrom-Json -AsHashtable; if ($run['command'] -eq 'test' -and $run['ok'] -and $run['scope'] -and $run['scope']['full']) { $run } })
+    if ($passed.Count -eq 0) { throw "No passing test run of $Source is on record, so its sessions cannot start with one" }
+    $to = Join-Path $project '.godot'
+    New-Item -ItemType Directory -Force $to | Out-Null
+    # Not the .NET build output (its paths are the source's) and not the kit's own records.
+    foreach ($item in @(Get-ChildItem -LiteralPath $from -Force | Where-Object { $_.Name -ne 'mono' -and $_.Name -notlike 'hyperdot-*' })) {
+        Copy-Item -LiteralPath $item.FullName -Destination $to -Recurse -Force
+    }
+    $run = $passed[-1]
+    $now = [datetime]::UtcNow.ToString('o')
+    $run['started'] = $now; $run['time'] = $now
+    $run['commit'] = "$(Invoke-GameGit $Dir @('rev-parse', '--short', 'HEAD'))"
+    $run['tree'] = "$(Invoke-GameGit $Dir @('rev-parse', 'HEAD^{tree}'))"
+    Set-Content -LiteralPath (Join-Path $to 'hyperdot-history.jsonl') -Value ($run | ConvertTo-Json -Compress -Depth 8) -Encoding utf8
+}
+
+# The test runs a session left in the game's history, the one it started with ($Before lines) aside: those the Stop hook made
+# itself and the others, which the session asked for. A run without a verdict (nothing installed, say) leaves no line.
+function Get-SessionTestRuns([string]$ProjectDir, [int]$Before = 0) {
+    $file = Join-Path $ProjectDir '.godot/hyperdot-history.jsonl'
+    $byHook = 0; $bySession = 0
+    foreach ($line in @(if (Test-Path -LiteralPath $file -PathType Leaf) { Get-Content -LiteralPath $file | Select-Object -Skip $Before })) {
+        # The session could write this file: a line that is no record is no run.
+        $run = try { $line | ConvertFrom-Json -AsHashtable } catch { $null }
+        if ($run -isnot [System.Collections.IDictionary] -or $run['command'] -ne 'test') { continue }
+        if ($run['by'] -eq 'stop-hook') { $byHook++ } else { $bySession++ }
+    }
+    return [pscustomobject]@{ Hook = $byHook; Session = $bySession }
+}
+
 # The test files of a game, as paths relative to it.
 function Get-GameTestFiles([string]$Root) {
     return @(foreach ($file in (Get-GameCodeFiles $Root)) {

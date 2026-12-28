@@ -369,6 +369,27 @@ however many others a machine has.
 
 **Finishing a run.** A run that did not complete (a usage limit, a job cancelled at its time limit) is finished, not repeated: `-SkipDone` skips each session (configuration, profile, task, repetition) that has a row which ran, before `-Shard` splits the rest, and `-MaxMinutes` ends a part cleanly (exit 2, `not-reached.json`) inside the job limit. The workflow takes both as `continue_run` and `max_minutes`. A continuation's results and the run's together are the whole; the label still reads them apart (docs/roadmap.md).
 
+**Two versions of one feature.** A profile may be `optional` (it runs only when `-ProfileId` names it), set the kit's own
+variables (`env`) and start its sessions in a game with a passing test run on record (`history`). `hook-asks` and
+`hook-runs` differ in one thing, whether the Stop hook runs the due tests itself (#627). Every row counts the test runs the
+hook made (`hookTestRuns`) and the session's own (`sessionTestRuns`), and `Compare-Profiles.ps1` compares the two pair by pair.
+
+What decides on #627, written on 2026-12-28 before any paid session:
+
+- The 169 GDScript tasks of all ten genres and four stages, no milestones, twice with each profile: 338 pairs. By the
+  spread seen on GameDevBench that is enough to show a saving of about 11%, not one of 5%.
+- It is accepted when the 95% interval of the saving lies above zero and that of the pass rate above minus 5 points.
+- GDScript only: an isolated session has no NuGet packages on its machine, so the hook would hand every C# run back to Claude.
+- The first run in a fresh copy stays Claude's in both versions and is not measured, as every session starts with a run on record.
+
+```powershell
+pwsh benchmark/Invoke-TokenBenchmark.ps1 -SpecPath benchmark/game-programme.json -Plugin -Model haiku -Repeat 2 -Isolate `
+    -ProfileId hook-asks,hook-runs -TaskId '*.prototype.gdscript.*,*.alpha.gdscript.*,*.beta.gdscript.*,*.release.gdscript.*'
+pwsh benchmark/Compare-Profiles.ps1 -Results benchmark/results -Baseline hook-asks -Candidate hook-runs
+```
+
+`cost-model.json` puts it at $18 on Haiku and $115 on Sonnet.
+
 ## 5. The private field test
 
 `-GameSource <folder>` runs generic templates (fix a mutant the tool plants, write tests that catch planted bugs, make

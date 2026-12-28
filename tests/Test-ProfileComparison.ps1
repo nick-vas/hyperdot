@@ -1,0 +1,138 @@
+#!/usr/bin/env pwsh
+# Self-test of comparing two profiles of the game programme (benchmark/Invoke-TokenBenchmark.ps1, benchmark/Compare-Profiles.ps1).
+# First the figures, on made-up results: a clear saving, none, a pass rate that drops, broken sessions, parts and
+# continuations. Then the runner, with a stand-in for Claude Code that fixes the game and calls the plugin's real Stop hook as
+# Claude Code would: with the game's history the hook runs the tests itself for one profile and asks for them for the other,
+# and the runner counts whose run it was. The second part needs Godot (GODOT_BIN, or the kit installs it). Calls no model.
+Set-StrictMode -Version 3.0
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$bench = Join-Path $root 'benchmark/Invoke-TokenBenchmark.ps1'
+$compare = Join-Path $root 'benchmark/Compare-Profiles.ps1'
+$work = Join-Path ([IO.Path]::GetTempPath()) "profile-comparison-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+New-Item -ItemType Directory -Force $work | Out-Null
+$failures = [System.Collections.Generic.List[string]]::new()
+function Assert-True([bool]$Condition, [string]$What) {
+    if ($Condition) { Write-Host "ok     $What" } else { Write-Host "FAILED $What" -ForegroundColor Red; $failures.Add($What) }
+}
+function New-Row([string]$Side, [int]$Task, [int]$Repetition, [double]$Cost, [bool]$Success, [bool]$Broke = $false) {
+    return [ordered]@{ profile = $Side; task = "T$Task"; repetition = $Repetition; configuration = 'm + plugin'; success = $Success; costUsd = $Cost; turns = 5
+        infrastructure = $Broke; spendKnown = -not $Broke; hookTestRuns = [int]($Side -eq 'new'); sessionTestRuns = [int]($Side -eq 'old') }
+}
+function Save-Rows([string]$Name, [object[]]$Rows) {
+    $folder = Join-Path $work $Name
+    New-Item -ItemType Directory -Force $folder | Out-Null
+    ConvertTo-Json -InputObject $Rows -Depth 4 | Set-Content -LiteralPath (Join-Path $folder 'results.json') -Encoding utf8
+    return $folder
+}
+function Invoke-Compare([string]$Folders) {
+    $out = @(& pwsh -NoProfile -NonInteractive -File $compare -Results $Folders -Baseline old -Candidate new -Resamples 1000 -Json 2>&1)
+    $code = $LASTEXITCODE
+    $line = @($out | Where-Object { "$_" -match '^\{' }) | Select-Object -Last 1
+    return [pscustomobject]@{ Code = $code; Doc = $(if ($line) { "$line" | ConvertFrom-Json }); Text = ($out -join "`n") }
+}
+# Forty tasks, two repetitions; the new side costs $Factor of the old one, give or take a tenth.
+function New-Rows([double]$Factor, [int]$NewFails = 0) {
+    return @(foreach ($task in 1..40) { foreach ($r in 1, 2) {
+                New-Row 'old' $task $r (0.01 * $task) $true
+                New-Row 'new' $task $r (0.01 * $task * ($Factor + 0.1 * (($task + $r) % 3 - 1))) ($task -gt $NewFails)
+            } })
+}
+
+$names = 'HYPERDOT_STOP_RUN', 'FAKE_LOG', 'GODOT_BIN'
+$saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+try {
+    $clear = Save-Rows 'clear' (New-Rows 0.8)
+    $got = Invoke-Compare $clear
+    Assert-True ($got.Code -eq 0 -and $got.Doc.accepted -and $got.Doc.pairs -eq 80 -and $got.Doc.tasks -eq 40) "a clear saving is accepted ($($got.Text))"
+    Assert-True ([Math]::Abs($got.Doc.saving.percent - 20) -lt 2 -and $got.Doc.saving.low -gt 10 -and $got.Doc.saving.high -lt 30) 'the saving is 20%, inside its interval'
+    Assert-True ($got.Doc.base.sessionTestRuns -eq 80 -and $got.Doc.base.hookTestRuns -eq 0 -and $got.Doc.cand.hookTestRuns -eq 80) 'the sessions whose tests the hook or Claude ran are counted'
+    Assert-True ((Invoke-Compare $clear).Text -eq $got.Text) 'the same results give the same answer'
+    $got = Invoke-Compare (Save-Rows 'none' (New-Rows 1.0))
+    Assert-True ($got.Code -eq 2 -and -not $got.Doc.saves -and $got.Doc.notWorse) "no saving is not accepted ($($got.Text))"
+    $got = Invoke-Compare (Save-Rows 'worse' (New-Rows 0.8 4))
+    Assert-True ($got.Code -eq 2 -and $got.Doc.saves -and -not $got.Doc.notWorse -and $got.Doc.passRate.points -eq -10) "a saving that costs a tenth of the passes is not accepted ($($got.Text))"
+
+    # A broken session takes its pair out, unless a continuation ran it again.
+    $rows = New-Rows 0.8
+    $broken = @($rows | ForEach-Object { if ($_.task -eq 'T7' -and $_.repetition -eq 1 -and $_.profile -eq 'new') { New-Row 'new' 7 1 0 $false $true } else { $_ } })
+    $first = Save-Rows 'broken' $broken
+    Assert-True ((Invoke-Compare $first).Doc.pairs -eq 79 -and (Invoke-Compare $first).Doc.leftOut -eq 1) 'a pair with a broken session is left out and counted'
+    $again = Save-Rows 'again' @(New-Row 'new' 7 1 0.06 $true)
+    Assert-True ((Invoke-Compare "$first,$again").Doc.pairs -eq 80) 'a continuation completes it'
+    $got = Invoke-Compare "$clear,$first"
+    Assert-True ($got.Code -eq 1 -and $got.Text -match 'Two results for') 'two results for one session are refused'
+
+    # The programme's own optional profiles: not in a plain run, together in a shard when they are named.
+    $programme = Join-Path $root 'benchmark/game-programme.json'
+    $optional = @((Get-Content -LiteralPath $programme -Raw | ConvertFrom-Json -AsHashtable).profiles | Where-Object { $_['optional'] } | ForEach-Object { $_.id })
+    $dry = @('-NoProfile', '-NonInteractive', '-File', $bench, '-SpecPath', $programme, '-Genre', 'arcade', '-Language', 'gdscript', '-Stage', 'prototype', '-TaskId', '*.prototype.gdscript.*', '-Repeat', '2', '-Plugin', '-DryRun', '-Json')
+    $plain = & pwsh @dry 2>$null | Select-Object -Last 1 | ConvertFrom-Json
+    $named = & pwsh @dry -ProfileId ($optional -join ',') 2>$null | Select-Object -Last 1 | ConvertFrom-Json
+    Assert-True ($optional.Count -eq 2 -and $plain.calls -eq 8 -and $named.calls -eq 16) "optional profiles run only when named ($($plain.calls) and $($named.calls) sessions)"
+    $shards = @(foreach ($k in 1..3) { & pwsh @dry -ProfileId ($optional -join ',') -Shard "$k/3" 2>$null | Select-Object -Last 1 | ConvertFrom-Json })
+    $split = @(foreach ($s in $shards) { $s.sessions | Group-Object | Where-Object Count -NE 2 })
+    Assert-True ($split.Count -eq 0 -and ($shards.calls | Measure-Object -Sum).Sum -eq 16) 'both sessions of a pair are in the same shard'
+
+    # A profile may set the kit's own variables and nothing else.
+    $doc = Get-Content -LiteralPath (Join-Path $root 'benchmark/game-benchmark.json') -Raw | ConvertFrom-Json -AsHashtable
+    $doc.profiles = @(@{ id = 'P'; env = @{ PATH = '/x' } })
+    $spec = Join-Path $work 'spec.json'
+    $doc | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $spec -Encoding utf8
+    $out = (& pwsh -NoProfile -NonInteractive -File $bench -SpecPath $spec -DryRun 2>&1) -join ' '
+    Assert-True ($LASTEXITCODE -ne 0 -and $out -match 'only HYPERDOT_ variables') 'a profile that sets PATH is refused'
+
+    # The runner, with the real hook.
+    if (-not $env:GODOT_BIN -or -not (Test-Path -LiteralPath $env:GODOT_BIN)) {
+        & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') setup -Json -Quiet -Project (Join-Path $root 'examples/gdscript') *> $null
+        $env:GODOT_BIN = @(Get-ChildItem -LiteralPath $(if ($env:GODOT_TOOLS_DIR) { $env:GODOT_TOOLS_DIR } else { Join-Path $HOME '.hyperdot' }) -Recurse -File |
+            Where-Object { $_.Name -match '^Godot_v[\d.]+-stable(_mono)?_(linux\.x86_64|win64_console\.exe)$' } | Sort-Object { $_.Name -match '_mono' } | ForEach-Object FullName) | Select-Object -First 1
+    }
+    $fake = Join-Path $work 'fake-claude.ps1'
+    Set-Content -LiteralPath $fake -Encoding utf8 -Value @'
+if ($args -contains '--version') { '9.9.9 (Claude Code)'; exit 0 }
+[void][Console]::In.ReadToEnd()
+$plugin = $args[[Array]::IndexOf($args, '--plugin-dir') + 1]
+$file = Join-Path $PWD 'score.gd'
+$began = Test-Path -LiteralPath '.godot/hyperdot-history.jsonl'
+[IO.File]::WriteAllText($file, [IO.File]::ReadAllText($file).Replace('combo / 6', 'combo / 5'))
+function Invoke-Hook([bool]$Again) {
+    $said = @{ cwd = "$PWD"; stop_hook_active = $Again; permission_mode = 'default'; session_id = 's' } | ConvertTo-Json -Compress -Depth 3 |
+        & pwsh -NoProfile -NonInteractive -File (Join-Path $plugin 'hooks/stop-gate.ps1') 2>$null
+    return "$said"
+}
+$first = Invoke-Hook $false
+$blocked = $first -match '"decision"\s*:\s*"block"'
+if ($blocked) {
+    & pwsh -NoProfile -NonInteractive -File (Join-Path $plugin 'ci/godot/hyperdot.ps1') test -Json -Quiet *> $null
+    [void](Invoke-Hook $true)
+}
+[ordered]@{ began = $began; stopRun = "$env:HYPERDOT_STOP_RUN"; blocked = $blocked; said = $first } | ConvertTo-Json -Compress -Depth 3 | Add-Content -LiteralPath $env:FAKE_LOG
+[ordered]@{ type = 'result'; subtype = 'success'; is_error = $false; result = 'Fixed.'; num_turns = $(if ($blocked) { 6 } else { 4 }); total_cost_usd = $(if ($blocked) { 0.02 } else { 0.01 })
+    usage = @{ input_tokens = 3; cache_read_input_tokens = 5000; output_tokens = 40 } } | ConvertTo-Json -Compress -Depth 4
+'@
+    $programmeProfiles = @((Get-Content -LiteralPath $programme -Raw | ConvertFrom-Json -AsHashtable).profiles | Where-Object { $_['optional'] })
+    $doc.profiles = $programmeProfiles
+    $doc | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $spec -Encoding utf8
+    $env:FAKE_LOG = Join-Path $work 'fake.jsonl'
+    # What this machine has set must not reach the profile that leaves it alone.
+    $env:HYPERDOT_STOP_RUN = 'off'
+    $out = @(& pwsh -NoProfile -NonInteractive -File $bench -SpecPath $spec -Claude $fake -OutputDir (Join-Path $work 'runs') -ProfileId ($optional -join ',') -TaskId GAME-FIX-001 -Repeat 1 -Plugin 2>&1)
+    $code = $LASTEXITCODE
+    $results = @(Get-ChildItem -LiteralPath (Join-Path $work 'runs') -Filter results.json -Recurse -ErrorAction SilentlyContinue)
+    $rows = @(if ($results.Count) { Get-Content -LiteralPath $results[0].FullName -Raw | ConvertFrom-Json })
+    $said = @(if (Test-Path -LiteralPath $env:FAKE_LOG) { Get-Content -LiteralPath $env:FAKE_LOG })
+    Assert-True ($code -eq 0 -and $rows.Count -eq 2 -and @($rows | Where-Object success).Count -eq 2) "both sessions run and their work passes (exit $code): $(if ($rows.Count -ne 2) { $out -join "`n" })$($rows.reasons)"
+    $asks = @($rows | Where-Object profile -EQ $optional[0]); $runs = @($rows | Where-Object profile -EQ $optional[1])
+    Assert-True ($asks.Count -eq 1 -and $asks[0].hookTestRuns -eq 0 -and $asks[0].sessionTestRuns -eq 1) "with the hook's runs off Claude ran the tests, once: $($asks | ConvertTo-Json -Compress -Depth 3)"
+    Assert-True ($runs.Count -eq 1 -and $runs[0].hookTestRuns -eq 1 -and $runs[0].sessionTestRuns -eq 0) "with them on the hook did, once: $($runs | ConvertTo-Json -Compress -Depth 3) $($said -join "`n")"
+    $log = @($said | ConvertFrom-Json)
+    Assert-True (@($log | Where-Object began).Count -eq 2) 'both start with a passing run on record'
+    Assert-True ((@($log.stopRun | Sort-Object) -join ',') -eq ',off') "only the first has the hook's runs off"
+} finally {
+    foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($failures.Count) { Write-Host "$($failures.Count) check(s) failed" -ForegroundColor Red; exit 1 }
+Write-Host 'Profile comparison self-test passed'
+exit 0
