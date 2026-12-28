@@ -163,7 +163,7 @@ function Get-StructureSnapshot($Info) {
         $hits = @($findings | Where-Object { $_.Rule -eq $rule -and $_.File -ne 'architecture.json' })
         # Paths that differ only in case are two files on Linux, and a rename on Windows.
         $files = [System.Collections.Specialized.OrderedDictionary]::new([System.StringComparer]::Ordinal)
-        $at = [hashtable]::new([System.StringComparer]::Ordinal)
+        $at = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
         foreach ($group in @($hits | Group-Object File -CaseSensitive | Sort-Object Name -CaseSensitive)) { $files[$group.Name] = $group.Count; $at[$group.Name] = @($group.Group | ForEach-Object Line | Where-Object { $_ }) }
         $count = $hits.Count
         if ($rule -eq 'too-many-autoloads' -and $count) {
@@ -204,7 +204,7 @@ function Read-StructureBaseline([string]$ProjectDir) {
 function Get-GrownFiles($Then, $Now, $At, $Paths) {
     $gone = [System.Collections.Generic.List[string]]::new()
     foreach ($file in $Then.Keys) { if (-not $Now.Contains($file) -and -not $Paths.Contains($file)) { $gone.Add($file) } }
-    $before = [hashtable]::new([System.StringComparer]::Ordinal)
+    $before = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
     $fresh = @(foreach ($file in $Now.Keys) { if ($Then.Contains($file)) { $before[$file] = $Then[$file] } else { $file } })
     foreach ($test in { param($a, $b) ($a -split '/')[-1] -ceq ($b -split '/')[-1] }, { param($a, $b) $Now[$a] -eq $Then[$b] }) {
         foreach ($file in $fresh) {
