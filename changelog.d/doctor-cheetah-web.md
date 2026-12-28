@@ -1,0 +1,1 @@
+Fixed: `doctor` failed a Web export with PurrNet Cheetah and advised excluding the add-on, which the game runs on. An entry of `addons-status.json` can now name platforms where an add-on needs no library (`noLibraryNeeded`).

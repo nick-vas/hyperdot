@@ -40,6 +40,8 @@ sources: `${CLAUDE_PLUGIN_ROOT}/docs/determinism.md`.
   The C# example's `DeterministicRandom` (xorshift64*, `State` is a `ulong`) or Godot's `RandomNumberGenerator` (`Seed`, `State`).
 - Never in the simulation: `DateTime.Now`, `Time.GetTicksMsec()`, `GD.Randf()`, `GD.Randi()`, `delta` from `_Process`,
   static mutable fields, threads and `Parallel` (their order varies), `async` continuations.
+- Also flagged: `Randomize()`, `Shuffle()` and `PickRandom()` (the global generator), `Guid.NewGuid()`, `CreateTimer()` (a
+  waiting `await` is not in the saved state), `GetInstanceId()`, and `Rotated()`, `Angle()` and the like, which use sine or arctangent.
 - Nor engine completion signals: `AudioStreamPlayer.Finished`, `AnimationPlayer.AnimationFinished`, `Tween.Finished`.
   A one-second sound finished on physics tick 56 to 62 over 20 real-time runs, and never within 200,000 ticks under
   `--fixed-fps 60` (audio follows the wall clock); the animation on tick 60 or 61. Store the length in ticks, count it
@@ -90,6 +92,7 @@ public interface IDeterministic<TState, TInput>
 var replay = DeterminismCheck.Record(sim, inputs, interval: 60);      // a checksum every 60 ticks
 Divergence? d = DeterminismCheck.Verify(sim, replay);                  // null, or the first tick that differs
 Divergence? s = DeterminismCheck.SyncTest(sim, inputs, depth: 7);      // GGPO's test: every tick, re-run the last 7 and compare
+// describe: s => new (string, object?)[] { ("X", s.X), ... } fills Divergence.Fields: the names that differ, both values
 ulong h = DeterminismCheck.Fnv1a(DeterminismCheck.Fnv1a(14695981039346656037, x), y);   // stable across processes
 ```
 
@@ -125,6 +128,8 @@ Divergence? d = InputLog.Load(path).Play(sim, toTick: n);   // null, or the firs
 - `depth` is the rollback window. Depth 1 misses state that goes stale over several ticks: a value refreshed every few
   ticks into a field `Save()` leaves out (gameplay reading a pose or joint position back from animation) re-runs the
   same for one tick and differently across a refresh. `RollbackTests` plants exactly that; depth 7 finds it.
+- GDScript: copy `${CLAUDE_PLUGIN_ROOT}/ci/godot/templates/determinism/sync_test.gd` into the tests;
+  `SyncTest.run(sim, inputs, 7)` answers "" or the tick, the field and both values.
 - Rollback libraries: Backdash (MIT, GGPO-style, has a SyncTest session); its 0.8 preview needs .NET 10, so pin 0.3.x
   on .NET 8.
 

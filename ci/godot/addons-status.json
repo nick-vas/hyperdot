@@ -1,6 +1,6 @@
 {
   "schema": "hyperdot-addons-status/1",
-  "about": "Add-ons doctor warns about (lib/Addons.ps1): found by their folder under addons/, or by a .gdextension with their file name and entry_symbol. Refreshed by ci/godot/tools/Update-AddonStatus.ps1, which the weekly canary runs: head, archived and the newest release's tag are updated there (releaseZip: the newest release's zip is listed and its folder and .gdextension compared with the entry), a status needs a person (docs/addons.md).",
+  "about": "Add-ons doctor warns about, or (status usable) that need no library on a platform in noLibraryNeeded (lib/Addons.ps1): found by their folder under addons/, or by a .gdextension with their file name and entry_symbol. Refreshed by ci/godot/tools/Update-AddonStatus.ps1, which the weekly canary runs: head, archived and the newest release's tag are updated there (releaseZip: the newest release's zip is listed and its folder and .gdextension compared with the entry), a status needs a person (docs/addons.md).",
   "addons": [
     {
       "id": "godot-jolt",
@@ -115,6 +115,31 @@
         "checked": "2026-11-10"
       },
       "confirmed": "2026-10-29 from the repository at f61bfa7 (2024-12-28): folder addons/luaAPI (project/addons/luaAPI/), file luaAPI.gdextension and entry_symbol luaAPI_library_init (compatibility_minimum 4.2) from project/addons/luaAPI/luaAPI.gdextension. Its newest tag is v2.1-beta9; a release zip was not read, so the folder inside it is not confirmed and there is no releaseZip (the canary checks it once it can reach the release). archived (GitHub's flag) not read: the README says it is archived. 2026-11-03 from a clone: the default branch is still at f61bfa7 (2024-12-28) and the README still opens with \"Archived!\"; the tags now run to v2.1-beta11 (git ls-remote), and the release assets could not be listed from the sandbox (github.com answered 403), so the folder inside a release zip was still not confirmed. 2026-11-10 from the release zip (listed with Python's zipfile, never run): v2.1-beta11 has the asset gdextension.zip (found by its download URL, which answered 200), which holds container/addons/luaAPI/luaAPI.gdextension (entry_symbol luaAPI_library_init, compatibility_minimum 4.2, no maximum), so the folder to copy sits under a wrapper folder (prefix container/) and matches the recorded one; the default branch is unchanged. archived (GitHub's flag) is still not read"
+    },
+    {
+      "id": "purrnet-cheetah",
+      "name": "PurrNet Cheetah",
+      "repo": "PurrNet/Cheetah-Godot",
+      "folders": [
+        "addons/purr"
+      ],
+      "gdextension": "purr.gdextension",
+      "entrySymbol": "purr_godot_init",
+      "entrySymbolSource": "addons/purr/purr.gdextension",
+      "godotMax": null,
+      "status": "usable",
+      "why": "listed for its Web exports, which work without a GDExtension library",
+      "fix": "Nothing to do: keep addons/purr in the preset, the game runs on its Purr autoload (docs/addons.md)",
+      "noLibraryNeeded": [
+        {
+          "platform": "Web",
+          "why": "its export plugin adds the match to a Web export as a separate WebAssembly program (purr-game.js)",
+          "source": "addons/purr/build/purr_export.gd"
+        }
+      ],
+      "archived": false,
+      "head": "91376faa0c2df786d8020eccca7c919d9f7c644c",
+      "confirmed": "2026-12-28 from the repository at 91376fa (tag v0.56.0): folder, file name, entry_symbol purr_godot_init, compatibility_minimum 4.4 and no web key from addons/purr/purr.gdextension; the Web export from addons/purr/build/purr_export.gd (read, not run). archived and releases not read: GitHub's API answered 403 from the sandbox that checked"
     }
   ]
 }

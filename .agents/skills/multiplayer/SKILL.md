@@ -11,8 +11,9 @@ In real-time games the server owns the truth; each client shows its own player a
 past; "it feels fine" is measured at 50, 100 and 250 ms with jitter and loss. The tested C# model is in
 `${CLAUDE_PLUGIN_ROOT}/examples/csharp/src/Example.Core/Net/` (`Netcode.cs`, `Link.cs`) with
 `${CLAUDE_PLUGIN_ROOT}/examples/csharp/tests/Example.Core.Tests/NetcodeTests.cs`; the load and soak harness is `soak` with
-`tests/soak-fixture`. Sources and measurements: `${CLAUDE_PLUGIN_ROOT}/docs/multiplayer.md`. Hosting, stopping and
-draining servers, join tokens, matchmaking and chat moderation are `servers`.
+`tests/soak-fixture`. Sources: `${CLAUDE_PLUGIN_ROOT}/docs/multiplayer.md`. Hosting, join tokens, matchmaking and
+moderation are `servers`. Lost taps, corrections, effects under rollback, soak metrics, PurrNet Cheetah:
+[prediction.md](prediction.md).
 
 ## 1. Pick the model
 
@@ -28,8 +29,7 @@ draining servers, join tokens, matchmaking and chat moderation are `servers`.
 
 - **Fixed tick.** Server and clients simulate in fixed steps with the same code (`Sim.Move`); rendering interpolates
   between steps. Valve uses 66 ticks a second, Valorant 128; 30 to 60 suits most games. In Godot that is physics
-  interpolation, off by default (turning it on and resetting it after a spawn or teleport:
-  `performance`).
+  interpolation, off by default (`performance`).
 - **Inputs, not positions.** Each client sends numbered inputs, every packet repeating the last 3 unconfirmed ones: at
   5% loss nothing is lost; with one copy, every lost packet is a correction the player sees.
 - **Server queue.** The server applies each client's inputs one per tick, in order, waits a few ticks for a missing
@@ -109,8 +109,8 @@ Lobbies, host migration, crossplay: [sessions.md](sessions.md).
   every peer. Put the synchronizer in the base scene so inherited variants replicate; parts that detach or spawn at
   run time are their own scenes in a `MultiplayerSpawner`.
 - `MultiplayerSynchronizer` replicates properties (`ReplicationInterval`, `DeltaInterval`, visibility per peer) but
-  does no prediction, interpolation or input acknowledgement: build those on top, or use netfox (MIT; GDScript,
-  Netfox Sharp for C# is experimental). Resources and other objects cannot be synchronised.
+  does no prediction or interpolation: build those on top, or use netfox (MIT; GDScript, Netfox Sharp for C# is
+  experimental) or PurrNet Cheetah (prediction.md). Resources cannot be synchronised.
 - `SceneMultiplayer.AllowObjectDecoding` stays false: decoded objects can run code.
 - In the `AuthCallback` (`SendAuth`/`CompleteAuth`) the client sends its build id and sorted enabled feature toggles;
   the server drops a peer whose list differs, saying why (Sea of Thieves, Rare, GDC 2018).
@@ -121,7 +121,7 @@ Lobbies, host migration, crossplay: [sessions.md](sessions.md).
 - ENet has no simulated lag. To test spawners, synchronizers and RPCs, copy `NetSim.cs` and `NetSimPeer.cs` (GDScript:
   `net_sim.gd`, `net_sim_peer.gd`) from `${CLAUDE_PLUGIN_ROOT}/ci/godot/templates/netsim/` into the tests: a host and
   clients in one Godot (a `SceneMultiplayer` per branch), seeded latency, loss and outages, `Differences`, `RpcProblems`
-  and `Stuck`. Synchronizer intervals run on the wall clock: 0 in tests. Real sockets: Linux `tc qdisc ... netem`, where
+  and `Stuck`; `SentTo` checks that nobody is sent a secret. Synchronizer intervals run on the wall clock: 0 in tests. Real sockets: Linux `tc qdisc ... netem`, where
   the kernel has it. Keep game logic testable without Godot, like the C# example's `SimulatedLink`.
 
 **Chat players can all use:** one window for typed and transcribed messages, quick messages and pings beside text
@@ -149,8 +149,8 @@ chat, a speaking icon per player, incoming lines optionally read aloud; in the U
   back with nothing wrong. At 250 ms: 2.40 re-simulated frames a tick against 0.41, worst tick 9 steps and saves
   against 14; at 150 ms the worst tick is heavier. Extra saves between the confirmed frame and now cut their rollbacks
   by 30%.
-- **Boundaries.** Never roll back across a camera cut, a cinematic or a finishing move. Act on anything that cannot be
-  rolled back only once it is older than the window, when both machines have it.
+- **Boundaries.** Never roll back across a camera cut, a cinematic or a finishing move. Do what cannot be undone only once
+  confirmed (`Net/RollbackEvents.cs`).
 - **Visuals.** Gameplay drives visual state and never reads it back (IK joint positions desynced once IK stopped running
   in re-simulated frames). Particles, cloth and IK run on the rendered frame only; reuse an effect whose spawn
   situation matches instead of re-spawning it, or a non-deterministic effect pops. Snap to the corrected state:

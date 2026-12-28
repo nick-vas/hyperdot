@@ -4,6 +4,8 @@
 extends GutTest
 
 var sim: NetSim
+## What the last round_sent_to_observer left in the harness's problems.
+var round_problems: PackedStringArray = []
 ## Per peer id, the "blip" RPCs its World received.
 var blips := {}
 
@@ -57,6 +59,18 @@ class World extends Node2D:
 	func hit(seq: int) -> void:
 		test.sim.rpc_ran(self, &"hit", seq)
 
+	@rpc("authority", "reliable")
+	func hand(_seat: int, _vote: int) -> void:
+		pass
+
+	@rpc("authority", "reliable")
+	func total(_sum: int) -> void:
+		pass
+
+	@rpc("authority", "unreliable")
+	func note(_n: int) -> void:
+		pass
+
 	@rpc("authority", "unreliable")
 	func blip(seq: int) -> void:
 		test.blips[multiplayer.get_unique_id()] = seq
@@ -68,6 +82,47 @@ func world(peer: NetSimPeer) -> Node:
 
 func spawner(peer: NetSimPeer) -> MultiplayerSpawner:
 	return peer.branch.get_node("Spawner")
+
+
+## A round of a card game on the host: peers 2 and 3 hold a hidden vote each, everyone sees only the total, peer 4 watches.
+## game: "correct", "reveal" (the hands are shown to everyone at frame REVEAL), "broadcast" (the bug: hands go to everyone
+## and the HUD hides them), "timing" (the bug: a message goes out only when one vote is higher), "chatty" (correct, but
+## the bigger vote's owner gets more private messages). Returns what the observer was sent, up to before_frame.
+const REVEAL := 60
+
+func round_sent_to_observer(game: String, votes: Array, before_frame := -1, settings := {}) -> PackedStringArray:
+	sim = NetSim.new(get_tree(), {"seed": 21, "latency": 0.03}.merged(settings, true))
+	sim.add_host(build_world)
+	for i in 3:
+		await sim.join(build_world)
+	var table := world(sim.host)
+	var start := sim.frame
+	await sim.step(90, func(frame: int) -> void:
+		var at := frame - start
+		if at == 10:
+			for i in 2:
+				if game == "broadcast":
+					table.hand.rpc(i, votes[i])
+				else:
+					table.hand.rpc_id(2 + i, i, votes[i])
+		if at == 20 and game == "timing" and votes[0] > votes[1]:
+			table.blip.rpc(0)
+		if at == 25 and game == "chatty":
+			for i in 2:
+				for n: int in votes[i]:
+					table.note.rpc_id(2 + i, n)
+		if at == 40:
+			table.total.rpc(votes[0] + votes[1])
+		if at == REVEAL and game == "reveal":
+			for i in 2:
+				table.hand.rpc(i, votes[i])
+		if at > 40 and at % 5 == 0:
+			table.blip.rpc(at))
+	var sent := sim.sent_to(sim.peers[4], start + before_frame if before_frame >= 0 else -1)
+	round_problems = sim.problems
+	sim.dispose()
+	sim = null
+	return sent
 
 
 ## The host's crates: one spawned every 20 frames up to frame 200, every crate moving one pixel a frame (by sim.delta,
@@ -354,6 +409,27 @@ func test_synchronizer_interval_is_refused() -> void:
 	await sim.step(10)
 	assert_eq(sim.problems, PackedStringArray(), "with zero_intervals it is set to 0 instead")
 	assert_eq(sim.intervals_zeroed.size(), 1)
+
+
+func test_a_secret_sent_to_an_observer_is_found() -> void:
+	# game, differs over the whole match, differs before the reveal
+	for row: Array in [["correct", false, false], ["reveal", true, false], ["broadcast", true, true], ["timing", true, true], ["chatty", false, false]]:
+		var whole := await round_sent_to_observer(row[0], [2, 5])
+		assert_gt(whole.size(), 5, "%s: the observer was sent something" % row[0])
+		assert_eq(whole != await round_sent_to_observer(row[0], [5, 2]), row[1], "%s: the whole match differs" % row[0])
+		var before := await round_sent_to_observer(row[0], [2, 5], REVEAL)
+		assert_lt(before.size(), whole.size(), "%s: stops before the reveal" % row[0])
+		assert_eq(before != await round_sent_to_observer(row[0], [5, 2], REVEAL), row[2], "%s: differs before the reveal" % row[0])
+		assert_eq(round_problems, PackedStringArray())
+
+
+func test_a_secret_check_on_a_lossy_network_is_reported() -> void:
+	var settings := {"loss": 0.2, "jitter": 0.02}
+	var first := await round_sent_to_observer("chatty", [2, 5], REVEAL, settings)
+	assert_eq(round_problems.size(), 1)
+	assert_string_contains(round_problems[0], "sent_to: loss, jitter")
+	# Why: a correct game differs there, since the players' private messages move the shared random stream.
+	assert_ne(await round_sent_to_observer("chatty", [5, 1], REVEAL, settings), first, "the false alarm the report is about")
 
 
 func test_unknown_setting_is_reported() -> void:

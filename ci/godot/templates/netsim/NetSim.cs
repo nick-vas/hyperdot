@@ -195,6 +195,24 @@ public sealed class NetSim : IDisposable
     public string TrafficHash() =>
         Convert.ToHexString(System.Security.Cryptography.MD5.HashData(Encoding.UTF8.GetBytes(string.Join("\n", Sends)))).ToLowerInvariant();
 
+    /// <summary>
+    /// Every send to a peer, as the network carried it, up to but not including beforeFrame (-1: all of them): the check that
+    /// nobody is sent a secret. Play the same match twice with only the secret changed (two votes swapped, two hands
+    /// swapped) and compare what an observer who must not know was sent; a leak shows in the bytes, the size or the timing.
+    /// A difference is a leak only when all three hold; each broken one makes a correct game differ:
+    /// Loss, Jitter and HiccupsPerSecond are 0 (reported in Problems otherwise), since every peer draws from one random
+    /// stream, so more private traffic to one changes the network of the others; the public results are the same in both
+    /// runs (swapped votes still add up to the same); beforeFrame is the frame of the reveal, after which a correct game
+    /// sends different values.
+    /// </summary>
+    public List<string> SentTo(NetSimPeer peer, int beforeFrame = -1)
+    {
+        if (Settings.Loss > 0 || Settings.Jitter > 0 || Settings.HiccupsPerSecond > 0)
+            ReportOnce("SentTo: Loss, Jitter and HiccupsPerSecond must be 0, or a secret changes the network of peers it was not sent to");
+        return Sends.TakeWhile(line => beforeFrame < 0 || int.Parse(line.AsSpan(0, line.IndexOf(' ')), System.Globalization.CultureInfo.InvariantCulture) < beforeFrame)
+            .Where(line => line.Contains($">{peer.Id} c", StringComparison.Ordinal)).ToList();
+    }
+
     /// <summary>Per sender: bytes and messages sent, lost (and their bytes), and repeats (the same bytes to the same peer again in the same frame).</summary>
     public IReadOnlyDictionary<int, Stats> Traffic => _stats;
 

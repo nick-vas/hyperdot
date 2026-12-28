@@ -16,7 +16,14 @@ public interface IDeterministic<TState, TInput>
 /// <summary>A run recorded as its inputs plus a checksum every few ticks: enough to replay it and to find where a replay drifts.</summary>
 public sealed record Replay<TInput>(IReadOnlyList<TInput> Inputs, IReadOnlyDictionary<int, ulong> Checksums, int Interval);
 
-public sealed record Divergence(int Tick, ulong Expected, ulong Actual);
+public sealed record Divergence(int Tick, ulong Expected, ulong Actual)
+{
+    /// <summary>
+    /// The values that differ, as "name: first, then again", when <see cref="DeterminismCheck.SyncTest{TState,TInput}"/> was given
+    /// a way to name them; empty otherwise.
+    /// </summary>
+    public IReadOnlyList<string> Fields { get; init; } = Array.Empty<string>();
+}
 
 public static class DeterminismCheck
 {
@@ -52,8 +59,12 @@ public static class DeterminismCheck
     /// ticks exactly like this, so a game that fails here desyncs online.
     /// Depth 1 (GGPO's default) misses state that goes stale over several ticks, such as a value refreshed every few
     /// ticks into a field Save leaves out; test at the session's rollback window (NetherRealm ran 7 every frame).
+    /// <paramref name="describe"/> turns a state into named values, so the divergence says which differ
+    /// (<see cref="Divergence.Fields"/>). It is called only after a mismatch, on the two states; passing it costs one more
+    /// Save a tick, to have the first run's state at hand.
     /// </summary>
-    public static Divergence? SyncTest<TState, TInput>(IDeterministic<TState, TInput> sim, IReadOnlyList<TInput> inputs, int depth = 1)
+    public static Divergence? SyncTest<TState, TInput>(IDeterministic<TState, TInput> sim, IReadOnlyList<TInput> inputs, int depth = 1,
+        Func<TState, IEnumerable<(string Name, object? Value)>>? describe = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(depth, 1);
         var saved = new TState[depth];          // the state before tick t, at t % depth
@@ -63,16 +74,40 @@ public static class DeterminismCheck
             saved[t % depth] = sim.Save();
             sim.Step(inputs[t]);
             sums[t % depth] = sim.Checksum();
+            var newest = describe == null ? default : sim.Save();
             int from = Math.Max(0, t + 1 - depth);
             sim.Load(saved[from % depth]);
             for (int k = from; k <= t; k++)
             {
                 sim.Step(inputs[k]);
                 ulong again = sim.Checksum();
-                if (again != sums[k % depth]) return new Divergence(k + 1, sums[k % depth], again);
+                if (again == sums[k % depth]) continue;
+                var divergence = new Divergence(k + 1, sums[k % depth], again);
+                // The first run's state after tick k is the one saved before tick k + 1, or the newest.
+                return describe == null ? divergence
+                    : divergence with { Fields = Differences(describe(k == t ? newest! : saved[(k + 1) % depth]), describe(sim.Save())) };
             }
         }
         return null;
+    }
+
+    static IReadOnlyList<string> Differences(IEnumerable<(string Name, object? Value)> first, IEnumerable<(string Name, object? Value)> again)
+    {
+        // As text: a float's shortest round-trip form, so two values that differ in one bit read differently (and -0 from 0).
+        static string Text(object? value) => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        var before = first.Select(f => (f.Name, Text: Text(f.Value))).ToList();
+        var after = again.Select(f => (f.Name, Text: Text(f.Value))).ToList();
+        var lines = new List<string>();
+        for (int i = 0; i < Math.Max(before.Count, after.Count); i++)
+        {
+            string name = i < before.Count ? before[i].Name : after[i].Name;
+            if (i >= before.Count) lines.Add($"{name}: missing, then {after[i].Text}");
+            else if (i >= after.Count) lines.Add($"{name}: {before[i].Text}, then missing");
+            else if (before[i].Name != after[i].Name) { lines.Add($"{name}: then {after[i].Name} in its place"); break; }
+            else if (before[i].Text != after[i].Text) lines.Add($"{name}: {before[i].Text}, then {after[i].Text}");
+        }
+        if (lines.Count == 0) lines.Add("no named value differs: the names or Save() leave out something Checksum() covers");
+        return lines;
     }
 
     /// <summary>FNV-1a over raw bytes: stable across runs and machines, unlike <see cref="HashCode"/>, which is seeded per process.</summary>

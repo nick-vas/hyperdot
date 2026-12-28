@@ -42,7 +42,8 @@ third, Caldera Hairpins, is victory. The ghost of the best lap on each track dri
 | `REVERSE_ACCEL` | 320 | | | |
 
 Top speed is exactly `ACCEL / DRAG` (800 px/s) at every tick rate. No `exp()`: it comes from each OS's C library, and
-`architecture.json` marks `scripts` as simulation code (`nondeterministic-sim` an error).
+`architecture.json` marks `scripts` as simulation code (`nondeterministic-sim` a warning: the cars' `angle()` and `from_angle()` use it too, and
+a race only has to repeat on the machine that ran it).
 
 **Track** (`Track.from_row`): the control points of a row of `data/tracks.json` (`id`, `name` a translation key,
 `laps`, `width`, `points`, `checkpoints`, indices of control points) become a closed uniform Catmull-Rom path, `SUB` (10)
@@ -148,7 +149,7 @@ race_start|position_gained|lap_completed <ms>` and `[juice] feedback flash|sfx|p
 | Data | `data/tracks.json`, `data/rivals.json`; `data.json` |
 | Bot runs | `playthrough.json`: `--autoplay --seed=1 --no-save`, the three tracks finished (track 1 in first place) and `[Run] victory` within 7800 frames (it takes about 6000). `juice.json`: 1500 frames; race_start gets flash and sfx, position_gained and lap_completed pop and sfx, each within 100 ms |
 | Text | `i18n/strings.csv` (keys, `en`, `fr`, `de`), every visible text through `tr()`; `textsize.json` (menu, race, track select, settings at 1280x800); `layout.json` (menu, race and track select on `phone_landscape` and `ultrawide`) |
-| Architecture | `architecture.json`: `parent-path`, `per-frame-lookup` and `nondeterministic-sim` are errors; `simulation` is `scripts` |
+| Architecture | `architecture.json`: `parent-path` and `per-frame-lookup` are errors, `nondeterministic-sim` a warning; `simulation` is `scripts` |
 | Assets | sounds in `sounds/sfx/` from `hyperdot.ps1 sfx -Sound blip,powerup,coin -Seed 9`; `assets.json` with each source and licence |
 | Release | `export_presets.cfg` (Linux, Web; C# Linux only); `application/config/version="1.0.0"`; `store/steam/` art at the sizes `doctor` checks, 5 screenshots and `short_description.txt`; `store/.gdignore`; `CREDITS.md`, `credits.json` and `THIRD-PARTY-NOTICES.txt` from `credits` |
 | Plan | `plan/plan.json` at the release gate, its gates met; `docs/` (GDD, decisions, milestones, tech debt, trailer) |
@@ -289,7 +290,7 @@ Choices made in the GDScript build where the design was open. The C# port follow
   GDScript multiplies a vector by a number, the C# casts the number to float first, and a product of lengths is taken
   in double. The closest point on a segment and a gate's crossing come from the engine's `Geometry2D` in both, the
   heading's vector from `Vector2.FromAngle` and a direction's angle from `Angle()`, as `from_angle()` and `angle()` do
-  (`MathF.Sin`, `Cos` and `Atan2` in `scripts/` are the architecture runner's `nondeterministic-sim`). `Maths` holds
+  (the architecture runner's `nondeterministic-sim` warns about both, as about `MathF.Sin`, `Cos` and `Atan2`). `Maths` holds
   `wrapf`, `posmod`, `fposmod`, `angle_difference`, `is_equal_approx`, `snappedf`, `roundi`, `minf` and `maxf` as the
   engine's C++ defines them: `Mathf` rounds halves to even, and `Math.Max` treats a signed zero its own way. The bot run
   (`--autoplay --seed=1 --no-save`) prints the same 68 `[Run]` and `[juice]` lines as the GDScript one, line for line,

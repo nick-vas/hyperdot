@@ -1,0 +1,1 @@
+Changed: the `architecture` rule `nondeterministic-sim` also finds `randomize()`, `shuffle()`, `pick_random()`, `Guid.NewGuid()`, system time, timers, threads, `get_instance_id()` and the vector functions built on sine and arctangent (`rotated()`, `angle()`, `slerp()`), in GDScript and C#. A project that sets the rule to `error` can fail on calls it missed before.

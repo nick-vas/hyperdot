@@ -1,0 +1,1 @@
+Fixed: the C# example's `Server` let a `NaN` or infinite input into a player's position, and repeated a silent player's last input for ever. It now drops such an input and counts it in `InputsRejected`, and `MaxRepeatTicks` (30) stops the player until a newer input arrives.

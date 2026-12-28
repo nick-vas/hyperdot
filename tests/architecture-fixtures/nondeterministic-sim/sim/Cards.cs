@@ -1,0 +1,43 @@
+using System;
+using System.Threading.Tasks;
+using Godot;
+
+namespace Fixture.Sim;
+
+// Every line of Deal must be reported, no line of Allowed.
+public sealed class Cards
+{
+    readonly Godot.Collections.Array<int> deck = new() { 1, 2, 3 };
+    readonly RandomNumberGenerator rng = new();
+    readonly Vector2 facing = Vector2.Right;
+    SceneTree tree = null!;
+
+    public void Deal()
+    {
+        deck.Shuffle();
+        var card = deck.PickRandom();
+        GD.Randomize();
+        rng.Randomize();
+        var id = Guid.NewGuid();
+        var now = Time.GetDatetimeStringFromSystem();
+        var turned = facing.Rotated(0.1f);
+        var a = facing.Angle();
+        var b = Vector2.FromAngle(1);
+        var timer = tree.CreateTimer(1.0);
+        var node = tree.GetInstanceId();
+        var thread = new System.Threading.Thread(Allowed);
+        Task.Run(Allowed);
+        Parallel.For(0, 3, i => { });
+    }
+
+    public void Allowed()
+    {
+        var roll = rng.RandiRange(1, 6);
+        var next = GD.RandFromSeed(5);
+        Shuffle(deck, rng);
+        float length = facing.Length();
+        // deck.Shuffle() in a comment is fine
+    }
+
+    static void Shuffle(Godot.Collections.Array<int> cards, RandomNumberGenerator generator) { }
+}

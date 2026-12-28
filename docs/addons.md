@@ -63,6 +63,7 @@ Godot also refuses an extension outside `compatibility_minimum` and `compatibili
 | Finding | Status |
 |---|---|
 | No `[libraries]` key fits a release build (per architecture) | FAIL |
+| The same two cases on a platform where the add-on needs no library (`noLibraryNeeded` in the known-status list: Cheetah on the Web) | INFO |
 | No key fits a debug build | WARN |
 | The chosen library, or a `[dependencies]` file, does not exist | FAIL |
 | An editor-only extension (every key has `editor`, e.g. the git plugin) is exported | WARN |
@@ -71,7 +72,7 @@ Godot also refuses an extension outside `compatibility_minimum` and `compatibili
 | The game uses an autoload an add-on's plugin registers, and `project.godot` lacks it | WARN |
 | `addons/gut`, `addons/gdUnit4` or `addons/godot-git-plugin` in a preset without an exclusion | WARN |
 | `forced_dd3d` in a preset's custom features (Debug Draw 3D drawing in release builds) | WARN |
-| An add-on from the known-status list below (`ci/godot/addons-status.json`), by its folder in any letter case or, renamed, by its `.gdextension` file name and `entry_symbol`; one with a Godot range only above it | WARN |
+| An add-on from the known-status list below (`ci/godot/addons-status.json`), by its folder in any letter case or, renamed, by its `.gdextension` file name and `entry_symbol`; one with a Godot range only above it, one marked `usable` never | WARN |
 | `addons/<name>/LICENSE*` (or `LICENCE*`, `COPYING*`) and no `assets.json` entry covering the add-on's code; the fix is the entry, with the licence read from the text and `copyright` from its first `Copyright` line (`lib/Assets.ps1`; GUT, gdUnit4 and the git plugin are left out) | WARN |
 
 The autoload rule replaces "plugin not enabled", which would be wrong: `examples/gdscript` keeps `addons/gut` disabled
@@ -102,6 +103,7 @@ terrain.AsGodotObject().Call("set_show_region_grid", true);`).
 | [gdTree3D](https://github.com/JekSun97/gdTree3D) | 383 | MIT | v1.1.0 (2026-09-14) | 4.5+ | `Call` | Procedural trees; desktop only |
 | [EIRTeam.FFmpeg](https://github.com/EIRTeam/EIRTeam.FFmpeg) | 318 | MIT, plus FFmpeg | Auto-build (2026-10-07) | Built against 4.7.2 | Not checked | Video beyond Theora; h264 is "patent-encumbered" |
 | [iree.gd](https://github.com/iree-gd/iree.gd) | 73 | MIT | v0.1.0 (2026-06-13) | Not stated | Not checked | On-device inference of trained models |
+| [PurrNet Cheetah](https://github.com/PurrNet/Cheetah-Godot) | Not read | MIT; its core is binaries without source | v0.56.0 (2026-12-28) | `compatibility_minimum` 4.4 | Yes; no Web export in C# | Prediction and rollback for the game's own scripts; what to know first is in the `multiplayer` skill (prediction.md). Read on 2026-12-28, not run |
 
 Do not use on Godot 4.7 or 4.8:
 
@@ -194,7 +196,7 @@ SimpleGodotCRTShader, PixelPen, AnimSheet, 3D Auto Collision Generator.
 
 ### The known-status list
 
-`doctor` finds the four above in a game from `ci/godot/addons-status.json`: each entry's folder under `addons/`, its
+`doctor` finds these in a game from `ci/godot/addons-status.json`: each entry's folder under `addons/`, its
 `.gdextension` file name and `entry_symbol` (for a copy in another folder), the Godot it stops at (`godotMax`), why and
 the fix. Each name was confirmed on 2026-10-23 from the add-on's repository at its newest commit, read with git (the
 `confirmed` field of each entry says which files):
@@ -205,6 +207,12 @@ the fix. Each name was confirmed on 2026-10-23 from the add-on's repository at i
 | godot-steam-audio | `addons/godot-steam-audio` | `libgodot-steam-audio.gdextension` | `init_extension` | the `.gdextension` in `project/addons/godot-steam-audio/bin/` |
 | Godot-PerfBullets | `addons/PerfBullets` | `spawner.gdextension` | `spawner_library_init` | `addons/PerfBullets/bin/spawner.gdextension` (no tags or releases) |
 | py4godot | `addons/py4godot` | `python.gdextension` | `initialize_pythonscript` | `create_plugin.py`, `build_resources/gdextension_template.gdextension` |
+| PurrNet Cheetah (`usable`) | `addons/purr` | `purr.gdextension` | `purr_godot_init` | `addons/purr/purr.gdextension`, 2026-12-28 at `91376fa` (v0.56.0) |
+
+A `usable` entry is no warning. It says where the add-on needs no library: `noLibraryNeeded` lists the platform, why, and the
+file in its repository that shows it, which the canary looks for. Cheetah's Web export runs a separate WebAssembly program that
+its export plugin adds (`addons/purr/build/purr_export.gd`), so a missing `web` key is no fault there, and excluding
+`addons/purr` would take out the `Purr` autoload the game runs on.
 
 On 2026-10-29 the names were checked again against the newest release zip of each add-on that has one (listed with Python's
 `zipfile`, never extracted or run; the `releaseZip` field of each entry records the tag, the asset, the folder prefix

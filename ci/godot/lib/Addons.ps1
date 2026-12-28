@@ -101,7 +101,7 @@ function Get-ProjectGdextensionFiles([string]$ProjectDir) {
 }
 
 # Every .gdextension in the project against every export preset (a preset that excludes the extension's folder is
-# skipped), and against the Godot the project uses (compatibility_minimum and _maximum). $Presets: export preset details,
+# skipped; a platform the add-on is known to need no library on is INFO), and against the Godot the project uses (compatibility_minimum and _maximum). $Presets: export preset details,
 # or platform names for a preset with default options. Returns { Status, Message, Fix } objects.
 function Get-GdextensionProblems([string]$ProjectDir, $Presets, [string]$GodotVersion = '') {
     $presetList = @(foreach ($p in @($Presets)) {
@@ -127,6 +127,7 @@ function Get-GdextensionProblems([string]$ProjectDir, $Presets, [string]$GodotVe
             & $add FAIL "$res supports Godot up to $max (compatibility_maximum), and the project uses $GodotVersion, so it does not load" 'Update the add-on to a release for this Godot'
         }
         $keys = @($ext.Libraries.Keys)
+        $noLibraryNeeded = Get-NoLibraryPlatforms $file.Name $ext.Configuration
         $editorOnly = $keys.Count -gt 0 -and @($keys | Where-Object { "$_" -notmatch '(^|\.)editor(\.|$)' }).Count -eq 0
         foreach ($preset in $presetList) {
             if ((Test-ExportFilterMatch $relative $preset.ExcludeFilter) -or (Test-ExportFilterMatch "$folder/x" $preset.ExcludeFilter)) { continue }
@@ -139,6 +140,10 @@ function Get-GdextensionProblems([string]$ProjectDir, $Presets, [string]$GodotVe
                 $build = "export preset '$($preset.Name)' ($($set.Mode))"
                 $where = "export preset '$($preset.Name)' ($($set.Mode)$(if (@($sets | Where-Object Mode -eq $set.Mode).Count -gt 1) { ", $($set.Arch)" }))"
                 $key = Select-GdextensionKey $keys $set.Features
+                if (-not $key -and $noLibraryNeeded.ContainsKey($preset.Platform)) {
+                    & $add INFO "$res has no library for export preset '$($preset.Name)', and needs none there: $($noLibraryNeeded[$preset.Platform])" "Keep $folder in the preset: excluding it breaks the add-on"
+                    continue
+                }
                 if (-not $key) {
                     $status = if ($set.Mode -eq 'release') { 'FAIL' } else { 'WARN' }
                     $platformTag = @('windows', 'linux', 'macos', 'web', 'android', 'ios' | Where-Object { $set.Features.Contains($_) })[0]
@@ -504,13 +509,25 @@ function Get-AddonProblems([string]$ProjectDir, [string]$ProjectGodot, $Presets,
 
 $script:AddonStatusFile = Join-Path $PSScriptRoot '../addons-status.json'
 
+# The export platforms on which a .gdextension is known to work without a library, as platform -> why (noLibraryNeeded in
+# addons-status.json), by its file name and entry_symbol, so in any folder.
+function Get-NoLibraryPlatforms([string]$FileName, [hashtable]$Configuration, [string]$StatusFile = $script:AddonStatusFile) {
+    $platforms = @{}
+    if (-not (Test-Path -LiteralPath $StatusFile)) { return $platforms }
+    foreach ($entry in @((Get-Content -LiteralPath $StatusFile -Raw | ConvertFrom-Json).addons)) {
+        if ($entry.gdextension -ne $FileName -or $entry.entrySymbol -ne $Configuration['entry_symbol'] -or -not $entry.PSObject.Properties['noLibraryNeeded']) { continue }
+        foreach ($item in @($entry.noLibraryNeeded)) { $platforms[$item.platform] = $item.why }
+    }
+    return $platforms
+}
+
 # Add-ons whose state is known to rule them out (ci/godot/addons-status.json, refreshed by the canary): one found by its
 # folder under addons/ (any letter case), or by a .gdextension elsewhere with its file name and entry_symbol (a renamed
-# folder). An entry with godotMax applies when the project's Godot is above it (or unknown); one without, always.
+# folder). An entry with status usable is no problem: it is listed for noLibraryNeeded. One with godotMax applies when the project's Godot is above it (or unknown); one without, always.
 # Returns { Id, Message, Fix, Folders } objects, one per add-on found.
 function Get-KnownAddonProblems([string]$ProjectDir, [string]$GodotVersion = '', [string]$StatusFile = $script:AddonStatusFile) {
     if (-not (Test-Path -LiteralPath $StatusFile)) { return }
-    $entries = @((Get-Content -LiteralPath $StatusFile -Raw | ConvertFrom-Json).addons)
+    $entries = @((Get-Content -LiteralPath $StatusFile -Raw | ConvertFrom-Json).addons | Where-Object status -ne 'usable')
     $addonsDir = Join-Path $ProjectDir 'addons'
     $installed = @{}
     if (Test-Path -LiteralPath $addonsDir) {
