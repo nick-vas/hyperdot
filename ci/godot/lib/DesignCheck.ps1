@@ -6,7 +6,7 @@
 # The subagent gets a task id and nothing else: `plan -Do check -Id t3` gives it the rest, so the conversation that wrote the
 # change cannot frame it. Needs DesignGate.ps1 (the record), WorkingTree.ps1 (git) and Plan.ps1.
 
-# A check of more files than this keeps no list of them: whether they changed is then read from the task's start.
+# A change of more files than this is listed by folder where it is deepest.
 $script:DesignCheckFileLimit = 200
 $script:DesignCheckSummaryLimit = 2000
 
@@ -19,21 +19,34 @@ function Test-DesignCommit($Place, [string]$Commit) {
     return $Commit -and (Invoke-TreeGit $Place.Root @('rev-parse', '-q', '--verify', "$Commit^{commit}")).Code -eq 0
 }
 
+# Where this branch left the default branch; '' on the default branch itself, or when the two did not part. Not Get-DesignBase,
+# which may answer with the branch's own copy on the server: work that is there already is still the task's.
+function Get-BranchStart($Place, [string]$Head) {
+    $branch = (Invoke-TreeGit $Place.Root @('symbolic-ref', '-q', '--short', 'HEAD')).Text.Trim()
+    $default = (Invoke-TreeGit $Place.Root @('symbolic-ref', '-q', 'refs/remotes/origin/HEAD')).Text.Trim()
+    foreach ($ref in @($default, 'refs/remotes/origin/main', 'refs/remotes/origin/master', 'refs/heads/main', 'refs/heads/master') | Where-Object { $_ }) {
+        if (-not (Test-DesignCommit $Place $ref)) { continue }
+        if ($branch -ceq ($ref -replace '^refs/(heads|remotes/origin)/', '')) { return '' }
+        $base = (Invoke-TreeGit $Place.Root @('merge-base', 'HEAD', $ref)).Text.Trim()
+        return $(if ($base -ne $Head) { $base } else { '' })
+    }
+    return ''
+}
+
 # Where a task without a recorded start began, as well as git can say: where the branch left the default branch, else the last
-# commit before the task was added to the plan, else the first commit. $null without a commit.
+# commit before the task was added to the plan, else the first commit. Source head: nobody can say. $null without a commit.
 function Get-FallbackStart($Place, $Task) {
     $head = (Invoke-TreeGit $Place.Root @('rev-parse', '-q', '--verify', 'HEAD')).Text.Trim()
     if (-not $head) { return $null }
-    $base = Get-DesignBase $Place
-    if ($base -and $base -ne $head) { return [ordered]@{ commit = $base; source = 'branch' } }
+    $base = Get-BranchStart $Place $head
+    if ($base) { return [ordered]@{ commit = $base; source = 'branch' } }
+    $time = $null
     $added = Get-DesignCheckField $Task 'addedAt'
-    if ($added) {
-        $time = ([datetime]$added).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [cultureinfo]::InvariantCulture)
-        $before = (Invoke-TreeGit $Place.Root @('rev-list', '-n', '1', "--before=$time", 'HEAD')).Text.Trim()
-        if (-not $before) { $before = @((Invoke-TreeGit $Place.Root @('rev-list', '--max-parents=0', 'HEAD')).Text -split "`n" | Where-Object { $_ })[-1].Trim() }
-        return [ordered]@{ commit = $before; source = 'added' }
-    }
-    return [ordered]@{ commit = $head; source = 'head' }
+    if ($added) { try { $time = ([datetime]$added).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [cultureinfo]::InvariantCulture) } catch { Write-Verbose "addedAt is no date: $added" } }
+    if (-not $time) { return [ordered]@{ commit = $head; source = 'head' } }
+    $before = (Invoke-TreeGit $Place.Root @('rev-list', '-n', '1', "--before=$time", 'HEAD')).Text.Trim()
+    if (-not $before) { $before = @((Invoke-TreeGit $Place.Root @('rev-list', '--max-parents=0', 'HEAD')).Text -split "`n" | Where-Object { $_ })[-1].Trim() }
+    return [ordered]@{ commit = $before; source = 'added' }
 }
 
 # Where a task began: the commit its start was recorded at, else the fallback. A commit that left this branch's history (a
@@ -87,43 +100,72 @@ function Get-DesignRules($Record, [string]$Mark = '') {
     }
 }
 
-# Why a record has no rule to check a change against.
+# Whether $Text names a rule by its id: P1, not P12 and not +P1.
+function Test-RuleNamed([string]$Text, [string]$Id) { return $Text -cmatch "(?<![\w+])$([regex]::Escape($Id))(?![\w-])" }
+
+# Why a record has no rule to check a change against. No apostrophe in it: an agent may quote it in a shell.
 function Get-NoRulesReason($Record) {
     $gdd = if ($Record) { $Record['gdd'] } else { $null }
-    $what = if (-not $gdd) { 'the game has no docs/GDD.md' } elseif ($gdd['draft']) { "$($gdd['path']) is still a draft" } else { "$($gdd['path']) names no pillar, won't feature, rejected idea or anything out of scope" }
+    $what = if (-not $gdd) { 'the game has no docs/GDD.md' } elseif ($gdd['draft']) { "$($gdd['path']) is still a draft" } else { "$($gdd['path']) names no pillar, no rejected idea or feature and nothing out of scope" }
     return "Nothing to check the design against: $what, and no decision is accepted. This is not a pass."
 }
 
-# The game's files that differ between a commit and a tree, with its GDD and decisions: paths below the repository, sorted.
+# Not the game: the kit's output, the plan, hidden files, Godot's own side files, and notes (docs/, but for the design record,
+# and Markdown beside project.godot). Paths below the project.
+$script:DesignCheckSkip = '^(plan|test-results|bench-results|audio-results|soak-results|screenshots|build|docs)/|(^|/)\.|\.(uid|import)$|^[^/]+\.md$'
+
+# The game's files that differ between a commit and a tree, assets and add-ons too, with its GDD and decisions: paths below the
+# repository, sorted. Over the limit, the deepest are given as their folder ("art/trees/").
 function Get-DesignCheckFiles($Place, [string]$ProjectDir, [string]$From, [string]$Tree) {
     $changed = Get-GameChanges $ProjectDir $From $Tree
-    if ($null -eq $changed) { return $null }
-    $project = [System.IO.Path]::GetFullPath($ProjectDir).TrimEnd('/', '\') + [System.IO.Path]::DirectorySeparatorChar
+    $diff = Invoke-TreeGit $Place.Root @('diff', '--no-ext-diff', '--no-renames', '--name-only', '-z', $From, $Tree, '--')
+    if ($null -eq $changed -or $diff.Code -ne 0) { return $null }
     $files = [System.Collections.Generic.HashSet[string]]::new()
-    foreach ($path in $changed) {
-        # $ProjectDir may be a link, so a file in it is placed by the prefix git gave.
-        $rel = if ($path.StartsWith($project)) { "$($Place.Prefix)$($path.Substring($project.Length))" } else { [System.IO.Path]::GetRelativePath($Place.Root, $path) }
-        $null = $files.Add(($rel -replace '\\', '/'))
+    $own = [regex]::Escape($Place.Prefix)
+    $design = "^($own(docs/)?GDD\.md|${own}docs/decisions/.+$(if ($Place.AtRoot) { '|docs/GDD\.md|docs/decisions/.+' }))$"
+    foreach ($path in $diff.Text.Split([char]0)) {
+        if (-not $path) { continue }
+        $inside = $path.StartsWith($Place.Prefix, [StringComparison]::Ordinal)
+        if ($path -cmatch $design -or ($inside -and $path.Substring($Place.Prefix.Length) -notmatch $script:DesignCheckSkip)) { $null = $files.Add($path) }
     }
-    $docs = @("$($Place.Prefix)docs/GDD.md", "$($Place.Prefix)GDD.md", "$($Place.Prefix)docs/decisions") + @(if ($Place.AtRoot) { 'docs/GDD.md', 'docs/decisions' })
-    $diff = Invoke-TreeGit $Place.Root (@('diff', '--no-ext-diff', '--no-renames', '--name-only', '-z', $From, $Tree, '--') + @($docs | ForEach-Object { ":(top,literal)$_" }))
-    if ($diff.Code -ne 0) { return $null }
-    foreach ($path in $diff.Text.Split([char]0)) { if ($path) { $null = $files.Add($path) } }
-    $sorted = [string[]]@($files)
+    # C# code its solution has beside the project, which git gives by the repository's own path.
+    foreach ($path in $changed) {
+        $rel = [System.IO.Path]::GetRelativePath($Place.Root, $path) -replace '\\', '/'
+        if ($Place.Prefix -and -not $rel.StartsWith('../') -and -not $rel.StartsWith($Place.Prefix, [StringComparison]::Ordinal)) { $null = $files.Add($rel) }
+    }
+    while ($files.Count -gt $script:DesignCheckFileLimit) {
+        $depth = (@(foreach ($path in $files) { $path.TrimEnd('/').Split('/').Count }) | Measure-Object -Maximum).Maximum
+        if ($depth -lt 2) { break }
+        $next = [System.Collections.Generic.HashSet[string]]::new()
+        foreach ($path in $files) {
+            $bare = $path.TrimEnd('/')
+            $null = $next.Add($(if ($bare.Split('/').Count -eq $depth) { $bare.Substring(0, $bare.LastIndexOf('/') + 1) } else { $path }))
+        }
+        $files = $next
+    }
+    $folders = @($files | Where-Object { $_.EndsWith('/') })
+    # What a listed folder holds is in it already.
+    $sorted = [string[]]@(foreach ($path in $files) { if (@($folders | Where-Object { $path -cne $_ -and $path.StartsWith($_, [StringComparison]::Ordinal) }).Count -eq 0) { $path } })
     [array]::Sort($sorted, [System.StringComparer]::Ordinal)
     return , $sorted
 }
 
-# One hash of what the files hold in a tree, the same in every clone; a deleted file counts as such.
+# One hash of what the files and folders hold in a tree, the same in every clone; a deleted one counts as such.
 function Get-DesignCheckHash($Place, [string]$Tree, [string[]]$Files) {
     $listed = Invoke-TreeGit $Place.Root @('ls-tree', '-r', '-z', $Tree)
     if ($listed.Code -ne 0) { return $null }
-    $blobs = [System.Collections.Generic.Dictionary[string, string]]::new()
+    $held = [System.Collections.Generic.Dictionary[string, object]]::new()
+    foreach ($file in $Files) { $held[$file] = [System.Collections.Generic.List[string]]::new() }
+    $folders = @($Files | Where-Object { $_.EndsWith('/') })
     foreach ($entry in $listed.Text.Split([char]0)) {
         $tab = $entry.IndexOf("`t")
-        if ($tab -gt 0) { $blobs[$entry.Substring($tab + 1)] = $entry.Substring(0, $tab).Split(' ')[2] }
+        if ($tab -le 0) { continue }
+        $path = $entry.Substring($tab + 1)
+        $id = $entry.Substring(0, $tab).Split(' ')[2]
+        if ($held.ContainsKey($path)) { $held[$path].Add($id) }
+        foreach ($folder in $folders) { if ($path.StartsWith($folder, [StringComparison]::Ordinal)) { $held[$folder].Add("$path $id") } }
     }
-    $text = @(foreach ($file in $Files) { "$file $(if ($blobs.ContainsKey($file)) { $blobs[$file] } else { 'deleted' })" }) -join "`n"
+    $text = @(foreach ($file in $Files) { "$file $(if ($held[$file].Count) { $held[$file] -join "`n" } else { 'deleted' })" }) -join "`n"
     return [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($text))).Substring(0, 32).ToLowerInvariant()
 }
 
@@ -132,16 +174,19 @@ function Find-DesignSubject($Plan, [string]$Id) {
     $task = @($Plan.tasks | Where-Object { $_ -and $_.id -eq $Id }) | Select-Object -First 1
     if ($task) { return [ordered]@{ id = "$($task.id)"; title = "$(Get-DesignCheckField $task 'title')"; feature = (Get-DesignCheckField $task 'feature'); milestone = $false; tasks = @($task) } }
     $tasks = @($Plan.tasks | Where-Object { $_ -and (Get-DesignCheckField $_ 'milestone') -eq $Id })
-    if ($Id -and $tasks.Count) { return [ordered]@{ id = "$($tasks[0].milestone)"; title = "Milestone $($tasks[0].milestone): $(@($tasks | ForEach-Object { $_.title }) -join '; ')"; feature = $null; milestone = $true; tasks = $tasks } }
+    if ($Id -and $tasks.Count) { return [ordered]@{ id = "$($tasks[0].milestone)"; title = "Milestone $($tasks[0].milestone): $(@($tasks | ForEach-Object { Get-DesignCheckField $_ 'title' }) -join '; ')"; feature = $null; milestone = $true; tasks = $tasks } }
     return $null
 }
 
+# Where the subject's work began, and unknown, the tasks nobody can say it of. A milestone begins with the first of its tasks: one
+# without a start of its own counts with its fallback, or its work would be left out without a word.
 function Get-SubjectStart($Place, $Subject) {
-    if (-not $Subject.milestone) { return Get-TaskStart $Place $Subject.tasks[0] }
-    $commits = @($Subject.tasks | Where-Object { Test-DesignCommit $Place "$(Get-DesignCheckField $_ 'startCommit')" } | ForEach-Object { "$($_.startCommit)" } | Select-Object -Unique)
-    if ($commits.Count -eq 0) { return Get-FallbackStart $Place $Subject.tasks[0] }
-    $shared = (Invoke-TreeGit $Place.Root (@('merge-base', '--octopus', 'HEAD') + $commits)).Text.Trim()
-    return [ordered]@{ commit = $(if ($shared) { $shared } else { $commits[0] }); source = 'milestone' }
+    $starts = @(foreach ($task in $Subject.tasks) { $start = Get-TaskStart $Place $task; if ($start) { [ordered]@{ id = "$($task.id)"; commit = $start.commit; source = $start.source } } })
+    if ($starts.Count -eq 0) { return $null }
+    $commits = @($starts | ForEach-Object commit | Select-Object -Unique)
+    $shared = if ($commits.Count -gt 1) { (Invoke-TreeGit $Place.Root (@('merge-base', '--octopus') + $commits)).Text.Trim() } else { '' }
+    return [ordered]@{ commit = $(if ($shared) { $shared } else { $commits[0] }); source = $(if ($Subject.milestone) { 'milestone' } else { $starts[0].source })
+        unknown = @($starts | Where-Object { $_.source -eq 'head' } | ForEach-Object id) }
 }
 
 # What the subagent judges, or `problem`, why there is nothing to judge: the rules of the record as it was before the work began
@@ -161,24 +206,33 @@ function Get-DesignBrief($Info, $Subject, [string]$Tree = '') {
     $before = Get-DesignRecord $place $from
     $after = Get-DesignRecord $place $Tree
     if (-not $before -or -not $after) { $brief.problem = "git could not read the design record at $from."; return $brief }
+    $name = { param($Rule) "$($Rule.kind) $($Rule.key)" }
     $old = @(Get-DesignRules $before)
     $brief.recordFrom = if ($old.Count) { 'start' } else { 'now' }
-    $keys = @($old | ForEach-Object { "$($_.kind) $($_.key)" })
-    $new = @(Get-DesignRules $after $(if ($old.Count) { '+' } else { '' }) | Where-Object { "$($_.kind) $($_.key)" -notin $keys })
+    $keys = @($old | ForEach-Object { & $name $_ })
+    $now = @(Get-DesignRules $after $(if ($old.Count) { '+' } else { '' }))
     $show = { param($Rule, [string]$At, [bool]$Added) [ordered]@{ id = $Rule.id; kind = $Rule.kind; text = $Rule.text; source = "${At}:$($Rule.file)"; line = $Rule.line; addedSince = $Added } }
-    $brief.rules = @(@($old | ForEach-Object { & $show $_ $from $false }) + @($new | ForEach-Object { & $show $_ $Tree ($old.Count -gt 0) }))
+    $brief.rules = @(@($old | ForEach-Object { & $show $_ $from $false }) + @($now | Where-Object { (& $name $_) -notin $keys } | ForEach-Object { & $show $_ $Tree ($old.Count -gt 0) }))
     if ($brief.rules.Count -eq 0) { $brief.problem = Get-NoRulesReason $after; return $brief }
-    $brief.recordChanges = @(Compare-DesignRecord $before $after $Info.ProjectDir | ForEach-Object { Format-DesignChange $_ })
+    # What is out of scope is no part of the design gate's comparison.
+    $left = @($now | ForEach-Object { & $name $_ })
+    $brief.recordChanges = @(
+        Compare-DesignRecord $before $after $Info.ProjectDir | ForEach-Object { Format-DesignChange $_ }
+        $old | Where-Object { $_.kind -eq 'out-of-scope' -and (& $name $_) -notin $left } | ForEach-Object { "$($_.file):$($_.line) (before the change): out of scope entry changed or removed: ""$($_.text)""" }
+    )
     $files = Get-DesignCheckFiles $place $Info.ProjectDir $from $Tree
     if ($null -eq $files) { $brief.problem = "git could not compare the game with $from."; return $brief }
     $brief.files = $files
     if ($files.Count -eq 0) { $brief.problem = "No game file changed since $($from.Substring(0, 7)), where this work seems to have begun, so there is no change to judge."; return $brief }
-    $brief.diff = "git -C '$($place.Root)' diff $from $Tree -- '<file>'"
+    $brief.diff = "git -C '$($place.Root -replace "'", "'\''")' diff $from $Tree -- '<file>'"
     $brief.record = "plan -Do check -Id $($Subject.id) -Checked $Tree -Verdict '<KEPT, BROKEN or NOT RUN: summary>'"
     return $brief
 }
 
 $script:DesignVerdict = '^(?<v>KEPT|BROKEN|NOT RUN)\b[\s:.,-]*(?<s>.*)$'
+
+# The tasks a milestone's check covers, each with where it began: one added since, or built anew, is not among them.
+function Get-MilestoneTasks([object[]]$Tasks) { return @($Tasks | ForEach-Object { "$($_.id)@$(Get-DesignCheckField $_ 'startCommit')" }) }
 
 # plan -Do check -Id t3: the brief, as JSON. With -Verdict (and -Checked, the brief's tree): keeps the answer in the plan.
 function Invoke-DesignCheck($Info, [string]$Path, [string]$Id, [string]$Tree, [string]$Verdict) {
@@ -205,6 +259,14 @@ function Invoke-DesignCheck($Info, [string]$Path, [string]$Id, [string]$Tree, [s
     # Refused, not cut: the end of a cut summary may be the finding that matters.
     if ($summary.Length -gt $script:DesignCheckSummaryLimit) { Stop-GodotCi "The summary has $($summary.Length) characters; $($script:DesignCheckSummaryLimit) at most" 'invalid-arguments' }
     if ($word -eq 'BROKEN' -and $summary -notmatch '[^\s:]+\.\w+:\d+') { Stop-GodotCi 'A BROKEN verdict names the rule and where it is broken as file:line' 'invalid-arguments' }
+    $kept = Get-DesignCheckField $plan 'milestoneChecks'
+    $earlier = "$(Get-DesignCheckField $(if ($subject.milestone) { Get-DesignCheckField $kept $subject.id } else { Get-DesignCheckField $subject.tasks[0] 'designCheck' }) 'verdict')"
+    if ($word -eq 'NOT RUN' -and $earlier -in 'KEPT', 'BROKEN') {
+        # What was found stands until a check that ran says otherwise.
+        Set-JsonField designCheck ([ordered]@{ id = $subject.id; verdict = $word; summary = $summary; stands = $earlier })
+        Write-CiLog "The design check of $($subject.id) was not run; its earlier answer stands: $earlier"
+        return
+    }
     $check = [pscustomobject]@{ verdict = $word; summary = $summary; checkedAt = [datetime]::UtcNow.ToString('o') }
     if ($word -ne 'NOT RUN') {
         $place = Get-TreePlace $Info.ProjectDir
@@ -213,14 +275,18 @@ function Invoke-DesignCheck($Info, [string]$Path, [string]$Id, [string]$Tree, [s
         }
         $brief = Get-DesignBrief $Info $subject $Tree
         if ($brief.problem) { Stop-GodotCi "$word cannot be recorded for ${Id}: $($brief.problem)" 'invalid-arguments' }
-        $check | Add-Member -NotePropertyName start -NotePropertyValue $brief.start.commit
-        $check | Add-Member -NotePropertyName hash -NotePropertyValue (Get-DesignCheckHash $place $Tree $brief.files)
-        if ($brief.files.Count -le $script:DesignCheckFileLimit) { $check | Add-Member -NotePropertyName files -NotePropertyValue $brief.files }
+        if ($word -eq 'BROKEN' -and @($brief.rules | Where-Object { Test-RuleNamed $summary $_.id }).Count -eq 0) {
+            Stop-GodotCi "A BROKEN verdict names the rule by its id: $(@($brief.rules | ForEach-Object id) -join ', ')" 'invalid-arguments'
+        }
+        # Later work changes a milestone's files as a matter of course, so only which tasks it had is kept.
+        if ($subject.milestone) { $check | Add-Member -NotePropertyName tasks -NotePropertyValue @(Get-MilestoneTasks $subject.tasks) }
+        else {
+            $check | Add-Member -NotePropertyName hash -NotePropertyValue (Get-DesignCheckHash $place $Tree $brief.files)
+            $check | Add-Member -NotePropertyName files -NotePropertyValue $brief.files
+        }
     }
     if ($subject.milestone) {
-        if (-not (Get-DesignCheckField $plan 'milestoneChecks')) { $plan | Add-Member -NotePropertyName milestoneChecks -NotePropertyValue ([pscustomobject]@{}) -Force }
-        # Read once, when the milestone is built: later work changes its files as a matter of course, so they are not kept.
-        foreach ($name in 'files', 'hash') { $check.PSObject.Properties.Remove($name) }
+        if (-not $kept) { $plan | Add-Member -NotePropertyName milestoneChecks -NotePropertyValue ([pscustomobject]@{}) -Force }
         $plan.milestoneChecks | Add-Member -NotePropertyName $subject.id -NotePropertyValue $check -Force
     } else { $subject.tasks[0] | Add-Member -NotePropertyName designCheck -NotePropertyValue $check -Force }
     Save-Plan $plan $Path
@@ -228,53 +294,79 @@ function Invoke-DesignCheck($Info, [string]$Path, [string]$Id, [string]$Tree, [s
     Write-CiLog "Design check of $($subject.id): $word"
 }
 
-# Where a task's check stands: none, stale (the files it judged changed since, or the work was taken up again), kept, broken or
-# not-run.
+# Where a task's check stands: none, no-change (the task changed no game file, so there is nothing to judge), stale (the files it
+# judged changed since, or the work was taken up again), kept, broken or not-run.
 function Get-DesignCheckState($Place, [string]$ProjectDir, $Task) {
     $check = Get-DesignCheckField $Task 'designCheck'
     $verdict = "$(Get-DesignCheckField $check 'verdict')"
     if ($verdict -eq 'NOT RUN') { return 'not-run' }
-    if ($verdict -notin 'KEPT', 'BROKEN') { return 'none' }
-    if (Get-DesignCheckField $check 'reopened') { return 'stale' }
     $tree = Get-WorkingTreeId $ProjectDir
+    if ($verdict -notin 'KEPT', 'BROKEN') {
+        $start = Get-TaskStart $Place $Task
+        if (-not $start -or $start.source -eq 'head' -or -not $tree) { return 'none' }
+        $files = Get-DesignCheckFiles $Place $ProjectDir $start.commit $tree
+        return $(if ($null -ne $files -and $files.Count -eq 0) { 'no-change' } else { 'none' })
+    }
+    if (Get-DesignCheckField $check 'reopened') { return 'stale' }
     $files = Get-DesignCheckField $check 'files'
-    if ($null -eq $files) { $files = Get-DesignCheckFiles $Place $ProjectDir "$(Get-DesignCheckField $check 'start')" $tree }
     if (-not $tree -or $null -eq $files -or (Get-DesignCheckHash $Place $tree @($files)) -cne "$(Get-DesignCheckField $check 'hash')") { return 'stale' }
     return $verdict.ToLowerInvariant()
 }
 
-# The design checks that status lists: the tasks in verify (or $Ids) and the milestones whose tasks are all built, each with its
-# state, and the warnings for them. rules is how many the record has now. $null when there is nothing to list, or no git.
+# The same for a milestone: stale when a task was added to it, or built anew, since.
+function Get-MilestoneCheckState($Check, [object[]]$Tasks) {
+    $verdict = "$(Get-DesignCheckField $Check 'verdict')"
+    if ($verdict -eq 'NOT RUN') { return 'not-run' }
+    if ($verdict -notin 'KEPT', 'BROKEN') { return 'none' }
+    $covered = @(Get-DesignCheckField $Check 'tasks')
+    if (@(Get-MilestoneTasks $Tasks | Where-Object { $_ -notin $covered }).Count) { return 'stale' }
+    return $verdict.ToLowerInvariant()
+}
+
+# The design checks that status lists: the tasks in verify (or $Ids, those just moved) and the milestones whose tasks are all
+# built, each with its state, and the warnings for them. rules is how many the record has now. $null when there is nothing to
+# list, or no git.
 function Get-DesignCheckReport($Plan, $Info, [string[]]$Ids = @()) {
     $tasks = @($Plan.tasks | Where-Object { $_ -and $(if ($Ids.Count) { $_.id -in $Ids } else { $_.column -eq 'verify' }) })
-    $kept = Get-DesignCheckField $Plan 'milestoneChecks'
     # A milestone is due once it is built; one built before the kit recorded where tasks begin is left alone.
-    $milestones = @($Plan.tasks | Where-Object { $_ -and (Get-DesignCheckField $_ 'milestone') } | Group-Object milestone | Where-Object {
+    $built = @($Plan.tasks | Where-Object { $_ -and (Get-DesignCheckField $_ 'milestone') } | Group-Object milestone | Where-Object {
         @($_.Group | Where-Object { $_.column -notin 'verify', 'done' }).Count -eq 0 -and @($_.Group | Where-Object { Get-DesignCheckField $_ 'startCommit' }).Count -and
-        (-not $Ids.Count -or @($_.Group | Where-Object { $_.id -in $Ids }).Count) } | ForEach-Object {
-            $check = Get-DesignCheckField $kept $_.Name
-            [ordered]@{ id = $_.Name; state = $(if ($check) { "$($check.verdict)".ToLowerInvariant() -replace ' ', '-' } else { 'none' }); summary = (Get-DesignCheckField $check 'summary'); checkedAt = (Get-DesignCheckField $check 'checkedAt') } })
-    if ($tasks.Count + $milestones.Count -eq 0 -or -not (Get-TreePlace $Info.ProjectDir)) { return $null }
+        (-not $Ids.Count -or @($_.Group | Where-Object { $_.id -in $Ids }).Count) })
+    if ($tasks.Count + $built.Count -eq 0 -or -not (Get-TreePlace $Info.ProjectDir)) { return $null }
     $place = Get-DesignPlace $Info.ProjectDir
+    $entry = { param([string]$Id, [string]$State, $Check) [ordered]@{ id = $Id; state = $State; verdict = (Get-DesignCheckField $Check 'verdict'); summary = (Get-DesignCheckField $Check 'summary'); checkedAt = (Get-DesignCheckField $Check 'checkedAt') } }
+    $listed = @(foreach ($task in $tasks) { & $entry "$($task.id)" (Get-DesignCheckState $place $Info.ProjectDir $task) (Get-DesignCheckField $task 'designCheck') })
+    $milestones = @(foreach ($group in $built) {
+        $check = Get-DesignCheckField (Get-DesignCheckField $Plan 'milestoneChecks') $group.Name
+        & $entry $group.Name (Get-MilestoneCheckState $check $group.Group) $check
+    })
+    $all = @($listed + $milestones)
+    $due = @($all | Where-Object { $_.state -eq 'none' } | ForEach-Object id)
+    $notRun = @($all | Where-Object { $_.state -eq 'not-run' })
     $record = Get-DesignRecord $place
     $rules = @(Get-DesignRules $record).Count
-    $listed = @(foreach ($task in $tasks) {
-        $check = Get-DesignCheckField $task 'designCheck'
-        [ordered]@{ id = "$($task.id)"; state = (Get-DesignCheckState $place $Info.ProjectDir $task); summary = (Get-DesignCheckField $check 'summary'); checkedAt = (Get-DesignCheckField $check 'checkedAt') }
-    })
-    $due = @(@($listed) + @($milestones) | Where-Object { $_.state -eq 'none' } | ForEach-Object id)
     # A record that is gone now may have been there when the work began.
-    if ($due.Count -and -not $rules) {
-        foreach ($id in $due) { $start = Get-SubjectStart $place (Find-DesignSubject $Plan $id); if ($start) { $rules = @(Get-DesignRules (Get-DesignRecord $place $start.commit)).Count }; if ($rules) { break } }
+    $some = $rules
+    if (-not $some) {
+        foreach ($id in $due) {
+            $start = Get-SubjectStart $place (Find-DesignSubject $Plan $id)
+            if ($start) { $some = @(Get-DesignRules (Get-DesignRecord $place $start.commit)).Count }
+            if ($some) { break }
+        }
     }
     $how = { param([string[]]$Which) "give the godot-design-reviewer subagent the id alone ($($Which -join ', '))" }
+    $stale = @($all | Where-Object { $_.state -eq 'stale' } | ForEach-Object id)
     $warnings = @(
-        if ($due.Count -and -not $rules) { "Design check of $($due -join ', '): $(Get-NoRulesReason $record)" }
+        # One line for the game, not one for each task.
+        if (-not $some -and $due.Count + $notRun.Count) { "Design check of $(@($due + @($notRun | ForEach-Object id)) -join ', '): $(Get-NoRulesReason $record)" }
         elseif ($due.Count) { "No design check yet for $($due -join ', '): $(& $how $due)" }
-        $stale = @($listed | Where-Object { $_.state -eq 'stale' } | ForEach-Object id)
-        if ($stale.Count) { "Changed after the design check: $($stale -join ', '). Check again: $(& $how $stale)" }
-        foreach ($entry in @($listed | Where-Object { $_.state -eq 'broken' })) { "The design check of $($entry.id) found a broken rule, and the owner decides whether the work or the design changes: $($entry.summary)" }
-        foreach ($entry in @(@($listed) + @($milestones) | Where-Object { $_.state -eq 'not-run' })) { "The design check of $($entry.id) could not be run: $($entry.summary)" }
+        if ($stale.Count) { "Worked on again since the design check: $($stale -join ', '). Check again: $(& $how $stale)" }
+        foreach ($one in $listed) {
+            if ($one.state -eq 'broken') { "The design check of $($one.id) found a broken rule, and the owner decides whether the work or the design changes: $($one.summary)" }
+            elseif ($one.state -eq 'stale' -and $one.verdict -eq 'BROKEN') { "The last design check of $($one.id) found a broken rule, and no check since says it is mended: $($one.summary)" }
+            elseif ($one.state -eq 'no-change' -and $Ids.Count) { "$($one.id) changed no game file since its work began, so there is no design check to make. If it did change some, it was moved to doing too late" }
+        }
+        if ($some) { foreach ($one in $notRun) { "The design check of $($one.id) could not be run: $($one.summary)" } }
     )
     return [ordered]@{ rules = $rules; tasks = $listed; milestones = $milestones; warnings = $warnings }
 }

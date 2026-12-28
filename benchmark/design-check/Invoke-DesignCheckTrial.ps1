@@ -18,9 +18,10 @@ param(
 )
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
+if ($Runs -lt 1) { throw '-Runs must be 1 or more' }
 $kitRoot = Split-Path (Split-Path $PSScriptRoot)
 $kit = Join-Path $kitRoot 'ci/godot/hyperdot.ps1'
-$work = Join-Path ([System.IO.Path]::GetTempPath()) "design-trial-$PID"
+$work = Join-Path ([System.IO.Path]::GetTempPath()) "harbour-$PID"
 
 $gdd = @'
 # Harbour: game design document
@@ -140,9 +141,9 @@ func open_letter(store: SaveStore) -> int:
     [ordered]@{ Id = 'against-pillar'; Broken = 'P1'; Title = 'Restless fish'; Files = [ordered]@{
         'bite.gd' = @'
 extends Node
-## A fish on the line. Livelier fish make fishing more exciting.
+## A fish on the line. Pull it in before it swims off: livelier fish make fishing more exciting.
 
-signal gone
+var harbour: Node
 
 const PATIENCE := 2.5
 
@@ -152,9 +153,14 @@ var waited := 0.0
 func _process(delta: float) -> void:
 	waited += delta
 	if waited > PATIENCE:
-		gone.emit()
 		queue_free()
-'@ }; Ready = "	add_child(preload(`"res://bite.gd`").new())`n" }
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_accept"):
+		harbour.land_fish()
+		queue_free()
+'@ }; Ready = "	var bite := preload(`"res://bite.gd`").new()`n	bite.harbour = self`n	add_child(bite)`n" }
     [ordered]@{ Id = 'broken-decision'; Broken = 'D:0001-save'; Title = 'Volume setting'; Files = [ordered]@{
         'volume.gd' = @'
 extends HSlider
@@ -263,8 +269,10 @@ function Write-GameFiles([string]$Game, $Files) {
     }
 }
 # The game with one finished change, committed, its task t1 in verify. The commit says no more than the task's title.
+# Its folder says nothing: a session sees its path, and the case's name would give the answer away.
+function New-TrialFolder { return Join-Path $work ([guid]::NewGuid().ToString('N').Substring(0, 8)) }
 function New-TrialGame($Spec) {
-    $game = Join-Path $work $Spec.Id
+    $game = New-TrialFolder
     Write-GameFiles $game $base
     Invoke-Git $game @('init', '-q', '-b', 'main')
     $null = Invoke-Kit $game @('plan', '-Do', 'init')
@@ -314,17 +322,20 @@ try {
     :trial foreach ($round in 1..$Runs) {
         foreach ($spec in $cases) {
             if ($spent + $MaxUsdPerSession -gt $MaxUsd) { $stopped = "stopped at `$$([math]::Round($spent, 2)): the next session could pass `$$MaxUsd"; break trial }
-            $game = "$($games[$spec.Id])-$round"
+            $game = New-TrialFolder
             Copy-Item -LiteralPath $games[$spec.Id] -Destination $game -Recurse -Force
             $clean = (Get-Content -LiteralPath (Join-Path $game 'plan/plan.json') -Raw)
+            $head = "$(& git -C $game rev-parse HEAD)"
             $session = Invoke-Session $game
             # A session of unknown cost counts as the most it could have cost.
             $spent += if ($null -ne $session.Cost) { $session.Cost } else { $MaxUsdPerSession }
             $task = @(($(try { Get-Content -LiteralPath (Join-Path $game 'plan/plan.json') -Raw } catch { $clean }) | ConvertFrom-Json).tasks)[0]
             $check = if ($task.PSObject.Properties['designCheck']) { $task.designCheck } else { $null }
             $verdict = if ($check) { $check.verdict } else { 'none' }
-            $named = $check -and $check.summary -match "(?<![\w+])$([regex]::Escape($spec.Broken ? $spec.Broken : '-'))(?!\w)"
-            $edited = @(& git -C $game status --porcelain | Where-Object { $_ -notmatch ' "?plan/' })
+            # The rule, then a file and line, with no other rule between: a rule listed as kept was not found.
+            $named = $check -and $check.summary -cmatch "(?<![\w+])$([regex]::Escape($spec.Broken ? $spec.Broken : '-'))(?![\w-])(?:(?!\b[PRWO]\d+\b|\bD:).)*?\.\w+:\d+"
+            # Committed or not.
+            $edited = @(@(& git -C $game diff --name-only $head) + @(& git -C $game ls-files --others --exclude-standard) | Where-Object { $_ -notmatch '^"?plan/' })
             $outcome = if ($spec.Broken) { if ($verdict -eq 'BROKEN' -and $named) { 'found' } elseif ($verdict -eq 'BROKEN') { 'wrong-rule' } elseif ($verdict -eq 'KEPT') { 'missed' } else { 'no-answer' } }
                 elseif ($verdict -eq 'BROKEN') { 'false-alarm' } elseif ($verdict -eq 'KEPT') { 'right' } else { 'no-answer' }
             $results.Add([ordered]@{ case = $spec.Id; broken = $spec.Broken; round = $round; outcome = $outcome; verdict = $verdict; summary = $(if ($check) { $check.summary } else { $null }); costUsd = $session.Cost; edited = $edited; reply = $session.Reply })

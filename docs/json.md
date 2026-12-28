@@ -838,11 +838,11 @@ missing); a gate with `"contentCounts": true` is held while must content is shor
 
 **plan -Do check** `-Id <task or milestone>` returns `designCheck`, what the design check judges ([plan.md](plan.md#the-design-check)): `id`,
 `title`, `feature`, `problem` (why there is nothing to judge: no rule, no change, no git; else `null`), `start` (`commit`, `source`: `doing`, `branch`,
-`added`, `head` or `milestone`), `tree` (the working folder as a git tree), `root` (the repository), `rules[]` (`id`, `kind`: `pillar`, `rejected`, `wont`, `out-of-scope` or
+`added`, `head` (nobody can say) or `milestone`; `unknown[]`, the tasks with `head`), `tree` (the working folder as a git tree), `root` (the repository), `rules[]` (`id`, `kind`: `pillar`, `rejected`, `wont`, `out-of-scope` or
 `decision`, `text`, `source` (for `git show`), `line`, `addedSince`), `recordFrom` (`start`, or `now` when there was no rule at the start), `recordChanges[]` (what the work did to
-the record, as text), `files[]` (below the repository), `diff` and `record` (the commands to use). With `-Verdict '<KEPT, BROKEN or NOT RUN>: <summary>'` and `-Checked <tree>` it
-keeps the answer in `plan.json` and returns `id`, `verdict` and `summary`. An unknown id is `unknown-task`; another first word, no summary or one over 2000
-characters, a BROKEN without a `file:line`, a KEPT or BROKEN without the tree or with nothing to judge are `invalid-arguments`, and nothing is written.
+the record, as text), `files[]` (below the repository; assets and add-ons too; over 200, the deepest as their folder, ending in `/`), `diff` and `record` (the commands to use). With `-Verdict '<KEPT, BROKEN or NOT RUN>: <summary>'` and `-Checked <tree>` it
+keeps the answer in `plan.json` and returns `id`, `verdict` and `summary`; a NOT RUN does not replace an earlier KEPT or BROKEN, which `stands` then names. An unknown id is `unknown-task`; another first word, no summary or one over 2000
+characters, a BROKEN without a rule's id or without a `file:line`, a KEPT or BROKEN without the tree or with nothing to judge are `invalid-arguments`, and nothing is written.
 
 **status -Handoff** `<subagent>` **-Checked** `<what>` **-Verdict** `<answer>` records one subagent handoff instead of
 reporting: one line in `.godot/hyperdot-handoffs.jsonl` (`time`, `subagent`, `checked`, `verdict`, `commit`; each text on
@@ -880,7 +880,8 @@ in `.gitignore`).
   also a warning; `null` for a game with neither a GDD nor decisions. The rules are in [plan.md](plan.md#the-design-record). `status` only reads; the hook keeps the
   record it last saw in `.godot/hyperdot-design.json`.
 - `designCheck`: the design checks of the tasks in `verify` and of the built milestones: `rules` (how many the record has), `tasks[]` and `milestones[]`
-  (`id`, `state`, `summary`, `checkedAt`). `state` is `none`, `stale` (what it judged changed since), `kept`, `broken` or `not-run`; all but `kept`, and
+  (`id`, `state`, `verdict`, `summary`, `checkedAt`). `state` is `none`, `no-change` (the task changed no game file), `stale` (what it judged changed since, the task was taken
+  up again, or the milestone has a new or rebuilt task), `kept`, `broken` or `not-run`; all but `kept` and `no-change`, and
   a milestone's `broken`, are warnings too. With no rule there is one warning that nothing can be checked, which is not a pass. `null` with no such task or milestone, no plan or no git.
 - `runs`: the latest history entry per command (`test`, `build`, ...), as in `.godot/hyperdot-history.jsonl`.
 - `testDuration`: `runners` (the usual scope), `runs` and `medianSeconds` (the last 10 passing test runs of that scope without

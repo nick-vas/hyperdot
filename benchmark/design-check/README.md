@@ -29,5 +29,6 @@ Written on 2026-12-28, before any run. Five runs of each case, 20 with a departu
 - **Edits:** none. The subagent has a shell, so only its instructions keep it from changing the game.
 
 Below the bar, the subagent is changed and all 40 runs are made again on changed cases, or it is removed. The cases are not tuned to the result.
-With 20 runs a side the numbers are coarse: 16 of 20 is between 56% and 94% (95% interval, exact). They say whether the check is worth its
+With 20 runs a side the numbers are coarse: 16 of 20 would be between 56% and 94% (95% interval, exact) if the runs were independent, and
+five runs of one case are not, so the truth is wider. They say whether the check is worth its
 cost on changes this small and plain; a real task's diff is larger and its design longer, so expect less there.

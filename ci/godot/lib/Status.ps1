@@ -83,7 +83,7 @@ function Read-Gdd([string]$Path, [string]$Text = '') {
         else { $inPillar = $false }
         # "Out of scope": each list item, or each paragraph, but not the template's own sentence.
         $said = $visible.Trim()
-        if ($section -notmatch '^Out of scope\b' -or -not $said -or $said -match '^#' -or $said -eq 'What this game deliberately does not do.') { $inOut = $false }
+        if ($section -notmatch '^Out of scope\b' -or -not $said -or $said -match '^#' -or $said -match '^([-*]\s+)?(What this game deliberately does not do|none|n/a|tbd|todo|nothing( yet| so far| decided yet)?)\.?$') { $inOut = $false }
         elseif ($visible -match '^\s*(?:[-*]|\d+[.)])\s+(?<o>\S.*?)\s*$') { $outOfScope.Add([ordered]@{ text = $Matches.o; line = $number }); $inOut = $true }
         elseif ($inOut) { $outOfScope[$outOfScope.Count - 1].text += " $said" }
         else { $outOfScope.Add([ordered]@{ text = $said; line = $number }); $inOut = $true }

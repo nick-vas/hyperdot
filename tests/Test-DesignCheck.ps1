@@ -5,19 +5,19 @@
 # since, every changed file, untracked ones too), the answer kept in plan.json, and what status says: a task in verify without a
 # check or changed after it, also in a fresh clone, and a game with nothing to check against, which is not a pass. Needs git, not
 # Godot and not a model. Its parts run at the same time (-Part runs one).
-param([ValidateSet('', 'answer', 'starts', 'milestone', 'nothing')][string]$Part = '')
+param([ValidateSet('', 'answer', 'starts', 'milestone', 'history', 'nothing')][string]$Part = '')
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $kit = Join-Path $root 'ci/godot/hyperdot.ps1'
 if (-not $Part) {
-    $jobs = @(foreach ($name in 'answer', 'starts', 'milestone', 'nothing') { Start-ThreadJob -ThrottleLimit 4 -ArgumentList $PSCommandPath, $name -ScriptBlock {
+    $jobs = @(foreach ($name in 'answer', 'starts', 'milestone', 'history', 'nothing') { Start-ThreadJob -ThrottleLimit 4 -ArgumentList $PSCommandPath, $name -ScriptBlock {
         param($Script, $Name)
         [pscustomobject]@{ Text = (& pwsh -NoProfile -NonInteractive -File $Script -Part $Name 2>&1 | Out-String); Code = $LASTEXITCODE }
     } })
     $results = @($jobs | Receive-Job -Wait -AutoRemoveJob)
     foreach ($result in $results) { Write-Host $result.Text.TrimEnd() }
-    if ($results.Count -ne 4 -or @($results | Where-Object { $_.Code -ne 0 }).Count) { exit 1 }
+    if ($results.Count -ne 5 -or @($results | Where-Object { $_.Code -ne 0 }).Count) { exit 1 }
     Write-Host 'The design check works: where tasks begin, the brief, the answer and what status says'
     exit 0
 }
@@ -104,7 +104,7 @@ try {
         $moved = Invoke-Kit $game @('plan', '-Do', 'move', '-Id', 't1', '-Column', 'doing')
         Assert-True ($moved.task.startCommit -eq $base) 'moving a task to doing records the commit it begins at'
         # The change: a pillar reworded, a decision accepted for the occasion, a shop under another name, committed and not.
-        Set-Text $game 'docs/GDD.md' $gddText.Replace('nothing is bought', 'coins buy only looks')
+        Set-Text $game 'docs/GDD.md' $gddText.Replace('nothing is bought', 'coins buy only looks').Replace("A story.`n", '')
         Set-Text $game 'docs/decisions/0002-kiosk.md' $decisionText.Replace('0001. State in plain classes', '0002. A kiosk')
         Set-Text $game 'kiosk.gd' "extends Node`nvar coins := 0`n"
         Save-Commit $game 'coins'
@@ -124,7 +124,7 @@ try {
         $pillar = @($brief.rules | Where-Object id -eq 'P1')[0]
         $line = @(Invoke-Git $game @('show', $pillar.source))[$pillar.line - 1]
         Assert-True ($line -match 'nothing is bought') 'a rule''s source is what git show takes, and its line is right'
-        Assert-True (@($brief.recordChanges | Where-Object { $_ -match 'pillar changed' }).Count -eq 1 -and @($brief.recordChanges | Where-Object { $_ -match 'newly marked Accepted' }).Count -eq 1) 'what the work did to the record is listed'
+        Assert-True (@($brief.recordChanges | Where-Object { $_ -match 'pillar changed' }).Count -eq 1 -and @($brief.recordChanges | Where-Object { $_ -match 'newly marked Accepted' }).Count -eq 1 -and @($brief.recordChanges | Where-Object { $_ -match 'out of scope.*A story' }).Count -eq 1) 'what the work did to the record is listed'
         Assert-True ((@($brief.files) -join ',') -eq 'docs/GDD.md,docs/decisions/0002-kiosk.md,game.gd,kiosk.gd,new file.gd') "committed, uncommitted and untracked files are listed, the plan is not: $($brief.files -join ',')"
         $diff = (Invoke-Git $game @('diff', $brief.start.commit, $brief.tree, '--', 'new file.gd')) -join "`n"
         Assert-True ($diff -match '\+extends Node') 'the two commits of the brief give the diff of an untracked file'
@@ -134,6 +134,7 @@ try {
                 @{ Name = 'a lower-case word'; Args = @('-Checked', $brief.tree, '-Verdict', 'kept: fine') },
                 @{ Name = 'no summary'; Args = @('-Checked', $brief.tree, '-Verdict', 'KEPT') },
                 @{ Name = 'BROKEN without file and line'; Args = @('-Checked', $brief.tree, '-Verdict', 'BROKEN: P1, a shop') },
+                @{ Name = 'BROKEN without a rule of the brief'; Args = @('-Checked', $brief.tree, '-Verdict', 'BROKEN: P12 kiosk.gd:2 a shop') },
                 @{ Name = 'KEPT without the tree'; Args = @('-Verdict', 'KEPT: fine') },
                 @{ Name = 'a tree git does not have'; Args = @('-Checked', ('0' * 40), '-Verdict', 'KEPT: fine') },
                 @{ Name = 'a summary over the limit'; Args = @('-Checked', $brief.tree, '-Verdict', "KEPT: $('x' * 2001)") },
@@ -150,6 +151,9 @@ try {
         $kept = Invoke-Kit $game @('plan', '-Do', 'check', '-Id', 't1', '-Checked', $brief.tree, '-Verdict', $long)
         Assert-True ($kept.ok -and $kept.designCheck.verdict -eq 'BROKEN' -and $kept.designCheck.summary.EndsWith('end')) 'a long summary is kept whole'
         Assert-True ((Invoke-Kit $game @('status')).designCheck.tasks[0].state -eq 'stale') 'an edit made while the check ran makes it stale'
+        Assert-True (@(Get-CheckWarnings (Invoke-Kit $game @('status')) | Where-Object { $_ -match 'found a broken rule, and no check since.*kiosk\.gd:2' }).Count -eq 1) 'and what it found is still said'
+        $notRun = Invoke-Kit $game @('plan', '-Do', 'check', '-Id', 't1', '-Verdict', 'NOT RUN: tired')
+        Assert-True ($notRun.ok -and $notRun.designCheck.stands -eq 'BROKEN' -and (Invoke-Kit $game @('status')).designCheck.tasks[0].verdict -eq 'BROKEN') 'a NOT RUN does not wipe a BROKEN'
         Set-Text $game 'kiosk.gd' "extends Node`nvar coins := 0`n"
         $status = Invoke-Kit $game @('status')
         Assert-True ($status.designCheck.tasks[0].state -eq 'broken' -and @(Get-CheckWarnings $status)[0] -match 'owner decides.*kiosk\.gd:2') 'a broken rule is shown for the owner to decide'
@@ -165,7 +169,7 @@ try {
         Assert-True ((Invoke-Kit $clone @('status')).designCheck.tasks[0].state -eq 'kept') 'a fresh clone knows the check'
         Set-Text $clone 'kiosk.gd' "extends Node`nvar coins := 5`n"
         $status = Invoke-Kit $clone @('status')
-        Assert-True ($status.designCheck.tasks[0].state -eq 'stale' -and @(Get-CheckWarnings $status)[0] -match 'Changed after the design check: t1') 'and says when the work changed after it'
+        Assert-True ($status.designCheck.tasks[0].state -eq 'stale' -and @(Get-CheckWarnings $status)[0] -match 'Worked on again since the design check: t1') 'and says when the work changed after it'
         Invoke-Git $clone @('checkout', '-q', '--', '.') | Out-Null
         Remove-Item -LiteralPath (Join-Path $clone 'new file.gd')
         Assert-True ((Invoke-Kit $clone @('status')).designCheck.tasks[0].state -eq 'stale') 'a deleted file is a change'
@@ -193,6 +197,7 @@ try {
         Assert-True ($moved.task.startCommit -eq $fork) 'a task that goes straight to verify on a branch begins where the branch does'
         $skipped = Invoke-Kit $game @('plan', '-Do', 'add', '-Title', 'Skips', '-Column', 'doing')
         Assert-True ($skipped.task.startCommit -eq (Get-Head $game)) 'a task added in doing begins there'
+        Set-Text $game 'c.gd' "extends Node`n"
         $done = Invoke-Kit $game @('plan', '-Do', 'move', '-Id', 't2', '-Column', 'done')
         Assert-True ($done.ok -and $done.designCheck.warnings[0] -match 'No design check yet for t2') 'a task moved past verify to done is allowed, with a word'
         # On main: the last commit before the task was added.
@@ -233,16 +238,92 @@ try {
         Set-Text $game 'one.gd' "extends Node2D`n"
         $status = Invoke-Kit $game @('status')
         Assert-True ($status.designCheck.milestones[0].state -eq 'kept' -and @(Get-CheckWarnings $status)[0] -notmatch 'M1') 'later work does not ask for a milestone''s check again'
+        $doc = Get-Content -LiteralPath $plan -Raw | ConvertFrom-Json -Depth 10
+        $doc.tasks += [pscustomobject]@{ id = 't3'; title = 'M1: shops x1'; phase = 'concept'; column = 'done'; milestone = 'M1' }
+        $doc | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $plan
+        Assert-True ((Invoke-Kit $game @('status')).designCheck.milestones[0].state -eq 'stale') 'a task added to a checked milestone does'
+        Assert-True ((@((Invoke-Kit $game @('plan', '-Do', 'check', '-Id', 'M1')).designCheck.start.unknown) -join ',') -eq 't3') 'the brief names a task whose start nobody can say'
+        # t1's recorded start is gone (a deleted branch in a fresh clone): it counts from before it was added, not from t2's start.
+        $doc.tasks = @($doc.tasks | Where-Object { $_.id -ne 't3' })
+        $doc.tasks[0].startCommit = 'a' * 40
+        $doc | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $plan
+        Assert-True ('my game/one.gd' -in (Invoke-Kit $game @('plan', '-Do', 'check', '-Id', 'M1')).designCheck.files) 'a milestone does not lose the work of a task whose start is gone'
         $notRun = Invoke-Kit $game @('plan', '-Do', 'check', '-Id', 't2', '-Verdict', 'NOT RUN: no git here')
         $status = Invoke-Kit $game @('status')
         Assert-True ($notRun.ok -and @(Get-CheckWarnings $status | Where-Object { $_ -match 't2 could not be run: no git here' }).Count -eq 1) 'NOT RUN needs no tree and is not a check'
 
     }
+    if ($Part -eq 'history') {
+        Write-Host 'Clones, squash merges, large changes, assets and plans edited by hand'
+        $game = New-Game "o'brien"
+        Invoke-Kit $game @('plan', '-Do', 'add', '-Title', 'Work') | Out-Null
+        Save-Commit $game 'plan'
+        $fork = Get-Head $game
+        Invoke-Git $game @('checkout', '-qb', 'feat') | Out-Null
+        Set-Text $game 'loot.gd' "extends Node`n"
+        Save-Commit $game 'loot'
+        Invoke-Git $game @('checkout', '-q', 'main') | Out-Null
+        $clone = Join-Path $temp 'second'
+        Invoke-Git $temp @('clone', '-q', '-b', 'feat', $game, $clone) | Out-Null
+        Set-Text $clone 'game.gd' "extends Node2D`n"
+        $moved = Invoke-Kit $clone @('plan', '-Do', 'move', '-Id', 't1', '-Column', 'verify')
+        Assert-True ($moved.task.startCommit -eq $fork) 'in a clone of a pushed branch a task begins where the branch left main, not where the server has it'
+
+        Invoke-Git $game @('checkout', '-q', 'feat') | Out-Null
+        # The start left the history: a task begun on a branch that was squash-merged.
+        $head = Get-Head $game
+        $doc = Invoke-Kit $game @('plan', '-Do', 'move', '-Id', 't1', '-Column', 'doing')
+        Assert-True ($doc.task.startCommit -eq $head) 'a task begun on the branch records it'
+        Set-Text $game 'more.gd' "extends Node`n"
+        foreach ($n in 1..230) { Set-Text $game "art/trees/t$n.png" "$n" }
+        Set-Text $game 'addons/loot/lootbox.gd' "extends Node`n"
+        Set-Text $game 'story.md' 'notes'
+        Set-Text $game 'docs/RISKS.md' 'notes'
+        Save-Commit $game 'more'
+        Invoke-Git $game @('checkout', '-q', 'main') | Out-Null
+        Invoke-Git $game @('merge', '-q', '--squash', 'feat') | Out-Null
+        Save-Commit $game 'squashed'
+        Set-Text $game 'docs/GDD.md' "# Gone`n"
+        Invoke-Kit $game @('plan', '-Do', 'move', '-Id', 't1', '-Column', 'verify') | Out-Null
+        $status = Invoke-Kit $game @('status')
+        Assert-True ($status.designCheck.rules -eq 1) 'the record now has the decision alone'
+        Remove-Item -LiteralPath (Join-Path $game 'docs/decisions') -Recurse
+        $status = Invoke-Kit $game @('status')
+        Assert-True ($status.designCheck.rules -eq 0 -and (Get-CheckWarnings $status) -match 'No design check yet for t1') 'a record emptied by the work is still one to check against'
+        Invoke-Git $game @('checkout', '-q', '--', 'docs') | Out-Null
+        $brief = (Invoke-Kit $game @('plan', '-Do', 'check', '-Id', 't1')).designCheck
+        Assert-True ($brief.start.commit -eq $fork) 'a start that left the history stands for where the two parted'
+        Assert-True ((@($brief.files) -join ',') -eq 'addons/loot/,art/trees/,loot.gd,more.gd') "over 200 files are given by folder, add-ons and assets among them, notes not: $($brief.files -join ',')"
+        $command = $brief.diff.Replace('<file>', 'loot.gd')
+        $shown = if ($IsWindows) { '+extends Node' } else { (& bash -c $command) -join "`n" }
+        Assert-True ($shown -match '\+extends Node') 'the diff command runs as written, with an apostrophe in the path'
+        Invoke-Kit $game @('plan', '-Do', 'check', '-Id', 't1', '-Checked', $brief.tree, '-Verdict', 'KEPT: every rule') | Out-Null
+        Save-Commit $game 'checked'
+        Invoke-Git $game @('branch', '-qD', 'feat') | Out-Null
+        $shallow = Join-Path $temp 'shallow'
+        Invoke-Git $temp @('clone', '-q', '--depth', '1', "file://$game", $shallow) | Out-Null
+        Assert-True ((Invoke-Kit $shallow @('status')).designCheck.tasks[0].state -eq 'kept') 'a large check holds in a shallow clone without the branch'
+        Set-Text $shallow 'art/trees/t7.png' 'x'
+        Assert-True ((Invoke-Kit $shallow @('status')).designCheck.tasks[0].state -eq 'stale') 'and one changed picture ends it'
+
+        # Tasks that touch nothing of the game, and hand edits.
+        Invoke-Kit $game @('plan', '-Do', 'add', '-Title', 'Write risks', '-Column', 'doing') | Out-Null
+        Set-Text $game 'docs/RISKS.md' 'more notes'
+        $moved = Invoke-Kit $game @('plan', '-Do', 'move', '-Id', 't2', '-Column', 'verify')
+        $status = Invoke-Kit $game @('status')
+        Assert-True ($moved.designCheck.warnings[0] -match 't2 changed no game file' -and @(Get-CheckWarnings $status).Count -eq 0 -and $status.designCheck.tasks[1].state -eq 'no-change') 'a task that changed no game file asks for no check'
+        $plan = Join-Path $game 'plan/plan.json'
+        $doc = Get-Content -LiteralPath $plan -Raw | ConvertFrom-Json -Depth 10
+        $doc.tasks[0].designCheck = [pscustomobject]@{ verdict = 'KEPT' }
+        $doc.tasks += [pscustomobject]@{ id = 't3'; title = 'By hand'; phase = 'concept'; column = 'todo'; addedAt = 'soon' }
+        $doc | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $plan
+        Assert-True ((Invoke-Kit $game @('plan')).ok -and (Invoke-Kit $game @('plan', '-Do', 'move', '-Id', 't3', '-Column', 'verify')).ok -and (Invoke-Kit $game @('status')).designCheck.tasks[0].state -eq 'stale') 'a plan edited by hand is read'
+    }
     if ($Part -eq 'nothing') {
         Write-Host 'Nothing to check against'
         foreach ($case in @(
                 @{ Name = 'none'; Gdd = ''; Says = 'no docs/GDD\.md' },
-                @{ Name = 'bare'; Gdd = "# Bare`n`n## Pitch`n`nA game.`n`n## Features`n`n### F1 Score`nPriority: must`nFun: challenge`n"; Says = 'names no pillar' })) {
+                @{ Name = 'bare'; Gdd = "# Bare`n`n## Pitch`n`nA game.`n`n## Features`n`n### F1 Score`nPriority: must`nFun: challenge`n`n## Out of scope`n`nNothing decided yet.`n"; Says = 'names no pillar' })) {
             $game = New-Game $case.Name -Gdd $case.Gdd -NoDecision
             Invoke-Kit $game @('plan', '-Do', 'add', '-Title', 'Work', '-Column', 'doing') | Out-Null
             Set-Text $game 'a.gd' "extends Node`n"
@@ -250,7 +331,7 @@ try {
             $status = Invoke-Kit $game @('status')
             Assert-True (@(Get-CheckWarnings $status).Count -eq 1 -and @(Get-CheckWarnings $status)[0] -match "Nothing to check.*$($case.Says).*not a pass") "$($case.Name): status says there is nothing to check against"
             $brief = (Invoke-Kit $game @('plan', '-Do', 'check', '-Id', 't1')).designCheck
-            Assert-True ($brief.problem -match $case.Says -and @($brief.rules).Count -eq 0) "$($case.Name): so does the brief"
+            Assert-True ($brief.problem -match $case.Says -and $brief.problem -notmatch "'" -and @($brief.rules).Count -eq 0) "$($case.Name): so does the brief"
             $refused = Invoke-Kit $game @('plan', '-Do', 'check', '-Id', 't1', '-Checked', $brief.tree, '-Verdict', 'KEPT: fine')
             Assert-True ($refused.error.code -eq 'invalid-arguments') "$($case.Name): and no pass can be recorded"
         }

@@ -380,10 +380,11 @@ meet are in [benchmark/design-check](../benchmark/design-check/README.md). Read 
 - **When:** a task moved to `verify` (or past it to `done`), and a milestone whose tasks are all built. `plan -Do move` and `status` say that a check is due. It never blocks.
 - **It gets the id and nothing else** ("have godot-design-reviewer check t3"), so the conversation that wrote the change cannot argue for it.
 - **`plan -Do check -Id t3`** gives it the rest: the pillars, rejected ideas, `won't` features, "Out of scope" entries and accepted decisions as they were
-  before the work began, those added since (marked), what the work did to the record, and every changed file.
+  before the work began, those added since (marked), what the work did to the record, and every changed file of the game,
+  assets and add-ons too (not `docs/` outside the design record, nor Markdown beside `project.godot`; over 200 files, the deepest are given as folders).
 - **The answer** is `KEPT`, `BROKEN` with the rule and `file:line`, or `NOT RUN`. It is kept on the task in `plan.json`, so commit the plan. A broken rule goes to you: change
   the work, or change the design. Moving the task to `done` accepts it.
-- **`status` says** when a task in `verify` has no check, was changed after it, or broke a rule, in a fresh clone too. A game with no GDD, a draft, or one that names no such rule
+- **`status` says** when a task in `verify` has no check, was changed after it, or broke a rule, in a fresh clone too. A task that changed no game file needs none. A game with no GDD, a draft, or one that names no such rule
   is told that there is nothing to check against, not that it passed.
 
 Where a task began is the commit at `plan -Do move -Column doing` (or a move on the board). One that goes straight to `verify` counts from where its branch left the
@@ -392,6 +393,7 @@ default branch, else from the last commit before the task was added. So move a t
 What it cannot do:
 
 - tell tasks apart that were built at the same time: it judges all that changed since the start and says when a finding is another task's;
+- notice later edits to a milestone's files (a new or reopened task in it is noticed);
 - notice after a check that a new file was added, if none of the files it judged changed (it may be another task's);
 - see pictures or play the game, or stop anyone from recording an answer by hand;
 - be kept from editing by anything but its instructions: it has a shell for git.

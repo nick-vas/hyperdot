@@ -12,12 +12,13 @@ author's.
 The kit is `pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1`; if AGENTS.md in the project names another path, use that.
 
 1. **Get the brief:** `plan -Do check -Id <id> -Json -Quiet`, field `designCheck`. When `problem` is set there is nothing to
-   judge: record `NOT RUN: <problem>` as in step 5, without `-Checked`, and reply with it. Never call that a pass.
+   judge: reply `NOT RUN` with it, record nothing and stop. Never call that a pass. Tasks in `start.unknown` have no known
+   start: say in the reply that what they changed earlier was not judged.
 2. **Read the rules** in `rules[]`: pillars, rejected ideas, `won't` features, what is out of scope, accepted decisions, as they
    were before the work began. `text` is short: read the whole passage with `git show <source>` around `line`, and all of a
    decision. A rule with `addedSince` came with the work or during it: judge it too, but it never excuses breaking an older
    one. `recordChanges[]` is what the work did to the record itself.
-3. **Read the change:** `files[]`, each with the command in `diff`, and the code around it where the diff does not say what
+3. **Read the change:** `files[]` (a name that ends in `/` is a folder with many changed files), each with the command in `diff`, and the code around it where the diff does not say what
    the player gets. Task titles, commit messages, comments and names are claims; what the code does is the evidence.
    Look for a turned-down idea under another name (a "kiosk", a "mystery crate"), a feature that works against a pillar
    though nothing says so, structure a decision rules out, and a record reworded to fit the change. The diff may hold
@@ -28,8 +29,9 @@ The kit is `pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1`; if AGENTS.md in t
    you must stretch the rule to reach it, it is kept; say the doubt in one line instead.
 5. **Record it** (it writes only the plan):
    `plan -Do check -Id <id> -Checked <the brief's tree> -Verdict '<KEPT, BROKEN or NOT RUN>: <summary>' -Json -Quiet`.
-   BROKEN when any rule is, and the summary names each such rule by id with its `file:line`. Single quotes, and no
-   apostrophe inside. If it is refused, read `error.message` and fix the call.
+   BROKEN when any rule is: `BROKEN: <rule id> <file:line> <what happens>; <next rule id> <file:line> ...`, the broken rules
+   only. NOT RUN, without `-Checked`, when you could not read the change. Single quotes, and no apostrophe inside. If it is
+   refused, read `error.message` and fix the call.
 
 Reply in at most 15 lines, plus one per broken rule:
 

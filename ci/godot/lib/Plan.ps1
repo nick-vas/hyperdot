@@ -936,7 +936,7 @@ function Get-PlanTaskJson($Task) {
         milestone = ($Task.PSObject.Properties['milestone'] ? $Task.milestone : $null); contentKind = ($Task.PSObject.Properties['contentKind'] ? $Task.contentKind : $null)
         addedAt = ($Task.PSObject.Properties['addedAt'] ? $Task.addedAt : $null); doneAt = ($Task.PSObject.Properties['doneAt'] ? $Task.doneAt : $null)
         startCommit = ($Task.PSObject.Properties['startCommit'] ? $Task.startCommit : $null)
-        designCheck = ($Task.PSObject.Properties['designCheck'] -and $Task.designCheck ? [ordered]@{ verdict = $Task.designCheck.verdict; summary = $Task.designCheck.summary; checkedAt = $Task.designCheck.checkedAt } : $null)
+        designCheck = ($Task.PSObject.Properties['designCheck'] -and $Task.designCheck ? [ordered]@{ verdict = (Get-DesignCheckField $Task.designCheck 'verdict'); summary = (Get-DesignCheckField $Task.designCheck 'summary'); checkedAt = (Get-DesignCheckField $Task.designCheck 'checkedAt') } : $null)
         feature = ($Task.PSObject.Properties['feature'] ? $Task.feature : $null); itemId = ($Task.PSObject.Properties['itemId'] ? $Task.itemId : $null)
         boardColumn = ($Task.PSObject.Properties['boardColumn'] ? $Task.boardColumn : $null) }
 }
