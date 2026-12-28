@@ -51,7 +51,9 @@ if (-not (Test-Path -LiteralPath $harness)) {
 $range = @($Tasks -split '-' | ForEach-Object { [int]$_ })
 if ($range.Count -eq 1) { $range = @(1, $range[0]) }
 $chosen = @($spec.tasks[($range[0] - 1)..($range[1] - 1)] | Where-Object { -not $spec.unreliable.PSObject.Properties[$_] })
-foreach ($task in $chosen) { foreach ($set in 'tasks', 'tasks_gt') { Invoke-Tool unzip @('-oq', (Join-Path $harness "$set/$task.zip"), '-d', $harness) } }
+# The stand-in always uses the first task of the order: some tasks start broken, and the kit's `test` rightly fails there.
+$standInTask = $spec.tasks[0]
+foreach ($task in @($chosen; $standInTask) | Select-Object -Unique) { foreach ($set in 'tasks', 'tasks_gt') { Invoke-Tool unzip @('-oq', (Join-Path $harness "$set/$task.zip"), '-d', $harness) } }
 
 $godot = Join-Path $Folder "Godot_v$($spec.godot)-stable_linux.x86_64"
 if (-not (Test-Path -LiteralPath $godot)) {
@@ -114,7 +116,7 @@ Push-Location -LiteralPath $harness
 try {
     foreach ($m in $spec.models) {
         Write-Host "The stand-in for $($m.id)"
-        Invoke-Tool $python @('-B', (Join-Path $PSScriptRoot 'standin.py'), 'run', $m.id, $chosen[0])
+        Invoke-Tool $python @('-B', (Join-Path $PSScriptRoot 'standin.py'), 'run', $m.id, $standInTask)
     }
 } finally { Pop-Location }
 Write-Host "Ready: $harness"
