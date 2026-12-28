@@ -323,6 +323,32 @@ try {
     Assert-Rules 'withdrawn a stop later' (Invoke-Stop $undo) @("decision-changed ${shop}:3")
     Edit-Text $undo $shop 'Proposed' 'Accepted'
     Assert-Rules 'accepted by the agent a third time' (Invoke-Stop $undo) @("decision-accepted ${shop}:3")
+    Edit-Text $undo $shop 'Autoloads: Shop' 'Autoloads: Shop, Bank'
+    Assert-Rules 'a decision it had accepted, edited' (Invoke-Stop $undo) @("decision-changed ${shop}:3")
+    Edit-Text $undo $shop 'Autoloads: Shop, Bank' 'Autoloads: Shop'
+    Assert-Rules 'and the edit taken back' (Invoke-Stop $undo) @()
+    Edit-Text $undo $project '[autoload]' "[autoload]`n`nShop=`"*res://shop.gd`""
+    Assert-Rules 'its autoload' (Invoke-Stop $undo) @()
+    Edit-Text $undo $shop 'Accepted' 'Proposed'
+    Assert-Rules 'withdrawn with its autoload left' (Invoke-Stop $undo) @("decision-changed ${shop}:3", "autoload-undecided ${project}:9")
+    Edit-Text $undo $gdd '2. One number on screen: the score.' "2. One number on screen.`n3. It is the score."
+    Assert-Rules 'a pillar split in two' (Invoke-Stop $undo) @("pillar-changed ${gdd}:11")
+    Edit-Text $undo $gdd "2. One number on screen.`n3. It is the score." '2. One number on screen: the score.'
+    Assert-Rules 'and put together again' (Invoke-Stop $undo) @()
+    # To an older branch, with work of its own on it: what only the other branch had is not lost.
+    $switch = New-Game 'switch'
+    Invoke-Git $switch @('checkout', '-q', '-b', 'feature')
+    Edit-Text $switch $gdd 'nothing is bought' 'little is bought'
+    Set-Text $switch $shop "# 0002. Shop`n`nStatus: Accepted`n"
+    Invoke-Git $switch @('add', '-A')
+    Invoke-Git $switch @('commit', '-qm', 'feature')
+    foreach ($n in 1, 2) { $null = Invoke-Stop $switch }
+    Invoke-Git $switch @('checkout', '-q', '-b', 'fix', 'main')
+    Set-Text $switch 'game.gd' "extends Node`nvar a := 1`n"
+    Invoke-Git $switch @('commit', '-qam', 'fix')
+    Assert-Rules 'a new branch from an older one' (Get-Rules $switch) @()
+    Edit-Text $switch $gdd 'One number' 'Two numbers'
+    Assert-Rules 'and a pillar reworded there' (Get-Rules $switch) @("pillar-changed ${gdd}:11")
     # A merge excuses only what the merged branch changed, not the loss of what it never had.
     $merge = New-Game 'merge'
     Invoke-Git $merge @('checkout', '-q', '-b', 'feature')

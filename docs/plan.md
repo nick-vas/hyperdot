@@ -336,11 +336,12 @@ you asked for it, or undo it. `status` lists the changes not shown yet (`design`
 | `must-untested` | the last test tagged with a `must` feature's `GDD:F<n>` is gone |
 | `decision-changed`, `decision-removed` | an accepted decision's text, status or a `Check:` line changes, or its file is gone |
 | `decision-accepted` | a decision is newly `Accepted`, which only the owner decides |
-| `autoload-undecided` | a new autoload, or one that loads something else, that no accepted decision names on its `Autoloads:` line |
+| `autoload-undecided` | a new autoload, or one that loads something else, that no accepted decision names on its `Autoloads:` line, or one whose decision is no longer accepted |
 
 Not reported: anything while the GDD is a draft (decisions and autoloads still are once there is a decision), additions, changes of
 case, spacing, wrapping or emphasis, a moved file, an autoload saved by its uid, changes that arrived by a pull, a merge or a
-branch switch, and taking back a change right after it was shown (from the stop after that on, undoing it is a change like any other). A game with neither a GDD nor decisions is left alone.
+branch switch, and taking back a change right after it was shown (from the stop after that on, undoing it is a change like any other,
+and so is accepting a decision again that was shown as newly accepted). A game with neither a GDD nor decisions is left alone.
 
 A decision ([ADR.md](../ci/godot/templates/ADR.md)) says what it allows and what keeps it:
 
@@ -364,6 +365,7 @@ What it cannot do:
 - see a change committed to the default branch, here or on the server, before the hook first ran, or one that a fresh clone finds on
   its own branch on the server, such as what an earlier cloud session pushed;
 - see a change the agent itself pushed, merged on the server and pulled back within one turn: it looks like the owner's;
+- see a change committed on another branch or worktree of this machine, if a stop came between that commit and its merge;
 - without git, see changes before the game has a `.godot` folder, where the record is kept. Deleting that folder loses the record, so
   a change on a branch may be shown again.
 

@@ -189,6 +189,11 @@ function Get-DecisionSign($Decision) {
     return "$($Decision['accepted'])|$($Decision['body'])|$(@($Decision['checks']) -join ';')"
 }
 
+# The autoloads the accepted decisions of a record allow.
+function Get-AllowedAutoloads($Record) {
+    return @(foreach ($decision in @($Record['decisions'].Values)) { if ($decision['accepted']) { $decision['autoloads'] } })
+}
+
 # What $After changed in the design record of $Before: rule, item (what it is about, to match it with another record), file,
 # line, removed ($true when the line is the one before the change, as nothing is left to point at) and text.
 function Compare-DesignRecord($Before, $After, [string]$ProjectDir) {
@@ -225,11 +230,10 @@ function Compare-DesignRecord($Before, $After, [string]$ProjectDir) {
         elseif ($is['body'] -ne $was['body']) { & $add 'decision-changed' $key $is['path'] $is['line'] $false "the text of accepted $name changed" }
         elseif (@($was['checks'] | Where-Object { $_ -notin @($is['checks']) }).Count) { & $add 'decision-changed' $key $is['path'] $is['line'] $false "a Check line of accepted $name changed or was removed" }
     }
-    $allowed = [System.Collections.Generic.List[string]]::new()
+    $allowed = @(Get-AllowedAutoloads $After); $wasAllowed = @(Get-AllowedAutoloads $Before)
     foreach ($key in @($After['decisions'].Keys)) {
         $is = $After['decisions'][$key]
         if (-not $is['accepted']) { continue }
-        foreach ($name in @($is['autoloads'])) { $allowed.Add($name) }
         $was = Find-DesignDecision $Before $After $key
         if (-not $was -or -not $was['accepted']) {
             & $add 'decision-accepted' $key $is['path'] $is['line'] $false "decision $(if ($is['number']) { "$($is['number']) " })($($is['title'])) is newly marked Accepted, which only the owner decides"
@@ -244,6 +248,8 @@ function Compare-DesignRecord($Before, $After, [string]$ProjectDir) {
                 & $add 'autoload-undecided' $name $After['projectFile'] $is['line'] $false "new autoload $name ($($is['target'])), which no accepted decision allows (a line ""Autoloads: $name"" in it does)"
             } elseif (-not (Test-SameAutoload $Before['autoloads'][$name]['target'] $is['target'] $ProjectDir)) {
                 & $add 'autoload-undecided' $name $After['projectFile'] $is['line'] $false "autoload $name now loads $($is['target']) instead of $($Before['autoloads'][$name]['target']), which no accepted decision allows"
+            } elseif ($name -in $wasAllowed) {
+                & $add 'autoload-undecided' $name $After['projectFile'] $is['line'] $false "autoload $name is still there, but no accepted decision allows it any more"
             }
         }
     }
@@ -272,7 +278,7 @@ function Test-ArrivedDesign($Change, $Known, $Fork, $Before, $After) {
         'gdd-draft' { return $Known['gdd'] -and $Known['gdd']['draft'] -and (-not $Fork -or ($Fork['gdd'] -and -not $Fork['gdd']['draft'])) }
         'must-untested' { return -not $Known['tests'].Contains($item) -and (-not $Fork -or $Fork['tests'].Contains($item)) }
         'autoload-undecided' {
-            $target = { param($Record) if ($Record['autoloads'].Contains($item)) { $Record['autoloads'][$item]['target'] } else { '' } }
+            $target = { param($Record) if ($Record['autoloads'].Contains($item)) { "$($Record['autoloads'][$item]['target'])|$($item -in @(Get-AllowedAutoloads $Record))" } else { '' } }
             return (& $target $Known) -ceq (& $target $After) -and (-not $Fork -or (& $target $Fork) -cne (& $target $After))
         }
         default {
@@ -284,8 +290,8 @@ function Test-ArrivedDesign($Change, $Known, $Fork, $Before, $After) {
 }
 
 # Whether a change from $Before to $After takes back one shown at the stop before it, when the record went from $State's
-# 'before' to $Before. Only what was shown can be taken back, and only to what it was. A decision goes back to accepted only if
-# it was not itself shown as newly accepted: the owner may have turned it down since.
+# 'before' to $Before. Only what was shown can be taken back, and only to what it was. A decision that is not accepted now goes back
+# to accepted only if it was not itself shown as newly accepted: the owner may have turned it down since.
 function Test-UndoneDesign($Change, $State, $Before, $After) {
     $first = $State['before']
     if (-not $first) { return $false }
@@ -296,7 +302,9 @@ function Test-UndoneDesign($Change, $State, $Before, $After) {
         $was = @(Get-DesignKeys $first $list); $now = @(Get-DesignKeys $After $list)
         $added = @(Get-DesignKeys $Before $list | Where-Object { $_ -notin $was })
         $back = @($was | Where-Object { "$($Change.rule) $_" -in $shown -and $_ -in $now })
-        return $item -in $added -and @($added | Where-Object { $_ -notin $now }).Count -le $back.Count
+        if ($item -notin $added -or $back.Count -eq 0) { return $false }
+        # Exactly as it was, or no more gone than came back (an addition nobody saw may be among them).
+        return ($was -join "`n") -ceq ($now -join "`n") -or @($added | Where-Object { $_ -notin $now }).Count -le $back.Count
     }
     if ($Change.rule -eq 'autoload-undecided') {
         return "$($Change.rule) $item" -in $shown -and $first['autoloads'].Contains($item) -and $first['autoloads'][$item]['target'] -ceq $After['autoloads'][$item]['target']
@@ -307,7 +315,7 @@ function Test-UndoneDesign($Change, $State, $Before, $After) {
     $old = Find-DesignDecision $first $from $item; $is = Find-DesignDecision $After $from $item
     if (-not ($old -and $old['accepted']) -and -not ($is -and $is['accepted'])) { return $true }
     $sign = Get-DecisionSign $is
-    return (Get-DecisionSign $old) -ceq $sign -and "$item $sign" -notin @($State['claimed'])
+    return (Get-DecisionSign $old) -ceq $sign -and ($Change.rule -ne 'decision-accepted' -or "$item $sign" -notin @($State['claimed']))
 }
 
 # Commits a remote-tracking branch was moved to by a fetch or a pull, newest first: not the ones pushed from here, which
@@ -394,7 +402,13 @@ function Get-DesignReportSince([string]$ProjectDir, $State) {
         $now = (Invoke-TreeGit $place.Root @('rev-parse', '-q', '--verify', 'HEAD')).Text.Trim()
         $branch = (Invoke-TreeGit $place.Root @('symbolic-ref', '-q', 'HEAD')).Text.Trim()
         $tips = @((Invoke-TreeGit $place.Root @('for-each-ref', '--sort=-committerdate', '--count=500', '--format=%(objectname)', 'refs/heads', 'refs/remotes')).Text -split "`n" | Where-Object { $_ } | Select-Object -Unique)
-        $moved = $State -and "$($State['branch'])" -cne $branch
+        # On another branch that does not hold where this one was, things are as they were where the two parted, or as they are there.
+        $parted = if ($changes.Count -and $State -and $head -and $now -and "$($State['branch'])" -cne $branch) { (Invoke-TreeGit $place.Root @('merge-base', $now, $head)).Text.Trim() } else { $head }
+        $moved = $parted -ne $head
+        if ($moved -and $parted) {
+            $record = Get-DesignRecord $place $parted
+            if ($record) { $changes = @($changes | Where-Object { -not (Test-ArrivedDesign $_ $record $null $base $current) }) }
+        }
         $records = @{}
         foreach ($commit in @(if ($changes.Count) { Get-ArrivedCommits $place $head @(if ($State) { $State['tips'] }) })) {
             $record = Get-DesignRecord $place $commit
