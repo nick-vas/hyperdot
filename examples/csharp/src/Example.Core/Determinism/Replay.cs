@@ -95,8 +95,13 @@ public static class DeterminismCheck
     {
         // As text: a float's shortest round-trip form, so two values that differ in one bit read differently (and -0 from 0).
         static string Text(object? value) => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "";
-        var before = first.Select(f => (f.Name, Text: Text(f.Value))).ToList();
-        var after = again.Select(f => (f.Name, Text: Text(f.Value))).ToList();
+        // A list's own text is its type's name: name its items instead.
+        static IEnumerable<(string Name, string Text)> Flat(string name, object? value) =>
+            value is System.Collections.IEnumerable items and not string
+                ? items.Cast<object?>().SelectMany((item, i) => Flat($"{name}[{i}]", item))
+                : new[] { (name, Text(value)) };
+        var before = first.SelectMany(f => Flat(f.Name, f.Value)).ToList();
+        var after = again.SelectMany(f => Flat(f.Name, f.Value)).ToList();
         var lines = new List<string>();
         for (int i = 0; i < Math.Max(before.Count, after.Count); i++)
         {

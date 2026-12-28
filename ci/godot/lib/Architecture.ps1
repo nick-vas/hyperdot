@@ -248,24 +248,24 @@ function Find-FrameDependentLerp([string]$Line, [string]$Text, [bool]$IsCSharp) 
 $script:SimulationTimerMessage = '{0} runs on the frame clock, and a waiting await is not in the saved state, so a rollback cannot undo it; count ticks down in the state'
 function Find-NondeterministicCall([string]$Line, [bool]$IsCSharp, [string[]]$Collections) {
     if ($IsCSharp) {
-        if ($Line -match '\b(Math|MathF|Mathf)\.(?<f>Sin|Cos|Tan|Asin|Acos|Atan2?|Sinh|Cosh|Tanh|Exp|Log(10|2)?|Pow|Cbrt)\s*\(') { return "$($Matches[1]).$($Matches.f) comes from each OS's C library and can differ in the last bit (Sqrt and + - * / are exact)" }
+        if ($Line -match '\b(Math|MathF|Mathf)\.(?<f>Sin|Cos|Tan|Asin|Acos|Atan2?|Sinh|Cosh|Tanh|Exp|Log(10|2)?|Pow|Cbrt|SinCos|LerpAngle)\s*\(') { return "$($Matches[1]).$($Matches.f) comes from each OS's C library and can differ in the last bit (Sqrt and + - * / are exact)" }
         if ($Line -match '\bnew\s+(System\.)?Random\s*\(|\bRandom\.Shared\b') { return 'System.Random: no promise across .NET versions, and no state to save for rollback; use a seeded generator with saveable state' }
         if ($Line -match '\bGD\.(Randf|Randi|RandRange|Randfn)\b') { return "GD.$($Matches[1]) is the global, unseeded generator" }
         if ($Line -match '\bGD\.Randomize\s*\(|(?<!\bGD)\.Randomize\s*\(\s*\)') { return 'Randomize() seeds the generator from the clock; set Seed from the match instead' }
         if ($Line -match '\.(?<f>Shuffle|PickRandom)\s*\(\s*\)') { return "$($Matches.f)() draws from the global, unseeded generator; pick indices with the simulation's own generator" }
         if ($Line -match '\bGuid\.(NewGuid|CreateVersion7)\s*\(') { return "Guid.$($Matches[1]) is new on every machine and run; count ids up in the simulation's state" }
         if ($Line -match '\b(Time\.Get\w+FromSystem)\b') { return "$($Matches[1]) reads the clock" }
-        if ($Line -match '\.(?<f>CreateTimer)\s*\(') { return $script:SimulationTimerMessage -f 'CreateTimer()' }
-        if ($Line -match '\bnew\s+(System\.Threading\.)?(Thread|GodotThread)\s*\(|\b(Task\.Run|Parallel\.(For|ForEach|Invoke)|ThreadPool\.QueueUserWorkItem|WorkerThreadPool\.Add\w+)\b') { return 'threads finish in another order on every run; step the simulation on one thread' }
-        if ($Line -match '\.GetInstanceId\s*\(\s*\)') { return 'GetInstanceId() differs in every run; use an id the simulation hands out' }
-        if ($Line -match '\.(?<f>Rotated|Angle|AngleTo|AngleToPoint|SignedAngleTo|FromAngle|Slerp)\s*\(') { return "$($Matches.f)() uses sine or arctangent, which come from each OS's C library and can differ in the last bit" }
-        if ($Line -match '\b(DateTime\.(Now|UtcNow|Today)|Stopwatch|Environment\.TickCount(64)?|Time\.GetTicks(Msec|Usec)|Time\.GetUnixTime\w*)\b') { return "$($Matches[1]) reads the clock" }
+        if ($Line -match '\.(?<f>CreateTimer)\s*\(|\b(?<f>Task\.Delay)\s*\(') { return $script:SimulationTimerMessage -f "$($Matches.f)()" }
+        if ($Line -match '\bnew\s+(System\.Threading\.)?(Thread|GodotThread)\s*\(|\b(Task\.Run|Task\.Factory\.StartNew|Parallel\.(For|ForEach|ForEachAsync|Invoke)|ThreadPool\.QueueUserWorkItem|WorkerThreadPool\.Add\w+)\b') { return 'threads finish in another order on every run; step the simulation on one thread' }
+        if ($Line -match '(?<!\b(ulong|UInt64)\s+)\bGetInstanceId\s*\(\s*\)') { return 'GetInstanceId() differs in every run; use an id the simulation hands out' }
+        if ($Line -match '\.(?<f>Rotated|Angle|AngleTo|AngleToPoint|SignedAngleTo|FromAngle|Slerpn?i?)\s*\(') { return "$($Matches.f)() uses sine or arctangent, which come from each OS's C library and can differ in the last bit" }
+        if ($Line -match '\b(DateTime(?:Offset)?\.(Now|UtcNow|Today)|Stopwatch|Environment\.TickCount(64)?|Time\.GetTicks(Msec|Usec)|Time\.GetUnixTime\w*)\b') { return "$($Matches[1]) reads the clock" }
         if ($Line -match '\bHashCode\.Combine\b|\.GetHashCode\s*\(\s*\)') { return 'HashCode.Combine and string or tuple hashes change in every process' }
         if ($Collections -and $Line -match '\bforeach\s*\(\s*[\w<>,\s()]+?\s+in\s+(this\.)?(?<c>\w+)(\.(Keys|Values))?\s*\)' -and $Matches.c -in $Collections) {
             return "iterates the Dictionary or HashSet $($Matches.c), whose order follows its history of adds and removes; iterate sorted ids"
         }
     } else {
-        if ($Line -match '(?<![\w.])(?<f>sin|cos|tan|asin|acos|atan2?|sinh|cosh|tanh|exp|log|pow)\s*\(') { return "$($Matches.f)() comes from each OS's C library and can differ in the last bit" }
+        if ($Line -match '(?<![\w.])(?<f>sin|cos|tan|asin|acos|atan2?|sinh|cosh|tanh|exp|log|pow|lerp_angle)\s*\(') { return "$($Matches.f)() comes from each OS's C library and can differ in the last bit" }
         if ($Line -match '(?<![\w.])(?<f>randf|randi|randf_range|randi_range|randfn)\s*\(') { return "$($Matches.f)() is the global, unseeded generator; use a RandomNumberGenerator with a seed" }
         if ($Line -match '\bTime\.(get_ticks_msec|get_ticks_usec|get_unix_time\w*|get_\w+_from_system)\b') { return "Time.$($Matches[1]) reads the clock" }
         if ($Line -match '(?<![\w.])(?<!\bfunc\s+)randomize\s*\(|\.randomize\s*\(\s*\)') { return 'randomize() seeds the generator from the clock; set its seed from the match instead' }
@@ -273,7 +273,7 @@ function Find-NondeterministicCall([string]$Line, [bool]$IsCSharp, [string[]]$Co
         if ($Line -match '(?<!\bfunc\s+)\bcreate_timer\s*\(') { return $script:SimulationTimerMessage -f 'create_timer()' }
         if ($Line -match '\bThread\.new\s*\(|\bWorkerThreadPool\.add_\w+\s*\(') { return 'threads finish in another order on every run; step the simulation on one thread' }
         if ($Line -match '(?<!\bfunc\s+)\bget_instance_id\s*\(\s*\)') { return 'get_instance_id() differs in every run; use an id the simulation hands out' }
-        if ($Line -match '\.(?<f>rotated|angle|angle_to|angle_to_point|signed_angle_to|from_angle|slerp)\s*\(') { return "$($Matches.f)() uses sine or arctangent, which come from each OS's C library and can differ in the last bit" }
+        if ($Line -match '\.(?<f>rotated|rotated_local|angle|angle_to|angle_to_point|signed_angle_to|from_angle|slerpn?i?)\s*\(') { return "$($Matches.f)() uses sine or arctangent, which come from each OS's C library and can differ in the last bit" }
     }
     return $null
 }
@@ -371,7 +371,7 @@ function Get-ArchitectureFindings([string]$ProjectDir, $Config, [string]$GodotVe
                 if (-not $neutral -and $plain -match $colourPattern) { & $add 'colour-literal' $relative $n $line.Trim() }
             }
             if ($isSimulation) {
-                $problem = Find-NondeterministicCall $line $isCSharp $collections
+                $problem = Find-NondeterministicCall $code[$i] $isCSharp $collections
                 if ($problem) { & $add 'nondeterministic-sim' $relative $n $problem }
             }
             # The path is in a string, so only comments are left out.

@@ -67,6 +67,29 @@ class HoldsObject extends Balls:
 		return {"tick": tick, "team": [{"generator": rng}]}
 
 
+## An object that joins the state in the middle of the match.
+class HoldsObjectLater extends Balls:
+	func save() -> Variant:
+		var state: Dictionary = super()
+		state["team"] = [rng] if tick >= 20 else []
+		return state
+
+
+## The whole state as bytes, as a rollback buffer often keeps it.
+class Bytes extends Balls:
+	func save() -> Variant:
+		return var_to_bytes(super())
+
+	func load_state(state: Variant) -> void:
+		super(bytes_to_var(state))
+
+
+class BytesStray extends Bytes:
+	func step(input: int) -> void:
+		super(input)
+		balls[1].v += randf() * 0.05
+
+
 func inputs(count := TICKS) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
@@ -101,9 +124,18 @@ func test_order_and_objects_are_reported() -> void:
 	assert_eq(SyncTest.run(HoldsObject.new(), inputs(10)), "save() holds an object at .team[0].generator: save its values, a copy would share it")
 
 
+func test_an_object_that_joins_later_is_reported() -> void:
+	assert_eq(SyncTest.run(HoldsObjectLater.new(), inputs(30)), "save() holds an object at .team[0]: save its values, a copy would share it")
+
+
+func test_a_state_of_bytes_works() -> void:
+	assert_eq(SyncTest.run(Bytes.new(), inputs(100), 7), "")
+	assert_string_starts_with(SyncTest.run(BytesStray.new(), inputs(100), 7), "tick 1: [")
+
+
 func test_first_difference() -> void:
 	assert_eq(SyncTest.first_difference({"a": [1, NAN]}, {"a": [1, NAN]}), "", "NaN repeats")
-	assert_eq(SyncTest.first_difference({"a": 1}, {"a": 1.0}), ".a: 1, then 1", "another type")
+	assert_eq(SyncTest.first_difference({"a": 1}, {"a": 1.0}), ".a: 1 (int), then 1 (float)", "another type")
 	var zero := 0.0      # GDScript folds the constants [0.0] and [-0.0] into one
 	assert_ne(SyncTest.first_difference([zero], [-zero]), "", "the sign of zero")
 	assert_eq(SyncTest.first_difference({"a": 1, "b": 2}, {"a": 1}), ".b: 2, then missing")

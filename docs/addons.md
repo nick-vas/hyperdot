@@ -63,8 +63,9 @@ Godot also refuses an extension outside `compatibility_minimum` and `compatibili
 | Finding | Status |
 |---|---|
 | No `[libraries]` key fits a release build (per architecture) | FAIL |
-| The same two cases on a platform where the add-on needs no library (`noLibraryNeeded` in the known-status list: Cheetah on the Web) | INFO |
 | No key fits a debug build | WARN |
+| The same two cases on a platform where the add-on needs no library (`noLibraryNeeded` in the known-status list: Cheetah on the Web) | INFO |
+| A preset that excludes such an add-on on that platform | WARN |
 | The chosen library, or a `[dependencies]` file, does not exist | FAIL |
 | An editor-only extension (every key has `editor`, e.g. the git plugin) is exported | WARN |
 | No `compatibility_minimum`, a minimum above the project's Godot, or a maximum below it | FAIL |

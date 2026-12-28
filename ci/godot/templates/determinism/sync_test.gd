@@ -19,11 +19,11 @@ extends RefCounted
 static func run(sim: Object, inputs: Array, depth := 7) -> String:
 	assert(depth >= 1, "depth must be 1 or more")
 	var states := [_copy(sim.save())]     # states[i]: the first run's state after tick `first` + i
-	var objects := _find_object(states[0], "")
-	if objects != "":
-		return "save() holds an object at %s: save its values, a copy would share it" % objects
 	var first := 0
 	for t in inputs.size():
+		var object := _find_object(states[-1], "")
+		if object != "":
+			return "save() holds an object at %s: save its values, a copy would share it" % object
 		sim.step(inputs[t])
 		states.append(_copy(sim.save()))
 		if states.size() > depth + 1:
@@ -59,7 +59,8 @@ static func first_difference(a: Variant, b: Variant, path := "") -> String:
 			if inner != "":
 				return inner
 		return "%s: %d items, then %d" % [path, a.size(), b.size()]
-	return "%s: %s, then %s" % [path if path != "" else "the state", _text(a), _text(b)]
+	var kinds := ["", ""] if typeof(a) == typeof(b) else [" (%s)" % type_string(typeof(a)), " (%s)" % type_string(typeof(b))]
+	return "%s: %s%s, then %s%s" % [path if path != "" else "the state", _text(a), kinds[0], _text(b), kinds[1]]
 
 
 static func _is_list(value: Variant) -> bool:
@@ -72,7 +73,9 @@ static func _text(value: Variant) -> String:
 
 
 static func _copy(state: Variant) -> Variant:
-	return state.duplicate(true) if state is Dictionary or _is_list(state) else state
+	if state is Dictionary or state is Array:
+		return state.duplicate(true)
+	return state.duplicate() if _is_list(state) else state     # a packed array's duplicate() takes no argument
 
 
 static func _find_object(value: Variant, path: String) -> String:

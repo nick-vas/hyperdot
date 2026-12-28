@@ -261,6 +261,46 @@ public sealed class NetcodeTests
         Assert.Equal(31 * Sim.Speed * Sim.TickSeconds, server.PositionOf(1).X, 0.01f);
     }
 
+    // An input numbered so that it is never next must not keep the queue from being empty, and with it the limit from working.
+    [Fact]
+    public void AnInputFarAheadDoesNotGetRoundTheRepeatLimit()
+    {
+        var server = new Server { RepeatWhenStarved = true };
+        server.AddPlayer(1, Vector2.Zero);
+        server.Receive(new InputPacket(1, new[] { new InputCommand(1, new Vector2(1, 0)), new InputCommand(1_000_000, new Vector2(1, 0)) }));
+        for (int tick = 0; tick < 600; tick++) server.Advance();
+        Assert.Equal(60, server.InputsRepeated);   // the limit once for each of the two inputs
+        Assert.Equal(62 * Sim.Speed * Sim.TickSeconds, server.PositionOf(1).X, 0.01f);
+    }
+
+    // A hitch shorter than the limit: every input made after it carries a number the server has already guessed. The
+    // server must not go on repeating the old direction while the player holds another.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(20)]
+    [InlineData(29)]
+    public void AClientBehindTheGuessesIsHeardAgainWithinTheLimit(int gap)
+    {
+        var server = new Server { RepeatWhenStarved = true };
+        server.AddPlayer(1, Vector2.Zero);
+        var client = new Client(1, Vector2.Zero) { MaxWindow = 64 };
+        void Tick(Vector2 input)
+        {
+            server.Receive(client.Input(input));
+            server.Advance();
+            client.Receive(server.Snapshot(), Sim.TickToMs(server.Tick));
+        }
+        for (int t = 0; t < 30; t++) Tick(new Vector2(1, 0));
+        for (int t = 0; t < gap; t++) server.Advance();
+        for (int t = 0; t < 300; t++) Tick(new Vector2(0, 1));
+        Assert.True(server.InputsRepeated <= 31, $"{server.InputsRepeated} repeated");
+        Assert.True(server.PositionOf(1).Y >= 265 * Sim.Speed * Sim.TickSeconds, $"moved only {server.PositionOf(1).Y} px since");
+        for (int t = 0; t < 5; t++) Tick(Vector2.Zero);
+        Assert.Equal(server.PositionOf(1), client.Position);
+        Assert.Equal(0, server.InputsRejected);
+    }
+
     // Longer silences than the limit: a blackout (the client played on, its inputs lost) and a suspended client (it made
     // none). Both move again as soon as inputs arrive, without playing back what piled up.
     [Theory]
@@ -283,7 +323,6 @@ public sealed class NetcodeTests
         for (int t = 0; t < silence; t++) Tick(new Vector2(1, 0), playsOn, false);
         Assert.Equal(30, server.InputsRepeated);
         float stoppedAt = server.PositionOf(1).X;
-        // A suspended client's first inputs carry numbers the server already guessed (at most MaxRepeatTicks of them).
         for (int t = 0; t < 60; t++) Tick(new Vector2(0, 1), true, true);
         Assert.True(server.QueuedInputs(1) <= server.CatchUpAbove, $"{server.QueuedInputs(1)} inputs still queued");
         Assert.Equal(0, server.InputsRejected);

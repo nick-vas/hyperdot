@@ -28,6 +28,10 @@ public sealed class Cards
         var thread = new System.Threading.Thread(Allowed);
         Task.Run(Allowed);
         Parallel.For(0, 3, i => { });
+        var own = GetInstanceId();
+        var utc = DateTimeOffset.UtcNow;
+        Task.Delay(100);
+        var (sin, cos) = MathF.SinCos(1f);
     }
 
     public void Allowed()
@@ -37,7 +41,10 @@ public sealed class Cards
         Shuffle(deck, rng);
         float length = facing.Length();
         // deck.Shuffle() in a comment is fine
+        var order = length;  // and so is deck.Shuffle() after code, or facing.Rotated(0.1f)
+        var text = "press to deck.Shuffle()";
     }
 
+    static ulong GetInstanceId() => 1;
     static void Shuffle(Godot.Collections.Array<int> cards, RandomNumberGenerator generator) { }
 }

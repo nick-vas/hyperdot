@@ -38,11 +38,11 @@ function Invoke-SyncFixture([string]$Filter = '', [string]$Find = '', [string]$R
 }
 
 $whole = Invoke-SyncFixture
-Assert-True ($whole.Ok -and $whole.Passed -eq 6) "every scenario passes ($($whole.Passed) of 6): $($whole.Failures -join '; ')"
+Assert-True ($whole.Ok -and $whole.Passed -eq 8) "every scenario passes ($($whole.Passed) of 8): $($whole.Failures -join '; ')"
 foreach ($line in [regex]::Matches($whole.Log, 'sync_test: .*')) { Write-Host "       $($line.Value.Trim())" }
 $shallow = Invoke-SyncFixture 'test_a_stale_value_needs_the_whole_window' 'states.size() > depth + 1' 'states.size() > 2'
 Assert-True (-not $shallow.Ok -and @($shallow.Failures -match 'stale_value').Count -gt 0) "a depth that is ignored fails the stale value: $($shallow.Failures -join '; ')"
-$shared = Invoke-SyncFixture 'test_a_stray_random_draw_is_named' 'return state.duplicate(true) if state is Dictionary or _is_list(state) else state' 'return state'
+$shared = Invoke-SyncFixture 'test_a_stray_random_draw_is_named' 'return state.duplicate(true)' 'return state'
 Assert-True (-not $shared.Ok -and @($shared.Failures -match 'stray_random_draw').Count -gt 0) "states that are not copied fail the stray draw: $($shared.Failures -join '; ')"
 
 if ($failures.Count) { Write-Host "`n$($failures.Count) sync test check(s) failed" -ForegroundColor Red; exit 1 }

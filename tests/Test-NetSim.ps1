@@ -1,7 +1,7 @@
 #!/usr/bin/env pwsh
 # Self-test of the netsim harness (ci/godot/templates/netsim): Godot's SceneMultiplayer, MultiplayerSpawner,
 # MultiplayerSynchronizer and RPCs for a host and clients in one process, over a simulated network from one seed.
-# tests/netsim-fixture runs the GDScript harness under GUT (21 scenarios, and 7 of lag_proxy.gd: a real WebSocket server with an auth_callback behind the TCP relay), tests/netsim-fixture-cs its C# twin under
+# tests/netsim-fixture runs the GDScript harness under GUT (22 scenarios, and 7 of lag_proxy.gd: a real WebSocket server with an auth_callback behind the TCP relay), tests/netsim-fixture-cs its C# twin under
 # gdUnit4 (18): the same seed gives the same traffic, a late joiner gets the world, a property left out of the replication
 # config shows as differences, reliable broadcasts run once on every peer the caller knew, moving players never freeze,
 # nor do players that stop and start, outages and hitches recover under the timeout and disconnect past it (outages at
@@ -72,7 +72,7 @@ function Get-Counts($Run) {
 
 # --- GDScript, GUT -----------------------------------------------------------------------------------------------------
 $gd = Invoke-NetSim 'netsim-fixture' '*.gd' 'gut' ''
-Assert-True ($gd.Ok -and $gd.Runner.total -eq 28 -and $gd.Runner.passed -eq 28) "GDScript: every scenario passes ($(Get-Counts $gd))"
+Assert-True ($gd.Ok -and $gd.Runner.total -eq 29 -and $gd.Runner.passed -eq 29) "GDScript: every scenario passes ($(Get-Counts $gd))"
 $speed = [regex]::Match($gd.Log, 'netsim: (\d+) frames, 4 peers, (\d+) ms')
 Assert-True ($speed.Success -and [int]$speed.Groups[1].Value -ge 700) "GDScript: 700 frames of 4 peers run and are timed ($($speed.Value))"
 # A clean teardown frees every node, peer and SceneMultiplayer: nothing leaks and the engine reports nothing.

@@ -41,7 +41,7 @@ public interface IRollbackEvents
 /// </summary>
 public sealed class RollbackEvents<TEvent> : IRollbackEvents where TEvent : IEquatable<TEvent>
 {
-    readonly SortedDictionary<int, List<TEvent>> _reported = new();   // frame: predicted events the game was told of
+    readonly SortedDictionary<int, List<(TEvent Event, bool Told)>> _reported = new();   // frame: its events, and whether the game was told
     readonly SortedDictionary<int, List<TEvent>> _raised = new();     // frame: what its last run this tick raised
     readonly List<RollbackEvent<TEvent>> _notices = new();
     int _final = -1;
@@ -58,26 +58,22 @@ public sealed class RollbackEvents<TEvent> : IRollbackEvents where TEvent : IEqu
     public void EndTick(int confirmedFrame)
     {
         _current = null;
-        var added = new List<(int Frame, TEvent Event)>();
         foreach (var (frame, raised) in _raised)
         {
-            var before = _reported.GetValueOrDefault(frame) ?? new List<TEvent>();
-            var left = new List<TEvent>(before);   // matched one by one: two equal events in a frame are two events
-            foreach (var e in raised) if (!left.Remove(e)) added.Add((frame, e));
-            foreach (var e in left) { before.Remove(e); _notices.Add(new(frame, e, RollbackEventKind.Undone, false)); }
-            _reported[frame] = before;
+            var before = _reported.GetValueOrDefault(frame)?.Where(r => r.Told).Select(r => r.Event).ToList() ?? new List<TEvent>();
+            // Matched one by one: two equal events in a frame are two events. Kept in the order the last run raised them.
+            var now = raised.Select(e => (e, before.Remove(e))).ToList();
+            foreach (var e in before) _notices.Add(new(frame, e, RollbackEventKind.Undone, false));
+            _reported[frame] = now;
         }
-        // Final first, then guesses: in frame order, since a confirmed frame is older than any predicted one.
-        foreach (int frame in _raised.Keys.Concat(_reported.Keys).Where(f => f <= confirmedFrame).Distinct().Order().ToList())
+        // In frame order, so what is final comes first: a confirmed frame is older than any predicted one.
+        foreach (var (frame, events) in _reported.ToList())
         {
-            foreach (var e in _reported.GetValueOrDefault(frame) ?? new List<TEvent>()) _notices.Add(new(frame, e, RollbackEventKind.Confirmed, true));
-            foreach (var (_, e) in added.Where(a => a.Frame == frame)) _notices.Add(new(frame, e, RollbackEventKind.Confirmed, false));
-            _reported.Remove(frame);
-        }
-        foreach (var (frame, e) in added.Where(a => a.Frame > confirmedFrame))
-        {
-            _reported[frame].Add(e);
-            _notices.Add(new(frame, e, RollbackEventKind.Predicted, false));
+            foreach (var (e, told) in events)
+                if (frame <= confirmedFrame) _notices.Add(new(frame, e, RollbackEventKind.Confirmed, told));
+                else if (!told) _notices.Add(new(frame, e, RollbackEventKind.Predicted, false));
+            if (frame <= confirmedFrame) _reported.Remove(frame);
+            else _reported[frame] = events.Select(r => (r.Event, true)).ToList();
         }
         _raised.Clear();
         _final = Math.Max(_final, confirmedFrame);

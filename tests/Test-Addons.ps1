@@ -158,6 +158,9 @@ try {
     Assert-True (@(Get-GdextensionProblems $cheetah @(New-Preset 'Linux' 'Linux') '4.8.0').Count -eq 0) 'Cheetah on Linux has its library'
     $onArm = Get-Messages @(Get-GdextensionProblems $cheetah @(New-Preset 'Arm' 'Linux' -Options @{ 'binary_format/architecture' = 'arm64' }) '4.8.0')
     Assert-True ($onArm -match "FAIL .*no library for export preset 'Arm' \(release\)") "a platform it has no library for still fails: $onArm"
+    Assert-True (@(Get-GdextensionProblems $cheetah @(New-Preset 'Arm' 'Linux' -Options @{ 'binary_format/architecture' = 'arm64' }) '4.8.0' | Where-Object Fix -match 'or exclude').Count -eq 0) 'and nobody is told to exclude it there either'
+    $left = @(Get-GdextensionProblems $cheetah @(New-Preset 'Web' 'Web' '' 'addons/purr/*') '4.8.0')
+    Assert-True ($left.Count -eq 1 -and $left[0].Status -eq 'WARN' -and $left[0].Message -match "preset 'Web' excludes addons/purr") "a Web preset that leaves it out is a warning: $(Get-Messages $left)"
     Assert-True (@(Get-AddonProblems $cheetah "config_version=5`n" @() '4.8.0').Count -eq 0) 'an add-on listed as usable is not warned about'
     Set-Content -LiteralPath (Join-Path $cheetah 'export_presets.cfg') "[preset.0]`n`nname=`"Web`"`nplatform=`"Web`"`nrunnable=true`ncustom_features=`"`"`nexport_filter=`"all_resources`"`ninclude_filter=`"`"`nexclude_filter=`"`"`nexport_path=`"build/web/index.html`"`n`n[preset.0.options]`n`nvariant/thread_support=false`n"
     $doctored = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') doctor -Project $cheetah -Json 2>$null | Out-String | ConvertFrom-Json

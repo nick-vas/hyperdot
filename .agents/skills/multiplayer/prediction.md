@@ -14,8 +14,10 @@ the C# example; measurements: `${CLAUDE_PLUGIN_ROOT}/docs/multiplayer.md`.
 
 ## A server that runs dry
 
-`Server.RepeatWhenStarved` repeats the last input, and stops after `Server.MaxRepeatTicks` (30, half a second at 60 ticks;
-the kit's choice): without a limit, a player whose connection dies while running runs until the peer is dropped. The server also turns an
+`Server.RepeatWhenStarved` repeats the last input, and gives up after `Server.MaxRepeatTicks` in a row (30, half a second at
+60 ticks; the kit's choice): it goes on from the newest inputs that arrived, or the player stands still. Without a limit a player whose
+connection dies while running runs until the peer is dropped, and after a hitch of a few ticks on the client every input comes with a
+number the server has already guessed, so the player's own input is not heard again (time dilation cures it, slowly). The server also turns an
 input that is not a number into no input and counts it in `InputsRejected`; one `NaN` in a position never leaves it.
 
 ## Corrections: smooth the picture, not the state

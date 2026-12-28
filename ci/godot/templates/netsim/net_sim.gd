@@ -210,13 +210,13 @@ func traffic_hash() -> String:
 ##   assert_eq(second.sent_to(observer, reveal_frame), first.sent_to(observer, reveal_frame))
 ##
 ## A difference is a leak only when all three hold; each broken one makes a correct game differ:
-## - loss, jitter and hiccups_per_second are 0 (reported in `problems` otherwise): every peer draws from one random
-##   stream, so more private traffic to one changes the network of the others;
+## - loss, jitter, hiccups_per_second and upload_bytes_per_second are 0 (reported in `problems` otherwise): every peer
+##   draws from one random stream and queues for one upload, so more private traffic to one moves what the others get;
 ## - the public results are the same in both runs (swapped votes still add up to the same);
 ## - before_frame is the frame of the reveal: after it a correct game sends different values.
 func sent_to(peer: NetSimPeer, before_frame := -1) -> PackedStringArray:
-	if loss > 0.0 or jitter > 0.0 or hiccups_per_second > 0.0:
-		_report_once("sent_to: loss, jitter and hiccups_per_second must be 0, or a secret changes the network of peers it was not sent to")
+	if loss > 0.0 or jitter > 0.0 or hiccups_per_second > 0.0 or upload_bytes_per_second > 0.0:
+		_report_once("sent_to: loss, jitter, hiccups_per_second and upload_bytes_per_second must be 0, or a secret changes the network of peers it was not sent to")
 	var out: PackedStringArray = []
 	for line in sends:
 		if before_frame >= 0 and line.get_slice(" ", 0).to_int() >= before_frame:

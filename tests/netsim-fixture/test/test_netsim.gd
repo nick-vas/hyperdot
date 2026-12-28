@@ -432,6 +432,12 @@ func test_a_secret_check_on_a_lossy_network_is_reported() -> void:
 	assert_ne(await round_sent_to_observer("chatty", [5, 1], REVEAL, settings), first, "the false alarm the report is about")
 
 
+func test_a_secret_check_on_a_slow_upload_is_reported() -> void:
+	await round_sent_to_observer("correct", [2, 5], REVEAL, {"upload_bytes_per_second": 1000.0})
+	assert_eq(round_problems.size(), 1)
+	assert_string_contains(round_problems[0], "upload_bytes_per_second")
+
+
 func test_unknown_setting_is_reported() -> void:
 	sim = NetSim.new(get_tree(), {"lose": 0.1})
 	assert_eq(sim.problems.size(), 1)

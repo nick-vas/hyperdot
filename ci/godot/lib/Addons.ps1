@@ -128,9 +128,15 @@ function Get-GdextensionProblems([string]$ProjectDir, $Presets, [string]$GodotVe
         }
         $keys = @($ext.Libraries.Keys)
         $noLibraryNeeded = Get-NoLibraryPlatforms $file.Name $ext.Configuration
+        $exclude = if ($noLibraryNeeded.Count) { " (excluding $folder breaks the add-on)" } else { "; or exclude $folder/* from that preset" }
         $editorOnly = $keys.Count -gt 0 -and @($keys | Where-Object { "$_" -notmatch '(^|\.)editor(\.|$)' }).Count -eq 0
         foreach ($preset in $presetList) {
-            if ((Test-ExportFilterMatch $relative $preset.ExcludeFilter) -or (Test-ExportFilterMatch "$folder/x" $preset.ExcludeFilter)) { continue }
+            if ((Test-ExportFilterMatch $relative $preset.ExcludeFilter) -or (Test-ExportFilterMatch "$folder/x" $preset.ExcludeFilter)) {
+                if ($noLibraryNeeded.ContainsKey($preset.Platform)) {
+                    & $add WARN "Export preset '$($preset.Name)' excludes $folder, which runs there without a library ($($noLibraryNeeded[$preset.Platform])), so the game ships without it" "Take $folder out of the preset's exclude filter if the game uses the add-on"
+                }
+                continue
+            }
             if ($editorOnly) {
                 & $add WARN "$res is an editor-only extension (every library key says editor), and export preset '$($preset.Name)' includes it" "Add $folder/* to the preset's exclude filter"
                 continue
@@ -148,7 +154,7 @@ function Get-GdextensionProblems([string]$ProjectDir, $Presets, [string]$GodotVe
                     $status = if ($set.Mode -eq 'release') { 'FAIL' } else { 'WARN' }
                     $platformTag = @('windows', 'linux', 'macos', 'web', 'android', 'ios' | Where-Object { $set.Features.Contains($_) })[0]
                     & $add $status "$res has no library for $where, so that build exports without it and the extension does not load" `
-                        "Add a [libraries] key whose tags are all among: $(@($set.Features) -join ', ') (e.g. $platformTag.$($set.Mode).$($set.Arch)), copying the file from the add-on's release; or exclude $folder/* from that preset"
+                        "Add a [libraries] key whose tags are all among: $(@($set.Features) -join ', ') (e.g. $platformTag.$($set.Mode).$($set.Arch)), copying the file from the add-on's release$exclude"
                     continue
                 }
                 $target = $ext.Libraries[$key]
