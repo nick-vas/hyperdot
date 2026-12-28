@@ -126,9 +126,12 @@ Everything computable about where the game is, in one read-only pass: GDD featur
 
     hyperdot.ps1 status -Json [-TimeoutSec 120]
     hyperdot.ps1 status -Handoff godot-verifier -Checked <what> -Verdict <answer>
+    hyperdot.ps1 status -SaveStructure
 
 suggestedCommands[] says which commands are due and why (when to run what: docs/workflow.md). /game judges what it returns. -Handoff records one subagent handoff in .godot/hyperdot-handoffs.jsonl (the newest 200
 are kept); status returns the newest as handoffs[].
+-SaveStructure saves the code's structure (architecture findings per rule, oversized functions) in plan/structure.json, to commit; from then on status names what
+got worse since, with the files. Save it when a phase or milestone ends.
 -TimeoutSec (status, plan and doctor; default 120 for status, doctor and a plain plan, none for plan -Do sync|move|...; 0 turns it off) bounds what can wait on
 something outside the script: git, a GitHub call, a long folder walk. When it runs out status and plan still return what they gathered, `partial` lists
 the steps skipped and what each waited for (an editor holding git, a slow folder), and the text output starts with PARTIAL. A GitHub call of

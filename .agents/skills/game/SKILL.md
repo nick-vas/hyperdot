@@ -77,7 +77,8 @@ leave out anything without evidence, and fix nothing here (each finding becomes 
   `doing` for `could` features while `must` features are missing; code for something the GDD does not have; a core loop
   (the GDD's) that no tagged test or flow plays through.
 - **Architecture:** the `architecture` runner's `warnings` in the latest `test -Json` you ran (run
-  `test -Json -Quiet -Runners architecture` if there is none this session), most frequent rule first; an autoload in
+  `test -Json -Quiet -Runners architecture` if there is none this session), most frequent rule first; `structure`
+  when `worse` (what got worse since the saved baseline: report it, and file no clean-up task unless the user asks); an autoload in
   `inventory.autoloads` that no accepted decision's `autoloads` names; a decision whose `Check:` keeps nothing (`warnings`); `docs/ARCHITECTURE.md` missing once the game has an
   autoload or a decision, or its autoloads and main scene differ from `inventory` (the `godot-architect` subagent writes
   and updates it); decisions still `Proposed`; a `todoCount` that keeps
@@ -162,6 +163,9 @@ production the first option is the list's missing step (above), or once the list
 from `plan.unplanned` is offered only once it is linked. A request the user makes in this session comes before all of
 it. When the user picks a task, move it to `doing` in the plan (the sync moves the item), and start it with
 `godot-test-loop`; the list's step is done as the Production section says, not moved.
+
+When a phase or a milestone ends, show the user what `structure` says got worse, then run `status -SaveStructure` and
+commit `plan/structure.json`: it accepts the code as it is as the new baseline.
 
 ## Scope rules
 

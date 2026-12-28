@@ -60,7 +60,7 @@ Branch on `error.code`; `message` can change.
 | `doctor-problems` | `doctor` found `FAIL` checks | `checks[]` |
 | `invalid-arguments` | Any command: a parameter or environment variable the kit cannot use (an unknown command, flag or runner, a flag of another command, a value outside a parameter's set, a word that belongs to no parameter, several `-Scene`s for `bench` or `audio`, `-Seconds` of 0 or less, `-Frames` below 1, `-HotspotCell` of 0 or less for `playtest`, any other number outside its range (`$KitArgumentRanges` in `ci/godot/lib/Common.ps1`), `NaN`, a `-Resolution` or `-GodotVersion` of the wrong form, an empty `-TextFile`, `-MaxGrowthMbPerHour` with a `soak` `-Seconds` too short for 3 memory samples, two `sfx` sounds that would share a file, a malformed `-Sweep`, `-Expect` or `-Rounds` (`-Rounds` without `-Sweep`, or outside 1-20) or one on another command, a bad `HYPERDOT_TIMEOUT` or `HYPERDOT_IGNORE_ERRORS`, an out-of-range percentage, a misspelt sound, a setting in one of the game's config files (`layout.json`, `juice.json`...) that is unknown or has a value the kit cannot use); checked before the work starts where it can be | `error.message` |
 | `no-plan`, `invalid-plan`, `unknown-gate`, `auto-gate`, `unknown-task`, `wip-limit`, `gate-tasks-open` | `plan` problems (`wip-limit`: too many tasks in `doing`; `gate-tasks-open`: `plan -Do done` on a gate whose linked tasks are not all done, without `-Override`) | - |
-| `command-timeout` | a GitHub call of `plan -Do sync` outlived `-TimeoutSec` and was stopped (the message names the call); `status`, `doctor` and a read-only `plan` never fail on it, they return a `partial` result | - |
+| `command-timeout` | a GitHub call of `plan -Do sync` outlived `-TimeoutSec` and was stopped (the message names the call), or `status -SaveStructure` ran out of time and wrote nothing; `status`, `doctor` and a read-only `plan` never fail on it, they return a `partial` result | - |
 | `project-credentials`, `project-error`, `project-column-missing` | `plan -Do sync` could not use the GitHub Project (the GitHub CLI missing or refused: sign in with the project scope; a call failed; the Column field lacks an option) | - |
 | `invalid-mcp-config` | `.mcp.json` exists but is not valid JSON | - |
 | `aseprite-not-found` | `init -McpAseprite` names no Aseprite program (a path to it or to its install folder) | - |
@@ -844,6 +844,10 @@ on another command fail with `invalid-arguments`, before anything is written; so
 start with `PASS`, `FAIL`, `SHOW`, `DO NOT SHOW` or `NOT RUN` (the kit could not run), as the Stop hook reads it. `.godot/` is never committed (`init` puts it
 in `.gitignore`).
 
+**status -SaveStructure** writes `plan/structure.json` beside `project.godot` instead of reporting. It returns `structureSaved` (`path`, `codeLines`, `findings`,
+`functions`, `oversizedFunctions`) and `structureReplaced` (`structure`, as below, against the baseline it replaced; `null` without one). It fails with
+`command-timeout` when the scan ran out of time, and with `invalid-arguments` together with `-Handoff`.
+
 **status** (read-only; it never fails on what it finds):
 - `gdd`: `path`, `draft`, `pitch`, `pillars[]` (the list items under "Pillars"), `featureCount`, `firstSession[]`, `problems[]` (the GDD grammar problems `doctor` fails
   on: `feature`, `line`, `problem`, `fix`), `supportFeatures[]` (`id`, `title`, `priority` of each must or should feature
@@ -871,6 +875,13 @@ in `.gitignore`).
   check, or a commit) and `changes[]` (`rule`, `file`, `line`, `removed` (`true` when the line is the one before the change), `text`), each
   also a warning; `null` for a game with neither a GDD nor decisions. The rules are in [plan.md](plan.md#the-design-record). `status` only reads; the hook keeps the
   record it last saw in `.godot/hyperdot-design.json`.
+- `structure`: the code's structure against `plan/structure.json` ([plan.md](plan.md#code-structure-over-time)); `null` without that file, with
+  one that cannot be compared (a warning says why) or when the time ran out (`structure` in `partial`). `path`, `saved` (yyyy-MM-dd), `commit`, `worse`,
+  `codeLinesThen` and `codeLinesNow`; `rules[]` (each `architecture` rule compared: `rule`, `then` and `now` (findings), `per` (`1000 code lines`, `scene` or
+  `project`; `too-many-autoloads` counts the autoloads over the limit), `rateThen` and `rateNow` (`null` when there were none to divide by), `worse`, `files[]` (`file`, `then`, `now`, `lines[]`, the first 10; empty unless worse));
+  `functions` (`limit`, `then` and `now` (oversized functions), `ofThen` and `ofNow` (all functions), `percentThen`, `percentNow`, `linesOverThen` and `linesOverNow` (their code lines above the limit), `worse`, `added[]` and
+  `grown[]` (`file`, `line`, `name`, `then` (`null` for an added one), `now`, in code lines); `null` when not compared); `leftOut[]` (`rule` or `oversized functions`, `reason`).
+  What is worse is also a warning.
 - `runs`: the latest history entry per command (`test`, `build`, ...), as in `.godot/hyperdot-history.jsonl`.
 - `testDuration`: `runners` (the usual scope), `runs` and `medianSeconds` (the last 10 passing test runs of that scope without
   `-Filter`), `previousRuns` and `previousMedianSeconds` (the 10 before them), `budgetSeconds` (`testBudgetSeconds` in
