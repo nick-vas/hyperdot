@@ -6,6 +6,8 @@
 #           chosen by a tier (min, mid, max) and narrowed by genre, stage and language
 #   gamedevbench  an outside benchmark, GameDevBench, each task with and without the plugin (benchmark/gamedevbench/README.md).
 #           `tasks` is a range of its fixed order (1-3), `budget` the most it may spend, `model` one of its models
+#   design-check  how well the godot-design-reviewer subagent judges (benchmark/design-check/README.md): `repeat` runs of each
+#           case (5), `budget` the most it may spend (20), `tasks` cases (empty for all)
 # Manual only: each run calls the model. The `auth` input chooses how Claude Code signs in, as in the Evals workflow
 # (.github/scripts/Initialize-ClaudeAuth.ps1): subscription, the repository secret CLAUDE_CODE_OAUTH_TOKEN from
 # `claude setup-token`, whose runs count against that plan's usage, meant for ordinary individual use; or api-key, the
@@ -49,7 +51,7 @@ on:
       programme:
         description: Which programme to run
         type: choice
-        options: [tool, game, staged, gamedevbench]
+        options: [tool, game, staged, gamedevbench, design-check]
         default: tool
       configurations:
         description: One configuration (the model and plugin inputs) or all of the programme's
@@ -85,7 +87,7 @@ on:
         description: Comma-separated task ids, wildcards allowed (empty for all)
         default: ''
       budget:
-        description: GameDevBench only, the most this run may spend in USD (at most comparison.json's maxCostUsd)
+        description: GameDevBench (at most comparison.json's maxCostUsd) and design-check (at most 20), the most this run may spend in USD
         default: ''
       isolate:
         description: Run each session as a separate user that cannot read the checkout (hidden tests, graders)
@@ -117,7 +119,7 @@ permissions:
 
 jobs:
   plan:
-    if: ${{ !inputs.calibrate && inputs.programme != 'gamedevbench' }}
+    if: ${{ !inputs.calibrate && inputs.programme != 'gamedevbench' && inputs.programme != 'design-check' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -359,6 +361,54 @@ jobs:
         with:
           name: token-benchmark-gamedevbench-${{ inputs.tasks }}
           path: benchmark/results/gamedevbench/
+          retention-days: 90
+
+  # The design reviewer on planted departures. Each run spends its own budget, so a re-run is refused.
+  design-check:
+    if: ${{ !inputs.calibrate && inputs.programme == 'design-check' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    concurrency:
+      group: design-check
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: The inputs, Claude Code and a dry run
+        shell: pwsh
+        env:
+          BUDGET: ${{ inputs.budget }}
+          REPEAT: ${{ inputs.repeat }}
+        run: |
+          if ($env:GITHUB_RUN_ATTEMPT -ne '1') { throw 'A re-run would spend the budget again: start a new run with what is left of it' }
+          if ($env:BUDGET -and ($env:BUDGET -notmatch '^\d+(\.\d+)?$' -or [double]::Parse($env:BUDGET, [cultureinfo]::InvariantCulture) -gt 20)) { throw "budget must be an amount in USD, at most 20, got '$env:BUDGET'" }
+          if ($env:REPEAT -and $env:REPEAT -notmatch '^[1-9]\d?$') { throw "repeat must be a whole number, got '$env:REPEAT'" }
+          # The version GameDevBench is measured with: it knows the current models.
+          $version = (Get-Content benchmark/gamedevbench/comparison.json -Raw | ConvertFrom-Json).claudeCode
+          npm install -g "@anthropic-ai/claude-code@$version"
+          if ($LASTEXITCODE) { throw 'Claude Code was not installed' }
+          ./benchmark/design-check/Invoke-DesignCheckTrial.ps1 -DryRun
+      - name: Sign in and run the trial
+        shell: pwsh
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.auth != 'api-key' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          HYPERDOT_API_KEY: ${{ inputs.auth == 'api-key' && secrets.ANTHROPIC_API_KEY || '' }}
+          AUTH: ${{ inputs.auth }}
+          MODEL: ${{ inputs.model }}
+          REPEAT: ${{ inputs.repeat }}
+          TASKS: ${{ inputs.tasks }}
+          BUDGET: ${{ inputs.budget }}
+        run: |
+          ./.github/scripts/Initialize-ClaudeAuth.ps1 -Auth $env:AUTH -What 'run the trial'
+          $params = @{ OutDir = 'benchmark/results/design-check' }
+          if ($env:MODEL) { $params.Model = $env:MODEL }
+          if ($env:REPEAT) { $params.Runs = [int]$env:REPEAT }
+          if ($env:TASKS) { $params.Case = @($env:TASKS -split ',') }
+          if ($env:BUDGET) { $params.MaxUsd = [double]::Parse($env:BUDGET, [cultureinfo]::InvariantCulture) }
+          ./benchmark/design-check/Invoke-DesignCheckTrial.ps1 @params
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: token-benchmark-design-check
+          path: benchmark/results/design-check/
           retention-days: 90
 
   calibrate:

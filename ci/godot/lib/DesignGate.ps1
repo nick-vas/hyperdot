@@ -123,6 +123,7 @@ function Get-DesignRecord($Place, [string]$Commit = '') {
             pillars = @($read.pillars | ForEach-Object { [ordered]@{ key = ConvertTo-DesignKey $_.text; text = $_.text; line = $_.line } })
             rejected = @($read.rejectedLines | ForEach-Object { [ordered]@{ key = ConvertTo-DesignKey "$($_.idea): $($_.words)"; text = "$($_.idea): $($_.words)"; line = $_.line } })
             wont = @($read.features | Where-Object { $_.priority -eq "won't" } | ForEach-Object { [ordered]@{ key = ConvertTo-DesignKey $_.title; text = "$($_.id) $($_.title)"; line = $_.line } })
+            outOfScope = @($read.outOfScope | ForEach-Object { [ordered]@{ key = ConvertTo-DesignKey $_.text; text = $_.text; line = $_.line } })
             must = @($read.features | Where-Object { $_.priority -eq 'must' } | ForEach-Object { $_.id })
         }
         break
