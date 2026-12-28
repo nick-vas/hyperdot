@@ -821,7 +821,7 @@ help does not know, or a name given to another command, fails with `invalid-argu
 verdict found or what is missing (no file, no verdict line, or the line of a placeholder); for a `tests` or `runner:` gate, why the
 suite or runner does not count as passing and the command to run; else `null` or what the check found; `tasks` and
 `openTasks`: the ids of the tasks linked to the gate and of those not in `done`, which hold the gate open), `phases[]` (`id`, `name`, `complete`, `gatesDone`, `gatesTotal`), `board`
-(tasks per column), `tasks[]` (`id`, `title`, `column`, `phase`, `gate` (the gate the task is evidence for, or `null`; #367), `milestone` (`M<n>` for a task `plan -Do milestones` made), `contentKind` (the kind of content of that milestone line), `addedAt`, `doneAt` (when it reached `done`; `null` elsewhere), `feature`, `itemId`, `boardColumn`), `projectBoard` (`<owner>/<number>` or `null`),
+(tasks per column), `tasks[]` (`id`, `title`, `column`, `phase`, `gate` (the gate the task is evidence for, or `null`; #367), `milestone` (`M<n>` for a task `plan -Do milestones` made), `contentKind` (the kind of content of that milestone line), `addedAt`, `doneAt` (when it reached `done`; `null` elsewhere), `startCommit` (where its work began, `null` before that), `designCheck` (`verdict`, `summary`, `checkedAt`, or `null`), `feature`, `itemId`, `boardColumn`), `projectBoard` (`<owner>/<number>` or `null`),
 `currentMilestone` (the milestone being built: the earliest by date in docs/MILESTONES.md with open tasks, as `id`,
 `name`, `date`, `openTasks[]`; `null` when none has), `unplanned[]` (the ids of open tasks tied to no feature, gate or
 milestone, and not filed in a phase after the current one),
@@ -829,7 +829,7 @@ milestone, and not filed in a phase after the current one),
 `deadlines` with `steamFee`, `comingSoon`, `buildReview`, `dateLock`, `firstDiscount` (30 days after release: the first day a discount other than the launch discount can start), and `storePageReview` and `demoReview` when
 `release.comingSoon` and `release.nextFest` are set; all yyyy-MM-dd), `warnings[]` (release timeline warnings included;
 see [plan.md](plan.md#release-dates); the launch discount and the planned discounts are checked against Steam's discount rules there too).
-`plan -Do add`, `move`, `remove` and `link` also return `task` (as in `tasks[]`; for `remove`, the task removed, whose item the next sync archives; for `move` with several ids, the first); `plan -Do move` also returns `movedTasks[]` (every task moved, as in `tasks[]`); `plan -Do sync` (experimental) returns `sync` (`board` (`<owner>/<number>`), `created` (items made), `moved` (tasks moved to follow the board), `itemsMoved` (items moved to follow the plan), `imported` (tasks added for items a person added on the board), `archived` (items of removed tasks archived), `madeProject` (whether this call made the project), `warnings`). `plan -Do size` (#370) adds `sizing`: `gdd`, `problems`, `kinds[]` (`kind`, `planned`, `built` (counted by `where`, or the
+`plan -Do add`, `move`, `remove` and `link` also return `task` (as in `tasks[]`; for `remove`, the task removed, whose item the next sync archives; for `move` with several ids, the first); `plan -Do move` also returns `movedTasks[]` (every task moved, as in `tasks[]`); `add` and `move` to `verify` or `done` return `designCheck` (as in `status`, for these tasks, with its `warnings[]`; `null` outside git); `plan -Do sync` (experimental) returns `sync` (`board` (`<owner>/<number>`), `created` (items made), `moved` (tasks moved to follow the board), `itemsMoved` (items moved to follow the plan), `imported` (tasks added for items a person added on the board), `archived` (items of removed tasks archived), `madeProject` (whether this call made the project), `warnings`). `plan -Do size` (#370) adds `sizing`: `gdd`, `problems`, `kinds[]` (`kind`, `planned`, `built` (counted by `where`, or the
 Built column; `null` when neither), `priority`, `where`, `source`, `line`), `measuredFrom` (the vertical slice's start),
 `calendarDays`, `unitsBuilt`, `daysPerUnit`, `productionDaysLeft`, `must` and `all` (`units` left, `daysLow`, `daysHigh`,
 `fits`: `yes`, `maybe`, `no` or `null`), `lowConfidence` (fewer than 3 units built) and `notes`. `plan -Do milestones`
@@ -837,6 +837,14 @@ adds `addedTasks[]` and `updatedTasks[]` (tasks whose milestone line changed its
 `invalid-arguments` when docs/MILESTONES.md is missing or not in the template's format, and while one milestone number
 is used for two sections (#390). The gate check `milestones` reads docs/MILESTONES.md (its `detail` names what is
 missing); a gate with `"contentCounts": true` is held while must content is short of the Content table's count.
+
+**plan -Do check** `-Id <task or milestone>` returns `designCheck`, what the design check judges ([plan.md](plan.md#the-design-check)): `id`,
+`title`, `feature`, `problem` (why there is nothing to judge: no rule, no change, no git, a shallow clone without the start; else `null`), `start` (`commit`, `source`: `doing`, `branch`,
+`added`, `head` (nobody can say), `shallow` (this clone lacks the commit) or `milestone`; `unknown[]`, `guessed[]` and `shallow[]`, the tasks with `head`, with any but `doing`, `branch` and `shallow`, and with `shallow`), `tree` (the working folder as a git tree), `root` (the repository), `rules[]` (`id`, `kind`: `pillar`, `rejected`, `wont`, `out-of-scope` or
+`decision`, `text`, `source` (for `git show`), `line`, `addedSince`), `recordFrom` (`start`, or `now` when there was no rule at the start), `recordChanges[]` (what the work did to
+the record, as text), `files[]` (below the repository; assets and add-ons too; over 200, the deepest as their folder, ending in `/`), `diff` and `record` (the commands to use). With `-Verdict '<KEPT, BROKEN or NOT RUN>: <summary>'` and `-Checked <tree>` it
+keeps the answer in `plan.json` and returns `id`, `verdict` and `summary`; a NOT RUN does not replace an earlier KEPT or BROKEN, which `stands` then names. An unknown id is `unknown-task`; another first word, no summary or one over 2000
+characters, a BROKEN without a rule's id or without a `file:line`, a KEPT or BROKEN without the tree or with nothing to judge are `invalid-arguments`, and nothing is written.
 
 **status -Handoff** `<subagent>` **-Checked** `<what>` **-Verdict** `<answer>` records one subagent handoff instead of
 reporting: one line in `.godot/hyperdot-handoffs.jsonl` (`time`, `subagent`, `checked`, `verdict`, `commit`; each text on
@@ -877,6 +885,10 @@ in `.gitignore`).
   check, or a commit) and `changes[]` (`rule`, `file`, `line`, `removed` (`true` when the line is the one before the change), `text`), each
   also a warning; `null` for a game with neither a GDD nor decisions. The rules are in [plan.md](plan.md#the-design-record). `status` only reads; the hook keeps the
   record it last saw in `.godot/hyperdot-design.json`.
+- `designCheck`: the design checks of the tasks in `verify` and of the built milestones: `rules` (how many the record has), `tasks[]` and `milestones[]`
+  (`id`, `state`, `verdict`, `summary`, `checkedAt`). `state` is `none`, `no-change` (the task changed no game file), `stale` (what it judged changed since, the task was taken
+  up again, or the milestone has a new task or one taken up again), `kept`, `broken` or `not-run`; all but `kept` and `no-change` (unless the task's start is a guess), and
+  a milestone's `broken`, are warnings too. With no rule there is one warning that nothing can be checked, which is not a pass. `null` with no such task or milestone, no plan or no git.
 - `structure`: the code's structure against `plan/structure.json` ([plan.md](plan.md#code-structure-over-time)); `null` without that file, with
   one that cannot be compared (a warning says why) or when the time ran out (`structure` in `partial`). `path`, `saved` (yyyy-MM-dd), `commit`, `worse`,
   `codeLinesThen` and `codeLinesNow`; `rules[]` (each `architecture` rule compared: `rule`, `then` and `now` (findings), `per` (`1000 code lines`, `scene` or

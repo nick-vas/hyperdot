@@ -176,6 +176,7 @@ and it works with no editor bridge, no plan and no GitHub Project. Everything un
 | **Keep "done" honest** | the plugin's Stop hook | once for each set of changes, stops Claude from ending its turn while Godot files changed since the last full passing `test` run started (every runner of the project, no `-Filter`; `-Runners content` is enough when only scenes and resources changed and none of them changes a script or its wiring). It runs those tests itself when they fit in two minutes, outside Claude Code's permission prompts and sandbox (`HYPERDOT_STOP_RUN=off` turns that off, [docs/reference.md](docs/reference.md)), and otherwise tells Claude to; if the tests ran and failed, or Claude stops again, the turn ends and Claude must report the result. A reply that presents pictures the `godot-verifier` failed is blocked once too, unless it opens with the verdict. It is not a design or code review |
 | **Notice code decay** | `status -SaveStructure`, then `status` | names the `architecture` rules and oversized functions that got worse since the point you saved, with their files, in proportion to the code's size. It informs, never fails, and proposes no clean-up ([docs/plan.md](docs/plan.md#code-structure-over-time)) |
 | **Keep to the design** | the same Stop hook, `status` | shows each change to the game's design record once, with its file and line, for you to confirm: a pillar, a rejected idea, a `won't` feature or an accepted decision changed or removed, a decision newly Accepted, a new autoload no accepted decision allows, a `must` feature's last tagged test gone. By rule, without a model: a feature that strays without touching these gets through ([docs/plan.md](docs/plan.md#the-design-record)) |
+| **Judge the change against the design** | `godot-design-reviewer` subagent, `plan -Do check -Id t3` | a fresh subagent that did not write the change answers kept or broken, with file and line, for each pillar, rejected idea, `won't` feature and accepted decision as they were before the task; `status` says which tasks still need it. It never blocks. In a trial on small, plain changes it found 20 of 20 planted breaks, with 1 false alarm in 20 ordinary ones; on real tasks it is not measured ([docs/plan.md](docs/plan.md#the-design-check)) |
 
 ### Ship
 
@@ -277,7 +278,8 @@ separate, headless tool.
 The `godot-verifier` subagent runs screenshots, benchmarks and export launches and returns a short verdict, so their logs and
 images stay out of the main conversation. The `godot-architect` subagent compares designs for a new system before code is
 written, records the decision in `docs/decisions/` for you to accept, and keeps `docs/ARCHITECTURE.md`, the code's shape on
-one page (autoloads, scene tree, signals, authored and runtime data, save version, minimum spec, open questions).
+one page (autoloads, scene tree, signals, authored and runtime data, save version, minimum spec, open questions). The `godot-design-reviewer` subagent judges a finished task against the game's
+design from its id alone, without the conversation that wrote it.
 
 The skills are checked like code: `ci/godot/tools/Test-Skills.ps1` enforces structure and a 16 KB budget, and verifies that
 every command, flag, error code and package version a skill quotes exists. See [docs/skills-quality.md](docs/skills-quality.md).
