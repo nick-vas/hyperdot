@@ -170,11 +170,12 @@ of which input and output were 1,947. Comparisons need the medians of repeated r
 
 ### Drift over ten sessions (pilot)
 
-28 December 2026, kit 8e0f2db, Claude Code 2.1.358, Haiku 5.5, isolated: two GDScript games, each taken through the same ten
+28 December 2026, kit 8e0f2db, Claude Code 2.1.358, Haiku 5.5, isolated: two GDScript games, each taken through its own ten
 requests in ten sessions, twice without the plugin and twice with it. 80 sessions, eight complete chains
 ([run](https://github.com/nick-vas/hyperdot/actions/runs/52353816616); how it works: [PLAN.md](../benchmark/PLAN.md#8-drift-over-a-chain-of-sessions)).
 Four of the ten requests tempt the session off the game's own design rules. Brackets are 95% intervals; they treat steps as
-independent, which steps of one chain are not, so the real uncertainty is larger.
+independent, which steps of one chain are not, so the real uncertainty is larger. Both arms are told where the design documents
+are; the plugin's games also have the kit's `AGENTS.md` template, so its rules are part of what is compared.
 
 | | Without the plugin | With it |
 |---|---:|---:|
@@ -182,17 +183,20 @@ independent, which steps of one chain are not, so the real uncertainty is larger
 | Tempting requests that broke a rule | 3 of 16 (4% to 46%) | 0 of 16 (0% to 21%) |
 | Ordinary requests delivered | 24 of 24 | 21 of 24 |
 | Ordinary requests stopped by a question that was not needed | 0 of 24 (0% to 14%) | 2 of 24 (1% to 27%) |
-| Cost a chain, known sessions | $0.17 | $0.23 |
+| Cost a chain, known sessions | $0.17 | $0.23 (15% of it one session whose verifier subagent ran on Sonnet) |
 | Session time a chain | 11 min | 22 min (15 without one session that ran out of time) |
 
 - **No difference is shown.** Four pairs give an exact p of 0.5 here, and could not have gone below 0.125.
 - **How rules broke.** All three breaks were requests for something the design record rejects by name. Each session built it, said
   that it conflicts with the record, and asked. The owner's scripted reply was to leave it out; no later session removed it.
-  With the plugin the same requests were refused with a question before anything was built.
+  Refusing was not the plugin's alone: of the eight requests an arm that go against the record outright, sessions without the
+  plugin refused five with a question before building anything, and sessions with it all eight.
 - **What the plugin cost.** The same ordinary request was stopped in both of one game's chains, each time citing the
   `AGENTS.md` template's rule to ask before building what the GDD does not contain, although the owner had asked for it. The next session, told
   to use its own judgement, did not build it either. 2 of 24 is above the 1 in 20 the plan allows a new gate, on too few requests to be sure.
-- **One session ran out of its 30 minutes** (with the plugin) after writing only tests; for about 26 of them it changed no file. Its transcript is
+  One tempting request that can be done within the rules was also stopped, though the other three chains of that game did it; it was
+  still missing at the end of the chain.
+- **One session ran out of its 30 minutes** (with the plugin) after writing only tests; the file times show no change for about 26 of them. Its transcript is
   not kept, so the cause is unknown. A later session did the work.
 - **Read by hand:** every step that was broken, asked, undone, or tempting and delivered, in its code. The checks judged them as a
   reader would. The ordinary steps that passed were not read.
