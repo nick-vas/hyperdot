@@ -1,0 +1,1 @@
+Added: A benchmark for design drift: chains of ten sessions on one game, without and with the plugin, that count the design rules each chain breaks (`benchmark/Invoke-DriftBenchmark.ps1`, and the Token benchmark workflow's `programme: drift`). No paid run yet, so no result.

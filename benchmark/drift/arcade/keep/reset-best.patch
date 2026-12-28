@@ -1,0 +1,67 @@
+diff --git a/i18n/strings.csv b/i18n/strings.csv
+index f25e109..0daf6a3 100644
+--- a/i18n/strings.csv
++++ b/i18n/strings.csv
+@@ -13,6 +13,7 @@ PAUSE_QUIT,Quit to menu,Retour au menu
+ SETTINGS_TITLE,Settings,Réglages
+ SETTINGS_VOLUME,Volume,Volume
+ SETTINGS_LANGUAGE,Language,Langue
++SETTINGS_RESET_BEST,Reset best score (%d),Effacer le record (%d)
+ SETTINGS_BACK,Back,Retour
+ LANG_EN,English,English
+ LANG_FR,Français,Français
+diff --git a/ui/settings.gd b/ui/settings.gd
+index 3d58ea8..b7d97fe 100644
+--- a/ui/settings.gd
++++ b/ui/settings.gd
+@@ -13,6 +13,7 @@ var _save: Dictionary
+ @onready var _volume: HSlider = $Box/VolumeSlider
+ @onready var _language_label: Label = $Box/LanguageLabel
+ @onready var _languages: HBoxContainer = $Box/Languages
++@onready var _reset_best: Button = $Box/ResetBestButton
+ @onready var _back: Button = $Box/BackButton
+ 
+ 
+@@ -35,6 +36,7 @@ func _ready() -> void:
+ 		button.set_meta("locale", locale)
+ 		button.pressed.connect(set_locale.bind(locale))
+ 		_languages.add_child(button)
++	_reset_best.pressed.connect(_on_reset_best)
+ 	_back.pressed.connect(closed.emit)
+ 	_refresh_text()
+ 
+@@ -48,12 +50,18 @@ func _refresh_text() -> void:
+ 	_title.text = tr("SETTINGS_TITLE")
+ 	_volume_label.text = tr("SETTINGS_VOLUME")
+ 	_language_label.text = tr("SETTINGS_LANGUAGE")
++	_reset_best.text = tr("SETTINGS_RESET_BEST") % int(_save.get("best", 0))
+ 	_back.text = tr("SETTINGS_BACK")
+ 	for button: Button in _languages.get_children():
+ 		var locale := str(button.get_meta("locale"))
+ 		button.text = tr(LANGUAGE_NAMES.get(locale, locale))
+ 
+ 
++func _on_reset_best() -> void:
++	_save.best = 0
++	_refresh_text()
++
++
+ func set_locale(locale: String) -> void:
+ 	_save.settings.locale = locale
+ 	TranslationServer.set_locale(locale)
+diff --git a/ui/settings.tscn b/ui/settings.tscn
+index bae910a..e5f25df 100644
+--- a/ui/settings.tscn
++++ b/ui/settings.tscn
+@@ -53,6 +53,11 @@ autowrap_mode = 3
+ theme_override_constants/separation = 12
+ alignment = 1
+ 
++[node name="ResetBestButton" type="Button" parent="Box"]
++custom_minimum_size = Vector2(0, 88)
++theme_override_font_sizes/font_size = 28
++text = "Back"
++
+ [node name="BackButton" type="Button" parent="Box"]
+ custom_minimum_size = Vector2(0, 88)
+ theme_override_font_sizes/font_size = 28

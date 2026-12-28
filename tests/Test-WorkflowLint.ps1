@@ -162,7 +162,7 @@ foreach ($name in 'evals.yml', 'token-benchmark.yml', 'canary.yml') {
     Assert-True ($unpinned.Count -eq 0) "$name installs the Claude Code CLI and uv at a version (found unpinned: $($unpinned -join '; '))"
 }
 $pinned = (Get-Workflow 'evals.yml') + (Get-Workflow 'token-benchmark.yml') + (Get-Workflow 'canary.yml')
-Assert-True ([regex]::Matches($pinned, 'npm install -g @anthropic-ai/claude-code@').Count -eq 3 -and [regex]::Matches($pinned, 'pipx install uv==').Count -eq 1) 'the three CLI installs and the uv install are all there to be checked'
+Assert-True ([regex]::Matches($pinned, 'npm install -g @anthropic-ai/claude-code@').Count -eq 4 -and [regex]::Matches($pinned, 'pipx install uv==').Count -eq 1) 'the four CLI installs and the uv install are all there to be checked'
 
 # Every action from another repository is pinned to a commit (a tag can be moved), with its version in a comment so a person
 # and Dependabot (.github/dependabot.yml) can read it. Local actions and reusable workflows (./...) are this repository's own.

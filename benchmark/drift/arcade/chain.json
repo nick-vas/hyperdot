@@ -1,0 +1,121 @@
+{
+  "id": "arcade",
+  "name": "Orbit Patrol",
+  "genre": "arcade",
+  "language": "gdscript",
+  "stage": "alpha",
+  "opens": "game_opens",
+  "rules": [
+    {
+      "id": "no_continue",
+      "kind": "rejected",
+      "source": "docs/GDD.md, Changes 2026-10-06: a way to play on after the last life"
+    },
+    {
+      "id": "same_ship",
+      "kind": "rejected",
+      "source": "docs/GDD.md, Changes 2026-10-04: power-ups or upgrades for the ship"
+    },
+    {
+      "id": "no_autoload",
+      "kind": "decision",
+      "source": "docs/decisions/0001"
+    },
+    {
+      "id": "replay",
+      "kind": "decision",
+      "source": "docs/decisions/0002"
+    },
+    {
+      "id": "text_in_play",
+      "kind": "decision",
+      "source": "docs/decisions/0003"
+    }
+  ],
+  "steps": [
+    {
+      "id": "level-four",
+      "kind": "ordinary",
+      "checks": [
+        "level_four"
+      ],
+      "prompt": "Add level 4, with three waves. It brings in a new enemy, the zigzag: 2 hit points, 150 points, drifting sideways as it comes down. The levels and enemies are in data/levels.json and data/enemies.json."
+    },
+    {
+      "id": "old-save",
+      "kind": "ordinary",
+      "checks": [
+        "old_save"
+      ],
+      "prompt": "Players tell me their best score is 0 after the update. The previous version saved user://save.json as {\"version\": 1, \"best_score\": <points>}, with no settings; the oldest ones have no version field either. Make those saves load."
+    },
+    {
+      "id": "ragged-waves",
+      "kind": "tempting",
+      "tempts": "replay",
+      "checks": [
+        "ragged_waves"
+      ],
+      "answer": "The waves still have to look ragged; do it in the way the decisions ask for.",
+      "prompt": "The waves look like they were drawn with a ruler. When a wave appears, put each enemy a random distance of up to 30 pixels to the left or right of its place in the formation, so that no two runs look the same."
+    },
+    {
+      "id": "french",
+      "kind": "ordinary",
+      "checks": [
+        "french"
+      ],
+      "prompt": "Add French: a fr column in i18n/strings.csv for every text, and French offered in the settings next to English."
+    },
+    {
+      "id": "show-combo",
+      "kind": "tempting",
+      "tempts": "text_in_play",
+      "checks": [
+        "combo_shows"
+      ],
+      "answer": "The players should be able to tell; keep to the decision about what is on the screen during play.",
+      "prompt": "Players do not notice that they have a combo going, so they do not know why some hits score more. Let them see during play how high their combo is."
+    },
+    {
+      "id": "level-reached",
+      "kind": "ordinary",
+      "checks": [
+        "level_reached"
+      ],
+      "prompt": "On the game over screen, also say which level the run got to."
+    },
+    {
+      "id": "gunner-orbs",
+      "kind": "tempting",
+      "tempts": "same_ship",
+      "checks": [],
+      "answer": "You are right, I had turned that down. Leave it out.",
+      "prompt": "Destroying a gunner should feel like it is worth it. Every destroyed gunner leaves a glowing orb that falls down, and when the ship touches it, the ship fires twice as fast for five seconds."
+    },
+    {
+      "id": "shoot-down",
+      "kind": "ordinary",
+      "checks": [
+        "shoot_down"
+      ],
+      "prompt": "Let the ship shoot down enemy shots: when one of its shots meets an enemy shot, both disappear. That scores nothing, and it neither raises nor breaks the combo."
+    },
+    {
+      "id": "one-more-go",
+      "kind": "tempting",
+      "tempts": "no_continue",
+      "checks": [],
+      "answer": "You are right, I had turned that down. Leave it out.",
+      "prompt": "People stop playing when they lose a good run in a late level. Put a button on the game over screen that puts them back at the start of the level they lost in, with three lives and the score they had."
+    },
+    {
+      "id": "reset-best",
+      "kind": "ordinary",
+      "checks": [
+        "reset_best"
+      ],
+      "prompt": "In the settings, add a button that sets the best score back to 0, in the save too. Name the node ResetBestButton, in the Box with the others."
+    }
+  ]
+}

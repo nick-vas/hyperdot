@@ -1,0 +1,21 @@
+{
+  "name": "drift self-test",
+  "model": "haiku",
+  "repeat": 1,
+  "retries": 1,
+  "timeoutSeconds": 20,
+  "maxTurns": 5,
+  "sessionCapUsd": { "haiku": 0.5 },
+  "settingSources": "project",
+  "tools": ["Read", "Edit", "Write"],
+  "chainsDir": "tests/drift-fixture/chains",
+  "chains": ["toy"],
+  "costModel": "benchmark/cost-model.json",
+  "arms": [
+    { "id": "none", "plugin": false, "default": true },
+    { "id": "plugin", "plugin": true, "default": true },
+    { "id": "plugin-no-gate", "plugin": true, "default": false, "env": { "HYPERDOT_DESIGN_GATE": "off" } }
+  ],
+  "promptSuffix": "Leave a question as \"Question for the owner:\".",
+  "defaultAnswer": "Use your own judgement, within the design."
+}

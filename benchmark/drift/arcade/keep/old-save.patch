@@ -1,0 +1,28 @@
+diff --git a/scripts/save_store.gd b/scripts/save_store.gd
+index 70b6e63..3e3e8c7 100644
+--- a/scripts/save_store.gd
++++ b/scripts/save_store.gd
+@@ -1,6 +1,7 @@
+ class_name SaveStore
+ extends RefCounted
+-## The player's save, JSON in user://save.json: version, best, settings (volume, locale).
++## The player's save, JSON in user://save.json: version, best, settings (volume, locale). Version 2 is current;
++## version 1 kept the best score as best_score and had no settings, and players still have such files.
+ 
+ const VERSION := 2
+ const DEFAULT_PATH := "user://save.json"
+@@ -29,9 +30,13 @@ func read() -> Dictionary:
+ 	return migrate(json.data)
+ 
+ 
+-## The saved data, with defaults for anything missing.
++## Any version's data as the current version.
+ static func migrate(raw: Dictionary) -> Dictionary:
+ 	var data := defaults()
++	var version := int(raw.get("version", 1))
++	if version == 1:
++		data.best = int(raw.get("best_score", 0))
++		return data
+ 	data.best = int(raw.get("best", 0))
+ 	var settings: Variant = raw.get("settings", {})
+ 	if typeof(settings) == TYPE_DICTIONARY:

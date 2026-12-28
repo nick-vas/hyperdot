@@ -1082,6 +1082,12 @@ jobs:
       - name: Isolated sessions cannot read the benchmark or a hidden test, and are still graded
         shell: pwsh
         run: ./tests/Test-BenchmarkIsolation.ps1
+      - name: The drift benchmark runs, stops at its budget, goes on where it stopped, and scores its chains
+        shell: pwsh
+        run: ./tests/Test-DriftBenchmark.ps1
+      - name: Every drift chain's checks tell a game that keeps its design from one that does not
+        shell: pwsh
+        run: ./tests/Test-DriftChains.ps1
       - name: Keep what this job's kit runs reached
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

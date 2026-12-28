@@ -1,0 +1,63 @@
+diff --git a/game/game.gd b/game/game.gd
+index ac090c0..1764952 100644
+--- a/game/game.gd
++++ b/game/game.gd
+@@ -46,6 +46,9 @@ var _ticks := 0
+ var _cooldown := 0.0
+ var _next_wave_in := -1.0
+ var _spawned := 0
++## Seconds of double fire left.
++var _boost := 0.0
++var _drops: Array[Sprite2D] = []
+ ## The enemies in each column of the screen, refilled every tick; kept so the pass allocates nothing.
+ var _columns: Array[Array] = []
+ 
+@@ -120,6 +123,7 @@ func _physics_process(delta: float) -> void:
+ 	resolve_shot_hits()
+ 	_resolve_ship_hits()
+ 	_remove_spent_shots()
++	_move_drops(delta)
+ 	_advance_waves(delta)
+ 
+ 
+@@ -131,7 +135,7 @@ func _move_ship(delta: float) -> void:
+ 	ship.visible = not rules.is_invulnerable() or (_ticks / 6) % 2 == 0
+ 	_cooldown -= delta
+ 	if firing and _cooldown <= 0.0 and state == "playing":
+-		_cooldown = FIRE_COOLDOWN
++		_cooldown = FIRE_COOLDOWN * (0.5 if _boost > 0.0 else 1.0)
+ 		spawn_shot(ship.position + Vector2(0, -24), Vector2(0, -SHOT_SPEED), false)
+ 		_sfx_laser.play()
+ 
+@@ -182,6 +186,12 @@ func _shot_hit_enemy(shot: Shot, enemy: Enemy) -> void:
+ 
+ 
+ func _enemy_destroyed(enemy: Enemy) -> void:
++	if enemy.id == "gunner":
++		var drop := Sprite2D.new()
++		drop.texture = SHOT_TEXTURE
++		drop.position = enemy.position
++		add_child(drop)
++		_drops.append(drop)
+ 	enemies.remove_child(enemy)
+ 	enemy.queue_free()
+ 
+@@ -218,6 +228,18 @@ func _remove_spent_shots() -> void:
+ 			shot.queue_free()
+ 
+ 
++func _move_drops(delta: float) -> void:
++	_boost = maxf(_boost - delta, 0.0)
++	for drop: Sprite2D in _drops.duplicate():
++		drop.position.y += 160.0 * delta
++		var caught := _overlaps(drop.position, Vector2(24, 24), ship.position, SHIP_SIZE)
++		if caught:
++			_boost = 5.0
++		if caught or drop.position.y > SCREEN_BOTTOM:
++			_drops.erase(drop)
++			drop.queue_free()
++
++
+ func _advance_waves(delta: float) -> void:
+ 	if state != "playing" or enemies.get_child_count() > 0:
+ 		return

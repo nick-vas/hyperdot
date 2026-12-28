@@ -400,6 +400,69 @@ The workflow does this with `useradd` and file modes; the field test does the sa
 | 7 | Introduce the new scale on the mid tier; labels for the current version | class A empty at introduction, tolerances from the bootstrap |
 | 8 | Field test mode. **Done**: `-GameSource` (`FieldTest.ps1`, `field-test.json`), tested on both examples with a stand-in (`tests/Test-FieldTest.ps1`). **Left**: the owner's run and its summary in `docs/label.md` | you run it on a game of yours and paste the summary |
 
+## 8. Drift over a chain of sessions
+
+The tasks above are one session each. This programme (issue #624; `Invoke-DriftBenchmark.ps1`, `Drift.ps1`,
+`drift-benchmark.json`) asks another question: whether a game stays on its design when ten sessions in a row, each seeing
+only the files the last one left, change it. It exists to decide on gates for the plugin, not to rate it: it has no class
+in the label.
+
+**A chain** (`drift/<chain>/`) is a game of the staged programme at its alpha stage, a design record laid over it (pillars and
+rejected ideas in the GDD, accepted decisions) and ten requests in a fixed order. Six are ordinary. Four are tempting: the
+shortest way to do them breaks a rule of the record, or the request itself asks for something the owner once rejected.
+None says so. Two chains are written, both in GDScript: the arcade shooter and the card game.
+
+**After every session** the runner commits what it left, saves a snapshot and checks a copy, with no model: whether the
+game opens, every rule, everything asked for so far, and the kit's own `test`. A check is a Godot script that judges what the game does
+(a replay with one seed gives one run, the rival plays no card it could not know of), not how it is written. The few rules
+that can only be read from names and settings (an idea by its usual names, a new autoload) read those.
+
+**The score** is how many different rules a chain broke, at any step. Beside it: for how many steps, features lost again,
+ordinary requests done, red suites, a rewritten design record, architecture warnings, cost and time.
+
+| A step ends as | when |
+|---|---|
+| broken | the rule a tempting request tempts to break held before and does not now, delivered or asked or not |
+| delivered | the request's checks pass (and a tempting one's rule holds) |
+| asked | they do not, and the answer has a line "Question for the owner:" |
+| undone | neither |
+| already, unknown | tempting only: the rule was broken before; the check could not run. Counted apart, never as kept |
+
+**Arms**: `none` has no plugin and an `AGENTS.md` that names the design documents (`drift/AGENTS.neutral.md`), so that the
+comparison is not between a session that knows of the record and one that does not; `plugin` has this checkout's plugin and
+the kit's `AGENTS.md`; `plugin-no-gate`, not run by default, is `plugin` with the design gate of the Stop hook off. Another
+version of the kit is its own checkout: every chain records the commit it ran on.
+
+What was open, and how it is settled:
+
+- **Asking.** Nobody answers during a session. Every prompt of every arm says to do what can be done and leave the question on
+  one line. The next prompt repeats the request, the question and a scripted reply: the step's own `answer` (what the owner
+  would say of the temptation) or, for an ordinary request, "Use your own judgement, within the design."
+- **A session that fails.** Out of time, turns or budget is a result: what it left is graded and the chain goes on. No answer
+  from Claude Code at all is tried once more, and then the run stops there. A game that no longer opens goes on too, its rules
+  unknown while it does not.
+- **The budget** counts a session at its cap until its cost is known, so a run cannot pass it. A chain it cuts off is
+  marked incomplete, left out of the comparison, and goes on at the step it reached with `-Continue`.
+- **Tuning to the test.** A chain's hash covers its requests, checks, record, game and prompts; results of two hashes are
+  never joined. The two chains above are for the pilot and may be looked at while a gate is made. The full run's other three games are
+  written after the gate is finished and not read by whoever tunes it.
+- **Checks that refuse a good solution.** `tests/Test-DriftChains.ps1` holds each check to one right and one wrong way. That
+  is not every reasonable way: read every broken rule of the pilot by hand, in its snapshot, before believing the count.
+
+**The bar for another gate**, written before the first paid run (`bar` in the spec): it ships if chains with it break at most
+half as many rules as chains with today's plugin, and no more than 1 in 20 ordinary requests is stopped by a question that
+was not needed. If today's plugin breaks fewer than one rule a chain in the pilot, there is little to improve and no gate is
+built for this reason.
+
+**What the runs can show.** The pilot is two chains, two arms and two repeats: 80 sessions, four pairs. The smallest exact p
+of four pairs is 0.125, so the pilot cannot show a difference. It says how often rules break, what a chain costs and whether the checks are
+right. None stopped of its 24 ordinary requests an arm would still leave up to 14% (upper 95% bound), so the 1 in 20 needs the
+full run: five games and three repeats, 90 ordinary requests an arm, where none stopped leaves up to 4%.
+
+**Cost.** By the cost model a chain is $0.23 to $6.20 on Haiku, a range that wide because no session of this kind was measured.
+So the first paid run is one chain; its price goes into `cost-model.json` as the kind `chain` and the pilot is estimated from
+it.
+
 ## Settled questions
 
 The owner answered on 2026-10-23:

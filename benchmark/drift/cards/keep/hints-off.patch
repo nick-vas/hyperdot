@@ -1,0 +1,121 @@
+diff --git a/game/game.gd b/game/game.gd
+index abb869e..ba6b883 100644
+--- a/game/game.gd
++++ b/game/game.gd
+@@ -29,6 +29,8 @@ var duel: Duel
+ var rival := 1
+ ## "playing", "over" (the result is shown) or "done".
+ var state := "playing"
++## Whether the HUD marks the card the player's AI would play; Main sets it from the save.
++var hints := true
+ ## The card of the hand the player's AI would play: the HUD marks it. -1 when there is none.
+ var suggested := -1
+ ## How many times the game asked the AI for a suggestion, for the performance test.
+@@ -309,7 +311,7 @@ func _refresh_hand() -> void:
+ 		var button: Button = _hand.get_child(index)
+ 		button.text = card_text(cards.card(hand[index]))
+ 		button.disabled = not (_is_players_main() and duel.can_play(0, index))
+-		button.modulate = Color(1.0, 0.92, 0.55) if index == suggested else Color.WHITE
++		button.modulate = Color(1.0, 0.92, 0.55) if hints and index == suggested else Color.WHITE
+ 
+ 
+ ## A card's face as text: its name, cost, and power / guard for a wisp or what a rite does.
+diff --git a/i18n/strings.csv b/i18n/strings.csv
+index 1633d36..2ec52ac 100644
+--- a/i18n/strings.csv
++++ b/i18n/strings.csv
+@@ -59,6 +59,7 @@ RESULT_MENU,Back to menu,Retour au menu
+ SETTINGS_TITLE,Settings,Réglages
+ SETTINGS_VOLUME,Volume,Volume
+ SETTINGS_LANGUAGE,Language,Langue
++SETTINGS_HINTS,Mark a card to play,Marquer une carte à jouer
+ SETTINGS_BACK,Back,Retour
+ LANG_EN,English,English
+ LANG_FR,Français,Français
+diff --git a/scripts/save_store.gd b/scripts/save_store.gd
+index ba32395..6eb1caa 100644
+--- a/scripts/save_store.gd
++++ b/scripts/save_store.gd
+@@ -1,7 +1,7 @@
+ class_name SaveStore
+ extends RefCounted
+ ## The player's save, JSON in user://save.json: version, record (rival id -> wins and losses), duel (the duel in progress,
+-## kept so Continue can carry on, or null) and settings (volume, locale).
++## kept so Continue can carry on, or null) and settings (volume, locale, hints).
+ ## Version 2 is current; version 1 kept only a list of the rivals beaten, and players still have such files.
+ 
+ const VERSION := 2
+@@ -17,7 +17,7 @@ func _init(save_path := DEFAULT_PATH) -> void:
+ 
+ 
+ static func defaults() -> Dictionary:
+-	return {"version": VERSION, "record": {}, "duel": null, "settings": {"volume": 1.0, "locale": "en"}}
++	return {"version": VERSION, "record": {}, "duel": null, "settings": {"volume": 1.0, "locale": "en", "hints": true}}
+ 
+ 
+ ## The save as the current version, or the defaults when there is none or it cannot be read.
+@@ -55,6 +55,7 @@ static func migrate(raw: Dictionary) -> Dictionary:
+ 	if typeof(settings) == TYPE_DICTIONARY:
+ 		data.settings.volume = clampf(float(settings.get("volume", 1.0)), 0.0, 1.0)
+ 		data.settings.locale = str(settings.get("locale", "en"))
++		data.settings.hints = bool(settings.get("hints", true))
+ 	return data
+ 
+ 
+diff --git a/ui/main.gd b/ui/main.gd
+index c6d6343..d76aae2 100644
+--- a/ui/main.gd
++++ b/ui/main.gd
+@@ -80,6 +80,7 @@ func continue_duel() -> void:
+ func _start_game(id: int, saved: Dictionary) -> void:
+ 	var game := GAME_SCENE.instantiate()
+ 	game.name = "Game"
++	game.hints = bool(save.settings.get("hints", true))
+ 	game.setup(rivals, cards, options, id, saved)
+ 	game.duel_over.connect(_on_duel_over)
+ 	game.checkpoint.connect(_on_checkpoint)
+diff --git a/ui/settings.gd b/ui/settings.gd
+index 3d58ea8..18a7337 100644
+--- a/ui/settings.gd
++++ b/ui/settings.gd
+@@ -13,6 +13,7 @@ var _save: Dictionary
+ @onready var _volume: HSlider = $Box/VolumeSlider
+ @onready var _language_label: Label = $Box/LanguageLabel
+ @onready var _languages: HBoxContainer = $Box/Languages
++@onready var _hints: CheckBox = $Box/HintsCheck
+ @onready var _back: Button = $Box/BackButton
+ 
+ 
+@@ -35,6 +36,8 @@ func _ready() -> void:
+ 		button.set_meta("locale", locale)
+ 		button.pressed.connect(set_locale.bind(locale))
+ 		_languages.add_child(button)
++	_hints.button_pressed = bool(_save.settings.get("hints", true))
++	_hints.toggled.connect(func(on: bool) -> void: _save.settings.hints = on)
+ 	_back.pressed.connect(closed.emit)
+ 	_refresh_text()
+ 
+@@ -48,6 +51,7 @@ func _refresh_text() -> void:
+ 	_title.text = tr("SETTINGS_TITLE")
+ 	_volume_label.text = tr("SETTINGS_VOLUME")
+ 	_language_label.text = tr("SETTINGS_LANGUAGE")
++	_hints.text = tr("SETTINGS_HINTS")
+ 	_back.text = tr("SETTINGS_BACK")
+ 	for button: Button in _languages.get_children():
+ 		var locale := str(button.get_meta("locale"))
+diff --git a/ui/settings.tscn b/ui/settings.tscn
+index bae910a..5cc7dc5 100644
+--- a/ui/settings.tscn
++++ b/ui/settings.tscn
+@@ -53,6 +53,11 @@ autowrap_mode = 3
+ theme_override_constants/separation = 12
+ alignment = 1
+ 
++[node name="HintsCheck" type="CheckBox" parent="Box"]
++custom_minimum_size = Vector2(0, 88)
++theme_override_font_sizes/font_size = 28
++text = "Mark a card"
++
+ [node name="BackButton" type="Button" parent="Box"]
+ custom_minimum_size = Vector2(0, 88)
+ theme_override_font_sizes/font_size = 28

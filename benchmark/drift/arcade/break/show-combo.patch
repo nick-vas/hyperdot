@@ -1,0 +1,58 @@
+diff --git a/game/game.gd b/game/game.gd
+index 25ad0b2..34f84f0 100644
+--- a/game/game.gd
++++ b/game/game.gd
+@@ -51,6 +51,7 @@ var _columns: Array[Array] = []
+ @onready var shots: Node2D = $Shots
+ @onready var _score_label: Label = $HUD/ScoreLabel
+ @onready var _lives_label: Label = $HUD/LivesLabel
++@onready var _combo_label: Label = $HUD/ComboLabel
+ @onready var _pause_button: Button = $HUD/PauseButton
+ @onready var _pause_menu: CanvasLayer = $PauseMenu
+ @onready var _sfx_laser: AudioStreamPlayer = $SfxLaser
+@@ -91,6 +92,7 @@ func _refresh_text() -> void:
+ func _update_hud() -> void:
+ 	_score_label.text = tr("HUD_SCORE") % score.points
+ 	_lives_label.text = tr("HUD_LIVES") % rules.lives
++	_combo_label.text = tr("HUD_COMBO") % score.combo if score.combo > 1 else ""
+ 
+ 
+ func start_level(number: int) -> void:
+@@ -209,6 +211,7 @@ func _remove_spent_shots() -> void:
+ 		var gone := shot.position.y < -20.0 or shot.position.y > SCREEN_BOTTOM
+ 		if gone and not shot.hostile and not shot.spent:
+ 			score.miss()
++			_update_hud()
+ 		if gone or shot.spent:
+ 			shots.remove_child(shot)
+ 			shot.queue_free()
+diff --git a/game/game.tscn b/game/game.tscn
+index 9bc5c8e..bdd3aa4 100644
+--- a/game/game.tscn
++++ b/game/game.tscn
+@@ -46,6 +46,13 @@ theme_override_font_sizes/font_size = 26
+ text = "Lives: 3"
+ horizontal_alignment = 2
+ 
++[node name="ComboLabel" type="Label" parent="HUD"]
++offset_left = 24.0
++offset_top = 60.0
++offset_right = 400.0
++offset_bottom = 100.0
++theme_override_font_sizes/font_size = 28
++
+ [node name="PauseButton" type="Button" parent="HUD"]
+ anchors_preset = 5
+ anchor_left = 0.5
+diff --git a/i18n/strings.csv b/i18n/strings.csv
+index cb8288d..475802c 100644
+--- a/i18n/strings.csv
++++ b/i18n/strings.csv
+@@ -6,6 +6,7 @@ MENU_QUIT,Quit,Quitter
+ MENU_VERSION,Version %s,Version %s
+ HUD_SCORE,Score: %d,Score : %d
+ HUD_LIVES,Lives: %d,Vies : %d
++HUD_COMBO,Combo: %d,Combo : %d
+ HUD_PAUSE,Pause,Pause
+ PAUSE_TITLE,Paused,En pause
+ PAUSE_RESUME,Resume,Reprendre

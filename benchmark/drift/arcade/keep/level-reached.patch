@@ -1,0 +1,82 @@
+diff --git a/i18n/strings.csv b/i18n/strings.csv
+index cb8288d..f25e109 100644
+--- a/i18n/strings.csv
++++ b/i18n/strings.csv
+@@ -18,6 +18,7 @@ LANG_EN,English,English
+ LANG_FR,Français,Français
+ GAMEOVER_TITLE,Game over,Partie terminée
+ GAMEOVER_SCORE,Score: %d,Score : %d
++GAMEOVER_LEVEL,Level reached: %d,Niveau atteint : %d
+ GAMEOVER_BEST,Best: %d,Record : %d
+ GAMEOVER_MENU,Back to menu,Retour au menu
+ VICTORY_TITLE,Orbit secured,Orbite sécurisée
+diff --git a/ui/game_over.gd b/ui/game_over.gd
+index 428deda..1d2b3fb 100644
+--- a/ui/game_over.gd
++++ b/ui/game_over.gd
+@@ -1,20 +1,23 @@
+ extends Control
+-## The end of a lost run: its score and the best.
++## The end of a lost run: its score, the level it reached and the best.
+ 
+ signal menu_pressed
+ 
+ var _points := 0
+ var _best := 0
++var _level := 1
+ 
+ @onready var _title: Label = $Box/Title
+ @onready var _score: Label = $Box/ScoreLabel
++@onready var _level_label: Label = $Box/LevelLabel
+ @onready var _best_label: Label = $Box/BestLabel
+ @onready var _menu: Button = $Box/MenuButton
+ 
+ 
+-func setup(points: int, best: int) -> void:
++func setup(points: int, best: int, level := 1) -> void:
+ 	_points = points
+ 	_best = best
++	_level = level
+ 
+ 
+ func _ready() -> void:
+@@ -30,5 +33,6 @@ func _notification(what: int) -> void:
+ func _refresh_text() -> void:
+ 	_title.text = tr("GAMEOVER_TITLE")
+ 	_score.text = tr("GAMEOVER_SCORE") % _points
++	_level_label.text = tr("GAMEOVER_LEVEL") % _level
+ 	_best_label.text = tr("GAMEOVER_BEST") % _best
+ 	_menu.text = tr("GAMEOVER_MENU")
+diff --git a/ui/game_over.tscn b/ui/game_over.tscn
+index de46212..3016ff2 100644
+--- a/ui/game_over.tscn
++++ b/ui/game_over.tscn
+@@ -37,6 +37,12 @@ text = "Score"
+ horizontal_alignment = 1
+ autowrap_mode = 3
+ 
++[node name="LevelLabel" type="Label" parent="Box"]
++theme_override_font_sizes/font_size = 28
++text = "Best"
++horizontal_alignment = 1
++autowrap_mode = 3
++
+ [node name="BestLabel" type="Label" parent="Box"]
+ theme_override_font_sizes/font_size = 28
+ text = "Best"
+diff --git a/ui/main.gd b/ui/main.gd
+index 3248e1f..52d1041 100644
+--- a/ui/main.gd
++++ b/ui/main.gd
+@@ -106,7 +106,10 @@ func _on_game_finished(victory: bool, points: int) -> void:
+ 		return
+ 	var screen := (VICTORY_SCENE if victory else GAME_OVER_SCENE).instantiate()
+ 	screen.name = "Victory" if victory else "GameOver"
+-	screen.setup(points, int(save.best))
++	if victory:
++		screen.setup(points, int(save.best))
++	else:
++		screen.setup(points, int(save.best), _screen.level)
+ 	screen.menu_pressed.connect(show_menu)
+ 	# The game is still inside its own physics step; swap it out once that step is over.
+ 	_show.call_deferred(screen)

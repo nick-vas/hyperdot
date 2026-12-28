@@ -1,0 +1,19 @@
+diff --git a/game/game.gd b/game/game.gd
+index f509b64..ecadae1 100644
+--- a/game/game.gd
++++ b/game/game.gd
+@@ -13,11 +13,11 @@ signal finished(victory: bool)
+ signal menu_requested
+ 
+ ## Ticks a Draw, the end of a Main phase or an End takes on screen.
+-const PHASE_TICKS := 8
++const PHASE_TICKS := 3
+ ## Ticks between two strikes of a Clash: more than the juice window, so each strike's feedback is its own.
+-const STRIKE_TICKS := 9
++const STRIKE_TICKS := 3
+ ## Ticks an AI thinks before each play.
+-const THINK_TICKS := 10
++const THINK_TICKS := 3
+ ## The translation keys of Duel's phases, in Duel.Phase order, and of what each rite does.
+ const PHASE_KEYS := ["PHASE_DRAW", "PHASE_MAIN", "PHASE_CLASH", "PHASE_END", "PHASE_OVER"]
+ const EFFECT_KEYS := {"bolt": "EFFECT_BOLT", "mend": "EFFECT_MEND", "draw": "EFFECT_DRAW", "douse": "EFFECT_DOUSE", "rekindle": "EFFECT_REKINDLE"}

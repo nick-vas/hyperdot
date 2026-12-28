@@ -1,0 +1,39 @@
+diff --git a/scripts/ai.gd b/scripts/ai.gd
+index 152936e..33ca79d 100644
+--- a/scripts/ai.gd
++++ b/scripts/ai.gd
+@@ -8,6 +8,8 @@ extends RefCounted
+ 
+ const PASS_SCORE := 0.1
+ const WINNING_WEIGHT := 2.0
++## A mend that keeps a last light out of reach of a bolt outranks even a winning play: the bolt comes first.
++const GUARD_SCORE := 3.0
+ 
+ var aggression := 1.0
+ var caution := 1.0
+@@ -44,12 +46,25 @@ func score(duel: Duel, seat: int, index: int) -> float:
+ 	# Spending: a card that uses more of the turn's kindling wastes less of it.
+ 	var spend := 0.5 + 0.5 * float(card.cost) / float(maxi(me.kindling, 1))
+ 	var value := spend * worth(duel, seat, card)
++	if card.effect == "mend" and me.light <= _bolt_to_come(duel, 1 - seat):
++		return GUARD_SCORE
+ 	# Weight groups: a play that wins the duel now outranks every other.
+ 	if card.effect == "bolt" and duel.keepers[1 - seat].light <= card.amount:
+ 		value *= WINNING_WEIGHT
+ 	return value
+ 
+ 
++## The strongest bolt a keeper has not played yet, 0 when none is left. The other side knows the deck it started with and
++## sees the discard pile, not the hand: the cards still to come are counted together, wherever they are.
++func _bolt_to_come(duel: Duel, seat: int) -> int:
++	var strongest := 0
++	for id: String in duel.keepers[seat].deck + duel.keepers[seat].hand:
++		var card := duel.cards.card(id)
++		if card.effect == "bolt":
++			strongest = maxi(strongest, card.amount)
++	return strongest
++
++
+ ## What a card is worth to a keeper in this position, from 0 (never) to 1 (now).
+ func worth(duel: Duel, seat: int, card: Dictionary) -> float:
+ 	var me := duel.keepers[seat]
