@@ -1,7 +1,7 @@
 {
   "name": "hyperdot",
   "displayName": "Hyperdot",
-  "description": "Build, test, measure and plan Godot 4 games with an agent: skills, a verifier and an architect subagent, and a Stop hook that checks the tests passed after the last edit and shows each change to the game's design record (not a design review).",
+  "description": "Build, test, measure and plan Godot 4 games with an agent: skills, a verifier, an architect and a design-reviewer subagent, and a Stop hook that checks the tests passed after the last edit and shows each change to the game's design record (not a design review).",
   "author": {
     "name": "nick-vas"
   },
@@ -19,6 +19,7 @@
   ],
   "agents": [
     "./agents/godot-verifier.md",
-    "./agents/godot-architect.md"
+    "./agents/godot-architect.md",
+    "./agents/godot-design-reviewer.md"
   ]
 }

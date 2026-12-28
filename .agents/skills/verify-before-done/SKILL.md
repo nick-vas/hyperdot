@@ -71,6 +71,10 @@ Green tests move a task to `verify`, not `done`. It goes to `done` when its own 
 or the user's word for what only a person can judge (`plan -Do move -Id t1,t2 -Column done`). Never leave a task in
 `verify` waiting for its whole feature.
 
+In `verify`, give the `godot-design-reviewer` subagent the task's id and nothing else: no summary, no reasons. It judges the change against
+the GDD and the accepted decisions and keeps its answer on the task. Put a BROKEN in front of the user in its own words (change the work, or change the design)
+and do not settle it yourself; after a fix, ask it again. "Nothing to check against" and NOT RUN are not passes: say so.
+
 ## Reporting honestly
 
 If something failed, say which runner, which `error.code` and the failing `name`/`file`/`line`, then fix or ask. If you

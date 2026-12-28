@@ -289,10 +289,10 @@ param(
     [string]$PluginSource = 'github',
     # plan: status (default), init (create plan/plan.json), done (mark a manual gate done: -Id), reopen (undo done: -Id), add (a task: -Title),
     # move (a task to -Column: -Id), remove (delete a task: -Id), sync (mirror the tasks to a GitHub Project: -Board), link (a task to a GDD
-    # -Feature or a project -Item: -Id).
+    # -Feature or a project -Item: -Id), check (what the design check judges for a task or milestone: -Id; with -Verdict, keeps the answer).
     # brief: status (default: the answers and the next questions), start (from -TextFile), answer (-Id, -Value, -Quote), gdd (write the draft GDD).
     # promo: status (default: the weekly brief), clips (comment on brief -Id with the clips recorded in -Results, default clips).
-    [ArgumentCompletions('status', 'init', 'done', 'reopen', 'add', 'move', 'remove', 'sync', 'link', 'size', 'milestones', 'start', 'answer', 'gdd', 'clips')]
+    [ArgumentCompletions('status', 'init', 'done', 'reopen', 'add', 'move', 'remove', 'sync', 'link', 'size', 'milestones', 'check', 'start', 'answer', 'gdd', 'clips')]
     [string]$Do = 'status',
     # plan -Do done|reopen: the gate, e.g. prototype.loop. plan -Do move|remove|link: the task id (move: several as t1,t2,t3).
     [string]$Id,
@@ -323,6 +323,7 @@ param(
     [switch]$Override,
     # status -Handoff <subagent> -Checked <what> -Verdict <answer>: record one subagent handoff in the project's handoff log
     # (.godot/hyperdot-handoffs.jsonl, the newest 200 kept) instead of reporting; status reads the log back as handoffs[].
+    # plan -Do check -Id t3 -Checked <tree> -Verdict <answer>: the design check's answer, kept on the task in plan.json.
     [string]$Handoff,
     [string]$Checked,
     [string]$Verdict,
@@ -359,7 +360,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
-foreach ($lib in 'Common', 'Setup', 'Detect', 'Report', 'Runners', 'Doctor', 'Init', 'Plan', 'Measure', 'Status', 'Architecture', 'Juice', 'Audio', 'SoundUsage', 'SoundStyle', 'Assets', 'Localization', 'Soak', 'Data', 'TextSize', 'Layout', 'Credits', 'Store', 'Web', 'Platforms', 'Sfx', 'Playthrough', 'Version', 'Steam', 'Context', 'Addons', 'Playtest', 'Palette', 'ShotCompare', 'BuildSize', 'Help', 'Deck', 'Placement', 'Telemetry', 'Workflow', 'WorkingTree', 'DesignGate', 'Calendar', 'Brief', 'Promo', 'Clip', 'Art', 'Content', 'PlantedBugs') { . (Join-Path $PSScriptRoot "lib/$lib.ps1") }
+foreach ($lib in 'Common', 'Setup', 'Detect', 'Report', 'Runners', 'Doctor', 'Init', 'Plan', 'Measure', 'Status', 'Architecture', 'Juice', 'Audio', 'SoundUsage', 'SoundStyle', 'Assets', 'Localization', 'Soak', 'Data', 'TextSize', 'Layout', 'Credits', 'Store', 'Web', 'Platforms', 'Sfx', 'Playthrough', 'Version', 'Steam', 'Context', 'Addons', 'Playtest', 'Palette', 'ShotCompare', 'BuildSize', 'Help', 'Deck', 'Placement', 'Telemetry', 'Workflow', 'WorkingTree', 'DesignGate', 'DesignCheck', 'Calendar', 'Brief', 'Promo', 'Clip', 'Art', 'Content', 'PlantedBugs') { . (Join-Path $PSScriptRoot "lib/$lib.ps1") }
 Start-KitCoverage $Command
 if ($Json) {
     Enable-JsonMode $Command
@@ -962,8 +963,8 @@ function Test-ExportedBuild([string]$Name, [string]$Platform, [string]$File, $En
 
 Write-CiLog "Project $($info.ProjectDir) | Godot $($info.GodotVersion) | solution $(if ($info.Solution) { $info.Solution } else { 'none' }) | runners $(if ($info.Runners) { $info.Runners -join ',' } else { 'none' })"
 # Before any run log or history: flags that belong to another command.
-if (($Handoff -or $Checked -or $Verdict) -and ($Command -ne 'status' -or -not $Handoff)) {
-    Stop-GodotCi '-Handoff, -Checked and -Verdict go together, with status: status -Handoff <subagent> -Checked <what> -Verdict <answer>' 'invalid-arguments'
+if (($Handoff -or $Checked -or $Verdict) -and ($Command -ne 'status' -or -not $Handoff) -and ($Command -ne 'plan' -or $Do -ne 'check' -or $Handoff)) {
+    Stop-GodotCi '-Handoff, -Checked and -Verdict go together, with status: status -Handoff <subagent> -Checked <what> -Verdict <answer>; plan -Do check takes -Checked and -Verdict too' 'invalid-arguments'
 }
 # Before any slow setup: refuse a -Results folder that wiping would hurt.
 if ($Command -eq 'test') { Assert-SafeToClear $Results }
@@ -1057,7 +1058,7 @@ switch ($Command) {
         if ($Promo) { New-PromoWorkflow $info }
         Write-CiLog "Done. Next: $(Format-KitCommand 'doctor'), then $(Format-KitCommand 'test')"
     }
-    'plan' { Invoke-Plan $info $Do $Id $Game $Title $Column $Board $Feature $Item $PlanProfile -GateId $Gate -PhaseId $Phase -Override:$Override }
+    'plan' { Invoke-Plan $info $Do $Id $Game $Title $Column $Board $Feature $Item $PlanProfile -GateId $Gate -PhaseId $Phase -Override:$Override -CheckedTree $Checked -Verdict $Verdict }
     'status' { if ($Handoff) { Add-Handoff $info.ProjectDir $Handoff $Checked $Verdict } else { Invoke-Status $info } }
     'telemetry' { Invoke-Telemetry $info $Topic $Last }
     'palette' { Invoke-PaletteCommand -Info $info -OutputDir ([System.IO.Path]::GetFullPath($(if ($PSBoundParameters.ContainsKey('Output')) { $Output } else { Join-Path $info.ProjectDir 'style/palette' }))) }

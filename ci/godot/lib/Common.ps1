@@ -1522,7 +1522,7 @@ $script:KitCommandFlags = [ordered]@{
     detect    = @('Runners', 'Preset', 'GitHubOutput')
     doctor    = @('Runners', 'ReportIssue', 'TimeoutSec')
     init      = @('Agents', 'Plugin', 'CopySkills', 'PluginSource', 'Mcp', 'McpDiagnostics', 'McpAseprite', 'Promo')
-    plan      = @('Do', 'Id', 'Game', 'Title', 'Column', 'Board', 'Feature', 'Item', 'PlanProfile', 'Gate', 'Phase', 'Override', 'TimeoutSec')
+    plan      = @('Do', 'Id', 'Game', 'Title', 'Column', 'Board', 'Feature', 'Item', 'PlanProfile', 'Gate', 'Phase', 'Override', 'TimeoutSec', 'Checked', 'Verdict')
     status    = @('Runners', 'Handoff', 'Checked', 'Verdict', 'TimeoutSec')
     bench     = @('Scene', 'Seconds', 'Warmup', 'Resolution', 'Uncapped', 'MaxFps', 'Headless', 'BudgetMs', 'Label', 'GameArgs', 'HotspotCell',
         'MaxDrawCalls', 'MaxLoadMs', 'GpuValidation', 'GpuProfile', 'Sweep', 'Rounds', 'Expect', 'MaxAllocBytesPerFrame')

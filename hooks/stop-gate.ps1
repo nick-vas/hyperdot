@@ -12,7 +12,7 @@
 # edited or removed, a decision newly Accepted, a new autoload no decision allows, a must feature's last tagged test gone
 # (ci/godot/lib/DesignGate.ps1). HYPERDOT_DESIGN_GATE=off turns off this part alone.
 # It is not a design or code review: a change that passes its tests and leaves the record alone, but is badly structured or
-# off scope, gets through (that is the godot-architect subagent's and /game's job).
+# off scope, gets through (that is the job of the godot-architect and godot-design-reviewer subagents and of /game).
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
 

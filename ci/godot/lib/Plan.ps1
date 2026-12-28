@@ -935,6 +935,8 @@ function Get-PlanTaskJson($Task) {
         gate = ($Task.PSObject.Properties['gate'] ? $Task.gate : $null)
         milestone = ($Task.PSObject.Properties['milestone'] ? $Task.milestone : $null); contentKind = ($Task.PSObject.Properties['contentKind'] ? $Task.contentKind : $null)
         addedAt = ($Task.PSObject.Properties['addedAt'] ? $Task.addedAt : $null); doneAt = ($Task.PSObject.Properties['doneAt'] ? $Task.doneAt : $null)
+        startCommit = ($Task.PSObject.Properties['startCommit'] ? $Task.startCommit : $null)
+        designCheck = ($Task.PSObject.Properties['designCheck'] -and $Task.designCheck ? [ordered]@{ verdict = $Task.designCheck.verdict; summary = $Task.designCheck.summary; checkedAt = $Task.designCheck.checkedAt } : $null)
         feature = ($Task.PSObject.Properties['feature'] ? $Task.feature : $null); itemId = ($Task.PSObject.Properties['itemId'] ? $Task.itemId : $null)
         boardColumn = ($Task.PSObject.Properties['boardColumn'] ? $Task.boardColumn : $null) }
 }
@@ -1155,7 +1157,9 @@ function Sync-PlanProject([string]$Path, [string]$Dir, $Info, [string]$Board) {
                 $recorded = $task.PSObject.Properties['boardColumn'] ? $task.boardColumn : $null
                 if ($itemCol -ne $task.column -and ($null -eq $recorded -or $itemCol -ne $recorded)) {
                     Write-CiLog "$($task.id): $($task.column) -> $itemCol (moved on the board)"
+                    $was = "$($task.column)"
                     $task.column = $itemCol; $moved++
+                    Update-PlanTaskStart $task $was $Info
                 } elseif ($itemCol -ne $task.column) {
                     Write-CiLog "$($task.id): item $itemCol -> $($task.column) (moved in the plan)"
                     Set-ProjectItemColumn $columns $itemId $task.column
@@ -1188,7 +1192,9 @@ function Sync-PlanProject([string]$Path, [string]$Dir, $Info, [string]$Board) {
                 continue
             }
             $taskId = New-PlanTaskId $plan
-            $plan.tasks = @($plan.tasks) + [pscustomobject]@{ id = $taskId; title = "$($item.title)"; phase = $phase; column = $column; itemId = $itemId; boardColumn = $column; addedAt = [datetime]::UtcNow.ToString('o') }
+            $task = [pscustomobject]@{ id = $taskId; title = "$($item.title)"; phase = $phase; column = $column; itemId = $itemId; boardColumn = $column; addedAt = [datetime]::UtcNow.ToString('o') }
+            Update-PlanTaskStart $task '' $Info
+            $plan.tasks = @($plan.tasks) + $task
             Write-CiLog "${taskId}: added from the board's item '$($item.title)' in $column"
             $imported++
         }
@@ -1204,7 +1210,7 @@ function Sync-PlanProject([string]$Path, [string]$Dir, $Info, [string]$Board) {
 }
 
 function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string]$Title, [string]$Column, [string]$Board, [string]$Feature, [string]$Item, [string]$PlanProfile = 'full',
-    [string]$GateId, [string]$PhaseId, [switch]$Override) {
+    [string]$GateId, [string]$PhaseId, [switch]$Override, [string]$CheckedTree, [string]$Verdict) {
     # plan reads the state up to three times and changes no game file: the working tree and the run history are read once.
     $script:TreeCache = @{}
     $script:GateCache = @{}
@@ -1302,6 +1308,7 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
             if ($column -eq 'done') { $task | Add-Member -NotePropertyName doneAt -NotePropertyValue $task.addedAt }
             if ($found) { $task | Add-Member -NotePropertyName gate -NotePropertyValue $GateId }
             if ($Feature) { Assert-FeatureId $Feature; $task | Add-Member -NotePropertyName feature -NotePropertyValue $Feature }
+            Update-PlanTaskStart $task '' $Info
             $plan.tasks = @($plan.tasks) + $task
             Save-Plan $plan $path
             Write-PlanMarkdown $plan (Get-PlanState $plan $Info) (Join-Path $dir 'PLAN.md')
@@ -1329,7 +1336,9 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
                 # When it was done (#370): set on arriving in done, cleared on leaving it.
                 if ($column -eq 'done' -and $task.column -ne 'done') { $task | Add-Member -NotePropertyName doneAt -NotePropertyValue ([datetime]::UtcNow.ToString('o')) -Force }
                 elseif ($column -ne 'done' -and $task.PSObject.Properties['doneAt']) { $task.PSObject.Properties.Remove('doneAt') }
+                $was = "$($task.column)"
                 $task.column = $column
+                Update-PlanTaskStart $task $was $Info
             }
             # The last task of a gate moved to done can complete a phase: the next one's clock starts, as with plan -Do done.
             $null = Start-PlanPhaseClock $plan $Info $before
@@ -1338,6 +1347,12 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
             Write-CiLog "Moved $($ids -join ', ') to $column"
             Set-JsonField task (Get-PlanTaskJson $moving[0])
             Set-JsonField movedTasks @($moving | ForEach-Object { Get-PlanTaskJson $_ })
+            # A command cannot start a subagent, so it says that a design check is due (#626). It never holds the move back.
+            if ($column -in 'verify', 'done') {
+                $check = Get-DesignCheckReport $plan $Info $ids
+                Set-JsonField designCheck $check
+                if ($check) { foreach ($warning in $check.warnings) { Write-CiLog "WARN: $warning" } }
+            }
         }
         'remove' {
             # Deletes a task. Its project item, if it has one, is archived by the next plan -Do sync (project.toArchive).
@@ -1362,6 +1377,7 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
             Set-JsonField task (Get-PlanTaskJson $task)
         }
         'sync' { Sync-PlanProject $path $dir $Info $Board }
+        'check' { Invoke-DesignCheck $Info $path $Id $CheckedTree $Verdict; return }
         'size' {
             # What the content left costs at the rate measured since the slice began, as a range (#370).
             $plan = Read-Plan $path

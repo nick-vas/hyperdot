@@ -81,10 +81,12 @@ The game's plan from concept to post-launch: the current phase, its gates, tasks
     hyperdot.ps1 plan -Json
     hyperdot.ps1 plan -Do init [-Profile jam] | done -Id <gate> | reopen -Id <gate> | add -Title <text> [-Feature F3]
     hyperdot.ps1 plan -Do move -Id <task>[,<task>...] -Column doing | remove -Id <task> | link | sync -Board @me
+    hyperdot.ps1 plan -Do check -Id <task or milestone> [-Checked <tree> -Verdict <answer>]
 
 The plan is plan/plan.json; -Profile jam sizes it in days for a game jam. -Column takes a column id or the project column
 it maps to ("To Do"). move refuses doing past the work-in-progress limit. sync (a GitHub Project, through the gh CLI signed in
-with the project scope; -Board @me makes one) is experimental. More: docs/plan.md.
+with the project scope; -Board @me makes one) is experimental. check gives the godot-design-reviewer subagent what a finished
+task changed and the design rules from before it, and keeps its answer. More: docs/plan.md.
 
 ### bench
 Measure a scene's frame pacing: 1% and 0.1% lows, p99 and max frame time, hitches and the slowest places.
@@ -465,3 +467,10 @@ Compares designs for a new system, autoload or scene dependency and records the 
 
 It writes docs/decisions/NNNN-title.md with Status: Proposed, the autoloads it allows and what keeps it, keeps docs/ARCHITECTURE.md (autoloads, scene tree, signals,
 data, save version, minimum spec, open questions) and records the handoff with status -Handoff.
+
+### godot-design-reviewer
+Judges a finished task's change against the game's design: pillars, rejected ideas, won't features, what is out of scope, accepted decisions.
+
+Give it a task id (or a milestone, M2) and nothing else: "have godot-design-reviewer check t3". It works out the change and the
+rules as they were before it, answers KEPT, BROKEN or NOT RUN with file and line, and keeps the answer on the task in plan.json.
+It blocks nothing: you decide whether the work or the design changes. How often it is right is not measured yet.
