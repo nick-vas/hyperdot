@@ -1,0 +1,103 @@
+diff --git a/data.json b/data.json
+index 2df5b69..156050d 100644
+--- a/data.json
++++ b/data.json
+@@ -9,7 +9,7 @@
+         "cost": { "type": "int", "min": 0, "max": 6 },
+         "power": { "type": "int", "min": 0, "max": 9, "optional": true },
+         "guard": { "type": "int", "min": 1, "max": 9, "optional": true },
+-        "effect": { "type": "string", "enum": ["bolt", "mend", "draw", "douse", "rekindle"], "optional": true },
++        "effect": { "type": "string", "enum": ["bolt", "mend", "draw", "douse", "rekindle", "hearten"], "optional": true },
+         "amount": { "type": "int", "min": 1, "max": 6, "optional": true }
+       }
+     },
+diff --git a/data/cards.json b/data/cards.json
+index 063166e..989277d 100644
+--- a/data/cards.json
++++ b/data/cards.json
+@@ -9,5 +9,6 @@
+   { "id": "mending_oil", "name": "CARD_MENDING_OIL", "kind": "rite", "cost": 2, "effect": "mend", "amount": 4 },
+   { "id": "marsh_insight", "name": "CARD_MARSH_INSIGHT", "kind": "rite", "cost": 1, "effect": "draw", "amount": 2 },
+   { "id": "douse", "name": "CARD_DOUSE", "kind": "rite", "cost": 3, "effect": "douse", "amount": 4 },
+-  { "id": "rekindle", "name": "CARD_REKINDLE", "kind": "rite", "cost": 2, "effect": "rekindle", "amount": 1 }
++  { "id": "rekindle", "name": "CARD_REKINDLE", "kind": "rite", "cost": 2, "effect": "rekindle", "amount": 1 },
++  { "id": "hearth_song", "name": "CARD_HEARTH_SONG", "kind": "rite", "cost": 3, "effect": "hearten", "amount": 2 }
+ ]
+diff --git a/game/game.gd b/game/game.gd
+index a0b51a5..abb869e 100644
+--- a/game/game.gd
++++ b/game/game.gd
+@@ -20,7 +20,7 @@ const STRIKE_TICKS := 8
+ const THINK_TICKS := 8
+ ## The translation keys of Duel's phases, in Duel.Phase order, and of what each rite does.
+ const PHASE_KEYS := ["PHASE_DRAW", "PHASE_MAIN", "PHASE_CLASH", "PHASE_END", "PHASE_OVER"]
+-const EFFECT_KEYS := {"bolt": "EFFECT_BOLT", "mend": "EFFECT_MEND", "draw": "EFFECT_DRAW", "douse": "EFFECT_DOUSE", "rekindle": "EFFECT_REKINDLE"}
++const EFFECT_KEYS := {"bolt": "EFFECT_BOLT", "mend": "EFFECT_MEND", "draw": "EFFECT_DRAW", "douse": "EFFECT_DOUSE", "rekindle": "EFFECT_REKINDLE", "hearten": "EFFECT_HEARTEN"}
+ 
+ var rivals: Rivals
+ var cards: Cards
+diff --git a/i18n/strings.csv b/i18n/strings.csv
+index 9ffc06b..1633d36 100644
+--- a/i18n/strings.csv
++++ b/i18n/strings.csv
+@@ -37,11 +37,13 @@ CARD_FLARE,Flare,Fusée
+ CARD_MENDING_OIL,Mending Oil,Huile de soin
+ CARD_MARSH_INSIGHT,Marsh Insight,Sagesse du marais
+ CARD_DOUSE,Douse,Étouffoir
++CARD_HEARTH_SONG,Hearth Song,Chant du foyer
+ CARD_REKINDLE,Rekindle,Rallumer
+ EFFECT_BOLT,Burn %d,Brûle %d
+ EFFECT_MEND,Mend %d,Soigne %d
+ EFFECT_DRAW,Draw %d,Pioche %d
+ EFFECT_DOUSE,Douse %d,Étouffe %d
++EFFECT_HEARTEN,"Your wisps regain %d guard","Vos lueurs regagnent %d de garde"
+ EFFECT_REKINDLE,Return %d wisp,Ramène %d feu
+ PAUSE_TITLE,Paused,En pause
+ PAUSE_RESUME,Resume,Reprendre
+diff --git a/scripts/ai.gd b/scripts/ai.gd
+index 33ca79d..622f40b 100644
+--- a/scripts/ai.gd
++++ b/scripts/ai.gd
+@@ -100,6 +100,12 @@ func worth(duel: Duel, seat: int, card: Dictionary) -> float:
+ 			return clampf(target.power / 5.0 * kill * aggression, 0.0, 1.0)
+ 		"rekindle":
+ 			return 0.4 if duel.last_fallen(seat) >= 0 else 0.0
++		"hearten":
++			var mended := 0
++			for wisp: Variant in me.row:
++				if wisp != null:
++					mended += mini(card.amount, duel.cards.card(wisp.id).guard - wisp.guard)
++			return clampf(mended / 6.0 * caution, 0.0, 1.0)
+ 	return 0.0
+ 
+ 
+diff --git a/scripts/cards.gd b/scripts/cards.gd
+index d7cf5f9..d58dea7 100644
+--- a/scripts/cards.gd
++++ b/scripts/cards.gd
+@@ -7,8 +7,8 @@ const PATH := "res://data/cards.json"
+ const WISP := "wisp"
+ const RITE := "rite"
+ ## What a rite does: bolt burns the other keeper's light, mend restores one's own, draw draws cards, douse wounds the
+-## strongest wisp across, rekindle returns the wisp that fell last to the hand.
+-const EFFECTS := ["bolt", "mend", "draw", "douse", "rekindle"]
++## strongest wisp across, rekindle returns the wisp that fell last to the hand, hearten mends the guard of one's own wisps.
++const EFFECTS := ["bolt", "mend", "draw", "douse", "rekindle", "hearten"]
+ 
+ var _cards := {}
+ var _order: Array[String] = []
+diff --git a/scripts/duel.gd b/scripts/duel.gd
+index 3acd454..b38cc89 100644
+--- a/scripts/duel.gd
++++ b/scripts/duel.gd
+@@ -150,6 +150,10 @@ func _resolve(seat: int, card: Dictionary) -> void:
+ 			var at := last_fallen(seat)
+ 			keeper.hand.append(keeper.discard[at])
+ 			keeper.discard.remove_at(at)
++		"hearten":
++			for wisp: Variant in keeper.row:
++				if wisp != null:
++					wisp.guard = mini(wisp.guard + amount, cards.card(wisp.id).guard)
+ 
+ 
+ ## The lane of a keeper's strongest wisp (most power, then the first lane); -1 when its row is empty.

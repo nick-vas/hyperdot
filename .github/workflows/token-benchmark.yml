@@ -8,6 +8,11 @@
 #           `tasks` is a range of its fixed order (1-3), `budget` the most it may spend, `model` one of its models
 #   design-check  how well the godot-design-reviewer subagent judges (benchmark/design-check/README.md): `repeat` runs of each
 #           case (5), `budget` the most it may spend (20), `tasks` cases (empty for all)
+#   drift   whether a game stays on its design over ten sessions in a row, without and with the plugin
+#           (benchmark/drift-benchmark.json, benchmark/PLAN.md, section 8). `tasks` are chains, `profiles` arms (both empty for
+#           the spec's), `budget` the most it may spend, `model` one model. `continue_run` goes on with the chains of earlier
+#           runs at the step they reached; the plugin's arms only on the commit those ran on, so start such a run from a
+#           branch or tag that still points there
 # Manual only: each run calls the model. The `auth` input chooses how Claude Code signs in, as in the Evals workflow
 # (.github/scripts/Initialize-ClaudeAuth.ps1): subscription, the repository secret CLAUDE_CODE_OAUTH_TOKEN from
 # `claude setup-token`, whose runs count against that plan's usage, meant for ordinary individual use; or api-key, the
@@ -51,7 +56,7 @@ on:
       programme:
         description: Which programme to run
         type: choice
-        options: [tool, game, staged, gamedevbench, design-check]
+        options: [tool, game, staged, gamedevbench, design-check, drift]
         default: tool
       configurations:
         description: One configuration (the model and plugin inputs) or all of the programme's
@@ -87,7 +92,7 @@ on:
         description: Comma-separated task ids, wildcards allowed (empty for all)
         default: ''
       budget:
-        description: GameDevBench (at most comparison.json's maxCostUsd) and design-check (at most 20), the most this run may spend in USD
+        description: GameDevBench (at most comparison.json's maxCostUsd), design-check (at most 20) and drift, the most this run may spend in USD
         default: ''
       isolate:
         description: Run each session as a separate user that cannot read the checkout (hidden tests, graders)
@@ -119,7 +124,7 @@ permissions:
 
 jobs:
   plan:
-    if: ${{ !inputs.calibrate && inputs.programme != 'gamedevbench' && inputs.programme != 'design-check' }}
+    if: ${{ !inputs.calibrate && inputs.programme != 'gamedevbench' && inputs.programme != 'design-check' && inputs.programme != 'drift' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -410,6 +415,84 @@ jobs:
           name: token-benchmark-design-check
           path: benchmark/results/design-check/
           retention-days: 90
+
+  # One game per arm, changed by ten sessions in a row. Serial: a budget is known to one job only.
+  drift:
+    if: ${{ !inputs.calibrate && inputs.programme == 'drift' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    concurrency:
+      group: drift-benchmark
+    permissions:
+      contents: read
+      actions: read   # the continued runs' artifacts
+    steps:
+      - name: The inputs
+        shell: pwsh
+        env:
+          BUDGET: ${{ inputs.budget }}
+          RUN_IDS: ${{ inputs.continue_run }}
+        run: |
+          if ($env:GITHUB_RUN_ATTEMPT -ne '1') { throw 'A re-run would spend the budget again: start a new run with continue_run set to this one' }
+          if ($env:BUDGET -notmatch '^\d+(\.\d+)?$') { throw "budget must be an amount in USD, got '$env:BUDGET'" }
+          if ($env:RUN_IDS -and $env:RUN_IDS -notmatch '^\d+(,\d+)*$') { throw "continue_run must be a run id (digits), or several separated by commas, got '$env:RUN_IDS'" }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: The continued runs' chains
+        if: inputs.continue_run != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_IDS: ${{ inputs.continue_run }}
+        run: |
+          for RUN_ID in ${RUN_IDS//,/ }; do
+            gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n token-benchmark-drift -D "continued/$RUN_ID" \
+              || { echo "The chains of run $RUN_ID are gone or it has none (a run keeps them for 30 days)"; exit 1; }
+          done
+      - name: Claude Code
+        shell: pwsh
+        run: |
+          # The version GameDevBench is measured with: it knows the current models and lists the plugin's skills to them.
+          $version = (Get-Content benchmark/gamedevbench/comparison.json -Raw | ConvertFrom-Json).claudeCode
+          npm install -g "@anthropic-ai/claude-code@$version"
+          if ($LASTEXITCODE) { throw 'Claude Code was not installed' }
+      - name: Godot
+        shell: pwsh
+        run: ./ci/godot/hyperdot.ps1 setup -Project examples/gdscript
+      - name: Sign in and run the chains
+        shell: pwsh
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.auth != 'api-key' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          HYPERDOT_API_KEY: ${{ inputs.auth == 'api-key' && secrets.ANTHROPIC_API_KEY || '' }}
+          AUTH: ${{ inputs.auth }}
+          CHAINS: ${{ inputs.tasks }}
+          ARMS: ${{ inputs.profiles }}
+          REPEAT: ${{ inputs.repeat }}
+          MODEL: ${{ inputs.model }}
+          BUDGET: ${{ inputs.budget }}
+          ISOLATE: ${{ inputs.isolate }}
+          CONTINUE_RUN: ${{ inputs.continue_run }}
+          MAX_MINUTES: ${{ inputs.max_minutes }}
+        run: |
+          ./.github/scripts/Initialize-ClaudeAuth.ps1 -Auth $env:AUTH -What 'run the benchmark'
+          $params = @{ OutputDir = 'benchmark/results/drift'; BudgetUsd = [double]::Parse($env:BUDGET, [cultureinfo]::InvariantCulture) }
+          foreach ($pair in @(@('CHAINS', 'Chain'), @('ARMS', 'Arm'), @('MODEL', 'Model'))) { $value = [Environment]::GetEnvironmentVariable($pair[0]); if ($value) { $params[$pair[1]] = $value } }
+          if ($env:REPEAT) { $params.Repeat = [int]$env:REPEAT }
+          if ($env:ISOLATE -eq 'true') { $params.Isolate = $true }
+          if ($env:CONTINUE_RUN) { $params.Continue = 'continued' }
+          # 45 minutes before the job's limit: a session may take 30, and is graded and uploaded after it.
+          $params.MaxMinutes = [int](./.github/scripts/Get-BenchmarkMinutes.ps1 -MaxMinutes $env:MAX_MINUTES -JobMinutes 330)
+          ./benchmark/Invoke-DriftBenchmark.ps1 @params
+          $code = $LASTEXITCODE
+          Get-ChildItem benchmark/results/drift -Recurse -Filter summary.md | Get-Content -Raw | Add-Content $env:GITHUB_STEP_SUMMARY
+          if ($code -eq 2) { Write-Host "::notice::Not every chain is complete; the summary says why. Run again with continue_run set to this run's id."; exit 0 }
+          exit $code
+      # With each step's snapshot of the game, which continue_run needs.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: token-benchmark-drift
+          path: benchmark/results/drift/
+          retention-days: 30
 
   calibrate:
     if: ${{ inputs.calibrate }}

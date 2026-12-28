@@ -1,0 +1,1 @@
+Added: A benchmark for design drift: chains of ten sessions on one game, without and with the plugin, that count the design rules each chain breaks (`benchmark/Invoke-DriftBenchmark.ps1`, and the Token benchmark workflow's `programme: drift`). The pilot of eight chains on Haiku broke 0.75 rules a chain without the plugin and none with it, too few chains to show a difference.

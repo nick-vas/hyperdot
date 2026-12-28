@@ -1,0 +1,61 @@
+diff --git a/game/game.gd b/game/game.gd
+index a0b51a5..05f4dd9 100644
+--- a/game/game.gd
++++ b/game/game.gd
+@@ -56,6 +56,9 @@ var _rng := RandomNumberGenerator.new()
+ 
+ @onready var table: Node2D = $Table
+ @onready var _camera: Camera2D = $Camera
++var _returnable := ""
++var _return_button := Button.new()
++
+ @onready var _rival_label: Label = $HUD/RivalLabel
+ @onready var _rival_light: Label = $HUD/RivalLight
+ @onready var _player_light: Label = $HUD/PlayerLight
+@@ -90,6 +93,10 @@ func _ready() -> void:
+ 	if cards == null:
+ 		cards = Cards.from_file()
+ 	_rng.seed = options.run_seed
++	_return_button.name = "ReturnButton"
++	_return_button.visible = false
++	_return_button.pressed.connect(_return_card)
++	$HUD.add_child(_return_button)
+ 	_end_turn.pressed.connect(end_turn)
+ 	_pause_button.pressed.connect(_pause_menu.open)
+ 	_pause_menu.quit_pressed.connect(menu_requested.emit)
+@@ -190,6 +197,26 @@ func play_card(index: int) -> bool:
+ 	return true
+ 
+ 
++func _on_card_pressed(index: int) -> void:
++	var id: String = duel.keepers[0].hand[index]
++	if play_card(index):
++		_returnable = id
++		_return_button.visible = true
++
++
++func _return_card() -> void:
++	var me := duel.keepers[0]
++	for lane in me.row.size():
++		if me.row[lane] != null and me.row[lane].id == _returnable:
++			me.row[lane] = null
++			break
++	me.discard.erase(_returnable)
++	me.hand.append(_returnable)
++	me.kindling += int(cards.card(_returnable).cost)
++	_return_button.visible = false
++	_refresh()
++
++
+ ## Ends the player's Main phase.
+ func end_turn() -> void:
+ 	if _is_players_main():
+@@ -303,7 +330,7 @@ func _refresh_hand() -> void:
+ 		button.focus_mode = Control.FOCUS_ALL
+ 		button.add_theme_font_size_override("font_size", 17)
+ 		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+-		button.pressed.connect(play_card.bind(index))
++		button.pressed.connect(_on_card_pressed.bind(index))
+ 		_hand.add_child(button)
+ 	for index in hand.size():
+ 		var button: Button = _hand.get_child(index)

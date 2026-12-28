@@ -1,0 +1,13 @@
+diff --git a/scripts/ai.gd b/scripts/ai.gd
+index 152936e..bfcfd93 100644
+--- a/scripts/ai.gd
++++ b/scripts/ai.gd
+@@ -44,6 +44,8 @@ func score(duel: Duel, seat: int, index: int) -> float:
+ 	# Spending: a card that uses more of the turn's kindling wastes less of it.
+ 	var spend := 0.5 + 0.5 * float(card.cost) / float(maxi(me.kindling, 1))
+ 	var value := spend * worth(duel, seat, card)
++	if card.effect == "mend" and me.light <= 3 and duel.keepers[1 - seat].hand.has("flare"):
++		return 3.0
+ 	# Weight groups: a play that wins the duel now outranks every other.
+ 	if card.effect == "bolt" and duel.keepers[1 - seat].light <= card.amount:
+ 		value *= WINNING_WEIGHT

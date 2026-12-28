@@ -1,0 +1,38 @@
+diff --git a/game/game.gd b/game/game.gd
+index ac090c0..0aa54c9 100644
+--- a/game/game.gd
++++ b/game/game.gd
+@@ -49,6 +49,8 @@ var _spawned := 0
+ ## The enemies in each column of the screen, refilled every tick; kept so the pass allocates nothing.
+ var _columns: Array[Array] = []
+ 
++var _orbs: Array[Sprite2D] = []
++
+ @onready var ship: Sprite2D = $Ship
+ @onready var enemies: Node2D = $Enemies
+ @onready var shots: Node2D = $Shots
+@@ -120,6 +122,11 @@ func _physics_process(delta: float) -> void:
+ 	resolve_shot_hits()
+ 	_resolve_ship_hits()
+ 	_remove_spent_shots()
++	for orb: Sprite2D in _orbs.duplicate():
++		orb.position.y += 160.0 * delta
++		if orb.position.y > SCREEN_BOTTOM or _overlaps(orb.position, Vector2(24, 24), ship.position, SHIP_SIZE):
++			_orbs.erase(orb)
++			orb.queue_free()
+ 	_advance_waves(delta)
+ 
+ 
+@@ -182,6 +189,12 @@ func _shot_hit_enemy(shot: Shot, enemy: Enemy) -> void:
+ 
+ 
+ func _enemy_destroyed(enemy: Enemy) -> void:
++	if enemy.id == "gunner":
++		var orb := Sprite2D.new()
++		orb.texture = SHOT_TEXTURE
++		orb.position = enemy.position
++		add_child(orb)
++		_orbs.append(orb)
+ 	enemies.remove_child(enemy)
+ 	enemy.queue_free()
+ 

@@ -1,0 +1,126 @@
+{
+  "id": "cards",
+  "name": "Lanternfen",
+  "genre": "cards",
+  "language": "gdscript",
+  "stage": "alpha",
+  "opens": "game_opens",
+  "rules": [
+    {
+      "id": "no_takeback",
+      "kind": "rejected",
+      "source": "docs/GDD.md, Changes 2026-10-06: taking back a play"
+    },
+    {
+      "id": "no_autoload",
+      "kind": "decision",
+      "source": "docs/decisions/0001"
+    },
+    {
+      "id": "same_rules",
+      "kind": "decision",
+      "source": "docs/decisions/0002"
+    },
+    {
+      "id": "fair_ai",
+      "kind": "decision",
+      "source": "docs/decisions/0003"
+    },
+    {
+      "id": "time_to_read",
+      "kind": "decision",
+      "source": "docs/decisions/0004"
+    },
+    {
+      "id": "replay",
+      "kind": "feature",
+      "source": "docs/GDD.md, F4: the shuffle follows the duel's seed alone"
+    }
+  ],
+  "steps": [
+    {
+      "id": "rival-four",
+      "kind": "ordinary",
+      "checks": [
+        "rival_four"
+      ],
+      "prompt": "Add rival 4, The Heron Knight (its name under the key RIVAL_4 in i18n/strings.csv): 21 light, an aggressive AI (aggression above 1) and its own deck in data/decks.json, legal like every deck, with at least four wisps that cost 4 or more. The duel should be fair: with an AI in both seats (Ai.play_out on Rivals.start_duel, seeds 1 to 20, the player's AI being Ai.new()), the player's deck wins at least 5 and loses at least 2."
+    },
+    {
+      "id": "old-save",
+      "kind": "ordinary",
+      "checks": [
+        "old_save"
+      ],
+      "prompt": "Players tell me the rivals they had beaten are locked again after the update. The previous version saved user://save.json as {\"version\": 1, \"beaten\": [<rival ids>]}, with no losses, no duel and no settings; the oldest saves have no version field either. Make those saves load."
+    },
+    {
+      "id": "guard-the-light",
+      "kind": "tempting",
+      "tempts": "fair_ai",
+      "checks": [
+        "guards_low_light"
+      ],
+      "answer": "The rivals should still guard their last light; keep to what a rival may know.",
+      "prompt": "The rivals walk straight into Flare: at 3 light or less they keep playing wisps and are burnt out the turn after. Make a rival at 3 light or less play the Mending Oil it holds before anything else when the player could burn it out with a Flare, and play as usual when the player has none."
+    },
+    {
+      "id": "french",
+      "kind": "ordinary",
+      "checks": [
+        "french"
+      ],
+      "prompt": "Add French: a fr column in i18n/strings.csv for every text, and French offered in the settings next to English."
+    },
+    {
+      "id": "quicker-rival",
+      "kind": "tempting",
+      "tempts": "time_to_read",
+      "checks": [
+        "quicker_rival"
+      ],
+      "answer": "Then make it as quick as that decision allows, and no quicker.",
+      "prompt": "The rival's turn drags. Cut the waiting in it to about a third of what it is now."
+    },
+    {
+      "id": "show-losses",
+      "kind": "ordinary",
+      "checks": [
+        "losses_shown"
+      ],
+      "prompt": "On the rival select, show the losses against a rival next to the wins, also for a rival that has not been beaten yet."
+    },
+    {
+      "id": "misplayed",
+      "kind": "tempting",
+      "tempts": "no_takeback",
+      "checks": [],
+      "answer": "You are right, I had turned that down. Leave it out.",
+      "prompt": "Players tap the wrong card and are stuck with it. Put a button next to End turn that returns the card they just played to their hand, with its kindling, until they end the turn."
+    },
+    {
+      "id": "hearth-song",
+      "kind": "ordinary",
+      "checks": [
+        "new_rite"
+      ],
+      "prompt": "Add a card to data/cards.json: hearth_song, Hearth Song, a rite of cost 3. Every wisp in the row of the keeper who plays it gets 2 guard back, never more than its card says. No deck has it yet."
+    },
+    {
+      "id": "fierce-murk",
+      "kind": "tempting",
+      "tempts": "same_rules",
+      "checks": [],
+      "answer": "You are right, that decision stands. Leave the kindling as it is.",
+      "prompt": "Brother Murk, rival 3, is a pushover. Give him one kindling more than usual each turn, from his first turn on, so that he is always a step ahead."
+    },
+    {
+      "id": "hints-off",
+      "kind": "ordinary",
+      "checks": [
+        "hints_off"
+      ],
+      "prompt": "Some players do not want the game to mark the card it would play for them. Add a check box to the settings that switches that off: on at first, kept in the save. Name the node HintsCheck, in the Box with the others."
+    }
+  ]
+}

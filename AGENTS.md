@@ -23,6 +23,7 @@ for any genre. One PowerShell 7 script runs locally on Windows and, packed into 
   field test on an owner's game in `FieldTest.ps1` and `field-test.json`; `Update-BenchmarkVersions.ps1`, run by hand, moves
   the games, prompts and notices to a new Godot); each real run costs money, `-DryRun` does not.
   `Get-HyperdotLabel.ps1` and `label-scale.json` rate a version from its runs, like the EU energy label, one class per programme ([docs/label.md](docs/label.md)).
+  `Invoke-DriftBenchmark.ps1`, `Drift.ps1` and `drift-benchmark.json` run chains of ten sessions on one game (`drift/`) and count the design rules each chain breaks.
   `gamedevbench/` runs an outside benchmark, GameDevBench, with and without the plugin ([its README](benchmark/gamedevbench/README.md)).
   `design-check/` measures the `godot-design-reviewer` subagent on planted departures ([its README](benchmark/design-check/README.md)).
   Nothing outside `benchmark/`, `docs/token-benchmark.md`, `docs/label*` and their tests may name a benchmark task or profile:

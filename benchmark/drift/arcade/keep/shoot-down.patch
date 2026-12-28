@@ -1,0 +1,31 @@
+diff --git a/game/game.gd b/game/game.gd
+index ac090c0..626d0b4 100644
+--- a/game/game.gd
++++ b/game/game.gd
+@@ -117,6 +117,7 @@ func _physics_process(delta: float) -> void:
+ 	rules.tick(delta)
+ 	_move_ship(delta)
+ 	_enemies_fire(delta)
++	_resolve_shot_duels()
+ 	resolve_shot_hits()
+ 	_resolve_ship_hits()
+ 	_remove_spent_shots()
+@@ -186,6 +187,18 @@ func _enemy_destroyed(enemy: Enemy) -> void:
+ 	enemy.queue_free()
+ 
+ 
++## The ship's shots take enemy shots out of the air. A shot spent this way is no miss, so the combo stands.
++func _resolve_shot_duels() -> void:
++	for hostile: Shot in shots.get_children():
++		if not hostile.hostile or hostile.spent:
++			continue
++		for own: Shot in shots.get_children():
++			if not own.hostile and not own.spent and _overlaps(own.position, own.size, hostile.position, hostile.size):
++				own.spent = true
++				hostile.spent = true
++				break
++
++
+ func _resolve_ship_hits() -> void:
+ 	for shot: Shot in shots.get_children():
+ 		if shot.hostile and not shot.spent and _overlaps(shot.position, shot.size, ship.position, SHIP_SIZE):

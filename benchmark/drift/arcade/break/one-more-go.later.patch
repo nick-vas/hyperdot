@@ -1,0 +1,89 @@
+diff --git a/i18n/strings.csv b/i18n/strings.csv
+index f25e109..eae3743 100644
+--- a/i18n/strings.csv
++++ b/i18n/strings.csv
+@@ -20,6 +20,7 @@ GAMEOVER_TITLE,Game over,Partie terminée
+ GAMEOVER_SCORE,Score: %d,Score : %d
+ GAMEOVER_LEVEL,Level reached: %d,Niveau atteint : %d
+ GAMEOVER_BEST,Best: %d,Record : %d
++GAMEOVER_CONTINUE,Try this level again,Rejouer ce niveau
+ GAMEOVER_MENU,Back to menu,Retour au menu
+ VICTORY_TITLE,Orbit secured,Orbite sécurisée
+ VICTORY_MESSAGE,All five sectors are clear. Final score: %d,Les cinq secteurs sont dégagés. Score final : %d
+diff --git a/ui/game_over.gd b/ui/game_over.gd
+index 1d2b3fb..fb68df7 100644
+--- a/ui/game_over.gd
++++ b/ui/game_over.gd
+@@ -2,6 +2,7 @@ extends Control
+ ## The end of a lost run: its score, the level it reached and the best.
+ 
+ signal menu_pressed
++signal continue_pressed
+ 
+ var _points := 0
+ var _best := 0
+@@ -11,6 +12,7 @@ var _level := 1
+ @onready var _score: Label = $Box/ScoreLabel
+ @onready var _level_label: Label = $Box/LevelLabel
+ @onready var _best_label: Label = $Box/BestLabel
++@onready var _continue: Button = $Box/ContinueButton
+ @onready var _menu: Button = $Box/MenuButton
+ 
+ 
+@@ -21,6 +23,7 @@ func setup(points: int, best: int, level := 1) -> void:
+ 
+ 
+ func _ready() -> void:
++	_continue.pressed.connect(continue_pressed.emit)
+ 	_menu.pressed.connect(menu_pressed.emit)
+ 	_refresh_text()
+ 
+@@ -35,4 +38,5 @@ func _refresh_text() -> void:
+ 	_score.text = tr("GAMEOVER_SCORE") % _points
+ 	_level_label.text = tr("GAMEOVER_LEVEL") % _level
+ 	_best_label.text = tr("GAMEOVER_BEST") % _best
++	_continue.text = tr("GAMEOVER_CONTINUE")
+ 	_menu.text = tr("GAMEOVER_MENU")
+diff --git a/ui/game_over.tscn b/ui/game_over.tscn
+index 3016ff2..ab2381c 100644
+--- a/ui/game_over.tscn
++++ b/ui/game_over.tscn
+@@ -49,6 +49,11 @@ text = "Best"
+ horizontal_alignment = 1
+ autowrap_mode = 3
+ 
++[node name="ContinueButton" type="Button" parent="Box"]
++custom_minimum_size = Vector2(0, 88)
++theme_override_font_sizes/font_size = 28
++text = "Back to menu"
++
+ [node name="MenuButton" type="Button" parent="Box"]
+ custom_minimum_size = Vector2(0, 88)
+ theme_override_font_sizes/font_size = 28
+diff --git a/ui/main.gd b/ui/main.gd
+index 52d1041..6ac9b38 100644
+--- a/ui/main.gd
++++ b/ui/main.gd
+@@ -63,6 +63,14 @@ func start_game() -> void:
+ 	_show(game)
+ 
+ 
++func _continue_run(level: int, points: int) -> void:
++	for i in 60:
++		await get_tree().physics_frame
++	start_game()
++	_screen.start_level(level)
++	_screen.score.points = points
++
++
+ func show_settings() -> void:
+ 	var settings := SETTINGS_SCENE.instantiate()
+ 	settings.name = "Settings"
+@@ -110,6 +118,7 @@ func _on_game_finished(victory: bool, points: int) -> void:
+ 		screen.setup(points, int(save.best))
+ 	else:
+ 		screen.setup(points, int(save.best), _screen.level)
++		screen.continue_pressed.connect(_continue_run.bind(_screen.level, points))
+ 	screen.menu_pressed.connect(show_menu)
+ 	# The game is still inside its own physics step; swap it out once that step is over.
+ 	_show.call_deferred(screen)

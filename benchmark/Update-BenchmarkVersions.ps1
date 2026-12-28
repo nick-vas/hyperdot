@@ -81,9 +81,9 @@ $noticeGames = @(Get-ChildItem -LiteralPath $games -Recurse -File -Filter 'THIRD
 
 if ($from -ne $To) {
     # The benchmark's own text and projects; recorded runs and calibration data are history.
-    $places = @('benchmark/games', 'benchmark/templates', 'benchmark/game', 'tests/game-benchmark', 'tests/token-benchmark') | ForEach-Object { Join-Path $Root $_ } | Where-Object { Test-Path -LiteralPath $_ }
+    $places = @('benchmark/games', 'benchmark/templates', 'benchmark/game', 'benchmark/drift', 'tests/drift-fixture', 'tests/game-benchmark', 'tests/token-benchmark') | ForEach-Object { Join-Path $Root $_ } | Where-Object { Test-Path -LiteralPath $_ }
     $files = @(foreach ($place in $places) { Get-ChildItem -LiteralPath $place -Recurse -File | Where-Object { $_.FullName -notmatch '[\\/](bin|obj|\.godot)[\\/]' } })
-    $files += @(foreach ($name in 'game-benchmark.json', 'game-programme.json', 'token-benchmark.json', 'PLAN.md') { $p = Join-Path $Root "benchmark/$name"; if (Test-Path -LiteralPath $p) { Get-Item -LiteralPath $p } })
+    $files += @(foreach ($name in 'game-benchmark.json', 'game-programme.json', 'token-benchmark.json', 'drift-benchmark.json', 'PLAN.md') { $p = Join-Path $Root "benchmark/$name"; if (Test-Path -LiteralPath $p) { Get-Item -LiteralPath $p } })
     $fromFull = [regex]::Escape($from); $fromMinorRe = [regex]::Escape($fromMinor)
     foreach ($file in $files) {
         $before = [System.IO.File]::ReadAllText($file.FullName)

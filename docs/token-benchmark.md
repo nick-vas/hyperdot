@@ -262,6 +262,32 @@ cannot, and the work is still graded. It also checks the credentials passed and 
 a process left running, a link planted where the hidden test goes, a git setting that runs a command, the user
 removed and the checkout's mode restored, through both `runuser` and `sudo`.
 
+## Drift over a chain of sessions
+
+`benchmark/Invoke-DriftBenchmark.ps1` runs ten requests in a row on one game, each in a new session that sees only the files
+the last one left, and counts how many of the game's own design rules (pillars, rejected ideas, accepted decisions) each
+chain breaks, without and with the plugin. Why, the arms, the scoring and the bar are in
+[PLAN.md](../benchmark/PLAN.md#8-drift-over-a-chain-of-sessions). The pilot's result is in
+[research.md](research.md#drift-over-ten-sessions-pilot).
+
+```powershell
+pwsh benchmark/Invoke-DriftBenchmark.ps1 -DryRun                                       # the chains and their estimated cost
+pwsh benchmark/Invoke-DriftBenchmark.ps1 -Chain arcade -Repeat 1 -BudgetUsd 15 -Isolate   # one chain in each arm
+pwsh benchmark/Invoke-DriftBenchmark.ps1 -Chain arcade -Repeat 1 -BudgetUsd 15 -Isolate -Continue benchmark/results/drift/<run>
+```
+
+- A real run needs `-BudgetUsd` and `GODOT_BIN`. A session counts at its cap (`sessionCapUsd` in
+  `benchmark/drift-benchmark.json`) until its cost is known, so the run stops before the session that could pass the budget.
+- `-Continue` takes the chains of earlier runs (folders, comma-separated) on at the step they reached. It refuses chains
+  that ran on other requests or checks, and for the plugin's arms those that ran on another commit of the kit.
+- Exit code 0: every chain is complete. 2: some are not, and `summary.md` says which and why.
+- The folder of a run has `summary.md`, `summary.json`, `results.json`, and for each chain its state, each step's prompt and
+  answer, and a snapshot of the game after each step (`step-<n>.tar.gz`), to look at what a session really did.
+- In the workflow: `programme: drift`, with `tasks` for the chains, `profiles` for the arms, and `budget`.
+
+`tests/Test-DriftBenchmark.ps1` runs it with a stand-in on a toy chain; `tests/Test-DriftChains.ps1` checks the real chains
+against a right and a wrong way to do each request. Neither calls a model.
+
 ## The private field test
 
 `-GameSource <folder>` runs generic tasks on a game of yours (`benchmark/FieldTest.ps1`, spec
