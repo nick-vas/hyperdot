@@ -49,7 +49,8 @@ The time limit is 20 minutes, not 10. So the scores are not comparable with the 
 
 ## Before any paid session
 
-`Initialize-Harness.ps1` checks that every chosen task's solution passes its test and its starting project fails it, and
+`Initialize-Harness.ps1` checks that every chosen task's solution passes its test and its starting project fails it, with up to
+three tries each because a test can miss its moment on a busy machine, and
 `standin.py` runs both arms in the real sandbox against a stand-in model: the skills arrive with their descriptions in one
 arm only, the tools are the same, the kit's `test` and hooks work, and Godot takes a picture. Two tasks cannot pass on Linux,
 one was not checked and one has an unreliable test; `comparison.json` leaves them out and says why.
@@ -76,6 +77,7 @@ subscription token. Prices are API list prices as Claude Code reports them.
 | Sonnet 5.6 | 218 | 221 | 18 | 15 | +0.9 (-2.5 to 4.4) | 0.73 | $0.165 / $0.236 | 52 s / 75 s |
 
 - With the plugin a session cost 35% more on Haiku and 42% more on Sonnet, and took 32% and 42% longer on average.
+  Haiku's figure leaves out one session with the plugin that ran out of time and reported no cost; at its most, $1, it would be 50%.
 - With as many tasks splitting as here, 329 pairs show a difference of about 5 points four times in five. A smaller one, either
   way, is not ruled out.
 - Of 658 plugin sessions one called a skill. The Stop hook fired in all but one, and all but one ran the kit, 42 of them more often than
@@ -86,11 +88,13 @@ subscription token. Prices are API list prices as Claude Code reports them.
 - The first 40 tasks were a pilot whose result was known before the rest was started. It counts here; without it Haiku
   passes 172 and 166 of 289, Sonnet 187 and 188.
 - `task_0059` was left out before any session ran on it: its own solution passes the hidden test only sometimes.
-- The plan's usage limit stopped the runs several times, so the pairs come from 15 runs. A pair with a broken session ran again whole:
-  21 sessions without and 23 with the plugin did not run properly. Five healthy
+- The plan's usage limit stopped the runs several times, so the sessions come from 16 runs. A pair with a broken session ran again whole:
+  24 sessions without and 26 with the plugin did not run properly. Nine properly run halves of such pairs were dropped with them; two of
+  those had passed and failed when run again, one in each arm, so keeping them would not change the difference. Five healthy
   pairs ran twice because of where a run was started again, and the earlier result counts; only Haiku's pair at position 14 came
   out differently the second time (it would make 192 with the plugin).
-- 1,379 sessions ran in all. Those that reported a cost came to $151.07; 27 reported none, and neither did
-  four sessions of an earlier run that is not merged here.
-- The pilot's sessions predate the patch's hash and the caps in `versions`, which were added to their rows by hand before the summary;
-  between them the patch changed only the size a message may have.
+- 1,389 sessions ran in all. Those that reported a cost came to $151.07; 37 reported none, four of them in an earlier run that is
+  not merged here.
+- The pilot's sessions predate the patch's hash and the caps in `versions`, and the time each session
+  started. These were added to their rows by hand before the summary, the time only as the order of the runs. Between them the patch
+  changed only the size a message may have.

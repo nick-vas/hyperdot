@@ -1,5 +1,5 @@
 {
-  "note": "GameDevBench with and without the plugin (README.md). `tasks` is every usable task in one random order (Python's random.Random(20261225).shuffle), fixed before the first paid session: the pilot is the first 40, a full run the rest.",
+  "note": "GameDevBench with and without the plugin (README.md). `tasks` is every task that is not in `excluded`, in one random order (Python's random.Random(20261225).shuffle), fixed before the first paid session: the pilot is the first 40, a full run the rest. Those in `unreliable` keep their place and are skipped.",
   "harness": {
     "repository": "https://github.com/waynchi/gamedevbench",
     "commit": "54589a477d6c1a15255707a861db6b01126797aa",
