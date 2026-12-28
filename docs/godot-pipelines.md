@@ -56,7 +56,7 @@ for a socket), so two C# runs at once on one machine no longer take each other's
 The adapter's first run also installs a runner scene and builds the project with `dotnet build`, under a fixed 30 s
 limit that no setting changes (`gdUnit4.api` 5.0.0). On a machine busy with other builds that limit can pass too: the
 same failure appears with "due to compilation failure" as its cause, and a second run, with the build already done,
-usually passes. On CI runners it has not happened.
+usually passes. On a GitHub Windows runner it happened once (2026-12-28).
 ```xml
 <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
 <PackageReference Include="gdUnit4.api" Version="5.0.0" />
