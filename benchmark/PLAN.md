@@ -396,7 +396,7 @@ pwsh benchmark/Invoke-TokenBenchmark.ps1 -SpecPath benchmark/game-programme.json
 pwsh benchmark/Compare-Profiles.ps1 -Results <that run's folders> -Baseline hook-asks -Candidate hook-runs
 ```
 
-`cost-model.json` puts it at $18 on Haiku and $115 on Sonnet.
+`cost-model.json` puts it at $17 on Haiku and $108 on Sonnet.
 
 ## 5. The private field test
 
