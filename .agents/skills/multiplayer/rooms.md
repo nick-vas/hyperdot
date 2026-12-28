@@ -2,7 +2,8 @@
 
 Party, voting, board, card and puzzle games: players sit in rooms, the server owns every room, and a change arrives in
 tenths of a second without anyone minding. No prediction, interpolation, rewinding or fixed tick. Measured on Godot 4.8.0;
-the working example (GDScript, WebSocket, rooms, seats, a bot) is `${CLAUDE_PLUGIN_ROOT}/tests/soak-fixture-ws`.
+a small working example (GDScript, WebSocket, rooms, seats, a bot) is `${CLAUDE_PLUGIN_ROOT}/tests/soak-fixture-ws`;
+it leaves out the `auth_callback`, TLS, rate limits and saving the token to disk.
 
 ## The model
 
@@ -34,7 +35,9 @@ connect to `wss://`: end TLS in a reverse proxy, and set that proxy's idle timeo
 - **A silent peer is never dropped by default** (a phone out of range, a laptop lid closed): `heartbeat_interval` is 0.
   Set it on the server for each peer as it connects: `peer.get_peer(id).heartbeat_interval = 10.0`. A peer that answers nothing for an
   interval is dropped, so it must be longer than the outage players should survive: with 1 s, a blackout dropped the player
-  after 1.5 s; with 0, never.
+  after 1.5 s; with 0, never. **The client needs its own**, or it shows a frozen board after the server dropped it: with none
+  it had noticed nothing after 40 s. Once connected: `peer.get_peer(1).heartbeat_interval = 10.0`. That is not tested in a
+  browser: in a Web build, also have the server send something every few seconds, and reconnect when nothing came for a while.
 - **A message over 65,535 bytes is not sent**: the server logs `ERR_OUT_OF_MEMORY` and the client keeps its old board. The
   limit counts what is still queued for that player. Measure the biggest snapshot (`var_to_bytes(snapshot).size()`), and
   raise `outbound_buffer_size` on the server and `inbound_buffer_size` on the clients before `create_server` and `create_client`.
@@ -52,8 +55,10 @@ connect to `wss://`: end TLS in a reverse proxy, and set that proxy's idle timeo
 ## Limits on a small server
 
 One process holds every room, so one abuser reaches everyone. Set, and test, a cap on: rooms, seats a room, open
-connections (refuse in the `auth_callback`), connections and rooms per address, commands a second per player (`servers`
-section 4), the length of names and drawings. Room codes are guessable: limit wrong tries per address. Behind a reverse
+connections, connections and rooms per address, commands a second per player (`servers`
+section 4), the length of names and drawings. Refuse a connection over the cap in the server's
+`peer_authenticating` signal, counting `get_peers()` and `get_authenticating_peers()`: the `auth_callback` runs only when a
+client sends something, so silent sockets never reach it. Room codes are guessable: limit wrong tries per address. Behind a reverse
 proxy every address is the proxy's, so limit addresses there. A server without C# cannot catch SIGTERM: `servers` section 1.
 
 ## Prove it

@@ -2,12 +2,25 @@
 # seat and score back.
 extends "res://tools/soak_bot.gd"
 
+const ANSWER_SECONDS := 5.0
+
 var _room := {}
+var _token := ""
+var _answer_by := 0      # when the snapshot owed after joining is late; 0: none is owed
 
 
 func _ready() -> void:
 	Net.snapshot_received.connect(_on_snapshot)
+	Net.seated.connect(func(token: String) -> void: _token = token)
+	Net.refused.connect(func(reason: String) -> void: fail("bot %d was refused: %s" % [bot_id, reason]))
 	super()
+
+
+func _process(delta: float) -> void:
+	super(delta)
+	if _answer_by > 0 and Time.get_ticks_msec() > _answer_by:
+		_answer_by = 0
+		fail("bot %d joined and got no snapshot" % bot_id)
 
 
 func _host(port: int) -> Error:
@@ -19,7 +32,8 @@ func _join(port: int) -> Error:
 
 
 func _on_joined() -> void:
-	Net.enter.rpc_id(1, "ROOM%d" % ((bot_id - 1) / Net.MAX_SEATS), "token-%d" % bot_id)
+	Net.enter.rpc_id(1, "ROOM%d" % ((bot_id - 1) / Net.MAX_SEATS), _token)
+	_answer_by = Time.get_ticks_msec() + int(ANSWER_SECONDS * 1000)
 
 
 func _act() -> void:
@@ -28,6 +42,7 @@ func _act() -> void:
 
 
 func _on_snapshot(room: Dictionary) -> void:
+	_answer_by = 0
 	if not _room.is_empty():
 		if room.seat != _room.seat:
 			fail("bot %d had seat %d and got %d" % [bot_id, _room.seat, room.seat])

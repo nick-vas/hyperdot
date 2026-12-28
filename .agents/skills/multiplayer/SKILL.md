@@ -179,7 +179,7 @@ Rooms and turns have their own list in rooms.md. The rest, by model:
       input is lost, other players move one tick at a time, rewound hits register
 - [ ] prediction, rollback, lockstep: a checksum compares server and client state; a deliberate desync is caught
 - [ ] spawners, synchronizers: in netsim a late joiner gets the world, no `Differences`, `RpcProblems` or `Stuck` at 5% loss
-- [ ] all: bandwidth per client is measured (`ENetConnection.PopStatistic`) and under a budget
+- [ ] ENet: bandwidth per client is measured (`ENetConnection.PopStatistic`) and under a budget
 - [ ] all: `soak` with the expected players for 10 minutes on each change, and for hours on a schedule
       (GitHub jobs stop at 6 hours)
 - [ ] all: a 5 second blackout: clients recover without the server dropping them (Spelunky 2: 8% had cuts over 3 s)

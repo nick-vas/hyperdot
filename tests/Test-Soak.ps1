@@ -184,7 +184,7 @@ if (-not $IsWindows) {
 # A game in rooms over WebSocket, in GDScript, on the soak_bot.gd template: eight bots play, all drop at once every 5 s and
 # get their seats back; the server drains and quits with 0 when its stop file appears; and a junk flood, which is UDP,
 # says it measured nothing. Then the template's planted bugs: sends to sockets that are closing, the game's (no check
-# before a send) and the engine's (server_relay left on), are engine errors. And a server that ignores its stop file fails.
+# before a send) and the engine's (server_relay left on), are engine errors, and a server that forgets who had which seat fails through the bot. And a server that ignores its stop file fails.
 $rooms = Join-Path ([System.IO.Path]::GetTempPath()) "soak-ws-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
 $tempDirs.Add($rooms)
 Copy-Item -Recurse -LiteralPath (Join-Path $PSScriptRoot 'soak-fixture-ws') -Destination $rooms
@@ -196,13 +196,15 @@ else {
     if ($ws.soak.stop.signal -ne 'file' -or -not $ws.soak.stop.clean) { $failures += "the rooms server should stop by its file: $($ws.soak.stop | ConvertTo-Json -Depth 5 -Compress)" }
     if (-not (Select-String -LiteralPath $ws.soak.server.log -Pattern 'drained 2 rooms' -Quiet)) { $failures += 'the rooms server should have drained before it quit' }
     $bots = @($ws.soak.processes | Where-Object { $_.name -like 'client-*' })
-    if (@($bots | Where-Object { $_.metrics.joins -lt 3 -or $_.metrics.turn -lt 20 }).Count) { $failures += "each bot should rejoin and play on: $(@($bots | ForEach-Object { "$($_.metrics.joins) joins, turn $($_.metrics.turn)" }) -join '; ')" }
+    if (@($bots | Where-Object { $_.metrics.joins -lt 3 -or $_.metrics.turn -lt 40 }).Count) { $failures += "each bot should rejoin and play on: $(@($bots | ForEach-Object { "$($_.metrics.joins) joins, turn $($_.metrics.turn)" }) -join '; ')" }
     if (-not @($ws.soak.warnings | Where-Object { $_.message -match '-JunkPps measured nothing' }).Count) { $failures += "a UDP flood against a WebSocket server should be a warning: $($ws.soak.warnings | ConvertTo-Json -Depth 4 -Compress)" }
 }
 foreach ($bug in '--naive-send', '--relay') {
     $closing = Invoke-Soak @('-Clients', '8', '-GameArgs', "$play,$bug") $rooms
     if ($closing.ok -or $closing.error.code -ne 'engine-errors' -or $closing.error.message -notmatch 'STATE_OPEN') { $failures += "$bug should fail as engine-errors when the bots drop together: $($closing.error.code) $($closing.error.message)" }
 }
+$lost = Invoke-Soak @('-Clients', '8', '-GameArgs', '--soak-rejoin=7,--soak-time-scale=4,--lose-seats') $rooms
+if ($lost.ok -or $lost.error.code -ne 'soak-failed' -or $lost.error.message -notmatch 'joined and got no snapshot') { $failures += "a server that forgets seats should fail through the bot: $($lost.error.code) $($lost.error.message)" }
 $deaf = Invoke-Soak @('-Clients', '1', '-RequireCleanStop', '-StopByFile', '-StopGraceSeconds', '2') $fixture 2 6
 if ($deaf.ok -or $deaf.error.code -ne 'soak-unclean-stop' -or $deaf.error.message -notmatch 'stop file') { $failures += "a server that ignores its stop file should fail as soak-unclean-stop: $($deaf.error.code) $($deaf.error.message)" }
 

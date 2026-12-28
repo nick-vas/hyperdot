@@ -30,7 +30,7 @@ var port := 0
 
 var _server := TCPServer.new()
 var _target_port := 0
-var _links: Array[Link] = []
+var _links: Array[LagProxyLink] = []
 var _blackout_until := 0
 
 
@@ -76,20 +76,22 @@ func _process(_delta: float) -> void:
 	if now < _blackout_until:
 		return
 	while _server.is_connection_available():
-		_links.append(Link.new(_server.take_connection(), _target_port))
-	var open: Array[Link] = []
+		_links.append(LagProxyLink.new(_server.take_connection(), _target_port))
+	var open: Array[LagProxyLink] = []
 	for link in _links:
 		if link.relay(now, latency, jitter):
 			open.append(link)
 	_links = open
 
 
-class Link:
+# The inner classes carry the file's name so that they never clash with a game's own class_name.
+class LagProxyLink:
 	var _client: StreamPeerTCP
 	var _upstream := StreamPeerTCP.new()
 	var _ready := false
-	var _to_server := Direction.new()
-	var _to_client := Direction.new()
+	var _close_at := 0
+	var _to_server := LagProxyDirection.new()
+	var _to_client := LagProxyDirection.new()
 
 	func _init(client: StreamPeerTCP, target_port: int) -> void:
 		_client = client
@@ -114,6 +116,11 @@ class Link:
 			return true
 		if (client_open and _to_client.is_pending()) or (upstream_open and _to_server.is_pending()):
 			return true
+		# The close itself takes the latency too.
+		if _close_at == 0:
+			_close_at = now + int(latency * 1e6)
+		if now < _close_at:
+			return true
 		close()
 		return false
 
@@ -122,7 +129,7 @@ class Link:
 		_upstream.disconnect_from_host()
 
 
-class Direction:
+class LagProxyDirection:
 	var _chunks: Array = []        # [due_usec, bytes], in the order sent
 	var _held := 0
 	var _last_due := 0

@@ -8,6 +8,9 @@
 #        func _join(port: int) -> Error: return Net.join("ws://127.0.0.1:%d" % port)
 #        func _act() -> void: Net.vote.rpc_id(1, rng.randi_range(0, 3))
 #
+#      A bot with a _ready or _process of its own must call super() in it. Have it fail() when an answer it is owed (the
+#      room's state after joining) does not come: a server that ignores a player logs no error.
+#
 #   2. Start it from the main scene's _ready (or an autoload), before any menu, and return there:
 #
 #        for arg in OS.get_cmdline_user_args():
@@ -15,7 +18,7 @@
 #                add_child(load("res://tools/soak/my_bot.gd").new())
 #                return
 #
-#   3. hyperdot.ps1 soak -Clients 8 -Seconds 600 -MaxGrowthMbPerHour 50 -GameArgs --soak-time-scale=8
+#   3. hyperdot.ps1 soak -Clients 8 -Seconds 600 -MaxGrowthMbPerHour 50 -RequireCleanStop -StopByFile -GameArgs --soak-time-scale=8
 #
 # Keep res://tools/soak out of exports (the preset's exclude filter); the check above then finds no file to load, so guard
 # it with ResourceLoader.exists if the exported game may be started with these flags.

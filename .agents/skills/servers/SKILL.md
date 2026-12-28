@@ -40,11 +40,11 @@ or systemd's `ExecStart` with `KillMode=mixed` (the default, `control-group`, se
 ```sh
 #!/bin/sh
 # run-server.sh <godot or exported server> [its options]
-stop="${STOP_FILE:-/tmp/game-server.stop}"
+stop="${STOP_FILE:-$(mktemp -d)/stop}"    # its own private folder, unless STOP_FILE names a file
 rm -f "$stop"
+trap ': > "$stop"' TERM INT
 "$@" -- --stop-file="$stop" &
 pid=$!
-trap ': > "$stop"' TERM INT
 code=0
 while kill -0 "$pid" 2>/dev/null; do wait "$pid"; code=$?; done
 exit "$code"
@@ -58,7 +58,7 @@ func _on_poll_timer() -> void:      # a Timer, 0.25 s; _stop_file from OS.get_cm
         get_tree().quit(0)
 ```
 
-- One file per server process, in a folder only the server's user can write to: whoever can create it can stop the server.
+- A `STOP_FILE` of your own: one per server process, in a folder only the server's user can write to: whoever can create it can stop the server.
 - `soak -RequireCleanStop -StopByFile` tests the server's half: it passes `--soak-stop-file=<path>`, creates the file at the
   end and expects exit 0. Read that flag as `--stop-file` is read (`soak_bot.gd` does: `multiplayer`'s rooms.md).
 - `soak` sends the server SIGTERM at the end and reports `soak.stop` (`exitCode` 143: no handler);
