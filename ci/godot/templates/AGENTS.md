@@ -28,6 +28,7 @@ pwsh {{SUITE}} help                   # every command, flag and skill
 - `docs/GDD.md` is the scope. Before building anything it does not contain, ask: add it as a feature, or drop it. Tag each test that proves a feature with `GDD:F<n>`.
 - The owner alone changes the GDD's pillars, rejected ideas and `won't` features, and accepts or changes a decision. Need one
   changed? Ask, do not edit; a new autoload is named in the `Autoloads:` line of an accepted decision. The Stop hook shows each change.
+- Move a task to `doing` before its first edit. In `verify`, give the `godot-design-reviewer` subagent its id and nothing else; the owner decides on a BROKEN.
 - Game-specific lessons are in `docs/lessons.md`; read it before changing a system it mentions.
 - Push a branch once, when the work is done and the run above has passed; put a status or plan update in the same push.
 - A commit a player would notice gets a `Marketing: <the change, in a player's words>` trailer (and `Marketing-Visual: yes` when it is worth a clip); the weekly brief reads only those.

@@ -419,8 +419,8 @@ Write-Output '@@tools 123'
     else {
         $allText = foreach ($f in '.github/workflows/evals.yml', '.github/workflows/token-benchmark.yml', '.github/workflows/canary.yml') { Get-Content -LiteralPath (Join-Path $toolCopy $f) -Raw }
         $joined = $allText -join "`n"
-        if ([regex]::Matches($joined, 'claude-code@9\.8\.7').Count -ne 4 -or $joined -notmatch 'uv==9\.8\.6' -or $joined -match [regex]::Escape("claude-code@$cliOld") -or $joined -match [regex]::Escape("uv==$uvOld")) {
-            $failures += 'the four CLI installs and the uv install should all carry the new versions and none the old'
+        if ([regex]::Matches($joined, 'claude-code@9\.8\.7').Count -ne 3 -or $joined -notmatch 'uv==9\.8\.6' -or $joined -match [regex]::Escape("claude-code@$cliOld") -or $joined -match [regex]::Escape("uv==$uvOld")) {
+            $failures += 'the three CLI installs and the uv install should all carry the new versions and none the old'
         }
         foreach ($file in 'ci/godot/lib/Init.ps1', 'docs/mcp.md') {
             $text = Get-Content -LiteralPath (Join-Path $toolCopy $file) -Raw

@@ -201,7 +201,7 @@ pwsh ci/godot/hyperdot.ps1 plan -Do done -Id slice.feel -Override               
   tasks is not a warning: most gates need none.
 - **`verify` means "tests green, waiting for acceptance".** A task goes there when its change is made and the tests pass
   (`verify-before-done`). It goes to `done` when its own acceptance is checked: the verifier's PASS for what it can check,
-  or the owner's word for a call by eye or hand. A task the owner drags to Testing on the board counts the same. It does
+  or the owner's word for a call by eye or hand, once [the design check](#the-design-check) was made. A task the owner drags to Testing on the board counts the same. It does
   not wait in `verify` until its whole GDD feature is proven.
 
 **GitHub Project sync** (`plan -Do sync`) is **experimental**: it has met only a stand-in `gh` so far (the live run waits, and
@@ -289,7 +289,7 @@ app. `plan` itself stays offline: only `calendar` reads the network, and it cach
 prove a feature carry a `GDD:F3` tag in their name or a comment; `examples/csharp` shows the convention. The other
 sections (audience and expected rating, the loop at three scales, the first session step by step, world rules, what
 failing costs, content counts and length, open questions, changes) are for people and agents; `status` reads the
-pitch, the pillars, the features and the rejected ideas, and the Stop hook guards some of them ([below](#the-design-record)).
+pitch, the pillars, the features, what is out of scope and the rejected ideas, and the Stop hook guards some of them ([below](#the-design-record)).
 
 `status -Json` reads all of that, plus the plan, the latest runs, git activity and an inventory of the project, without
 judging anything ([json.md](json.md)). The `game` skill (`/game`) does the judging; start every session with it:
@@ -361,7 +361,7 @@ own record in `.godot/hyperdot-design.json`, never a passing test run: that run 
 
 What it cannot do:
 
-- tell who approved a change, or see a feature that strays from the design without touching the record (a shop built as a plain class);
+- tell who approved a change, or see a feature that strays from the design without touching the record (a shop built as a plain class): that is for [the design check](#the-design-check);
 - see a change committed to the default branch, here or on the server, before the hook first ran, or one that a fresh clone finds on
   its own branch on the server, such as what an earlier cloud session pushed;
 - see a change the agent itself pushed, merged on the server and pulled back within one turn: it looks like the owner's;
@@ -370,6 +370,63 @@ What it cannot do:
   a change on a branch may be shown again.
 
 A typo fixed in a pillar is shown once like any other rewording. `HYPERDOT_DESIGN_GATE=off` turns it off.
+
+## The design check
+
+The design record is guarded by rule. What no rule can find, a rejected idea under a new name or a feature that works against a pillar, is
+judged by the `godot-design-reviewer` subagent, which did not write the change. In 40 trial runs on small, plain changes (Sonnet, 2026-12-28) it found all 20 planted breaks and raised 1 false alarm in 20 ordinary changes; on real tasks it is not measured.
+The trial is in [benchmark/design-check](../benchmark/design-check/README.md). Read its answer as a second opinion.
+
+- **When:** a task moved to `verify` (or past it to `done`), and a milestone whose tasks are all built. `plan -Do move` and `status` say that a check is due. It never blocks.
+- **It gets the id and nothing else** ("have godot-design-reviewer check t3"), so the conversation that wrote the change cannot argue for it.
+- **`plan -Do check -Id t3`** gives it the rest: the pillars, rejected ideas, `won't` features, "Out of scope" entries and accepted decisions as they were
+  before the work began, those added since (marked), what the work did to the record, and every changed file of the game,
+  assets and add-ons too (not `docs/` outside the design record, Markdown beside `project.godot`, the kit, or folders with a
+  `.gdignore` but for their C# code; over 200 files, the deepest are given as folders).
+- **The answer** is `KEPT`, `BROKEN` with the rule and `file:line`, or `NOT RUN`. It is kept on the task in `plan.json`, so commit the plan. A broken rule goes to you: change
+  the work, or change the design. Moving the task to `done` accepts it.
+- **`status` says** when a task in `verify` has no check, was changed after it, or broke a rule, in a fresh clone too (a shallow clone without the commit where the task began says so: `git fetch --unshallow`). A task that changed no game file needs none. A game with no GDD, a draft, or one that names no such rule
+  is told that there is nothing to check against, not that it passed.
+
+Where a task began is the commit at `plan -Do move -Column doing` (or a move on the board). One that goes straight to `verify` counts from where its branch left the
+default branch, else from the last commit before the task was added. Work committed before that is not seen, and `status` says that it cannot know. So move a task to `doing` before the first edit.
+
+What it cannot do:
+
+- tell tasks apart that were built at the same time: it judges all that changed since the start and says when a finding is another task's;
+- notice later edits to a milestone's files (a new or reopened task in it is noticed);
+- notice after a check that a new file was added, if none of the files it judged changed (it may be another task's);
+- see pictures or play the game, or stop anyone from recording an answer by hand;
+- be kept from editing by anything but its instructions: it has a shell for git.
+
+## Code structure over time
+
+`architecture` warns about the code as it is now, so a game can get a little worse with every task while each run stays green.
+`status -SaveStructure` saves a point to compare with, `plan/structure.json` beside `project.godot`; commit it. From then on `status` scans the code
+again and names what got worse, with the files (`structure` in [json.md](json.md)). It never fails, and it proposes no clean-up:
+in [a study of clean-up within a task](https://arxiv.org/pdf/2612.01914) it did not solve more tasks.
+
+Save it when a phase or a milestone ends, once you have read what got worse: the new point accepts the code as it is, and the
+command shows once more what it accepts. Nothing saves it for you, and without the file `status` says nothing.
+
+| Reported | When |
+|---|---|
+| an `architecture` rule | it has more findings, and more per 1,000 code lines (`audio-on-master`: per scene; `too-many-autoloads`: more autoloads over the limit, whatever the code's size) |
+| oversized functions | there are more, they are a larger share of all functions, and they are more lines over the limit (so splitting a giant function is no decay) |
+| a function that was oversized | it grew by half the limit or more, or another in the same file took its place and is that much longer, whatever the code's size |
+
+A function is oversized above 50 code lines (`maxFunctionLines` in `architecture.json`, 0 for no limit), in GDScript and C#
+alike. A code line holds a letter, digit or underscore: blank lines, comments, text in strings and braces alone do not count, so C#
+is not longer for its style. 50 is also [ESLint's default](https://eslint.org/docs/rules/max-lines-per-function), which counts blank lines and comments too.
+
+A rule is left out, and `status` says so, when it was switched on or off, reads other settings, or finds something else after an update
+of the kit or a move across Godot 4.8. A new severity alone changes nothing. Moved and renamed files are matched by name or count, functions by name and size, so
+beside real decay a file or function that was renamed and changed at once may be named for more than it added. The first branch of a C# `#if` is read.
+The scan makes `status` slower once there is a baseline: 9 s instead of 2 s with 600 scripts, in one try.
+
+**Not measured:** whether games made with the kit get worse at all (#624), and every threshold here: any rise counts, 50 lines, half
+the limit. They are choices. Limits: complexity and duplicated code are not looked at, property accessors are not
+counted as functions, one oversized function replaced by a longer one in another file is not seen, and more findings in a game that grew faster are in the numbers but not called worse.
 
 ## Jam mode, risks, money and exit criteria
 

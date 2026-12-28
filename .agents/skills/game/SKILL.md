@@ -72,12 +72,13 @@ Tests passing is not the whole picture. Look for at most five problems, design f
 leave out anything without evidence, and fix nothing here (each finding becomes a task in step 4 or a question in step 6):
 
 - **Design:** each of `design.changes` (a pillar, rejected idea, `won't` feature or accepted decision changed, an autoload no
-  decision allows) the user has not answered; a feature serving none of the game's main kinds of fun, except the `must` and `should` support work `status`
+  decision allows) the user has not answered; each `designCheck` entry that is not `kept` or `no-change` (run the `godot-design-reviewer` subagent with the id alone for `none` and `stale`; a `broken` one is the user's call); a feature serving none of the game's main kinds of fun, except the `must` and `should` support work `status`
   lists as `gdd.supportFeatures` (format problems are `doctor`'s, above); tasks in
   `doing` for `could` features while `must` features are missing; code for something the GDD does not have; a core loop
   (the GDD's) that no tagged test or flow plays through.
 - **Architecture:** the `architecture` runner's `warnings` in the latest `test -Json` you ran (run
-  `test -Json -Quiet -Runners architecture` if there is none this session), most frequent rule first; an autoload in
+  `test -Json -Quiet -Runners architecture` if there is none this session), most frequent rule first; `structure`
+  when `worse` (what got worse since the saved baseline: report it, and file no clean-up task unless the user asks); an autoload in
   `inventory.autoloads` that no accepted decision's `autoloads` names; a decision whose `Check:` keeps nothing (`warnings`); `docs/ARCHITECTURE.md` missing once the game has an
   autoload or a decision, or its autoloads and main scene differ from `inventory` (the `godot-architect` subagent writes
   and updates it); decisions still `Proposed`; a `todoCount` that keeps
@@ -94,7 +95,7 @@ the `warnings` worth acting on; the `decisions` still `Proposed`, which wait for
 Every feature that is not proven and not `won't` needs a task:
 `plan -Do add -Title "<feature> - <next step>" -Feature F3 -Column backlog`; a task that is a gate's evidence adds
 `-Gate <gate id>` (the gate waits for it). A task leaves `verify` for `done` when its own acceptance is checked (the
-verifier's PASS, or the user's word), and a proven feature's tasks go to `done` too (`plan -Do move -Id t3 -Column done`;
+verifier's PASS, or the user's word) and its design check is `kept` or `no-change`, or the user accepted what it found, and a proven feature's tasks go to `done` too (`plan -Do move -Id t3 -Column done`;
 several at once as `-Id t3,t4,t5`, one call instead of three). `plan -Do move` refuses
 `doing` past the work-in-progress limit; finish or move something back instead. A task for a feature the user dropped goes with `plan -Do remove -Id t3`.
 
@@ -162,6 +163,9 @@ production the first option is the list's missing step (above), or once the list
 from `plan.unplanned` is offered only once it is linked. A request the user makes in this session comes before all of
 it. When the user picks a task, move it to `doing` in the plan (the sync moves the item), and start it with
 `godot-test-loop`; the list's step is done as the Production section says, not moved.
+
+When a phase or a milestone ends, show the user what `structure` says got worse, then run `status -SaveStructure` and
+commit `plan/structure.json`: it accepts the code as it is as the new baseline.
 
 ## Scope rules
 

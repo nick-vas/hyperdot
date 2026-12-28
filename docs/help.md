@@ -81,10 +81,12 @@ The game's plan from concept to post-launch: the current phase, its gates, tasks
     hyperdot.ps1 plan -Json
     hyperdot.ps1 plan -Do init [-Profile jam] | done -Id <gate> | reopen -Id <gate> | add -Title <text> [-Feature F3]
     hyperdot.ps1 plan -Do move -Id <task>[,<task>...] -Column doing | remove -Id <task> | link | sync -Board @me
+    hyperdot.ps1 plan -Do check -Id <task or milestone> [-Checked <tree> -Verdict <answer>]
 
 The plan is plan/plan.json; -Profile jam sizes it in days for a game jam. -Column takes a column id or the project column
 it maps to ("To Do"). move refuses doing past the work-in-progress limit. sync (a GitHub Project, through the gh CLI signed in
-with the project scope; -Board @me makes one) is experimental. More: docs/plan.md.
+with the project scope; -Board @me makes one) is experimental. check gives the godot-design-reviewer subagent what a finished
+task changed and the design rules from before it, and keeps its answer. More: docs/plan.md.
 
 ### bench
 Measure a scene's frame pacing: 1% and 0.1% lows, p99 and max frame time, hitches and the slowest places.
@@ -126,9 +128,12 @@ Everything computable about where the game is, in one read-only pass: GDD featur
 
     hyperdot.ps1 status -Json [-TimeoutSec 120]
     hyperdot.ps1 status -Handoff godot-verifier -Checked <what> -Verdict <answer>
+    hyperdot.ps1 status -SaveStructure
 
 suggestedCommands[] says which commands are due and why (when to run what: docs/workflow.md). /game judges what it returns. -Handoff records one subagent handoff in .godot/hyperdot-handoffs.jsonl (the newest 200
 are kept); status returns the newest as handoffs[].
+-SaveStructure saves the code's structure (architecture findings per rule, oversized functions) in plan/structure.json, to commit; from then on status names what
+got worse since, with the files. Save it when a phase or milestone ends.
 -TimeoutSec (status, plan and doctor; default 120 for status, doctor and a plain plan, none for plan -Do sync|move|...; 0 turns it off) bounds what can wait on
 something outside the script: git, a GitHub call, a long folder walk. When it runs out status and plan still return what they gathered, `partial` lists
 the steps skipped and what each waited for (an editor holding git, a slow folder), and the text output starts with PARTIAL. A GitHub call of
@@ -465,3 +470,10 @@ Compares designs for a new system, autoload or scene dependency and records the 
 
 It writes docs/decisions/NNNN-title.md with Status: Proposed, the autoloads it allows and what keeps it, keeps docs/ARCHITECTURE.md (autoloads, scene tree, signals,
 data, save version, minimum spec, open questions) and records the handoff with status -Handoff.
+
+### godot-design-reviewer
+Judges a finished task's change against the game's design: pillars, rejected ideas, won't features, what is out of scope, accepted decisions.
+
+Give it a task id (or a milestone, M2) and nothing else: "have godot-design-reviewer check t3". It works out the change and the
+rules as they were before it, answers KEPT, BROKEN or NOT RUN with file and line, and keeps the answer on the task in plan.json.
+It blocks nothing: you decide whether the work or the design changes. In 40 trial runs on small, plain changes (Sonnet, 2026-12-28) it found all 20 planted breaks and raised 1 false alarm in 20 ordinary changes; on real tasks it is not measured.

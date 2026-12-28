@@ -55,6 +55,7 @@ $script:GddRejectedForm = '- yyyy-mm-dd, rejected: <the idea>: <the owner''s wor
 function Read-Gdd([string]$Path, [string]$Text = '') {
     if (-not $PSBoundParameters.ContainsKey('Text')) { $Text = "$(Get-Content -LiteralPath $Path -Raw)" }
     $pillars = [System.Collections.Generic.List[object]]::new(); $inPillar = $false
+    $outOfScope = [System.Collections.Generic.List[object]]::new(); $inOut = $false
     $features = [System.Collections.Generic.List[object]]::new()
     $rejected = [System.Collections.Generic.List[object]]::new()
     $rejectedMalformed = [System.Collections.Generic.List[object]]::new()
@@ -80,6 +81,12 @@ function Read-Gdd([string]$Path, [string]$Text = '') {
         if ($section -match '^Pillars\b' -and $visible -match '^\s*(?:[-*]|\d+[.)])\s+(?<p>\S.*?)\s*$') { $pillars.Add([ordered]@{ text = $Matches.p; line = $number }); $inPillar = $true }
         elseif ($inPillar -and $visible.Trim() -and $visible -notmatch '^\s*(#|[-*]\s|\d+[.)](\s|$))') { $pillars[$pillars.Count - 1].text += " $($visible.Trim())" }
         else { $inPillar = $false }
+        # "Out of scope": each list item, or each paragraph, but not the template's own sentence.
+        $said = $visible.Trim()
+        if ($section -notmatch '^Out of scope\b' -or -not $said -or $said -match '^#' -or $said -match '^([-*]\s+)?(What this game deliberately does not do|none|n/a|tbd|todo|nothing( yet| so far| decided yet)?)\.?$') { $inOut = $false }
+        elseif ($visible -match '^\s*(?:[-*]|\d+[.)])\s+(?<o>\S.*?)\s*$') { $outOfScope.Add([ordered]@{ text = $Matches.o; line = $number }); $inOut = $true }
+        elseif ($inOut) { $outOfScope[$outOfScope.Count - 1].text += " $said" }
+        else { $outOfScope.Add([ordered]@{ text = $said; line = $number }); $inOut = $true }
         if ($section -match '^(Changes|Cut list)\b' -and $visible -match $script:GddRejectedCandidate) {
             $m = [regex]::Match($visible, $script:GddRejectedLine)
             $day = [datetime]::MinValue
@@ -126,7 +133,7 @@ function Read-Gdd([string]$Path, [string]$Text = '') {
         [ordered]@{ id = "S$($m.Groups['n'].Value)"; text = $m.Groups['t'].Value }
     })
     return [ordered]@{
-        path = $Path; draft = ($text -match '(?i)Status:\s*draft'); pitch = $pitch; pillars = @($pillars); firstSession = $steps
+        path = $Path; draft = ($text -match '(?i)Status:\s*draft'); pitch = $pitch; pillars = @($pillars); outOfScope = @($outOfScope); firstSession = $steps
         features = @($features | ForEach-Object { $_.doneWhen = @($_.doneWhen); $_.priorityLines = @($_.priorityLines); $_.funLines = @($_.funLines); $_ })
         rejectedLines = @($rejected); rejectedMalformed = @($rejectedMalformed)
     }
@@ -607,6 +614,17 @@ function Invoke-Status($Info) {
     finally { $script:TreeTimeLeft = $null }
     if ($design) { foreach ($change in $design.Changes) { $warnings.Add("Design record changed, not shown to the owner yet: $(Format-DesignChange $change)") } }
 
+    # The tasks waiting for acceptance and the built milestones, with where their design check stands (DesignCheck.ps1).
+    $designCheck = $null
+    if ($plan) {
+        $script:TreeTimeLeft = { $left = Get-DeadlineLeftMs; $null -eq $left ? [long]::MaxValue : $left }
+        try { $designCheck = Get-DesignCheckReport $planDoc $Info }
+        catch [System.TimeoutException] { Add-PartialStep 'design checks of the tasks' 'git' }
+        catch { $warnings.Add("The design checks could not be read: $($_.Exception.Message)") }
+        finally { $script:TreeTimeLeft = $null }
+        if ($designCheck) { foreach ($warning in $designCheck.warnings) { $warnings.Add($warning) } }
+    }
+
     # Placeholders in assets.json (stand-ins to replace before release; doctor fails on one past its due date).
     $placeholderReport = Get-AssetPlaceholders $Info.ProjectDir
     $placeholders = [ordered]@{ count = @($placeholderReport.entries).Count; pastDue = @($placeholderReport.entries | Where-Object { $_.pastDue }).Count
@@ -641,11 +659,18 @@ function Invoke-Status($Info) {
     if ($contentRead) { foreach ($problem in $contentRead.Problems) { if (-not $warnings.Contains($problem)) { $warnings.Add($problem) } } }
     Set-JsonField plan $plan
     Set-JsonField decisions $decisions
+    Set-JsonField designCheck $(if ($designCheck) { [ordered]@{ rules = $designCheck.rules; tasks = $designCheck.tasks; milestones = $designCheck.milestones } } else { $null })
     Set-JsonField design $(if ($design) { [ordered]@{ since = $design.Since; changes = @($design.Changes | ForEach-Object {
         [ordered]@{ rule = $_.rule; file = $_.file; line = $_.line; removed = $_.removed; text = $_.text } }) } } else { $null })
     $look = Get-LookSetup $Info
     Set-JsonField look $look
     if ($look.juiceProblem) { $warnings.Add("The juice runner cannot use juice.json: $($look.juiceProblem)") }
+    # What got worse in the code since plan/structure.json was saved (Structure.ps1); last, as it reads every script.
+    $structureReport = Get-StructureReport $Info
+    $structure = $structureReport.Structure
+    if ($structureReport.Problem) { $warnings.Add($structureReport.Problem) }
+    if ($structure) { foreach ($change in @(Format-StructureChanges $structure)) { $warnings.Add($change) } }
+    Set-JsonField structure $structure
     Set-JsonField runs $runs
     Set-JsonField lastFullTest $evidence
     Set-JsonField flakyTests $flaky
@@ -699,6 +724,9 @@ function Invoke-Status($Info) {
             Write-Console "Run next: $what ($($c.reason))"
         }
         if ($inventory) { Write-Console "Project: $($inventory.sceneCount) scenes, $($inventory.scriptCount) scripts, $($inventory.testFileCount) test files, $($inventory.todoCount) TODO(s)" }
+        if ($structure) {
+            Write-Console "Structure: $(if ($structure.worse) { 'worse than' } else { 'no worse than' }) the baseline of $($structure.saved)$(if ($structure.leftOut) { "; not compared: $(($structure.leftOut | ForEach-Object { "$($_.rule) ($($_.reason))" }) -join '; ')" })"
+        }
         foreach ($w in $warnings) { Write-Console "WARNING: $w" -ForegroundColor Yellow }
     }
 }

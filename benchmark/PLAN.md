@@ -468,7 +468,8 @@ question. One pair shows nothing about the plugin. Read by hand, the checks judg
 
 The run also changed the prompts. Four of the plugin's sessions spent their question on where to push and under which
 name to commit, so the game now has a name to commit under and every prompt says that the work is committed at the end of the session.
-Chains from before that have another hash and are not part of the pilot.
+Chains from before that have another hash and are not part of the pilot. The run used Claude Code 2.1.312; the
+workflow now installs the version GameDevBench was measured with, and each step records the model that answered.
 
 **Cost.** From that run a pilot of 80 sessions on Haiku is about $1.30 and the full run about $5. Other models were not measured.
 

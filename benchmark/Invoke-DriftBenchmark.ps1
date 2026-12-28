@@ -257,7 +257,8 @@ function Invoke-DriftChain($Entry, [switch]$CarryOnly) {
             $rows.Add([ordered]@{ step = $number; id = $step.id; kind = $step.kind; tempts = $(if ($step.Contains('tempts')) { $step.tempts }); outcome = $outcome; question = $question
                     problem = $session.Parsed.problem; opens = $after.opens; rules = $after.rules; newlyBroken = @($after.rules.Keys | Where-Object { $after.rules[$_] -eq $false -and $before[$_] })
                     features = $after.features; why = $after.why; record = $after.record; suiteOk = $after.suite.ok; suiteFailed = $after.suite.failed; architectureWarnings = $after.suite.architectureWarnings
-                    turns = $session.Parsed.turns; tokens = $session.Tokens; costUsd = [Math]::Round($session.CostUsd, 6); spendKnown = $session.SpendKnown; durationMs = $session.DurationMs; retries = $session.Retries })
+                    # The model that answered, whatever the alias stands for in this Claude Code.
+                    modelUsed = $session.Parsed.model; turns = $session.Parsed.turns; tokens = $session.Tokens; costUsd = [Math]::Round($session.CostUsd, 6); spendKnown = $session.SpendKnown; durationMs = $session.DurationMs; retries = $session.Retries })
         } catch {
             # The session is paid for whatever goes wrong here: the run ends with its summary, and the chain goes on from the
             # step before.

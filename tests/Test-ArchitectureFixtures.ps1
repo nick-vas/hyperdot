@@ -64,13 +64,14 @@ function Get-ConfigRefusal([string]$Json) {
     finally { $script:CatchStops = $false }
 }
 foreach ($case in @(
-        @('{ "rule": { "parent-path": "error" } }', "^invalid-arguments: architecture\.json: unknown setting 'rule' \(settings: maxAutoloads, rules, simulation, colourOwner\)"),
+        @('{ "rule": { "parent-path": "error" } }', "^invalid-arguments: architecture\.json: unknown setting 'rule' \(settings: maxAutoloads, rules, simulation, colourOwner, maxFunctionLines\)"),
         @('{ "Rules": { "parent-path": "error" } }', "unknown setting 'Rules'"),
         @('"rules"', '^invalid-arguments: architecture\.json must be an object'),
         @('{ "rules": ["parent-path"] }', '^invalid-arguments: architecture\.json: "rules" must be an object'),
         @('{ "rules": { "parent-path": true } }', "^invalid-arguments: architecture\.json: rule 'parent-path' must be warning, error or off"),
         @('{ "maxAutoloads": "many" }', '^invalid-arguments: architecture\.json: "maxAutoloads" must be a number, 0 or more, not "many"'),
         @('{ "maxAutoloads": null }', '"maxAutoloads" must be a number'),
+        @('{ "maxFunctionLines": null }', '^invalid-arguments: architecture\.json: "maxFunctionLines" must be a number, 0 or more, not null'),
         @('{ "simulation": ["res://"] }', '^invalid-arguments: architecture\.json: "simulation" has an entry that names no folder'),
         @('{ "simulation": null }', '"simulation" has an entry that names no folder'),
         @('{ "rules": { "parent-path": "error", "per-frame-alloc": "off" }, "maxAutoloads": 6, "simulation": ["sim", "src/Rules"], "colourOwner": ["style/colours.gd"] }', '^accepted$'),
