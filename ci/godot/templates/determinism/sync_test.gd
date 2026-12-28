@@ -14,18 +14,23 @@
 class_name SyncTest
 extends RefCounted
 
+const OBJECT := "save() holds an object at %s: save its values, a copy would share it"
+
 
 ## "" when every tick repeats, else "tick 12: .balls[1].v: -1.02, then -0.97": the first run's value, then the second's.
 static func run(sim: Object, inputs: Array, depth := 7) -> String:
 	assert(depth >= 1, "depth must be 1 or more")
 	var states := [_copy(sim.save())]     # states[i]: the first run's state after tick `first` + i
 	var first := 0
+	var object := _find_object(states[0], "")
+	if object != "":
+		return OBJECT % object
 	for t in inputs.size():
-		var object := _find_object(states[-1], "")
-		if object != "":
-			return "save() holds an object at %s: save its values, a copy would share it" % object
 		sim.step(inputs[t])
 		states.append(_copy(sim.save()))
+		object = _find_object(states[-1], "")
+		if object != "":
+			return OBJECT % object
 		if states.size() > depth + 1:
 			states.pop_front()
 			first += 1

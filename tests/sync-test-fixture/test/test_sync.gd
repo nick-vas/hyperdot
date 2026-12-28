@@ -69,9 +69,16 @@ class HoldsObject extends Balls:
 
 ## An object that joins the state in the middle of the match.
 class HoldsObjectLater extends Balls:
+	var team := []
+
+	func step(input: int) -> void:
+		super(input)
+		if tick == 20:
+			team.append(RefCounted.new())      # a new one each time the tick runs
+
 	func save() -> Variant:
 		var state: Dictionary = super()
-		state["team"] = [rng] if tick >= 20 else []
+		state["team"] = team
 		return state
 
 

@@ -74,7 +74,7 @@ public sealed class Server
     public int InputsSkipped { get; private set; }
     /// <summary>
     /// Inputs refused because a client sent more than real time allows (a speed hack, or a broken client), and inputs that
-    /// were NaN or infinite, which are applied as standing still.
+    /// were NaN or infinite when their turn came, which are applied as standing still.
     /// </summary>
     public int InputsRejected { get; private set; }
     /// <summary>How many ticks of inputs a client may catch up at once after its packets were held up (one second).</summary>

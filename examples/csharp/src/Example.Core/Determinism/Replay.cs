@@ -98,8 +98,10 @@ public static class DeterminismCheck
         // A list's own text is its type's name: name its items instead.
         static IEnumerable<(string Name, string Text)> Flat(string name, object? value) =>
             value is System.Collections.IEnumerable items and not string
-                ? items.Cast<object?>().SelectMany((item, i) => Flat($"{name}[{i}]", item))
+                ? Items(name, items.Cast<object?>().ToList())
                 : new[] { (name, Text(value)) };
+        static IEnumerable<(string Name, string Text)> Items(string name, List<object?> items) =>
+            items.SelectMany((item, i) => Flat($"{name}[{i}]", item)).Prepend(($"{name}.Count", Text(items.Count)));
         var before = first.SelectMany(f => Flat(f.Name, f.Value)).ToList();
         var after = again.SelectMany(f => Flat(f.Name, f.Value)).ToList();
         var lines = new List<string>();
@@ -111,7 +113,7 @@ public static class DeterminismCheck
             else if (before[i].Name != after[i].Name) { lines.Add($"{name}: then {after[i].Name} in its place"); break; }
             else if (before[i].Text != after[i].Text) lines.Add($"{name}: {before[i].Text}, then {after[i].Text}");
         }
-        if (lines.Count == 0) lines.Add("no named value differs: the names or Save() leave out something Checksum() covers");
+        if (lines.Count == 0) lines.Add("no named value differs: the names or Save() leave out something Checksum() covers, or a value's text does not show its contents");
         return lines;
     }
 

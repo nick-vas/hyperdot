@@ -37,7 +37,7 @@ $simFindings = @(Get-ArchitectureFindings $sim (Get-ArchitectureConfig $sim) | W
 foreach ($case in @(
         @{ Code = '\.rotated\('; Want = "rotated() uses sine or arctangent, which come from each OS's C library" }, @{ Code = '\.Rotated\('; Want = "Rotated() uses sine or arctangent, which come from each OS's C library" }
         @{ Code = 'create_timer\('; Want = 'create_timer() runs on the frame clock' }, @{ Code = 'CreateTimer\('; Want = 'CreateTimer() runs on the frame clock' }
-        @{ Code = 'Task\.Delay\('; Want = 'Task.Delay() runs on the frame clock' }, @{ Code = 'deck\.shuffle\('; Want = 'draws from the global, unseeded generator' }
+        @{ Code = 'Task\.Delay\('; Want = 'Task.Delay() runs on the wall clock' }, @{ Code = 'deck\.shuffle\('; Want = 'draws from the global, unseeded generator' }
         @{ Code = 'deck\.Shuffle\('; Want = 'draws from the global, unseeded generator' }, @{ Code = '\srandomize\('; Want = 'seeds the generator from the clock' }
         @{ Code = 'GD\.Randomize\('; Want = 'seeds the generator from the clock' }, @{ Code = 'Guid\.NewGuid'; Want = 'is new on every machine and run' }
         @{ Code = 'date_dict_from_system'; Want = 'reads the clock' }, @{ Code = 'DateTimeOffset'; Want = 'reads the clock' }

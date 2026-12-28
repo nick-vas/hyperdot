@@ -308,6 +308,17 @@ public sealed class RollbackTests(ITestOutputHelper output)
         Assert.Empty(plain.Fields);
     }
 
+    // A list's own text is only its type: its items are named, and its length.
+    [Fact]
+    public void ADivergenceInAListNamesTheItem()
+    {
+        IEnumerable<(string, object?)> Lists(Duel d) =>
+            [("Meters", new[] { 1L, d.Meter }), ("Grows", Enumerable.Range(0, (int)(d.Meter % 100))), ("X", 5)];
+        var fields = DeterminismCheck.SyncTest(new PoseCacheSim(), Inputs(3600), depth: 7, describe: Lists)!.Fields;
+        Assert.Matches(@"^Meters\[1\]: \d+, then \d+$", fields[0]);
+        Assert.Matches(@"^Grows\.Count: \d+, then \d+$", fields[1]);
+    }
+
     // A step that draws from outside the state differs in the newest tick, the one no later save holds.
     sealed class StrayDrawSim : DuelSim
     {
