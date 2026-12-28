@@ -15,7 +15,7 @@ only when the owner has approved a larger run.
 - The kit is not tuned on these tasks. No task text, answer or hidden test goes into this repository or a run's artifact,
   which holds only numbers per session.
 - The plugin helps, or hurts, if the exact McNemar test on the pairs where only one arm passed gives p below 0.05. Anything
-  else is "no difference shown", whatever the interval says. Forty tasks are too few to decide it unless the difference is large.
+  else is "no difference shown", whatever the interval says.
 
 ## What can be spent
 
@@ -51,8 +51,8 @@ The time limit is 20 minutes, not 10. So the scores are not comparable with the 
 
 `Initialize-Harness.ps1` checks that every chosen task's solution passes its test and its starting project fails it, and
 `standin.py` runs both arms in the real sandbox against a stand-in model: the skills arrive with their descriptions in one
-arm only, the tools are the same, the kit's `test` and hooks work, and Godot takes a picture. Two tasks cannot pass on Linux
-and one was not checked; `comparison.json` leaves them out and says why.
+arm only, the tools are the same, the kit's `test` and hooks work, and Godot takes a picture. Two tasks cannot pass on Linux,
+one was not checked and one has an unreliable test; `comparison.json` leaves them out and says why.
 
 ## Several runs as one
 
@@ -64,22 +64,33 @@ A session whose cost is unknown (it ran out of time) counts at its cap and margi
 A pair counts from the earliest run in which both its sessions ran properly; what the others cost still counts.
 Runs with another plugin, harness, patch, session cap, Claude Code version, effort or time limit are refused as not one comparison.
 
-## The pilot (2026-12-26)
+## The result (2026-12-28)
 
-The first 40 tasks, signed in with the subscription token; prices are API list prices as Claude Code reports them.
+No difference shown on either model in the tasks solved, and the plugin cost more.
+Every usable task ran once with and once without the plugin on each model, 329 pairs per model, signed in with the
+subscription token. Prices are API list prices as Claude Code reports them.
 
-| Model | Passed without | Passed with | Only with | Only without | Difference in points (95%) | Exact p | Mean cost without / with | Mean time without / with |
+| Model | Passed without | Passed with | Only with | Only without | Difference in points (95%) | Exact p | Mean cost without / with | Median time without / with |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Haiku 5.5 | 29 | 27 | 2 | 4 | -5.0 (-17.0 to 7.5) | 0.69 | $0.021 / $0.032 | 107 s / 160 s |
-| Sonnet 5.6 | 31 | 33 | 3 | 1 | +5.0 (-5.6 to 15.1) | 0.63 | $0.169 / $0.245 | 95 s / 134 s |
+| Haiku 5.5 | 201 | 193 | 14 | 22 | -2.4 (-6.0 to 1.2) | 0.24 | $0.019 / $0.025 | 75 s / 100 s |
+| Sonnet 5.6 | 218 | 221 | 18 | 15 | +0.9 (-2.5 to 4.4) | 0.73 | $0.165 / $0.236 | 52 s / 75 s |
 
-- No difference shown on either model. The plugin raised the cost by 48% (Haiku) and 45% (Sonnet).
-- No session called a skill. The Stop hook fired in all 80 plugin sessions, and all 80 ran the kit, all but three no more often
-  than the hook asked. What else the plugin did, the check after each edit and the skills' descriptions in the context, was
-  not measured on its own.
-- With as many tasks splitting as here, 330 tasks would show a difference of about 5 points (Sonnet) or 6 (Haiku) four times in five.
-- Sessions of known cost, 162 of them, came to $18.70. Eight more were stopped by faults of the runner since fixed and reported
-  no cost: four at task 13, and four in an earlier run that is not merged here. With those at their maximum it is $35.70.
-- Haiku's pair at position 14 ran twice, because the run was started again from position 13. The earlier result counts; with the
-  later one 26 would have passed with the plugin.
-- These sessions predate the patch's hash and the caps in `versions`; between them the patch changed only the size a message may have.
+- With the plugin a session cost 35% more on Haiku and 42% more on Sonnet, and took 32% and 42% longer on average.
+- With as many tasks splitting as here, 329 pairs show a difference of about 5 points four times in five. A smaller one, either
+  way, is not ruled out.
+- Of 658 plugin sessions one called a skill. The Stop hook fired in all but one, and all but one ran the kit, 42 of them more often than
+  the hook asked. So this measures the kit's check at the end, the check after each edit and the skills' descriptions in the context,
+  hardly the skills themselves. The parts were not measured one by one.
+- The tasks are small steps from GDScript tutorials on Godot 4.4.1, each solved in one session. They say nothing about C#, longer work on one
+  game, exports or plans.
+- The first 40 tasks were a pilot whose result was known before the rest was started. It counts here; without it Haiku
+  passes 172 and 166 of 289, Sonnet 187 and 188.
+- `task_0059` was left out before any session ran on it: its own solution passes the hidden test only sometimes.
+- The plan's usage limit stopped the runs several times, so the pairs come from 15 runs. A pair with a broken session ran again whole:
+  21 sessions without and 23 with the plugin did not run properly. Five healthy
+  pairs ran twice because of where a run was started again, and the earlier result counts; only Haiku's pair at position 14 came
+  out differently the second time (it would make 192 with the plugin).
+- 1,379 sessions ran in all. Those that reported a cost came to $151.07; 27 reported none, and neither did
+  four sessions of an earlier run that is not merged here.
+- The pilot's sessions predate the patch's hash and the caps in `versions`, which were added to their rows by hand before the summary;
+  between them the patch changed only the size a message may have.
