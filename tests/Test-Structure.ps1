@@ -74,9 +74,16 @@ var x: int:
 		x = v
 func last():
 	pass
+@abstract class Out:
+	const D = {
+"k": 1,
+}
+	class Mid:
+		func a(): pass
+	func b(): pass
 '@
     $got = @(Get-ScriptFunctions ([string[]]((Get-ScriptCode ($gd -replace "`r") $false) -split "`n")) $false | ForEach-Object { "$($_.Line) $($_.Name) $($_.Lines)" }) -join '; '
-    Assert-True ($got -eq '2 shot 11; 18 one 1; 20 In.deep 3; 24 In.deep2 1; 28 last 2') "GDScript functions and their code lines: $got"
+    Assert-True ($got -eq '2 shot 11; 18 one 1; 20 In.deep 3; 24 In.deep2 1; 28 last 2; 35 Out.Mid.a 1; 36 Out.b 1') "GDScript functions and their code lines: $got"
     $cs = @'
 using Godot;
 namespace A.B;
@@ -121,7 +128,7 @@ public partial class Hero(int hp) : Node, IFoo<int>
 #endregion
 '@
     $got = @(Get-ScriptFunctions ([string[]]((Get-ScriptCode ($cs -replace "`r") $true) -split "`n")) $true | ForEach-Object { "$($_.Line) $($_.Name) $($_.Lines)" }) -join '; '
-    Assert-True ($got -eq '12 Hero.Hero 1; 14 Hero.Pair 6; 24 Hero.operator == 1; 25 Hero.Expr 2; 29 S.In 1; 30 Hero.~Hero 1; 31 Hero.Tagged 1; 33 Hero.M 2; 39 Hero.After 1') "C# methods and their code lines: $got"
+    Assert-True ($got -eq '12 Hero.Hero 1; 14 Hero.Pair 6; 24 Hero.operator == 1; 25 Hero.Expr 2; 29 Hero.S.In 1; 30 Hero.~Hero 1; 31 Hero.Tagged 1; 33 Hero.M 2; 39 Hero.After 1') "C# methods and their code lines: $got"
 
     # --- planted decay is named, clean growth is not ------------------------------------------------------------------
     $game = New-Game 'decay'
@@ -156,7 +163,9 @@ public partial class Hero(int hp) : Node, IFoo<int>
     foreach ($case in @(
             @{ Name = 'a new class with the same method name is not the old one grown'; File = 'S.cs'; Then = (& $method 'A' 60); Now = (& $method 'A' 63) + (& $method 'B' 100); More = $small; Want = '^$' },
             @{ Name = 'splitting a giant function is no decay'; File = 'a.gd'; Then = "func giant() -> void:`n$(Get-Body 400)"; Now = "func giant() -> void:`n$(Get-Body 61)`nfunc part() -> void:`n$(Get-Body 60)"; More = ''; Want = '^$' },
-            @{ Name = 'an oversized function renamed and much longer is decay'; File = 'a.gd'; Then = "func old() -> void:`n$(Get-Body 60)"; Now = "func fresh() -> void:`n$(Get-Body 300)"; More = ''; Want = 'a\.gd:1 fresh \(301\)' },
+            @{ Name = 'an oversized function renamed and much longer is decay'; File = 'a.gd'; Then = "func old() -> void:`n$(Get-Body 60)"; Now = "func fresh() -> void:`n$(Get-Body 300)"; More = ''; Want = 'a\.gd:1 fresh \(61 to 301\)' },
+            @{ Name = 'and stays decay beside a new one and much new code'; File = 'a.gd'; Then = "func old() -> void:`n$(Get-Body 60)"; Now = "func fresh() -> void:`n$(Get-Body 300)`nfunc n() -> void:`n$(Get-Body 52)"; More = $small; Want = 'fresh \(61 to 301\)' },
+            @{ Name = 'a class renamed while its methods grew a little is no decay'; File = 'S.cs'; Then = (& $method 'A' 60) + (& $method 'B' 60); Now = (& $method 'C' 69) + (& $method 'D' 69); More = ''; Want = '^$' },
             @{ Name = 'a moved function beside a new one is not named'; File = 'a.gd'; Then = "func old() -> void:`n$(Get-Body 60)"; Now = "func fresh() -> void:`n$(Get-Body 70)"; More = "func old() -> void:`n$(Get-Body 60)"; Want = '(?-s)^(?!.*b\.gd).*fresh' })) {
         $game = New-Game "functions-$([guid]::NewGuid().ToString('n').Substring(0, 6))"
         Set-Text $game 'b.gd' "extends Node`n"

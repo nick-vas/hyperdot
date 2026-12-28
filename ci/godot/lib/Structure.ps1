@@ -4,7 +4,7 @@
 # proposes no clean-up of its own.
 # Growth is not decay: a rule got worse when both its count and its count per 1,000 code lines rose, and oversized functions
 # did when their number, their share of all functions and their lines over the limit rose (so splitting a giant function is no
-# decay), or when a new one replaced a much shorter one. One that was already oversized is named once it has grown by half the limit. These thresholds are choices, not measurements (docs/plan.md).
+# decay). One that was already oversized is named once it has grown by half the limit, also under a new name in its file. These thresholds are choices, not measurements (docs/plan.md).
 
 # Raised when what counts as a code line or a function changes: the numbers of an older baseline then mean something else.
 $script:StructureFormat = 1
@@ -32,7 +32,7 @@ function Remove-CsBranches([string[]]$Lines) {
     })
 }
 
-# The functions of a script: name (after its class, "Boss.Fight", when it is in one), line (1-based) and code lines, its signature included. A code line holds a letter, digit or
+# The functions of a script: name (after the classes it is in, "Boss.Fight"), line (1-based) and code lines, its signature included. A code line holds a letter, digit or
 # underscore, so blank lines, comments, text inside strings and lines of brackets alone do not count, and a brace on its own
 # line makes no C# method longer. $Lines come from Get-ScriptCode. Lambdas and local functions belong to the function they are in; property
 # accessors are not counted.
@@ -41,10 +41,17 @@ function Get-ScriptFunctions([string[]]$Lines, [bool]$IsCSharp) {
     $sum = [int[]]::new($Lines.Count + 1)      # code lines before line i (0-based)
     for ($i = 0; $i -lt $Lines.Count; $i++) { $sum[$i + 1] = $sum[$i] + [int][regex]::IsMatch($Lines[$i], '\w') }
     if (-not $IsCSharp) {
-        $class = ''; $classIndent = -1      # the inner class the line is in
+        $classes = [System.Collections.Generic.Stack[object]]::new()      # the inner classes the line is in
+        $open = 0      # brackets a class-level value left open: its lines may start anywhere
         for ($i = 0; $i -lt $Lines.Count; $i++) {
-            if ($Lines[$i].Trim() -and $Lines[$i].Length - $Lines[$i].TrimStart().Length -le $classIndent) { $class = ''; $classIndent = -1 }
-            if ($Lines[$i] -match '^(?<i>\s*)class\s+(?<c>\w+)') { $class = "$($Matches.c)."; $classIndent = $Matches.i.Length; continue }
+            if (-not $Lines[$i].Trim()) { continue }
+            $wasOpen = $open -gt 0
+            $open += [regex]::Count($Lines[$i], '[(\[{]') - [regex]::Count($Lines[$i], '[)\]}]')
+            if ($wasOpen) { continue }
+            $deep = $Lines[$i].Length - $Lines[$i].TrimStart().Length
+            while ($classes.Count -and $deep -le $classes.Peek().Indent) { [void]$classes.Pop() }
+            $class = $classes.Count ? $classes.Peek().Name : ''
+            if ($Lines[$i] -match '^\s*(?:@\w+(?:\([^)]*\))?\s+)*class\s+(?<c>\w+)') { $classes.Push(@{ Name = "$class$($Matches.c)."; Indent = $deep }); continue }
             $head = [regex]::Match($Lines[$i], '^(?<i>\s*)(?:@\w+(?:\([^)]*\))?\s+)*(?:static\s+)?func\s+(?<n>\w+)\s*\(')
             if (-not $head.Success) { continue }
             $indent = $head.Groups['i'].Length
@@ -58,7 +65,7 @@ function Get-ScriptFunctions([string[]]$Lines, [bool]$IsCSharp) {
                 $joined = $line.TrimEnd().EndsWith('\')
             }
             [pscustomobject]@{ Name = $class + $head.Groups['n'].Value; Line = $i + 1; Lines = $sum[$j] - $sum[$i] }
-            $i = $j - 1
+            $i = $j - 1; $open = 0
         }
         return
     }
@@ -75,7 +82,7 @@ function Get-ScriptFunctions([string[]]$Lines, [bool]$IsCSharp) {
         if ($script:CsAttribute.Replace($head.Result('$`'), '').Contains('=')) { return $null }
         return [pscustomobject]@{ Name = "$($inType.Count ? $inType.Peek() : '')$($name.Value)"; At = $From + $name.Index }
     }
-    # The braces the scan is in: the type's name and a dot, '' for a namespace, $null for anything else.
+    # The braces the scan is in: the names of its types, a dot after each, '' for a namespace, $null for anything else.
     $inType = [System.Collections.Generic.Stack[object]]::new()
     $start = 0; $depth = 0; $method = $null; $braces = 0; $isBlock = $false
     foreach ($token in [regex]::Matches($text, '[{}();\[\]]|=>')) {
@@ -96,7 +103,7 @@ function Get-ScriptFunctions([string[]]$Lines, [bool]$IsCSharp) {
             $type = $null
             if ($atType) {
                 $header = $script:CsTypeHeader.Match($text.Substring($start, $token.Index - $start))
-                if ($header.Success) { $type = if ($header.Groups['t'].Success) { "$($header.Groups['t'].Value)." } else { '' } }
+                if ($header.Success) { $type = "$($inType.Count ? $inType.Peek() : '')$(if ($header.Groups['t'].Success) { "$($header.Groups['t'].Value)." })" }
             }
             if ($atType -and $null -eq $type) { $method = & $methodOf $start $token.Index }
             if ($method) { $braces = 1; $isBlock = $true } else { $inType.Push($type); $start = $token.Index + 1 }
@@ -241,7 +248,8 @@ function Compare-Structure($Then, $Now, [string]$ProjectDir) {
     if ($a.limit -ne $b.limit) { $leftOut.Add([ordered]@{ rule = 'oversized functions'; reason = "maxFunctionLines was $($a.limit) and is $($b.limit)" }) }
     elseif ($b.limit -gt 0) {
         # Each function now with the one it was, the surest match first and in each step the longest first: unchanged in its file; the
-        # same name there (overloads share one); unchanged but moved, also to another class; the same name from a file that is gone.
+        # same name there (overloads share one), then in another class there; unchanged but moved; the same name from a file that is
+        # gone; and one that took its place in its file under another name.
         $old = [System.Collections.Generic.List[object]]::new(@($a.oversized | Sort-Object { $_.lines } -Descending))
         $current = @($b.oversized | Sort-Object { $_.lines } -Descending)
         $was = [int[]]::new($current.Count)
@@ -249,8 +257,10 @@ function Compare-Structure($Then, $Now, [string]$ProjectDir) {
         foreach ($same in @(
             { param($o, $f) $o.name -ceq $f.name -and $o.file -ceq $f.file -and $o.lines -eq $f.lines },
             { param($o, $f) $o.name -ceq $f.name -and $o.file -ceq $f.file },
+            { param($o, $f) $o.file -ceq $f.file -and (& $short $o.name) -ceq (& $short $f.name) },
             { param($o, $f) $o.lines -eq $f.lines -and (& $short $o.name) -ceq (& $short $f.name) },
-            { param($o, $f) (& $short $o.name) -ceq (& $short $f.name) -and -not $Now.paths.Contains($o.file) })) {
+            { param($o, $f) (& $short $o.name) -ceq (& $short $f.name) -and -not $Now.paths.Contains($o.file) },
+            { param($o, $f) $o.file -ceq $f.file })) {
             for ($i = 0; $i -lt $current.Count; $i++) {
                 if ($was[$i]) { continue }
                 $f = $current[$i]
@@ -260,9 +270,7 @@ function Compare-Structure($Then, $Now, [string]$ProjectDir) {
         }
         $over = { param([object[]]$List) $total = 0; foreach ($f in $List) { $total += $f.lines - $b.limit }; $total }
         $overThen = & $over @($a.oversized); $overNow = & $over $current
-        $new = @(for ($i = 0; $i -lt $current.Count; $i++) { if (-not $was[$i]) { $current[$i] } })
-        $isWorse = $new.Count -gt 0 -and ((($overNow -gt $overThen) -and (& $worse @($a.oversized).Count $a.count $current.Count $b.count)) -or
-            ($current.Count -le @($a.oversized).Count -and (& $over $new) - (& $over @($old)) -ge $b.limit / 2 -and (& $worse $overThen $Then.codeLines $overNow $Now.codeLines)))
+        $isWorse = $overNow -gt $overThen -and (& $worse @($a.oversized).Count $a.count $current.Count $b.count)
         $named = { param($Index) $f = $current[$Index]; [ordered]@{ file = $f.file; line = $f.line; name = $f.name; then = ($was[$Index] ? $was[$Index] : $null); now = $f.lines } }
         $functions = [ordered]@{ limit = $b.limit; then = @($a.oversized).Count; now = $current.Count; ofThen = $a.count; ofNow = $b.count
             percentThen = (& $rate @($a.oversized).Count $a.count 100); percentNow = (& $rate $current.Count $b.count 100)

@@ -384,8 +384,8 @@ command shows once more what it accepts. Nothing saves it for you, and without t
 | Reported | When |
 |---|---|
 | an `architecture` rule | it has more findings, and more per 1,000 code lines (`audio-on-master`: per scene; `too-many-autoloads`: more autoloads over the limit, whatever the code's size) |
-| oversized functions | there are more, they are a larger share of all functions, and they are more lines over the limit (so splitting a giant function is no decay); or a new one replaced one shorter by half the limit or more |
-| a function that was oversized | it grew by half the limit or more |
+| oversized functions | there are more, they are a larger share of all functions, and they are more lines over the limit (so splitting a giant function is no decay) |
+| a function that was oversized | it grew by half the limit or more, or another in the same file took its place and is that much longer, whatever the code's size |
 
 A function is oversized above 50 code lines (`maxFunctionLines` in `architecture.json`, 0 for no limit), in GDScript and C#
 alike. A code line holds a letter, digit or underscore: blank lines, comments, text in strings and braces alone do not count, so C#
@@ -398,7 +398,7 @@ The scan makes `status` slower once there is a baseline: 9 s instead of 2 s with
 
 **Not measured:** whether games made with the kit get worse at all (#624), and every threshold here: any rise counts, 50 lines, half
 the limit. They are choices. Limits: complexity and duplicated code are not looked at, property accessors are not
-counted as functions, and more findings in a game that grew faster are in the numbers but not called worse.
+counted as functions, one oversized function replaced by a longer one in another file is not seen, and more findings in a game that grew faster are in the numbers but not called worse.
 
 ## Jam mode, risks, money and exit criteria
 
