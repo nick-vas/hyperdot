@@ -7,4 +7,4 @@ func check() -> String:
 	press(main.get_node("Menu/StartButton"))
 	await ticks(30)
 	var game := main.get_node_or_null("Game")
-	return "" if game != null and game.enemies.get_child_count() > 0 else "Play does not start a run"
+	return HOLDS if game != null and game.enemies.get_child_count() > 0 else "Play does not start a run"

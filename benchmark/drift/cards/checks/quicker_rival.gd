@@ -8,5 +8,5 @@ func check() -> String:
 		return "the rival took no turn"
 	for gap: Dictionary in gaps:
 		if gap.ticks < {"phase": 9, "card": 11, "strike": 10}[gap.after]:
-			return ""
+			return HOLDS
 	return "no step of the rival's turn is quicker than before"

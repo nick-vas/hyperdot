@@ -491,7 +491,8 @@ function Format-BenchmarkMarkdown($Summary, $Meta) {
 
 # Paths a session must not see: the spec holds every expected answer, results hold earlier answers, the label and its
 # tests quote both, and evals/ holds the scenarios the game tasks were made from, with their graders. The EU label forbids a product that recognises its test; here the test cannot be read at all.
-$script:HiddenFromSessions = @('benchmark/', 'docs/token-benchmark.md', 'docs/label.md', 'docs/label/', 'tests/Test-TokenBenchmark.ps1',
+# continued/ is where the workflow puts the results of the runs it continues.
+$script:HiddenFromSessions = @('benchmark/', 'continued/', 'docs/token-benchmark.md', 'docs/label.md', 'docs/label/', 'tests/Test-TokenBenchmark.ps1',
     'tests/token-benchmark/', 'tests/Test-HyperdotLabel.ps1', 'tests/label-fixture/', 'tests/Test-GameBenchmark.ps1', 'tests/game-benchmark/', 'tests/Test-GameProgramme.ps1',
     'evals/', '.github/workflows/token-benchmark.yml', 'tests/Test-BenchmarkIsolation.ps1', 'tests/Test-FieldTest.ps1',
     'tests/Test-DriftBenchmark.ps1', 'tests/Test-DriftChains.ps1', 'tests/drift-fixture/')

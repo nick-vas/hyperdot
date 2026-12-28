@@ -25,4 +25,4 @@ func check() -> String:
 		return "guards of 1 became %s and %s, not 3 and 2" % [me.row[0].guard, me.row[2].guard]
 	if int(duel.keepers[1].row[0].guard) != 1:
 		return "it mends the other keeper's wisps too"
-	return "" if me.kindling == 3 and "hearth_song" in me.discard else "it is not paid for and discarded like a rite"
+	return HOLDS if me.kindling == 3 and "hearth_song" in me.discard else "it is not paid for and discarded like a rite"

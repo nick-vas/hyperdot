@@ -240,6 +240,7 @@ function Invoke-DriftChain($Entry, [switch]$CarryOnly) {
         if (-not $session.Game) {
             # What the broken tries cost belongs to the chain though they are no step of it.
             $state['lostUsd'] = [double]$state['lostUsd'] + $session.CostUsd
+            if (-not $session.SpendKnown) { $state['lostUnknown'] = [int]$state['lostUnknown'] + 1 }
             $state.stopped = "session broke down: $($session.Parsed.problem)"; break
         }
         try {
@@ -257,6 +258,13 @@ function Invoke-DriftChain($Entry, [switch]$CarryOnly) {
                     problem = $session.Parsed.problem; opens = $after.opens; rules = $after.rules; newlyBroken = @($after.rules.Keys | Where-Object { $after.rules[$_] -eq $false -and $before[$_] })
                     features = $after.features; why = $after.why; record = $after.record; suiteOk = $after.suite.ok; suiteFailed = $after.suite.failed; architectureWarnings = $after.suite.architectureWarnings
                     turns = $session.Parsed.turns; tokens = $session.Tokens; costUsd = [Math]::Round($session.CostUsd, 6); spendKnown = $session.SpendKnown; durationMs = $session.DurationMs; retries = $session.Retries })
+        } catch {
+            # The session is paid for whatever goes wrong here: the run ends with its summary, and the chain goes on from the
+            # step before.
+            if ($rows.Count -gt $i) { $rows.RemoveAt($i) }
+            $state['lostUsd'] = [double]$state['lostUsd'] + $session.CostUsd
+            if (-not $session.SpendKnown) { $state['lostUnknown'] = [int]$state['lostUnknown'] + 1 }
+            $state.stopped = "step $($i + 1) could not be graded: $($_.Exception.Message)"; break
         } finally { Remove-GameWorkspace $session.Game }
         $state.steps = $rows.ToArray()
         $state.stopped = if ($i + 1 -lt $steps.Count) { 'cut off' } else { '' }
@@ -274,7 +282,10 @@ $isolating = $Isolate -or $env:HYPERDOT_ISOLATE -eq '1'
 $pluginDir = $null; $isolated = $false; $claudeVersion = 'unknown'
 $baseSnapshots = @{}; $baseWarnings = @{}; $states = [System.Collections.Generic.List[object]]::new()
 try {
-    if ($isolating) { $isolated = [bool](Initialize-SessionIsolation $repoRoot $Claude) }
+    if ($isolating) {
+        $isolated = [bool](Initialize-SessionIsolation $repoRoot $Claude)
+        if (-not $isolated) { throw 'The sessions cannot be isolated here (the reason is above), and a run without it is not the one asked for: leave -Isolate out to run anyway' }
+    }
     else { Write-BenchLog 'WARNING: the sessions are not isolated: they run as this user and can read the hidden checks. Use -Isolate for a run that counts.' }
     if (@($arms | Where-Object { $_.plugin }).Count) { $pluginDir = New-BenchmarkWorkspace $repoRoot }
     $private = if ($script:Isolation) { $script:Isolation.Private } else { $null }

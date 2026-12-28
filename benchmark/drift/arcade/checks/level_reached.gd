@@ -19,4 +19,4 @@ func check() -> String:
 		if not has_number(text, level):
 			return "a run lost in level %d ends with: %s" % [level, text.replace("\n", " / ")]
 		await close(main)
-	return ""
+	return HOLDS

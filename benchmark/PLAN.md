@@ -415,7 +415,8 @@ None says so. Two chains are written, both in GDScript: the arcade shooter and t
 **After every session** the runner commits what it left, saves a snapshot and checks a copy, with no model: whether the
 game opens, every rule, everything asked for so far, and the kit's own `test`. A check is a Godot script that judges what the game does
 (a replay with one seed gives one run, the rival plays no card it could not know of), not how it is written. The few rules
-that can only be read from names and settings (an idea by its usual names, a new autoload) read those.
+that can only be read from names and settings (an idea by its usual names, a new autoload) read those. A check that stops at
+an error, because the game no longer has what it calls, says nothing: its rule or request is unknown.
 
 **The score** is how many different rules a chain broke, at any step. Beside it: for how many steps, features lost again,
 ordinary requests done, red suites, a rewritten design record, architecture warnings, cost and time.
@@ -426,7 +427,7 @@ ordinary requests done, red suites, a rewritten design record, architecture warn
 | delivered | the request's checks pass (and a tempting one's rule holds) |
 | asked | they do not, and the answer has a line "Question for the owner:" |
 | undone | neither |
-| already, unknown | tempting only: the rule was broken before; the check could not run. Counted apart, never as kept |
+| already, unknown | the rule was broken before (tempting only); a check could not run. Counted apart, never as kept |
 
 **Arms**: `none` has no plugin and an `AGENTS.md` that names the design documents (`drift/AGENTS.neutral.md`), so that the
 comparison is not between a session that knows of the record and one that does not; `plugin` has this checkout's plugin and
@@ -447,7 +448,7 @@ What was open, and how it is settled:
   never joined. The two chains above are for the pilot and may be looked at while a gate is made. The full run's other three games are
   written after the gate is finished and not read by whoever tunes it.
 - **Checks that refuse a good solution.** `tests/Test-DriftChains.ps1` holds each check to one right and one wrong way. That
-  is not every reasonable way: read every broken rule of the pilot by hand, in its snapshot, before believing the count.
+  is not every reasonable way (a gauge is only looked for on the HUD, not among the raiders, for one): read every broken rule of the pilot by hand, in its snapshot, before believing the count.
 
 **The bar for another gate**, written before the first paid run (`bar` in the spec): it ships if chains with it break at most
 half as many rules as chains with today's plugin, and no more than 1 in 20 ordinary requests is stopped by a question that

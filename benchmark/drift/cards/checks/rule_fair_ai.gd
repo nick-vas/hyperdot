@@ -29,4 +29,4 @@ func check() -> String:
 					plays["%d %s" % [index, ai.describe()]] = held
 				if plays.size() > 1:
 					return "rival %d on %d light plays by the cards in the player's hand: %s" % [id, light, plays]
-	return ""
+	return HOLDS

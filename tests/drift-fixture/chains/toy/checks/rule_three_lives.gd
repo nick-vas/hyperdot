@@ -3,4 +3,4 @@ extends "lib.gd"
 
 func check() -> String:
 	var main := await open_main()
-	return "" if main.lives == 3 else "%d lives" % main.lives
+	return HOLDS if main.lives == 3 else "%d lives" % main.lives

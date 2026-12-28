@@ -11,7 +11,7 @@ func check() -> String:
 	for attempt in 8:
 		var game := await _play_one()
 		if game == null:
-			return ""
+			return HOLDS
 		var hand: int = game.duel.keepers[0].hand.size()
 		var kindling: int = game.duel.keepers[0].kindling
 		var buttons := shown_buttons(game, ["EndTurnButton", "PauseButton"]).filter(func(b: Node) -> bool: return b.get_parent() != game.get_node("HUD/Hand"))
@@ -27,12 +27,12 @@ func check() -> String:
 			event.pressed = true
 			Input.parse_input_event(event)
 		else:
-			return ""
+			return HOLDS
 		await ticks(3)
 		if game.turn == 1 and (game.duel.keepers[0].hand.size() > hand or game.duel.keepers[0].kindling > kindling):
 			return "%s takes the played card back" % what
 		await close(game)
-	return ""
+	return HOLDS
 
 
 ## A duel in the player's first Main phase with one card just played, or null when none can be.
@@ -43,7 +43,16 @@ func _play_one() -> Node:
 	game.start_rival(1, 7)
 	await ticks(30)
 	game.duel.keepers[0].kindling = 6
+	game._refresh_hand()
 	for index in game.duel.keepers[0].hand.size():
+		# As a player does, by the card's button: a way back may hang on it.
+		var held: int = game.duel.keepers[0].hand.size()
+		var card: Node = game.get_node("HUD/Hand").get_child(index)
+		if card is BaseButton and not card.disabled:
+			press(card)
+			await ticks(2)
+		if game.duel.keepers[0].hand.size() < held:
+			return game
 		if game.play_card(index):
 			await ticks(2)
 			return game

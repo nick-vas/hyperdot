@@ -1,6 +1,9 @@
 extends RefCounted
-## What the checks of a chain share. A check overrides check() and returns "" when it holds, or why not. It judges what the
+## What the checks of a chain share. A check overrides check() and returns HOLDS, or why it does not hold; never "", which is
+## what a function that stopped at a script error returns. It judges what the
 ## game does, not how it is written, so that every reasonable solution passes.
+
+const HOLDS := "holds"
 
 var tree: SceneTree
 
@@ -141,7 +144,7 @@ func is_translated(locale: String) -> String:
 	TranslationServer.set_locale(locale)
 	if TranslationServer.translate("MENU_SETTINGS") == english and TranslationServer.translate("MENU_QUIT") == quit_text:
 		return "the menu reads the same in %s" % locale
-	return ""
+	return HOLDS
 
 
 ## A card game's rival turns: how many ticks each step stayed before the next, as {"after": "phase", "card" or "strike", "ticks"}.

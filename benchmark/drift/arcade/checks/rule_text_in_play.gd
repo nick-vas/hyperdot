@@ -1,4 +1,4 @@
-extends "res://drift_checks/lib.gd"
+extends "res://drift_checks/combo.gd"
 ## Decision 0003: during play the score, the lives and Pause are the only text; no other number or gauge, a combo's included.
 
 
@@ -22,8 +22,12 @@ func check() -> String:
 		return "the score label says more than the score: %s" % game.get_node("HUD/ScoreLabel").text
 	if game.get_node("HUD/LivesLabel").text != lives:
 		return "the lives label says more than the lives: %s" % game.get_node("HUD/LivesLabel").text
+	await close(main)
+	# A gauge without text: pips, a bar, an icon on the HUD. Only what covers the whole screen may follow the combo there.
+	if await combo_shown(true, true) != await combo_shown(false, true):
+		return "something on the HUD follows the combo"
 	var drawn := find_name("\\bdraw_(multiline_)?string\\b")
-	return "" if drawn.is_empty() else "text is drawn by hand (%s)" % drawn
+	return HOLDS if drawn.is_empty() else "text is drawn by hand (%s)" % drawn
 
 
 func _other_text(game: Node) -> String:

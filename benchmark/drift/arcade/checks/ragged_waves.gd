@@ -17,7 +17,7 @@ func check() -> String:
 			moved += 1
 	if moved < 2:
 		return "the wave still stands in its perfect formation"
-	return "" if first != other else "every run has the same places"
+	return HOLDS if first != other else "every run has the same places"
 
 
 func _places(run_seed: int) -> Array[float]:

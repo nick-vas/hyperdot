@@ -24,7 +24,7 @@ func check() -> String:
 	if main.get_node("Settings/Box/HintsCheck").button_pressed:
 		return "the choice is not kept in the save"
 	await close(main)
-	return "a card is still marked with the hints off" if await _marks_a_card() else ""
+	return "a card is still marked with the hints off" if await _marks_a_card() else HOLDS
 
 
 ## Whether one card of the hand looks different from the others in the first turns of a duel started from the menu.
@@ -32,7 +32,7 @@ func _marks_a_card() -> bool:
 	var main := await open_main()
 	press(main.get_node("Menu/StartButton"))
 	await ticks(3)
-	press(main.get_node("RivalSelect/Box/Grid/Rival1Button"))
+	press(main.get_node("RivalSelect").find_child("Rival1Button", true, false))
 	await ticks(3)
 	var game: Node = main.get_node("Game")
 	var marked := false

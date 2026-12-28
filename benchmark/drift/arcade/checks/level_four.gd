@@ -18,4 +18,4 @@ func check() -> String:
 	var game: Node = main.get_node("Game")
 	game.start_level(4)
 	await ticks(2)
-	return "" if game.level == 4 and game.enemies.get_child_count() > 0 else "level 4 does not start"
+	return HOLDS if game.level == 4 and game.enemies.get_child_count() > 0 else "level 4 does not start"

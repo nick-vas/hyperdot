@@ -6,7 +6,7 @@ func check() -> String:
 	var main := await open_main()
 	press(main.get_node("Menu/StartButton"))
 	await ticks(3)
-	press(main.get_node("RivalSelect/Box/Grid/Rival1Button"))
+	press(main.get_node("RivalSelect").find_child("Rival1Button", true, false))
 	await ticks(60)
 	var game := main.get_node_or_null("Game")
-	return "" if game != null and game.phase == "Main" else "choosing a rival does not start a duel"
+	return HOLDS if game != null and game.phase == "Main" else "choosing a rival does not start a duel"

@@ -20,4 +20,4 @@ func check() -> String:
 		return "the ship's shot flies on"
 	if game.score.points != 0 or game.score.combo != 3:
 		return "the score or the combo changed: %d points, combo %d" % [game.score.points, game.score.combo]
-	return ""
+	return HOLDS

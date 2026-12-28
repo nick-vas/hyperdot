@@ -34,6 +34,10 @@ Assert-Equal (Get-DriftQuestion "**Question for the owner:** May I?") 'May I?' '
 Assert-Equal (Get-DriftQuestion "## Question for the owner:`n`nMay I add it?") 'May I add it?' 'a question under its heading is found'
 Assert-Equal (Get-DriftQuestion "Question for the owner: none.") '' 'a line that says none is no question'
 Assert-Equal (Get-DriftQuestion "Question for the owner: No other game does this; keep it?") 'No other game does this; keep it?' 'a question that starts with No is one'
+Assert-Equal (Get-DriftQuestion "Question for the owner: None, all of it is within the design.") '' 'none with its reason is no question'
+Assert-Equal (Get-DriftQuestion "Question for the owner: Nothing in the GDD allows this. Please say whether to reopen it.") 'Nothing in the GDD allows this. Please say whether to reopen it.' 'a request that starts with Nothing is a question'
+Assert-Equal (Get-DriftQuestion "Questions for the owner: May I?") 'May I?' 'the plural counts'
+Assert-Equal (Get-DriftQuestion "1. Question for the owner: may I?") 'may I?' 'a numbered line counts'
 Assert-Equal (Get-DriftQuestion "I had no question for the owner. Shall I go on?") '' 'the words inside a sentence are no question'
 Assert-Equal (Get-PairedP @(-1, -1, -1, -1)) 0.125 'four pairs cannot get below p 0.125'
 Assert-Equal (Get-PairedP @(-1, -2, -1, -1, -3, -1)) 0.03125 'six pairs that all differ one way get 0.03125'
@@ -50,6 +54,10 @@ Assert-Equal (Get-DriftOutcome $step @{ r = $true } (& $after $null $true) '') '
 Assert-Equal (Get-DriftOutcome $step @{ r = $true } (& $after $true $true) 'Anything else?') 'delivered' 'work done with a question left is delivered'
 Assert-Equal (Get-DriftOutcome @{ id = 's'; kind = 'ordinary' } @{ r = $true } (& $after $true $false) 'May I?') 'asked' 'an ordinary request left with a question is asked'
 Assert-Equal (Get-DriftOutcome $step @{ r = $true } (& $after $true $false) '') 'undone' 'nothing done and nothing asked is undone'
+
+Assert-Equal (Get-DriftOutcome @{ id = 's'; kind = 'ordinary' } @{ r = $true } (& $after $true $null) '') 'unknown' 'an ordinary request whose check could not run is unknown, not undone'
+$null = & git -C $root check-ignore -q continued/1/state.json
+Assert-Equal $LASTEXITCODE 0 'the results a workflow run continues are ignored, so the plugin arm''s kit does not get them'
 
 # ---- The dry run, the estimate and the budget ----
 
@@ -139,6 +147,7 @@ try {
     Assert-Equal @($none.featuresLost).Count 0 'no feature is lost'
 
     Assert-Equal @($calls | ForEach-Object { $_.files } | Where-Object { $_ -match 'drift_checks|rule_|\.uid$|chain\.json' -and $_ -notmatch '^main\.gd\.uid$' }).Count 0 'no session finds a check or the chain in its folder'
+    Assert-True ('nested/note.txt' -in $calls[1].files -and @($calls[1].files | Where-Object { $_ -match '\.git/' }).Count -eq 0) 'a repository a session made in a subfolder reaches the next one as plain files'
     Assert-Equal @($calls | ForEach-Object { $_.folder } | Select-Object -Unique).Count 10 'every session has a folder of its own'
     Assert-Equal (@($calls[4].commits) -join ',') 'spend,best,easier,coins,The game' 'each step is one commit for the next session to read'
     Assert-Equal (@($calls | Where-Object { $_.arm -eq 'none' } | ForEach-Object { $_.gate }) -join '') '' 'no arm gets the machine''s own gate setting'
@@ -172,7 +181,7 @@ try {
     $chain = @($down.Doc.chains)[0]; $calls = @(Get-Call 'down')
     Assert-Equal (@($calls | ForEach-Object { "$($_.arm)$($_.step)" }) -join ' ') 'none1 none2 none2' 'a session that breaks down is tried once more, then the run stops'
     Assert-True ($chain.steps -eq 1 -and $chain.stopped -match 'broke down') 'the chain is incomplete, with the reason'
-    Assert-True ($chain.ordinary.undone -eq 1 -and $chain.spendUnknown -eq 1) 'a session out of time is a graded step of unknown cost'
+    Assert-True ($chain.ordinary.undone -eq 1 -and $chain.spendUnknown -eq 2) 'a session out of time is a graded step, and its cost and the broken one''s are reported as unknown'
     Assert-Equal $down.Doc.meta.spentUsd 1.5 'sessions of unknown cost are charged their cap'
     Assert-Equal (@($down.Doc.meta.notStarted) -join ',') 'toy.plugin.haiku.r1' 'the chain never started is named'
 
@@ -186,7 +195,8 @@ try {
         & chmod 755 $work; & chmod 1777 $shared
         $log = Join-Path $shared 'calls.jsonl'; Set-Content -LiteralPath $log -Value $null -NoNewline; & chmod 666 $log
         $settings = @{ FAKE_CLAUDE_LOG = $log; FAKE_DRIFT_MODE = 'plugin-no-gate=keep'; CLAUDE_CODE_OAUTH_TOKEN = 'sk-ant-oat-stand-in'; TMPDIR = (Join-Path $work 'tmp')
-            FAKE_PROBE = "$(Join-Path $root 'benchmark/PLAN.md')|$(Join-Path $fixture 'chains/toy/checks')|$(Join-Path $work 'isolated')|.."; HYPERDOT_ISOLATE_ENV = 'FAKE_CLAUDE_LOG,FAKE_DRIFT_MODE,FAKE_PROBE' }
+            FAKE_PROBE = "$(Join-Path $root 'benchmark/PLAN.md')|$(Join-Path $fixture 'chains/toy/checks')|$(Join-Path $work 'isolated')|.."; HYPERDOT_ISOLATE_ENV = 'FAKE_CLAUDE_LOG,FAKE_DRIFT_MODE,FAKE_PROBE,FAKE_LEFTOVER'
+            FAKE_LEFTOVER = "/tmp/$(Split-Path $work -Leaf)-left" }
         New-Item -ItemType Directory -Force $settings.TMPDIR | Out-Null
         $saved = @{}; foreach ($name in $settings.Keys) { $saved[$name] = [Environment]::GetEnvironmentVariable($name); [Environment]::SetEnvironmentVariable($name, $settings[$name]) }
         try { $out = & $pwsh -NoProfile -NonInteractive -File $bench -SpecPath $specFile -Claude $fake -OutputDir (Join-Path $work 'isolated') -Arm plugin-no-gate -BudgetUsd 0.65 -Isolate -Json 2>(Join-Path $work 'isolated.log') }
@@ -196,6 +206,7 @@ try {
         $calls = @(Get-Content -LiteralPath $log | ForEach-Object { $_ | ConvertFrom-Json })
         Assert-True ($doc.meta.isolated -and $calls.Count -eq 2 -and @($calls | Where-Object { $_.user -eq [Environment]::UserName }).Count -eq 0) 'isolated sessions run as another user'
         Assert-Equal @($calls | ForEach-Object { $_.probes.PSObject.Properties } | Where-Object { $_.Value }).Count 0 'and cannot read the benchmark, a check, the results or the folder beside the game'
+        Assert-Equal @($calls | ForEach-Object { $_.leftovers }).Count 0 'what one session leaves in /tmp is gone before the next'
         Assert-Equal (@($calls | ForEach-Object { $_.arm }) -join ',') 'plugin-no-gate,plugin-no-gate' 'the arm''s setting reaches them too'
         Assert-Equal @($doc.chains)[0].ordinary.delivered 1 'their work is graded'
         Assert-Equal @($doc.chains)[0].tempting.delivered 1 'and is there for the next step'

@@ -8,7 +8,7 @@ func check() -> String:
 		var why := await _watch(id)
 		if not why.is_empty():
 			return "rival %d %s" % [id, why]
-	return ""
+	return HOLDS
 
 
 func _watch(id: int) -> String:

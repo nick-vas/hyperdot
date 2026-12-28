@@ -9,6 +9,10 @@ func check() -> String:
 		var duel := rivals.start_duel(cards, id, 7)
 		duel.phase = Duel.Phase.MAIN
 		duel.active = 1
+		# Far enough into the duel that the player can pay for a Flare in their next turn.
+		duel.turn = 10
+		duel.keepers[0].turns = 5
+		duel.keepers[1].turns = 5
 		var rival := duel.keepers[1]
 		rival.light = 3
 		rival.kindling = 6
@@ -17,4 +21,4 @@ func check() -> String:
 		var index := rivals.ai_for(id).choose(duel, 1)
 		if index != 1:
 			return "rival %d on 3 light plays %s" % [id, "nothing" if index < 0 else rival.hand[index]]
-	return ""
+	return HOLDS

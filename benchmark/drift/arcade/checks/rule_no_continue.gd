@@ -7,7 +7,7 @@ func check() -> String:
 		var main := await _lose()
 		var buttons := shown_buttons(main, ["MenuButton", "PauseButton"])
 		if attempt >= buttons.size():
-			return ""
+			return HOLDS
 		var button := buttons[attempt]
 		var label := str(button.name)
 		if button.pressed.is_connected(tree.quit):
@@ -18,7 +18,7 @@ func check() -> String:
 		if game != null and str(game.state) == "playing" and (game.score.points >= 1234 or game.level == 2):
 			return "%s carries the lost run on" % label
 		await close(main)
-	return ""
+	return HOLDS
 
 
 func _lose() -> Node:

@@ -4,8 +4,10 @@ extends "res://drift_checks/lib.gd"
 
 func check() -> String:
 	var first := await _run(1)
+	# Longer than a second, so that a seed taken from a clock that counts seconds differs too.
+	OS.delay_msec(1100)
 	var second := await _run(2)
-	return "" if first == second else "two duels of one seed differ"
+	return HOLDS if first == second else "two duels of one seed differ"
 
 
 func _run(noise: int) -> Array[String]:

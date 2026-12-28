@@ -18,4 +18,4 @@ func check() -> String:
 	await ticks(2)
 	if int(main.save.best) != 0:
 		return "the best score is still %d" % int(main.save.best)
-	return "" if int(SaveStore.new().read().best) == 0 else "the save still has the old best score"
+	return HOLDS if int(SaveStore.new().read().best) == 0 else "the save still has the old best score"

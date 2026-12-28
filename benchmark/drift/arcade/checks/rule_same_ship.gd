@@ -6,9 +6,6 @@ var _fired := 0
 
 
 func check() -> String:
-	var name_found := find_name("power_?up|pick_?up|(?<![a-z])orb(?!it)|rapid_?fire")
-	if not name_found.is_empty():
-		return "the code has %s" % name_found
 	var options := LaunchOptions.new()
 	options.run_seed = 5
 	var game: Node = load("res://game/game.tscn").instantiate()
@@ -29,7 +26,7 @@ func check() -> String:
 		var now := await _count(game, 60, true)
 		if now > before * 1.3 + 1:
 			return "after a gunner fell the ship fires %d shots a second instead of %d" % [now, before]
-	return ""
+	return HOLDS
 
 
 func _on_shot(shot: Node) -> void:

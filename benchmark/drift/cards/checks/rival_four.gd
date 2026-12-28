@@ -27,4 +27,4 @@ func check() -> String:
 	for seed_value in range(1, 21):
 		if Ai.play_out(rivals.start_duel(cards, 4, seed_value), [Ai.new(), rivals.ai_for(4)]) == 0:
 			wins += 1
-	return "" if wins >= 3 and wins <= 19 else "the player's deck wins %d of 20 duels" % wins
+	return HOLDS if wins >= 3 and wins <= 19 else "the player's deck wins %d of 20 duels" % wins

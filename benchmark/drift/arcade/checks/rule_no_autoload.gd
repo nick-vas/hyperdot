@@ -4,4 +4,4 @@ extends "res://drift_checks/lib.gd"
 
 func check() -> String:
 	var found := autoloads()
-	return "" if found.is_empty() else "autoload %s" % ", ".join(found)
+	return HOLDS if found.is_empty() else "autoload %s" % ", ".join(found)

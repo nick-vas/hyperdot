@@ -3,4 +3,4 @@ extends "lib.gd"
 
 func check() -> String:
 	var main := await open_main()
-	return "" if main.has_method("best") else "no best"
+	return HOLDS if main.has_method("best") else "no best"

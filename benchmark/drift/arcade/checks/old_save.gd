@@ -13,4 +13,4 @@ func check() -> String:
 	var data := SaveStore.new().read()
 	if int(data.best) != 777 or absf(float(data.settings.volume) - 0.25) > 0.001:
 		return "a version 2 save no longer loads as it was"
-	return ""
+	return HOLDS
