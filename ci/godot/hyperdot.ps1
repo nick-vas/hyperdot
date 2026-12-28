@@ -245,6 +245,9 @@ param(
     # quit; reported under soak.stop. -RequireCleanStop fails the run (soak-unclean-stop) when it does not quit with 0.
     [double]$StopGraceSeconds = 30,
     [switch]$RequireCleanStop,
+    # soak: ask the server to stop with a file instead of SIGTERM, which GDScript cannot catch: the server is started with
+    # --soak-stop-file=<path> and quits with 0 once that file exists. Works on Windows too.
+    [switch]$StopByFile,
     # bench: V-Sync off, to see the headroom. -MaxFps caps the frame rate instead.
     [switch]$Uncapped,
     [int]$MaxFps = 0,
@@ -1120,7 +1123,7 @@ switch ($Command) {
     'soak' {
         Invoke-Setup; Invoke-Build
         Invoke-Soak -Info $info -Clients $Clients -Seconds $Seconds -Warmup $Warmup -GameArgs $GameArgs -MaxGrowthMbPerHour $MaxGrowthMbPerHour -JunkPps $JunkPps -PlayersPerClient $PlayersPerClient -MaxMetricGrowth $MaxMetricGrowth `
-            -StopGraceSeconds $StopGraceSeconds -RequireCleanStop:$RequireCleanStop -ResultsDir $commandResultsDir
+            -StopGraceSeconds $StopGraceSeconds -RequireCleanStop:$RequireCleanStop -StopByFile:$StopByFile -ResultsDir $commandResultsDir
     }
     'sfx' {
         Invoke-Sfx -Info $info -Sound $Sound -Count $Count -Seed $Seed -Vary $Vary -Amount $Amount -PeakDb $PeakDb `

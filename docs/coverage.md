@@ -56,7 +56,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 |---|---|
 | `build-failed` | `Test-ErrorCodes.ps1`, `Test-PlanGates.ps1` |
 | `import-failed` | `Test-ErrorCodes.ps1` |
-| `engine-errors` | `Test-BenchSweep.ps1`, `Test-Capture.ps1`, `Test-CrashRetry.ps1`, `Test-Deck.ps1`, `Test-ExportGut.ps1`, `Test-ExportRun.ps1` |
+| `engine-errors` | `Test-BenchSweep.ps1`, `Test-Capture.ps1`, `Test-CrashRetry.ps1`, `Test-Deck.ps1`, `Test-ExportGut.ps1`, `Test-ExportRun.ps1`, `Test-Soak.ps1` |
 | `tests-failed` | `Test-Deck.ps1`, `Test-ErrorCodes.ps1`, `Test-ErrorKeys.ps1`, `Test-Evidence.ps1`, `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-Handoffs.ps1`, `Test-Layout.ps1` and 11 more |
 | `invalid-quarantine` | `Test-Flaky.ps1` |
 | `coverage-below-minimum` | `Test-ErrorCodes.ps1`, `Test-PlanGates.ps1` |
@@ -198,7 +198,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Setup.ps1` | 11/26 | `Test-DownloadFailed.ps1`, `Test-BenchSweep.ps1`, `Test-Flows.ps1`, `Test-InstallLock.ps1`, `Test-Art.ps1`, `Test-Detect.ps1`, `Test-ExportGut.ps1`, `Test-GameVersion.ps1` and 42 more |
 | `Sfx.ps1` | 5/6 | `Test-SelectJobs.ps1`, `Test-Sfx.ps1` |
 | `ShotCompare.ps1` | 0/15 | `Test-ShotChanged.ps1` |
-| `Soak.ps1` | 6/14 | `Test-Soak.ps1` |
+| `Soak.ps1` | 5/15 | `Test-Soak.ps1` |
 | `SoundStyle.ps1` | 0/8 | **none** |
 | `SoundUsage.ps1` | 0/6 | **none** |
 | `Status.ps1` | 18/26 | `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-Brief.ps1`, `Test-ArchitectureFixtures.ps1`, `Test-Art.ps1`, `Test-Data.ps1`, `Test-DesignGate.ps1`, `Test-Evidence.ps1` and 18 more |
@@ -310,7 +310,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `requests` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `retro` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `saves` | `Test-Help.ps1`, `Test-Skills.ps1` |
-| `servers` | `Test-Help.ps1`, `Test-Skills.ps1` |
+| `servers` | `Test-Help.ps1`, `Test-Skills.ps1`, `Test-Soak.ps1` |
 | `steam` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `store-page` | `Test-Help.ps1`, `Test-Skills.ps1` |
 | `typography` | `Test-Help.ps1`, `Test-Skills.ps1`, `Test-Typography.ps1` |

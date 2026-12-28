@@ -1,7 +1,7 @@
 #!/usr/bin/env pwsh
 # Self-test of the netsim harness (ci/godot/templates/netsim): Godot's SceneMultiplayer, MultiplayerSpawner,
 # MultiplayerSynchronizer and RPCs for a host and clients in one process, over a simulated network from one seed.
-# tests/netsim-fixture runs the GDScript harness under GUT (19 scenarios), tests/netsim-fixture-cs its C# twin under
+# tests/netsim-fixture runs the GDScript harness under GUT (19 scenarios, and 7 of lag_proxy.gd: a real WebSocket server with an auth_callback behind the TCP relay), tests/netsim-fixture-cs its C# twin under
 # gdUnit4 (18): the same seed gives the same traffic, a late joiner gets the world, a property left out of the replication
 # config shows as differences, reliable broadcasts run once on every peer the caller knew, moving players never freeze,
 # nor do players that stop and start, outages and hitches recover under the timeout and disconnect past it (outages at
@@ -72,7 +72,7 @@ function Get-Counts($Run) {
 
 # --- GDScript, GUT -----------------------------------------------------------------------------------------------------
 $gd = Invoke-NetSim 'netsim-fixture' '*.gd' 'gut' ''
-Assert-True ($gd.Ok -and $gd.Runner.total -eq 19 -and $gd.Runner.passed -eq 19) "GDScript: every scenario passes ($(Get-Counts $gd))"
+Assert-True ($gd.Ok -and $gd.Runner.total -eq 26 -and $gd.Runner.passed -eq 26) "GDScript: every scenario passes ($(Get-Counts $gd))"
 $speed = [regex]::Match($gd.Log, 'netsim: (\d+) frames, 4 peers, (\d+) ms')
 Assert-True ($speed.Success -and [int]$speed.Groups[1].Value -ge 700) "GDScript: 700 frames of 4 peers run and are timed ($($speed.Value))"
 # A clean teardown frees every node, peer and SceneMultiplayer: nothing leaks and the engine reports nothing.
@@ -86,6 +86,12 @@ Assert-True (-not $unseeded.Ok -and @($unseeded.Failures -match 'the same seed g
 # Counting every frame a peer saw a node still, not only those its authority moved it, flags a player that stops and starts.
 $still = Invoke-NetSim 'netsim-fixture' '*.gd' 'gut' 'test_players_that_stop_and_start_are_not_frozen' 'net_sim.gd' "`t`t`t`telif moved:" "`t`t`t`telse:"
 Assert-True (-not $still.Ok -and @($still.Failures -match 'stand still for').Count -gt 0) "GDScript: a harness that counts every still frame fails the stop-and-start scenario ($(Get-Counts $still))"
+
+# The relay: one that adds no delay fails the round trip, one that lets data through a blackout fails that scenario.
+$noLag = Invoke-NetSim 'netsim-fixture' '*.gd' 'gut' 'test_websocket_with_auth_sees_the_latency' 'lag_proxy.gd' '(latency + randf() * jitter)' '(0.0)'
+Assert-True (-not $noLag.Ok -and @($noLag.Failures -match "the round trip has the relay's 300 ms").Count -gt 0) "GDScript: a relay that adds no latency fails the round trip ($(Get-Counts $noLag))"
+$noBlackout = Invoke-NetSim 'netsim-fixture' '*.gd' 'gut' 'test_a_blackout_drops_nobody_and_loses_nothing' 'lag_proxy.gd' 'if now < _blackout_until:' 'if false:'
+Assert-True (-not $noBlackout.Ok -and @($noBlackout.Failures -match 'nothing passes during the blackout').Count -gt 0) "GDScript: a relay with no blackout fails that scenario ($(Get-Counts $noBlackout))"
 
 # --- C#, gdUnit4 -------------------------------------------------------------------------------------------------------
 $cs = Invoke-NetSim 'netsim-fixture-cs' '*.cs' 'gdunit4' ''

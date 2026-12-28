@@ -3,7 +3,7 @@
 # memory fails as soak-leak, one that quits early fails as soak-failed. Needs Godot (GODOT_BIN, or the kit installs it).
 # First, without Godot: the growth rate from synthetic samples (a step is not growth, a steady slope is), then metric values
 # in Godot's own formats are read whole, and those that are not numbers are listed; -MaxMetricGrowth pairs, a metric's
-# growth and the soak-leak text beside a heap metric. With Godot, each metric's series and a metric that climbs.
+# growth and the soak-leak text beside a heap metric, and the servers skill's run-server.sh. With Godot, each metric's series and a metric that climbs.
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -91,6 +91,45 @@ if ((Get-GrowthMbPerHour @()) -ne 0 -or (Get-GrowthMbPerHour (New-SoakSamples { 
 $few = Get-GrowthMbPerHour (New-SoakSamples { param($i) 50 + $i * 1000 / 3600 } 6)
 if ([Math]::Abs($few - 1000) -gt 1) { $failures += "6 samples of a steady leak should read as the whole-window slope, 1000 MB/h: $few" }
 
+# The port is free for TCP too, and a UDP listener is told from none (a WebSocket server, which -JunkPps cannot reach).
+$port = Get-FreeSoakPort
+$tcp = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, $port)
+$udp = [System.Net.Sockets.UdpClient]::new($port)
+try {
+    $tcp.Start()
+    if (-not (Test-UdpListener $port)) { $failures += "a UDP listener on port $port was not seen" }
+} catch [System.Net.Sockets.SocketException] { $failures += "port $port should be free for TCP: $($_.Exception.Message)" }
+finally { $tcp.Stop(); $udp.Dispose() }
+if (Test-UdpListener $port) { $failures += "port $port has no UDP listener any more" }
+
+# The servers skill's run-server.sh, as written there: SIGTERM becomes the stop file and the server's exit code comes back,
+# a clean 0 and a crash's own.
+if (-not $IsWindows) {
+    $skill = Get-Content -LiteralPath (Join-Path $root '.agents/skills/servers/SKILL.md') -Raw
+    $script = [regex]::Match($skill, '(?s)```sh\r?\n(#!/bin/sh.*?)```')
+    if (-not $script.Success) { $failures += 'the servers skill has no run-server.sh' }
+    else {
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) "run-server-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        try {
+            [System.IO.File]::WriteAllText((Join-Path $dir 'run-server.sh'), $script.Groups[1].Value)
+            [System.IO.File]::WriteAllText((Join-Path $dir 'server.sh'), "[ `"`$1`" = crash ] && exit 7`nfor a; do f=`${a#--stop-file=}; done`necho up > `"`$STOP_FILE.up`"`nwhile [ ! -e `"`$f`" ]; do sleep 0.1; done`nsleep 0.5`nexit 0`n")
+            $env:STOP_FILE = Join-Path $dir 'stop'
+            & sh (Join-Path $dir 'run-server.sh') sh (Join-Path $dir 'server.sh') crash
+            if ($LASTEXITCODE -ne 7) { $failures += "run-server.sh should pass on a crash's exit code 7: $LASTEXITCODE" }
+            $wrapper = Start-Process sh -ArgumentList "`"$dir/run-server.sh`"", 'sh', "`"$dir/server.sh`"" -PassThru
+            [void]$wrapper.Handle
+            for ($i = 0; $i -lt 100 -and -not (Test-Path -LiteralPath "$env:STOP_FILE.up"); $i++) { Start-Sleep -Milliseconds 100 }
+            & kill -s TERM $wrapper.Id
+            if (-not $wrapper.WaitForExit(15000)) { $wrapper.Kill($true); $failures += 'run-server.sh did not stop on SIGTERM' }
+            elseif ($wrapper.ExitCode -ne 0) { $failures += "run-server.sh should end with the server's 0 after SIGTERM: $($wrapper.ExitCode)" }
+        } finally {
+            Remove-Item Env:STOP_FILE -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $dir -Recurse -Force
+        }
+    }
+}
+
 $tempDirs = [System.Collections.Generic.List[string]]::new()   # every results folder, removed at the end
 function Invoke-Soak([string[]]$Extra, [string]$Project = $fixture, [double]$Warmup = 2, [double]$Seconds = 20) {
     $results = Join-Path ([System.IO.Path]::GetTempPath()) "soak-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
@@ -141,6 +180,46 @@ if (-not $IsWindows) {
     # warning. A real leak fails on the smallest slope, checked below.)
     elseif (-not $cs.soak.stop.clean -or $cs.soak.stop.exitCode -ne 0) { $failures += "the C# server should stop cleanly: $($cs.soak.stop | ConvertTo-Json -Depth 10 -Compress)" }
 }
+
+# A game in rooms over WebSocket, in GDScript, on the soak_bot.gd template: eight bots play, all drop at once every 5 s and
+# get their seats back; the server drains and quits with 0 when its stop file appears; and a junk flood, which is UDP,
+# says it measured nothing. Then the template's planted bugs: sends to sockets that are closing, the game's (no check
+# before a send) and the engine's (server_relay left on), are engine errors, and a server that forgets who had which seat fails through the bot. And a server that ignores its stop file fails.
+$rooms = Join-Path ([System.IO.Path]::GetTempPath()) "soak-ws-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
+$tempDirs.Add($rooms)
+Copy-Item -Recurse -LiteralPath (Join-Path $PSScriptRoot 'soak-fixture-ws') -Destination $rooms
+Copy-Item -LiteralPath (Join-Path $root 'ci/godot/templates/soak/soak_bot.gd') -Destination (Join-Path $rooms 'tools')
+$play = '--soak-rejoin=5,--soak-time-scale=4'
+# Seats, refusals, takeovers, room freeing and heartbeats, on real sockets in one process.
+# The kit installs Godot when GODOT_BIN names none, as the runs above did.
+$godot = $env:GODOT_BIN
+if (-not $godot) {
+    $tools = $env:GODOT_TOOLS_DIR ? $env:GODOT_TOOLS_DIR : (Join-Path $HOME '.hyperdot')
+    $godot = Get-ChildItem -LiteralPath $tools -Recurse -File |
+        Where-Object { $_.Name -match '^Godot_v[\d.]+-stable(_mono)?_(linux\.x86_64|linux\.arm64|win64\.exe)$' } | Sort-Object { $_.Name -match '_mono' } |
+        Select-Object -First 1 | ForEach-Object FullName
+}
+& $godot --headless --path $rooms --import 2>&1 | Out-Null
+$checked = @(& $godot --headless --path $rooms -s res://check.gd 2>&1 | ForEach-Object { "$_" })
+foreach ($line in @($checked | Where-Object { $_ -match '^(FAIL|ERROR|SCRIPT ERROR)' })) { $failures += "rooms game: $line" }
+if (@($checked | Where-Object { $_ -eq 'checked 12' }).Count -ne 1) { $failures += "the rooms game's check.gd should run its 12 checks: $(@($checked | Select-Object -Last 5) -join ' | ')" }
+$ws = Invoke-Soak @('-Clients', '8', '-RequireCleanStop', '-StopByFile', '-JunkPps', '100', '-GameArgs', "$play,--late-server") $rooms 5
+if (-not $ws.ok) { $failures += "the rooms game failed: $($ws.error.code) $($ws.error.message)" }
+else {
+    if ($ws.soak.stop.signal -ne 'file' -or -not $ws.soak.stop.clean) { $failures += "the rooms server should stop by its file: $($ws.soak.stop | ConvertTo-Json -Depth 5 -Compress)" }
+    if (-not (Select-String -LiteralPath $ws.soak.server.log -Pattern 'drained 2 rooms' -Quiet)) { $failures += 'the rooms server should have drained before it quit' }
+    $bots = @($ws.soak.processes | Where-Object { $_.name -like 'client-*' })
+    if (@($bots | Where-Object { $_.metrics.joins -lt 3 -or $_.metrics.turn -lt 40 }).Count) { $failures += "each bot should rejoin and play on: $(@($bots | ForEach-Object { "$($_.metrics.joins) joins, turn $($_.metrics.turn)" }) -join '; ')" }
+    if (-not @($ws.soak.warnings | Where-Object { $_.message -match '-JunkPps measured nothing' }).Count) { $failures += "a UDP flood against a WebSocket server should be a warning: $($ws.soak.warnings | ConvertTo-Json -Depth 4 -Compress)" }
+}
+foreach ($bug in '--naive-send', '--relay') {
+    $closing = Invoke-Soak @('-Clients', '8', '-GameArgs', "$play,$bug") $rooms
+    if ($closing.ok -or $closing.error.code -ne 'engine-errors' -or $closing.error.message -notmatch 'STATE_OPEN') { $failures += "$bug should fail as engine-errors when the bots drop together: $($closing.error.code) $($closing.error.message)" }
+}
+$lost = Invoke-Soak @('-Clients', '8', '-GameArgs', '--soak-rejoin=7,--soak-time-scale=4,--lose-seats') $rooms
+if ($lost.ok -or $lost.error.code -ne 'soak-failed' -or $lost.error.message -notmatch 'joined and got no snapshot') { $failures += "a server that forgets seats should fail through the bot: $($lost.error.code) $($lost.error.message)" }
+$deaf = Invoke-Soak @('-Clients', '1', '-RequireCleanStop', '-StopByFile', '-StopGraceSeconds', '2') $fixture 2 6
+if ($deaf.ok -or $deaf.error.code -ne 'soak-unclean-stop' -or $deaf.error.message -notmatch 'stop file') { $failures += "a server that ignores its stop file should fail as soak-unclean-stop: $($deaf.error.code) $($deaf.error.message)" }
 
 $leak = Invoke-Soak @('-Clients', '2', '-GameArgs', '--leak')
 if ($leak.ok -or $leak.error.code -ne 'soak-leak') { $failures += "a leaking server should fail as soak-leak: $($leak.error.code) $($leak.error.message)" }
@@ -206,5 +285,5 @@ Write-Host "junk flood, 100k pps: ok $($flood.ok) $(if (-not $flood.ok) { $flood
 }
 
 if ($failures) { $failures | ForEach-Object { Write-Host "FAIL $_" -ForegroundColor Red }; exit 1 }
-Write-Host 'soak passes a healthy server and clients, catches a leak, a climbing metric and a crash, a junk flood reaches the server socket, and the SIGTERM stop tells a server with a handler from one without'
+Write-Host 'soak passes a healthy server and clients, catches a leak, a climbing metric and a crash, a junk flood reaches the server socket, the SIGTERM stop tells a server with a handler from one without, and a GDScript game in rooms over WebSocket plays, rejoins and stops by file'
 exit 0

@@ -1,12 +1,14 @@
 ---
 name: multiplayer
-description: "Use when a Godot game is played over a network: choosing a netcode model, prediction, interpolation or lag compensation, or when movement feels laggy, players rubber-band or hits do not register."
+description: "Use when a Godot game is played over a network: choosing a netcode model, rooms and turns, prediction, interpolation or lag compensation, or when movement feels laggy, players rubber-band or hits do not register."
 ---
 
-# Networked games in Godot 4 (C#)
+# Networked games in Godot 4
 
-The server owns the truth; each client shows its own player at once and everyone else a little in the past; and every
-claim about "it feels fine" is measured at 50, 100 and 250 ms with jitter and loss. The tested model is in
+**Turns, votes, boards or cards in rooms: read [rooms.md](rooms.md) instead of sections 2, 3 and 5.** WebSocket (any Web
+build) is there too.
+In real-time games the server owns the truth; each client shows its own player at once and everyone else a little in the
+past; "it feels fine" is measured at 50, 100 and 250 ms with jitter and loss. The tested C# model is in
 `${CLAUDE_PLUGIN_ROOT}/examples/csharp/src/Example.Core/Net/` (`Netcode.cs`, `Link.cs`) with
 `${CLAUDE_PLUGIN_ROOT}/examples/csharp/tests/Example.Core.Tests/NetcodeTests.cs`; the load and soak harness is `soak` with
 `tests/soak-fixture`. Sources and measurements: `${CLAUDE_PLUGIN_ROOT}/docs/multiplayer.md`. Hosting, stopping and
@@ -18,6 +20,7 @@ draining servers, join tokens, matchmaking and chat moderation are `servers`.
 |---|---|---|
 | Client-server with prediction, reconciliation, interpolation, lag compensation | Shooters, action, more than 4 players, players you cannot trust | A server to run; others are seen about 100 ms in the past; "shot behind cover" |
 | Snapshot interpolation only | Co-op, slow games, physics-heavy scenes, spectators | Your own input takes a round trip plus the delay to show |
+| Rooms with full snapshots ([rooms.md](rooms.md)) | Turn-based, party, board and card games | Every action takes a round trip; reliable messages only; many rooms share one process |
 | Rollback (GGPO) | 1 v 1 and small fighting or action games | A fully deterministic simulation that saves, loads and re-runs several frames per frame; Godot's physics cannot be stepped by hand, so not with RigidBodies |
 | Deterministic lockstep | RTS with many units, 2 to 8 players | Same results on every machine (fixed-point, not floats), the slowest player sets the pace, joining mid-game is hard |
 
@@ -25,8 +28,8 @@ draining servers, join tokens, matchmaking and chat moderation are `servers`.
 
 - **Fixed tick.** Server and clients simulate in fixed steps with the same code (`Sim.Move`); rendering interpolates
   between steps. Valve uses 66 ticks a second, Valorant 128; 30 to 60 suits most games. In Godot that is physics
-  interpolation, off by default (turning it on and resetting it after a spawn or teleport: `performance`; TRIBES
-  "tweens" frames between ticks the same way).
+  interpolation, off by default (turning it on and resetting it after a spawn or teleport:
+  `performance`).
 - **Inputs, not positions.** Each client sends numbered inputs, every packet repeating the last 3 unconfirmed ones: at
   5% loss nothing is lost; with one copy, every lost packet is a correction the player sees.
 - **Server queue.** The server applies each client's inputs one per tick, in order, waits a few ticks for a missing
@@ -90,7 +93,7 @@ budget, and cap how many creations or overdue objects jump the queue per packet 
 
 Halo: Reach's rules for each mechanic (predict the look and let the host decide the outcome; ask where the lag is
 hidden; change the mechanic when that hides it; warp the logic and blend the look): [halo-reach.md](halo-reach.md).
-Lobbies, linked state, host migration and crossplay: [sessions.md](sessions.md).
+Lobbies, host migration, crossplay: [sessions.md](sessions.md).
 
 ## 4. Godot specifics
 - `ENetMultiplayerPeer.CreateServer(port, maxClients)`: the client limit defaults to **32**. Do not pass a channel
@@ -102,7 +105,7 @@ Lobbies, linked state, host migration and crossplay: [sessions.md](sessions.md).
   only after `ConnectedToServer`. Check `Multiplayer.GetRemoteSenderId()` on the server: never trust what a client says
   it is. A client asks with `RpcId(1, ...)`; the server method (`[Rpc(MultiplayerApi.RpcMode.AnyPeer)]`) runs the same
   `CanPerform` check again before it changes anything (DayZ).
-- Replicate the smallest state (Arma Reforger's drawer is one float) and derive animation, sound and labels from it on
+- Replicate the smallest state and derive animation, sound and labels from it on
   every peer. Put the synchronizer in the base scene so inherited variants replicate; parts that detach or spawn at
   run time are their own scenes in a `MultiplayerSpawner`.
 - `MultiplayerSynchronizer` replicates properties (`ReplicationInterval`, `DeltaInterval`, visibility per peer) but
@@ -130,8 +133,8 @@ chat, a speaking icon per player, incoming lines optionally read aloud; in the U
 - Determinism first: integer or fixed-point state, seeded random numbers kept in the state, no wall-clock time, no
   `Dictionary` iteration order. .NET floats can differ between machines; on one machine and build they repeat.
 - GGPO's test (SyncTest): every frame, roll back, re-simulate and compare checksums. Run it at the full rollback depth,
-  `DeterminismCheck.SyncTest(sim, inputs, depth: 7)`, in CI and as everyone's debug mode (NetherRealm's main tool from
-  day one: correct code looks unchanged). Depth 1 misses state that goes stale over several frames.
+  `DeterminismCheck.SyncTest(sim, inputs, depth: 7)`, in CI and as everyone's debug mode (NetherRealm's main tool:
+  correct code looks unchanged). Depth 1 misses state that goes stale over several frames.
 - A fixed input delay plus a rollback window. NetherRealm (Mortal Kombat X, Injustice 2) shipped 3 frames of delay and
   7 of rollback: 10 frames, 333 ms of round trip at 60 Hz, over 99% of their matches; beyond it the game pauses. Keep
   the delay constant: their lockstep's 5 to 20 frames of varying delay broke combo timing. GGPO predicts at most 8.
@@ -147,7 +150,7 @@ chat, a speaking icon per player, incoming lines optionally read aloud; in the U
   against 14; at 150 ms the worst tick is heavier. Extra saves between the confirmed frame and now cut their rollbacks
   by 30%.
 - **Boundaries.** Never roll back across a camera cut, a cinematic or a finishing move. Act on anything that cannot be
-  rolled back (pause menu, cinematics) only once it is older than the window, when both machines have it.
+  rolled back only once it is older than the window, when both machines have it.
 - **Visuals.** Gameplay drives visual state and never reads it back (IK joint positions desynced once IK stopped running
   in re-simulated frames). Particles, cloth and IK run on the rendered frame only; reuse an effect whose spawn
   situation matches instead of re-spawning it, or a non-deterministic effect pops. Snap to the corrected state:
@@ -163,23 +166,25 @@ pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 soak -Clients 8 -Seconds 600 -M
 ```
 
 The game takes part through flags and printed lines: it is started with `--soak-role=server|client`, `--soak-port`,
-`--soak-id` and `--soak-players` (`-PlayersPerClient`, for many players per process; the server gets the total), prints `[soak] ready`, `[soak] metric <name> <number>` and, when it detects a problem itself (a
-checksum mismatch, a lost connection), `[soak] fail <reason>`. `soak` fails on a crash, an engine error, a process that
+`--soak-id` and `--soak-players` (`-PlayersPerClient`, for many players per process; the server gets the total), prints
+`[soak] ready`, `[soak] metric <name> <number>` and, on a problem it detects itself (a desync, a lost connection),
+`[soak] fail <reason>`; GDScript games start from the `soak_bot.gd` template (rooms.md). `soak` fails on a crash, an engine error, a process that
 never got ready, or memory that keeps growing (`soak-failed`, `engine-errors`, `soak-leak`; a metric that climbs:
 `-MaxMetricGrowth name=limit`, `soak-metric-growth`). At the end it sends the
 server SIGTERM and reports whether it quit cleanly (`soak.stop`; `-RequireCleanStop` fails `soak-unclean-stop`).
 
-- [ ] at 50, 100 and 250 ms round trip with jitter and 2% loss: the predicted player matches the server exactly, no
-      input is lost, other players move one tick at a time, rewound hits register
-- [ ] a checksum compares server and client state; a deliberate desync is caught
-- [ ] netsim: a late joiner gets the world, no `Differences`, `RpcProblems` or `Stuck` at 5% loss
-- [ ] bandwidth per client is measured (`ENetConnection.PopStatistic`) and under a budget
-- [ ] `soak` with the expected number of players for 10 minutes on each change, and for hours on a schedule
-      (a GitHub job runs at most 6 hours: split longer soaks, or use your own runner)
-- [ ] a 5 second blackout: clients recover without the server dropping them (Spelunky 2: 8% had cuts over 3 s)
+Rooms and turns have their own list in rooms.md. The rest, by model:
 
-On a 4-core runner, 50 clients as separate processes took about 8 GB and a core; the same 50 in one process (a
-`SceneMultiplayer` per branch) took 184 MB and a sixth of a core. Leave the first seconds after many clients connect
-out of any assertion (a connection storm loses inputs), give `soak` a `-Warmup` that covers it, and have each process
-write its results to a file before it quits. Full-world snapshots stop working somewhere past 80 to 100 players: send
-each player only what is in its scope, as partial updates (section 3).
+- [ ] prediction, at 50, 100 and 250 ms round trip with jitter and 2% loss: the player matches the server exactly, no
+      input is lost, other players move one tick at a time, rewound hits register
+- [ ] prediction, rollback, lockstep: a checksum compares server and client state; a deliberate desync is caught
+- [ ] spawners, synchronizers: in netsim a late joiner gets the world, no `Differences`, `RpcProblems` or `Stuck` at 5% loss
+- [ ] ENet: bandwidth per client is measured (`ENetConnection.PopStatistic`) and under a budget
+- [ ] all: `soak` with the expected players for 10 minutes on each change, and for hours on a schedule
+      (GitHub jobs stop at 6 hours)
+- [ ] all: a 5 second blackout: clients recover without the server dropping them (Spelunky 2: 8% had cuts over 3 s)
+
+On a 4-core runner, 50 clients as processes took about 8 GB and a core; in one process (a `SceneMultiplayer` per
+branch), 184 MB and a sixth of a core. Give `soak` a `-Warmup` that covers the first seconds after many clients connect
+(a connection storm loses inputs), and have each process write its results to a file before it quits. Full-world
+snapshots stop working past 80 to 100 players: send each only what is in its scope, as partial updates (section 3).
