@@ -3,7 +3,8 @@
 #   { "rules": { "parent-path": "error", "per-frame-alloc": "off" }, "maxAutoloads": 6, "simulation": ["sim", "src/Rules"] }
 # "simulation" lists the folders (res:// relative, or globs) whose code must give the same result on every machine and run
 # (lockstep, rollback, replays); nondeterministic-sim checks only those. "colourOwner" lists the files that may write colour
-# literals (colour-literal, on with art.json or this list).
+# literals (colour-literal, on with art.json or this list). "maxFunctionLines" is the size above which status counts a function
+# as oversized (Structure.ps1); no rule here reads it.
 # Warnings are reported but never fail the run; errors fail it.
 
 $script:ArchitectureRules = [ordered]@{
@@ -24,6 +25,11 @@ $script:ArchitectureRules = [ordered]@{
     'frame-dependent-lerp'   = 'Moves a fixed fraction of the way to its target every frame, so it converges faster at higher frame rates and ignores time scale; use 1 - Mathf.Exp(-rate * delta) as the weight (math)'
 }
 
+# A rule's revision, 1 unless it is listed here. Raise it when a change to the scan makes the rule find more or less in the same
+# code: status then leaves the rule out of its comparison with an older plan/structure.json (Structure.ps1) instead of calling
+# the kit's change the game's decay. tests/Test-Structure.ps1 asks for this when the scan changes.
+$script:ArchitectureRevisions = @{}
+
 # Godot's Control family, for spotting UI scripts by what they extend.
 $script:UiBaseTypes = 'Control|Container|BoxContainer|HBoxContainer|VBoxContainer|GridContainer|MarginContainer|CenterContainer|' +
     'PanelContainer|ScrollContainer|TabContainer|FlowContainer|Panel|Button|BaseButton|CheckBox|CheckButton|OptionButton|' +
@@ -37,7 +43,7 @@ function ConvertTo-ProjectPath([string]$Path) {
 }
 
 function Get-ArchitectureConfig([string]$ProjectDir) {
-    $config = [ordered]@{ maxAutoloads = 8; rules = [ordered]@{}; simulation = @(); colourOwner = @() }
+    $config = [ordered]@{ maxAutoloads = 8; rules = [ordered]@{}; simulation = @(); colourOwner = @(); maxFunctionLines = 50 }
     foreach ($rule in $script:ArchitectureRules.Keys) { $config.rules[$rule] = 'warning' }
     # colour-literal is for games that keep their colours in one place: on with art.json or a colourOwner list, else off.
     if (-not (Test-Path -LiteralPath (Join-Path $ProjectDir 'art.json'))) { $config.rules['colour-literal'] = 'off' }
@@ -51,6 +57,7 @@ function Get-ArchitectureConfig([string]$ProjectDir) {
             if ($key -cnotin @($config.Keys)) { Stop-GodotCi "architecture.json: unknown setting '$key' (settings: $($config.Keys -join ', ')); start a comment's key with `$" 'invalid-arguments' }
         }
         if ($custom.Contains('maxAutoloads')) { $config.maxAutoloads = ConvertTo-SettingNumber $custom.maxAutoloads 'architecture.json' 'maxAutoloads' }
+        if ($custom.Contains('maxFunctionLines')) { $config.maxFunctionLines = ConvertTo-SettingNumber $custom.maxFunctionLines 'architecture.json' 'maxFunctionLines' }
         if ($custom.Contains('colourOwner')) {
             $config.colourOwner = @($custom.colourOwner | ForEach-Object { ConvertTo-ProjectPath "$_" } | Where-Object { $_ })
             if ($config.rules['colour-literal'] -eq 'off') { $config.rules['colour-literal'] = 'warning' }
@@ -263,12 +270,27 @@ function Test-SimulationPath([string]$ResPath, [string[]]$Folders) {
     return $false
 }
 
+# ENet's create_server put its channel count in the incoming-bandwidth slot up to Godot 4.7 (read in 4.3 to 4.7-stable's
+# modules/enet/enet_multiplayer_peer.cpp); 4.8.0 passes it as the channel limit.
+function Test-EnetChannelBug([string]$GodotVersion) {
+    return $GodotVersion -notmatch '^(?<a>\d+)\.(?<b>\d+)' -or [version]::new([int]$Matches.a, [int]$Matches.b) -lt [version]'4.8'
+}
+
+# The scripts the rules read: the game's own, without its tests (Find-ProjectFiles leaves out addons/).
+function Get-ArchitectureScripts([string]$ProjectDir) {
+    return @(@(Find-ProjectFiles -Root $ProjectDir -Filter '*.gd') + @(Find-ProjectFiles -Root $ProjectDir -Filter '*.cs') |
+        Where-Object { [System.IO.Path]::GetRelativePath($ProjectDir, $_.FullName) -notmatch '^(tests?|gdunit4_testadapter[^\\/]*)[\\/]|[\\/](tests?)[\\/]' })
+}
+function Get-ArchitectureScenes([string]$ProjectDir) {
+    return @(Find-ProjectFiles -Root $ProjectDir -Filter '*.tscn' |
+        Where-Object { [System.IO.Path]::GetRelativePath($ProjectDir, $_.FullName) -notmatch '^(tests?|addons)[\\/]|[\\/](tests?)[\\/]' })
+}
+
 # $GodotVersion is the Godot the project runs on. The runner passes Get-ProjectInfo's, which is never empty (a project that
 # states none runs on the kit's); a direct caller may pass '' for not known, and then version-bound rules fire.
-function Get-ArchitectureFindings([string]$ProjectDir, $Config, [string]$GodotVersion = '') {
-    # ENet's create_server put its channel count in the incoming-bandwidth slot up to Godot 4.7 (read in 4.3 to 4.7-stable's
-    # modules/enet/enet_multiplayer_peer.cpp); 4.8.0 passes it as the channel limit.
-    $enetChannelBug = $GodotVersion -notmatch '^(?<a>\d+)\.(?<b>\d+)' -or [version]::new([int]$Matches.a, [int]$Matches.b) -lt [version]'4.8'
+# -StopAtDeadline (status): past the command's time limit the scan stops where it is; the caller then discards it.
+function Get-ArchitectureFindings([string]$ProjectDir, $Config, [string]$GodotVersion = '', [switch]$StopAtDeadline) {
+    $enetChannelBug = Test-EnetChannelBug $GodotVersion
     $projectGodot = Get-Content -LiteralPath (Join-Path $ProjectDir 'project.godot') -Raw
     $autoloads = @(Get-ProjectSectionKeys $projectGodot 'autoload')
     $findings = [System.Collections.Generic.List[object]]::new()
@@ -283,8 +305,7 @@ function Get-ArchitectureFindings([string]$ProjectDir, $Config, [string]$GodotVe
     }
     $autoloadPattern = if ($autoloads.Count -gt 0) { '\b(?<a>' + (($autoloads | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')' } else { $null }
 
-    $scripts = @(@(Find-ProjectFiles -Root $ProjectDir -Filter '*.gd') + @(Find-ProjectFiles -Root $ProjectDir -Filter '*.cs') |
-        Where-Object { [System.IO.Path]::GetRelativePath($ProjectDir, $_.FullName) -notmatch '^(tests?|gdunit4_testadapter[^\\/]*)[\\/]|[\\/](tests?)[\\/]' })
+    $scripts = @(Get-ArchitectureScripts $ProjectDir)
     # A warning also when the rule is an error: the game may not have the folder yet.
     if ($Config.rules['nondeterministic-sim'] -ne 'off') {
         foreach ($entry in $Config.simulation) {
@@ -294,6 +315,7 @@ function Get-ArchitectureFindings([string]$ProjectDir, $Config, [string]$GodotVe
         }
     }
     foreach ($file in $scripts) {
+        if ($StopAtDeadline -and (Test-DeadlinePassed)) { break }
         $isCSharp = $file.Extension -eq '.cs'
         $relative = ConvertTo-ResPath $ProjectDir $file.FullName
         $lines = @(Get-Content -LiteralPath $file.FullName)
@@ -392,9 +414,8 @@ function Get-ArchitectureFindings([string]$ProjectDir, $Config, [string]$GodotVe
     }
 
     # Scenes: a sound player saved without a bus plays on Master (Godot leaves the property out of the .tscn).
-    $scenes = @(Find-ProjectFiles -Root $ProjectDir -Filter '*.tscn' |
-        Where-Object { [System.IO.Path]::GetRelativePath($ProjectDir, $_.FullName) -notmatch '^(tests?|addons)[\\/]|[\\/](tests?)[\\/]' })
-    foreach ($file in $scenes) {
+    foreach ($file in @(Get-ArchitectureScenes $ProjectDir)) {
+        if ($StopAtDeadline -and (Test-DeadlinePassed)) { break }
         $relative = ConvertTo-ResPath $ProjectDir $file.FullName
         $lines = @(Get-Content -LiteralPath $file.FullName)
         $player = $null

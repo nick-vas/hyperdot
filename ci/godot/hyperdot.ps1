@@ -326,6 +326,9 @@ param(
     [string]$Handoff,
     [string]$Checked,
     [string]$Verdict,
+    # status: save how the code is structured now (plan/structure.json, to commit) instead of reporting: the architecture findings
+    # per rule and the oversized functions. From then on status names what got worse since.
+    [switch]$SaveStructure,
     # telemetry: how many of each command's newest runs to read (default 50).
     [int]$Last = 50,
     # calendar: which sources to read (steam, itch, epic, lootradar; default all), how many days ahead to list events
@@ -359,7 +362,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
-foreach ($lib in 'Common', 'Setup', 'Detect', 'Report', 'Runners', 'Doctor', 'Init', 'Plan', 'Measure', 'Status', 'Architecture', 'Juice', 'Audio', 'SoundUsage', 'SoundStyle', 'Assets', 'Localization', 'Soak', 'Data', 'TextSize', 'Layout', 'Credits', 'Store', 'Web', 'Platforms', 'Sfx', 'Playthrough', 'Version', 'Steam', 'Context', 'Addons', 'Playtest', 'Palette', 'ShotCompare', 'BuildSize', 'Help', 'Deck', 'Placement', 'Telemetry', 'Workflow', 'WorkingTree', 'DesignGate', 'Calendar', 'Brief', 'Promo', 'Clip', 'Art', 'Content', 'PlantedBugs') { . (Join-Path $PSScriptRoot "lib/$lib.ps1") }
+foreach ($lib in 'Common', 'Setup', 'Detect', 'Report', 'Runners', 'Doctor', 'Init', 'Plan', 'Measure', 'Status', 'Architecture', 'Structure', 'Juice', 'Audio', 'SoundUsage', 'SoundStyle', 'Assets', 'Localization', 'Soak', 'Data', 'TextSize', 'Layout', 'Credits', 'Store', 'Web', 'Platforms', 'Sfx', 'Playthrough', 'Version', 'Steam', 'Context', 'Addons', 'Playtest', 'Palette', 'ShotCompare', 'BuildSize', 'Help', 'Deck', 'Placement', 'Telemetry', 'Workflow', 'WorkingTree', 'DesignGate', 'Calendar', 'Brief', 'Promo', 'Clip', 'Art', 'Content', 'PlantedBugs') { . (Join-Path $PSScriptRoot "lib/$lib.ps1") }
 Start-KitCoverage $Command
 if ($Json) {
     Enable-JsonMode $Command
@@ -966,6 +969,7 @@ Write-CiLog "Project $($info.ProjectDir) | Godot $($info.GodotVersion) | solutio
 if (($Handoff -or $Checked -or $Verdict) -and ($Command -ne 'status' -or -not $Handoff)) {
     Stop-GodotCi '-Handoff, -Checked and -Verdict go together, with status: status -Handoff <subagent> -Checked <what> -Verdict <answer>' 'invalid-arguments'
 }
+if ($Handoff -and $SaveStructure) { Stop-GodotCi 'status takes -Handoff or -SaveStructure, not both: each records one thing instead of reporting' 'invalid-arguments' }
 # Before any slow setup: refuse a -Results folder that wiping would hurt.
 if ($Command -eq 'test') { Assert-SafeToClear $Results }
 if ($Command -eq 'test' -and $FixedFps -gt 0) {
@@ -1064,7 +1068,7 @@ switch ($Command) {
         try { Invoke-Plan $info $Do $Id $Game $Title $Column $Board $Feature $Item $PlanProfile -GateId $Gate -PhaseId $Phase -Override:$Override }
         finally { if ($planLock -is [System.IDisposable]) { $planLock.Dispose() } }
     }
-    'status' { if ($Handoff) { Add-Handoff $info.ProjectDir $Handoff $Checked $Verdict } else { Invoke-Status $info } }
+    'status' { if ($Handoff) { Add-Handoff $info.ProjectDir $Handoff $Checked $Verdict } elseif ($SaveStructure) { Save-Structure $info } else { Invoke-Status $info } }
     'telemetry' { Invoke-Telemetry $info $Topic $Last }
     'palette' { Invoke-PaletteCommand -Info $info -OutputDir ([System.IO.Path]::GetFullPath($(if ($PSBoundParameters.ContainsKey('Output')) { $Output } else { Join-Path $info.ProjectDir 'style/palette' }))) }
     'promo' {

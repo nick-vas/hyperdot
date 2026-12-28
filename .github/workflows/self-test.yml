@@ -190,6 +190,10 @@ jobs:
         if: matrix.part == 1
         shell: pwsh
         run: ./tests/Test-ArchitectureFixtures.ps1
+      - name: status names what got worse in the code since its baseline, and only that
+        if: matrix.part == 1
+        shell: pwsh
+        run: ./tests/Test-Structure.ps1
       - name: doctor flags actions missing a keyboard or gamepad binding
         if: matrix.part == 2
         shell: pwsh
