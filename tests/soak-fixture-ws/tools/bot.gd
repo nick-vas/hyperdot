@@ -18,7 +18,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	super(delta)
-	if _answer_by > 0 and Time.get_ticks_msec() > _answer_by:
+	if _joined and _answer_by > 0 and Time.get_ticks_msec() > _answer_by:
 		_answer_by = 0
 		fail("bot %d joined and got no snapshot" % bot_id)
 

@@ -3,7 +3,7 @@
 Party, voting, board, card and puzzle games: players sit in rooms, the server owns every room, and a change arrives in
 tenths of a second without anyone minding. No prediction, interpolation, rewinding or fixed tick. Measured on Godot 4.8.0;
 a small working example (GDScript, WebSocket, rooms, seats, a bot) is `${CLAUDE_PLUGIN_ROOT}/tests/soak-fixture-ws`;
-it leaves out the `auth_callback`, TLS, rate limits and saving the token to disk.
+it leaves out the `auth_callback`, TLS, rate limits, saving the token to disk and giving up the seat of a player who stays away.
 
 ## The model
 
@@ -36,8 +36,10 @@ connect to `wss://`: end TLS in a reverse proxy, and set that proxy's idle timeo
   Set it on the server for each peer as it connects: `peer.get_peer(id).heartbeat_interval = 10.0`. A peer that answers nothing for an
   interval is dropped, so it must be longer than the outage players should survive: with 1 s, a blackout dropped the player
   after 1.5 s; with 0, never. **The client needs its own**, or it shows a frozen board after the server dropped it: with none
-  it had noticed nothing after 40 s. Once connected: `peer.get_peer(1).heartbeat_interval = 10.0`. That is not tested in a
-  browser: in a Web build, also have the server send something every few seconds, and reconnect when nothing came for a while.
+  it had noticed nothing after 40 s. Once connected: `peer.get_peer(1).heartbeat_interval = 10.0`. Connect that
+  handler once, not at every attempt.
+- **In a Web build the client's `heartbeat_interval` does nothing** (Godot's class reference: browsers do not allow it). Have
+  the server send a small message every few seconds, and the client reconnect when nothing came for two or three of them.
 - **A message over 65,535 bytes is not sent**: the server logs `ERR_OUT_OF_MEMORY` and the client keeps its old board. The
   limit counts what is still queued for that player. Measure the biggest snapshot (`var_to_bytes(snapshot).size()`), and
   raise `outbound_buffer_size` on the server and `inbound_buffer_size` on the clients before `create_server` and `create_client`.
@@ -48,17 +50,19 @@ connect to `wss://`: end TLS in a reverse proxy, and set that proxy's idle timeo
   (`Crypto.new().generate_random_bytes(16).hex_encode()`), sends it to that player only, and the client saves it in `user://`.
 - On a drop, clear the seat's peer id and keep the seat for a grace (a minute or two); play on without its vote. On the
   token's return, put the new peer in the seat and send the snapshot. If the old connection still looks alive, the new one
-  wins: close the old.
+  wins: tell the old it was replaced, and close it a second later (a message sent right before
+  `disconnect_peer` did not arrive). A client told so does not reconnect, or two tabs with one token evict each
+  other forever.
 - Clients retry with growing, randomised waits, or a server restart gets everyone in the same second.
 - Check the build in the `auth_callback` as SKILL.md section 4 says; the room code and token come after it.
 
 ## Limits on a small server
 
-One process holds every room, so one abuser reaches everyone. Set, and test, a cap on: rooms, seats a room, open
+One process holds every room, so one abuser reaches everyone. Set, and test, a cap on: rooms, seats a room (one a connection), open
 connections, connections and rooms per address, commands a second per player (`servers`
 section 4), the length of names and drawings. Refuse a connection over the cap in the server's
 `peer_authenticating` signal, counting `get_peers()` and `get_authenticating_peers()`: the `auth_callback` runs only when a
-client sends something, so silent sockets never reach it. Room codes are guessable: limit wrong tries per address. Behind a reverse
+client sends something, so silent sockets never reach it. (The signal fires only when an `auth_callback` is set.) Room codes are guessable: limit wrong tries per address. Behind a reverse
 proxy every address is the proxy's, so limit addresses there. A server without C# cannot catch SIGTERM: `servers` section 1.
 
 ## Prove it

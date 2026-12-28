@@ -114,11 +114,11 @@ class LagProxyLink:
 		var upstream_open := _upstream.get_status() == StreamPeerTCP.STATUS_CONNECTED
 		if client_open and upstream_open:
 			return true
-		if (client_open and _to_client.is_pending()) or (upstream_open and _to_server.is_pending()):
-			return true
-		# The close itself takes the latency too.
+		# The close itself takes the latency too, from when it is first seen: the data ahead of it is on its way meanwhile.
 		if _close_at == 0:
 			_close_at = now + int(latency * 1e6)
+		if (client_open and _to_client.is_pending()) or (upstream_open and _to_server.is_pending()):
+			return true
 		if now < _close_at:
 			return true
 		close()

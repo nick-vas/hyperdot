@@ -205,6 +205,32 @@ func test_plain_tcp_keeps_every_byte_then_closes() -> void:
 	listener.stop()
 
 
+## The data sent before a close takes the latency once, and so does the close: neither is instant, nor adds to the other.
+func test_a_close_takes_the_latency_once() -> void:
+	var listener := TCPServer.new()
+	assert_eq(listener.listen(0, "127.0.0.1"), OK)
+	assert_eq(proxy.start(listener.get_local_port()), OK)
+	proxy.latency = 0.6
+	for sends: bool in [false, true]:
+		var near := StreamPeerTCP.new()
+		near.connect_to_host("127.0.0.1", proxy.port)
+		assert_true(await wait_until(func() -> bool: return listener.is_connection_available(), 5.0))
+		var far := listener.take_connection()
+		near.poll()
+		if sends:
+			near.put_data([1, 2, 3])
+		near.disconnect_from_host()
+		var started := Time.get_ticks_msec()
+		assert_true(await wait_until(func() -> bool:
+			if far.get_available_bytes() > 0:
+				far.get_partial_data(far.get_available_bytes())
+			far.poll()
+			return far.get_status() != StreamPeerTCP.STATUS_CONNECTED, 5.0), "the close arrives")
+		var took := Time.get_ticks_msec() - started
+		assert_between(took, 580, 1100, "a close takes 600 ms %s: %d ms" % ["after data" if sends else "alone", took])
+	listener.stop()
+
+
 func test_a_port_in_use_and_a_dead_server_are_told() -> void:
 	var taken := TCPServer.new()
 	taken.listen(0, "127.0.0.1")

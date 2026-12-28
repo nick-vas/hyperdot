@@ -1,7 +1,8 @@
 # A voting game in rooms: the server owns every room, a turn ends when all have voted or its time is up, and after every
 # change each player gets the whole room as they may see it. A seat belongs to a token, so a player who drops comes back
 # to it. Everything is reliable, over WebSocket. It follows the multiplayer skill's rooms.md, but leaves out the
-# auth_callback, TLS, rate limits and saving the token to disk.
+# auth_callback, TLS, rate limits, saving the token to disk and giving up the seat of a player who stays away while the
+# others play on.
 # --naive-send plants the bug the soak must find: it sends to a room's players without asking whether the socket is open.
 # --relay leaves SceneMultiplayer.server_relay on, the default, with the same errors from the engine's own notices.
 # --lose-seats plants another: the server forgets which token has which seat, and a returning player finds the room full.
@@ -40,9 +41,14 @@ func join(url: String) -> Error:
 	var err := peer.create_client(url)
 	if err == OK:
 		multiplayer.multiplayer_peer = peer
-		multiplayer.connected_to_server.connect(
-			func() -> void: peer.get_peer(1).heartbeat_interval = HEARTBEAT_SECONDS, CONNECT_ONE_SHOT)
+		# Once, for whichever attempt succeeds: join() is called again after a refused one.
+		if not multiplayer.connected_to_server.is_connected(_on_joined):
+			multiplayer.connected_to_server.connect(_on_joined)
 	return err
+
+
+func _on_joined() -> void:
+	(multiplayer.multiplayer_peer as WebSocketMultiplayerPeer).get_peer(1).heartbeat_interval = HEARTBEAT_SECONDS
 
 
 func _process(delta: float) -> void:
@@ -61,7 +67,14 @@ func _process(delta: float) -> void:
 @rpc("any_peer", "reliable")
 func enter(code: String, token: String) -> void:
 	var peer := multiplayer.get_remote_sender_id()
+	for other: Dictionary in rooms.values():
+		if other.seats.any(func(s: Dictionary) -> bool: return s.peer == peer):
+			refuse.rpc_id(peer, "you have a seat")
+			return
 	if not rooms.has(code):
+		if token != "":
+			refuse.rpc_id(peer, "no seat for that token")
+			return
 		if rooms.size() >= MAX_ROOMS:
 			refuse.rpc_id(peer, "no room for another room")
 			return
@@ -70,7 +83,7 @@ func enter(code: String, token: String) -> void:
 	for seat: Dictionary in room.seats:
 		if token != "" and seat.token == token and not _lose_seats:
 			if seat.peer != peer and _is_open(seat.peer):
-				(multiplayer as SceneMultiplayer).disconnect_peer(seat.peer)      # the new connection wins
+				_replace(seat.peer)
 			seat.peer = peer
 			_send(room)
 			return
@@ -82,6 +95,15 @@ func enter(code: String, token: String) -> void:
 	room.seats.append({"token": made, "peer": peer, "score": 0})
 	seat_token.rpc_id(peer, made)
 	_send(room)
+
+
+## The new connection wins. The old one is told, so that it does not come back and evict the new one in turn; it is closed
+## a second later, because a message sent right before disconnect_peer does not arrive.
+func _replace(old: int) -> void:
+	refuse.rpc_id(old, "replaced")
+	await get_tree().create_timer(1.0).timeout
+	if _is_open(old):
+		(multiplayer as SceneMultiplayer).disconnect_peer(old)
 
 
 ## The turn comes with the vote, so one that was on its way when the turn ended is not counted for the next.

@@ -40,13 +40,18 @@ or systemd's `ExecStart` with `KillMode=mixed` (the default, `control-group`, se
 ```sh
 #!/bin/sh
 # run-server.sh <godot or exported server> [its options]
-stop="${STOP_FILE:-$(mktemp -d)/stop}"    # its own private folder, unless STOP_FILE names a file
+own=""                                    # a private folder, unless STOP_FILE names a file
+[ -n "$STOP_FILE" ] || { own=$(mktemp -d) || exit 1; STOP_FILE="$own/stop"; }
+stop="$STOP_FILE"
+: > "$stop" || exit 1                     # it can be written: found out now, not at the stop
 rm -f "$stop"
 trap ': > "$stop"' TERM INT
 "$@" -- --stop-file="$stop" &
 pid=$!
 code=0
 while kill -0 "$pid" 2>/dev/null; do wait "$pid"; code=$?; done
+rm -f "$stop"
+[ -z "$own" ] || rmdir "$own"
 exit "$code"
 ```
 

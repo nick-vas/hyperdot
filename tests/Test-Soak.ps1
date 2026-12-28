@@ -190,7 +190,20 @@ $tempDirs.Add($rooms)
 Copy-Item -Recurse -LiteralPath (Join-Path $PSScriptRoot 'soak-fixture-ws') -Destination $rooms
 Copy-Item -LiteralPath (Join-Path $root 'ci/godot/templates/soak/soak_bot.gd') -Destination (Join-Path $rooms 'tools')
 $play = '--soak-rejoin=5,--soak-time-scale=4'
-$ws = Invoke-Soak @('-Clients', '8', '-RequireCleanStop', '-StopByFile', '-JunkPps', '100', '-GameArgs', $play) $rooms
+# Seats, refusals, takeovers, room freeing and heartbeats, on real sockets in one process.
+# The kit installs Godot when GODOT_BIN names none, as the runs above did.
+$godot = $env:GODOT_BIN
+if (-not $godot) {
+    $tools = $env:GODOT_TOOLS_DIR ? $env:GODOT_TOOLS_DIR : (Join-Path $HOME '.hyperdot')
+    $godot = Get-ChildItem -LiteralPath $tools -Recurse -File |
+        Where-Object { $_.Name -match '^Godot_v[\d.]+-stable(_mono)?_(linux\.x86_64|linux\.arm64|win64\.exe)$' } | Sort-Object { $_.Name -match '_mono' } |
+        Select-Object -First 1 | ForEach-Object FullName
+}
+& $godot --headless --path $rooms --import 2>&1 | Out-Null
+$checked = @(& $godot --headless --path $rooms -s res://check.gd 2>&1 | ForEach-Object { "$_" })
+foreach ($line in @($checked | Where-Object { $_ -match '^(FAIL|ERROR|SCRIPT ERROR)' })) { $failures += "rooms game: $line" }
+if (@($checked | Where-Object { $_ -eq 'checked 12' }).Count -ne 1) { $failures += "the rooms game's check.gd should run its 12 checks: $(@($checked | Select-Object -Last 5) -join ' | ')" }
+$ws = Invoke-Soak @('-Clients', '8', '-RequireCleanStop', '-StopByFile', '-JunkPps', '100', '-GameArgs', "$play,--late-server") $rooms 5
 if (-not $ws.ok) { $failures += "the rooms game failed: $($ws.error.code) $($ws.error.message)" }
 else {
     if ($ws.soak.stop.signal -ne 'file' -or -not $ws.soak.stop.clean) { $failures += "the rooms server should stop by its file: $($ws.soak.stop | ConvertTo-Json -Depth 5 -Compress)" }
