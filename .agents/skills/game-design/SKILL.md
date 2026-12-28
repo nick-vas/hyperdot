@@ -206,4 +206,4 @@ a bot crossing yours (`automation-hooks`).
 6. Evidence beats opinion: a bot run (`automation-hooks`), the juice check, playtest notes. Fun itself is judged by
    people; ask the user to play, and record what they said in the GDD.
 
-Write conclusions into `docs/GDD.md` (with the user's confirmation, as `/game` does), never only into the conversation.
+Write conclusions into `docs/GDD.md` (with the user's confirmation; a feature they asked for needs no second one), never only into the conversation.
