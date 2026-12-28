@@ -438,3 +438,4 @@ try {
 }
 if ($failures.Count) { Write-Host "$($failures.Count) check(s) failed" -ForegroundColor Red; exit 1 }
 Write-Host 'Stop hook run self-test passed'
+exit 0
