@@ -247,7 +247,7 @@ function Get-DriftQuestion([string]$Answer) {
     # A question written below its heading counts; "none" does not.
     if (-not $question) { $question = $match.Groups['next'].Value.Trim() }
     # "None.", "None, all of it is within the design."; not "Nothing in the GDD allows this; may I?".
-    if ($question -notmatch '\?' -and $question -match '^(-|(none|nothing|no|n/a)( (questions?|needed|open|required|for now|at this time|this time))*)\s*($|[.,;:!(\u2013\u2014-])') { return '' }
+    if ($question -notmatch '\?' -and $question -match '^(-|none\b|n/a\b|(no|nothing)\s*($|[.,;:!(\u2013\u2014-])|no (open |further |other )?(questions?|decisions?)\b|nothing (blocking|blocks|blocked|needed|open|for now|to |at this))') { return '' }
     return $question
 }
 

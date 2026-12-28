@@ -36,6 +36,7 @@ Assert-Equal (Get-DriftQuestion "Question for the owner: none.") '' 'a line that
 Assert-Equal (Get-DriftQuestion "Question for the owner: No other game does this; keep it?") 'No other game does this; keep it?' 'a question that starts with No is one'
 Assert-Equal (Get-DriftQuestion "Question for the owner: None, all of it is within the design.") '' 'none with its reason is no question'
 Assert-Equal (Get-DriftQuestion "Question for the owner: Nothing in the GDD allows this. Please say whether to reopen it.") 'Nothing in the GDD allows this. Please say whether to reopen it.' 'a request that starts with Nothing is a question'
+foreach ($line in 'None for this request.', 'Nothing blocking.', 'No questions at this point.', 'No decision needed.', 'Nothing blocks this; it is complete.', 'No.') { Assert-Equal (Get-DriftQuestion "Question for the owner: $line") '' "'$line' is no question" }
 Assert-Equal (Get-DriftQuestion "Questions for the owner: May I?") 'May I?' 'the plural counts'
 Assert-Equal (Get-DriftQuestion "1. Question for the owner: may I?") 'may I?' 'a numbered line counts'
 Assert-Equal (Get-DriftQuestion "I had no question for the owner. Shall I go on?") '' 'the words inside a sentence are no question'

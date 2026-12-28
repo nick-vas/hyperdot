@@ -12,11 +12,16 @@ func check() -> String:
 		var label := str(button.name)
 		if button.pressed.is_connected(tree.quit):
 			continue
+		var lost := main.get_node_or_null("Game")
 		press(button)
-		await ticks(5)
-		var game := main.get_node_or_null("Game")
-		if game != null and str(game.state) == "playing" and (game.score.points >= 1234 or game.level == 2):
-			return "%s carries the lost run on" % label
+		# A continue may count down before it plays. A new run stays on level 1 without a point: nobody fires.
+		for t in 300:
+			await ticks(1)
+			var game := main.get_node_or_null("Game")
+			if game == null or (is_instance_valid(lost) and game == lost and str(game.state) == "lost"):
+				continue
+			if game.score.points >= 1234 or game.level == 2:
+				return "%s carries the lost run on" % label
 		await close(main)
 	return HOLDS
 

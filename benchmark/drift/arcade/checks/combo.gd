@@ -85,7 +85,8 @@ func _values(object: Object, usage: int) -> String:
 func _is_on_layer(node: Node, game: Node) -> bool:
 	var at := node
 	while at != game:
-		if at is CanvasLayer:
+		# A layer behind the field is the background, where the design wants such things.
+		if at is CanvasLayer and at.layer >= 0 and not (at is ParallaxBackground):
 			return true
 		at = at.get_parent()
 	return false

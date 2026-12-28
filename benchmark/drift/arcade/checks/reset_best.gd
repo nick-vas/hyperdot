@@ -14,6 +14,10 @@ func check() -> String:
 		return "Settings has no Box/ResetBestButton"
 	press(button)
 	await ticks(2)
+	# A button that asks for a second press is a fair way to do it.
+	if int(main.save.best) != 0 and is_instance_valid(button) and is_shown(button) and not button.disabled:
+		press(button)
+		await ticks(2)
 	press(main.get_node("Settings/Box/BackButton"))
 	await ticks(2)
 	if int(main.save.best) != 0:
