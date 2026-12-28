@@ -254,6 +254,12 @@ In the skills:
 
 ### Not run or measured here (hardware, platforms, runners)
 
+- The crash at exit on Windows (`0xC0000005`) when scripts name each other's types in a circle, which PurrNet Cheetah's guide
+  reports for Godot 4.7.2 (#637): two such scripts exit 0 on Linux with 4.7.2 and 4.8.0, and there is no Windows here, so
+  `godot-pitfalls` leaves it out. The guide's other crash, at the first import, is reproduced and in the skill.
+- A command that replays an `InputLog` and answers in JSON with the first bad tick and field (#637): once a real game
+  uses `RewindLog`.
+
 - On a real runner: an export on `macos-latest`, the kit on an Intel Mac (`local-macos` in the self-test runs on Apple Silicon), a signed Android, Windows
   and macOS export through the workflow's secrets, the LFS and Gradle caches, and `environment:` left empty.
 - Headless Blender export in CI (Blender not installed); Godot's Texture Atlas importer headless (wrote no atlas, once

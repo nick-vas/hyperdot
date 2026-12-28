@@ -58,6 +58,13 @@ public sealed class Server
         public readonly SortedList<long, Vector2> History = new();
         public Vector2 LastInput;
         public int Repeated;
+        public int RepeatedInARow;
+        /// <summary>The last input of the client's own that was applied: LastProcessed also counts the guesses.</summary>
+        public int LastReceived;
+        /// <summary>The newest inputs that arrived, also those too late for the queue: where a player goes on from.</summary>
+        public readonly SortedDictionary<int, Vector2> Recent = new();
+        /// <summary>Past <see cref="MaxRepeatTicks"/> with nothing new: stands still until an input arrives.</summary>
+        public bool Stopped;
     }
 
     readonly SortedDictionary<int, Player> _players = new();
@@ -65,7 +72,10 @@ public sealed class Server
 
     public long Tick { get; private set; }
     public int InputsSkipped { get; private set; }
-    /// <summary>Inputs refused because a client sent more than real time allows (a speed hack, or a broken client).</summary>
+    /// <summary>
+    /// Inputs refused because a client sent more than real time allows (a speed hack, or a broken client), and inputs that
+    /// were NaN or infinite when their turn came, which are applied as standing still.
+    /// </summary>
     public int InputsRejected { get; private set; }
     /// <summary>How many ticks of inputs a client may catch up at once after its packets were held up (one second).</summary>
     public int MaxCredit { get; init; } = 60;
@@ -82,6 +92,12 @@ public sealed class Server
     /// queue short (<see cref="Client.MaxDilation"/>). Off by default: wait <see cref="MaxWaitTicks"/>, then skip.
     /// </summary>
     public bool RepeatWhenStarved { get; init; }
+    /// <summary>
+    /// With <see cref="RepeatWhenStarved"/>, how many ticks in a row a player keeps doing what it last did. Past it, the player
+    /// goes on from the newest inputs that arrived, or stands still when there are none, so neither a cut connection nor
+    /// inputs numbered so that they are never next walk on for ever. Half a second is the kit's choice, not Overwatch's.
+    /// </summary>
+    public int MaxRepeatTicks { get; init; } = 30;
     /// <summary>Ticks a player was simulated with a repeated input because its own had not arrived.</summary>
     public int InputsRepeated { get; private set; }
     /// <summary>
@@ -102,7 +118,10 @@ public sealed class Server
         var player = _players[packet.ClientId];
         foreach (var input in packet.Inputs)
         {
-            if (input.Sequence <= player.LastProcessed || player.Queue.ContainsKey(input.Sequence)) continue;
+            if (input.Sequence <= player.LastReceived) continue;
+            player.Recent[input.Sequence] = input.Direction;
+            while (player.Recent.Count > Math.Max(1, CatchUpAbove)) player.Recent.Remove(player.Recent.Keys.First());
+            if (player.Stopped || input.Sequence <= player.LastProcessed || player.Queue.ContainsKey(input.Sequence)) continue;
             if (player.Queue.Count >= MaxQueue) { InputsRejected++; continue; }
             player.Queue[input.Sequence] = input.Direction;
         }
@@ -116,17 +135,20 @@ public sealed class Server
             // Real time grants one input per tick. Catching up (two a tick) spends what was granted while packets were
             // late, so a client that sends more inputs than ticks pass gets no faster: the queue fills and is refused.
             player.Credit = Math.Min(player.Credit + 1, MaxCredit);
+            if (RepeatWhenStarved && player.LastProcessed > 0) StopOrResume(player);
             int steps = !RepeatWhenStarved && player.Queue.Count > CatchUpAbove ? 2 : 1;
             for (int s = 0; s < steps && player.Credit > 0; s++)
             {
                 int next = player.LastProcessed + 1;
                 if (!player.Queue.TryGetValue(next, out var input))
                 {
+                    if (player.Stopped) break;
                     if (RepeatWhenStarved && player.LastProcessed > 0)
                     {
                         // Starved: guess the player still holds what it held, so it keeps moving on time.
                         input = player.LastInput;
                         player.Repeated++;
+                        player.RepeatedInARow++;
                         InputsRepeated++;
                     }
                     else
@@ -137,9 +159,17 @@ public sealed class Server
                         if (Tick - player.GapSince < MaxWaitTicks) break;
                         int first = player.Queue.Keys.First();
                         InputsSkipped += first - next;
-                        next = first;
-                        input = player.Queue[next];
+                        player.LastProcessed = first - 1;
+                        s--;   // the same step again, now with its input there
+                        continue;
                     }
+                }
+                else
+                {
+                    // NaN would make the position NaN for good: it fails every comparison, so no length check stops it.
+                    if (!float.IsFinite(input.X) || !float.IsFinite(input.Y)) { input = Vector2.Zero; InputsRejected++; }
+                    player.RepeatedInARow = 0;
+                    player.LastReceived = next;
                 }
                 player.GapSince = -1;
                 player.Position = Sim.Move(player.Position, input);
@@ -152,6 +182,25 @@ public sealed class Server
             while (player.History.Count > 0 && Sim.TickToMs(Tick - player.History.Keys[0]) > HistoryMs) player.History.RemoveAt(0);
         }
     }
+
+    /// <summary>
+    /// After <see cref="MaxRepeatTicks"/> guesses in a row the numbering is given up: go on from the newest inputs that
+    /// arrived and were never applied, whatever their numbers (behind the server's after a hitch on the client, far ahead
+    /// after an outage), or stand still until there is one. Playing back all that piled up would be delay the player feels.
+    /// </summary>
+    void StopOrResume(Player player)
+    {
+        if (player.RepeatedInARow < MaxRepeatTicks) return;
+        var fresh = player.Recent.Where(r => r.Key > player.LastReceived).ToList();
+        player.Stopped = fresh.Count == 0;
+        if (player.Stopped) return;
+        player.RepeatedInARow = 0;
+        player.Queue.Clear();
+        foreach (var (sequence, direction) in fresh) player.Queue[sequence] = direction;
+        InputsSkipped += Math.Max(0, fresh[0].Key - (player.LastProcessed + 1));
+        player.LastProcessed = fresh[0].Key - 1;
+    }
+
     public Snapshot Snapshot() => new(Tick, _players.Select(p =>
         new PlayerState(p.Key, p.Value.Position, p.Value.LastProcessed, p.Value.Queue.Count, p.Value.Repeated)).ToList());
 

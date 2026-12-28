@@ -31,6 +31,23 @@ foreach ($fixture in $expected.Keys) {
     }
 }
 
+# What to do differs by kind of call, so the message has to be the right one.
+$sim = Join-Path $fixtures 'nondeterministic-sim'
+$simFindings = @(Get-ArchitectureFindings $sim (Get-ArchitectureConfig $sim) | Where-Object Rule -eq 'nondeterministic-sim')
+foreach ($case in @(
+        @{ Code = '\.rotated\('; Want = "rotated() uses sine or arctangent, which come from each OS's C library" }, @{ Code = '\.Rotated\('; Want = "Rotated() uses sine or arctangent, which come from each OS's C library" }
+        @{ Code = 'create_timer\('; Want = 'create_timer() runs on the frame clock' }, @{ Code = 'CreateTimer\('; Want = 'CreateTimer() runs on the frame clock' }
+        @{ Code = 'Task\.Delay\('; Want = 'Task.Delay() runs on the wall clock' }, @{ Code = 'deck\.shuffle\('; Want = 'draws from the global, unseeded generator' }
+        @{ Code = 'deck\.Shuffle\('; Want = 'draws from the global, unseeded generator' }, @{ Code = '\srandomize\('; Want = 'seeds the generator from the clock' }
+        @{ Code = 'GD\.Randomize\('; Want = 'seeds the generator from the clock' }, @{ Code = 'Guid\.NewGuid'; Want = 'is new on every machine and run' }
+        @{ Code = 'date_dict_from_system'; Want = 'reads the clock' }, @{ Code = 'DateTimeOffset'; Want = 'reads the clock' }
+        @{ Code = 'Thread\.new'; Want = 'threads finish in another order' }, @{ Code = 'Task\.Run'; Want = 'threads finish in another order' }
+        @{ Code = '= get_instance_id\('; Want = 'an id the simulation hands out' })) {
+    $hit = @($simFindings | Where-Object { @(Get-Content -LiteralPath (Join-Path $sim ($_.File -replace '^res://', '')))[$_.Line - 1] -cmatch $case.Code })[0]
+    if ($hit -and "$($hit.Message)".Contains($case.Want)) { Write-Host "message  $($case.Code): $($case.Want)" }
+    else { Write-Host "MESSAGE  $($case.Code) should say '$($case.Want)', got: $(if ($hit) { $hit | ConvertTo-Json -Depth 3 -Compress })" -ForegroundColor Red; $failed++ }
+}
+
 # The ENet channel bug is 4.7 and older: the same call is caught there and left alone on 4.8.
 $enet = Join-Path $fixtures 'enet-server-channels'
 foreach ($case in @(@{ Version = '4.7.2'; Want = 1 }, @{ Version = '4.6.3'; Want = 1 }, @{ Version = '4.8.0'; Want = 0 }, @{ Version = '4.9-beta1'; Want = 0 })) {

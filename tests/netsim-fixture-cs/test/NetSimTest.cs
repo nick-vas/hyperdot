@@ -393,6 +393,61 @@ public class NetSimTest
         AssertThat(Sim.IntervalsZeroed.Count).IsEqual(1);
     }
 
+    // A round of a card game on the host: peers 2 and 3 hold a hidden vote each, everyone sees only the total, peer 4 watches.
+    // game: "correct", "reveal" (the hands are shown to everyone at frame Reveal), "broadcast" (the bug: hands go to
+    // everyone and the HUD hides them), "timing" (the bug: a message goes out only when one vote is higher), "chatty"
+    // (correct, but the bigger vote's owner gets more private messages).
+    const int Reveal = 60;
+
+    async Task<(string Sent, int Count, string Problems)> RoundSentToObserver(string game, int[] votes, int beforeFrame = -1, double loss = 0)
+    {
+        _sim = new NetSim(Tree, new NetSimSettings { Seed = 21, Latency = 0.03, Loss = loss, Jitter = loss > 0 ? 0.02 : 0 });
+        Sim.AddHost(BuildWorld);
+        for (int i = 0; i < 3; i++) await Sim.Join(BuildWorld);
+        var table = World(Sim.Host);
+        int start = Sim.Frame;
+        await Sim.Step(90, frame =>
+        {
+            int at = frame - start;
+            for (int i = 0; i < 2; i++)
+            {
+                if (at == 10 && game == "broadcast" || at == Reveal && game == "reveal") table.Rpc(NetSimWorld.MethodName.Hand, i, votes[i]);
+                else if (at == 10) table.RpcId(2 + i, NetSimWorld.MethodName.Hand, i, votes[i]);
+                if (at == 25 && game == "chatty") for (int n = 0; n < votes[i]; n++) table.RpcId(2 + i, NetSimWorld.MethodName.Note, n);
+            }
+            if (at == 20 && game == "timing" && votes[0] > votes[1]) table.Rpc(NetSimWorld.MethodName.Blip, 0);
+            if (at == 40) table.Rpc(NetSimWorld.MethodName.Total, votes[0] + votes[1]);
+            if (at > 40 && at % 5 == 0) table.Rpc(NetSimWorld.MethodName.Blip, at);
+        });
+        var sent = Sim.SentTo(Sim.Peers[4], beforeFrame >= 0 ? start + beforeFrame : -1);
+        var problems = Lines(Sim.Problems);
+        DisposeSim();
+        return (Lines(sent), sent.Count, problems);
+    }
+
+    [TestCase("correct", false, false)]
+    [TestCase("reveal", true, false)]
+    [TestCase("broadcast", true, true)]
+    [TestCase("timing", true, true)]
+    [TestCase("chatty", false, false)]
+    public async Task Secret_sent_to_an_observer_is_found(string game, bool wholeDiffers, bool beforeDiffers)
+    {
+        var whole = await RoundSentToObserver(game, new[] { 2, 5 });
+        AssertThat(whole.Count).IsGreater(5);
+        AssertThat(whole != await RoundSentToObserver(game, new[] { 5, 2 })).OverrideFailureMessage($"{game}: the whole match differs: not {wholeDiffers}").IsEqual(wholeDiffers);
+        var before = await RoundSentToObserver(game, new[] { 2, 5 }, Reveal);
+        AssertThat(before.Count).IsLess(whole.Count);
+        AssertThat(before != await RoundSentToObserver(game, new[] { 5, 2 }, Reveal)).OverrideFailureMessage($"{game}: differs before the reveal: not {beforeDiffers}").IsEqual(beforeDiffers);
+        AssertThat(before.Problems).IsEqual("");
+    }
+
+    [TestCase]
+    public async Task Secret_check_on_a_lossy_network_is_reported()
+    {
+        var lossy = await RoundSentToObserver("chatty", new[] { 2, 5 }, Reveal, loss: 0.2);
+        AssertThat(lossy.Problems).StartsWith("SentTo: Loss, Jitter");
+    }
+
     [TestCase]
     public async Task Seven_hundred_frames_are_fast()
     {

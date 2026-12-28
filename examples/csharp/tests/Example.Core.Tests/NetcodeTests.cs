@@ -214,6 +214,124 @@ public sealed class NetcodeTests
         Assert.True(server.InputsRejected > 0, "the extra inputs should be refused and counted");
     }
 
+    // NaN fails every comparison, so "longer than 1" does not catch it, and one NaN step makes the position NaN for good.
+    [Theory]
+    [InlineData(float.NaN, 0)]
+    [InlineData(0, float.NaN)]
+    [InlineData(float.PositiveInfinity, 0)]
+    [InlineData(0, float.NegativeInfinity)]
+    public void AnInputThatIsNotANumberStandsStillAndIsCounted(float x, float y)
+    {
+        var server = new Server();
+        server.AddPlayer(1, Vector2.Zero);
+        var bad = new InputPacket(1, new[] { new InputCommand(1, new Vector2(x, y)) });
+        server.Receive(bad);
+        server.Receive(bad);   // packets repeat inputs: counted once
+        server.Advance();
+        Assert.Equal(Vector2.Zero, server.PositionOf(1));
+        for (int i = 2; i <= 5; i++)
+        {
+            server.Receive(new InputPacket(1, new[] { new InputCommand(i, new Vector2(1, 0)) }));
+            server.Advance();
+        }
+        Assert.Equal(4 * Sim.Speed * Sim.TickSeconds, server.PositionOf(1).X, 0.01f);
+        Assert.Equal(1, server.InputsRejected);
+    }
+
+    // The largest finite input is only long: it moves one step like any other.
+    [Fact]
+    public void AHugeInputMovesNoFartherThanOneStep()
+    {
+        var server = new Server();
+        server.AddPlayer(1, Vector2.Zero);
+        server.Receive(new InputPacket(1, new[] { new InputCommand(1, new Vector2(float.MaxValue, float.MaxValue)) }));
+        server.Advance();
+        Assert.True(server.PositionOf(1).Length() <= Sim.Speed * Sim.TickSeconds * 1.001f, $"moved to {server.PositionOf(1)}");
+    }
+
+    // A client that goes silent: the server repeats its last input for MaxRepeatTicks and no longer.
+    [Fact]
+    public void ASilentPlayerStopsAfterTheRepeatLimit()
+    {
+        var server = new Server { RepeatWhenStarved = true };
+        server.AddPlayer(1, Vector2.Zero);
+        server.Receive(new InputPacket(1, new[] { new InputCommand(1, new Vector2(1, 0)) }));
+        for (int tick = 0; tick < 600; tick++) server.Advance();
+        Assert.Equal(30, server.InputsRepeated);
+        Assert.Equal(31 * Sim.Speed * Sim.TickSeconds, server.PositionOf(1).X, 0.01f);
+    }
+
+    // An input numbered so that it is never next must not keep the queue from being empty, and with it the limit from working.
+    [Fact]
+    public void AnInputFarAheadDoesNotGetRoundTheRepeatLimit()
+    {
+        var server = new Server { RepeatWhenStarved = true };
+        server.AddPlayer(1, Vector2.Zero);
+        server.Receive(new InputPacket(1, new[] { new InputCommand(1, new Vector2(1, 0)), new InputCommand(1_000_000, new Vector2(1, 0)) }));
+        for (int tick = 0; tick < 600; tick++) server.Advance();
+        Assert.Equal(60, server.InputsRepeated);   // the limit once for each of the two inputs
+        Assert.Equal(62 * Sim.Speed * Sim.TickSeconds, server.PositionOf(1).X, 0.01f);
+    }
+
+    // A hitch shorter than the limit: every input made after it carries a number the server has already guessed. The
+    // server must not go on repeating the old direction while the player holds another.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(20)]
+    [InlineData(29)]
+    public void AClientBehindTheGuessesIsHeardAgainWithinTheLimit(int gap)
+    {
+        var server = new Server { RepeatWhenStarved = true };
+        server.AddPlayer(1, Vector2.Zero);
+        var client = new Client(1, Vector2.Zero) { MaxWindow = 64 };
+        void Tick(Vector2 input)
+        {
+            server.Receive(client.Input(input));
+            server.Advance();
+            client.Receive(server.Snapshot(), Sim.TickToMs(server.Tick));
+        }
+        for (int t = 0; t < 30; t++) Tick(new Vector2(1, 0));
+        for (int t = 0; t < gap; t++) server.Advance();
+        for (int t = 0; t < 300; t++) Tick(new Vector2(0, 1));
+        Assert.True(server.InputsRepeated <= 31, $"{server.InputsRepeated} repeated");
+        Assert.True(server.PositionOf(1).Y >= 265 * Sim.Speed * Sim.TickSeconds, $"moved only {server.PositionOf(1).Y} px since");
+        for (int t = 0; t < 5; t++) Tick(Vector2.Zero);
+        Assert.Equal(server.PositionOf(1), client.Position);
+        Assert.Equal(0, server.InputsRejected);
+    }
+
+    // Longer silences than the limit: a blackout (the client played on, its inputs lost) and a suspended client (it made
+    // none). Both move again as soon as inputs arrive, without playing back what piled up.
+    [Theory]
+    [InlineData(40, true)]
+    [InlineData(600, true)]
+    [InlineData(40, false)]
+    [InlineData(600, false)]
+    public void APlayerGoesOnAfterASilenceLongerThanTheLimit(int silence, bool playsOn)
+    {
+        var server = new Server { RepeatWhenStarved = true };
+        server.AddPlayer(1, Vector2.Zero);
+        var client = new Client(1, Vector2.Zero) { MaxWindow = 64 };
+        void Tick(Vector2 input, bool sends, bool arrives)
+        {
+            if (sends) { var packet = client.Input(input); if (arrives) server.Receive(packet); }
+            server.Advance();
+            if (arrives) client.Receive(server.Snapshot(), Sim.TickToMs(server.Tick));
+        }
+        for (int t = 0; t < 30; t++) Tick(new Vector2(1, 0), true, true);
+        for (int t = 0; t < silence; t++) Tick(new Vector2(1, 0), playsOn, false);
+        Assert.Equal(30, server.InputsRepeated);
+        float stoppedAt = server.PositionOf(1).X;
+        for (int t = 0; t < 60; t++) Tick(new Vector2(0, 1), true, true);
+        Assert.True(server.QueuedInputs(1) <= server.CatchUpAbove, $"{server.QueuedInputs(1)} inputs still queued");
+        Assert.Equal(0, server.InputsRejected);
+        Assert.True(server.PositionOf(1).Y >= 25 * Sim.Speed * Sim.TickSeconds, $"moved only {server.PositionOf(1).Y} px since");
+        Assert.True(server.PositionOf(1).X <= stoppedAt + 3 * Sim.Speed * Sim.TickSeconds, "did not play back the silence");
+        for (int t = 0; t < 5; t++) Tick(Vector2.Zero, true, true);
+        Assert.Equal(server.PositionOf(1), client.Position);
+    }
+
     // The same server still lets an honest client catch up after its packets were held up.
     [Fact]
     public void AnHonestClientCatchesUpAfterAStall()

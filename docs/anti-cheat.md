@@ -53,6 +53,8 @@ The fix gives each player one input of credit per tick of real time, up to `MaxC
 after a stall), and spends one per input applied. Inputs queued beyond `MaxQueue` (60) are refused and counted in
 `InputsRejected`. A client sending faster than real time fills its queue and gains nothing.
 
+An input that is `NaN` or infinite is replaced by no input and counted there too (`AnInputThatIsNotANumberStandsStillAndIsCounted`).
+
 ## Evidence and bans (two GDC talks; self-reported)
 
 - DayZ, at the time of the talk: 1.39% of sold licences banned, about 44,000 banned accounts, around 400 cheats

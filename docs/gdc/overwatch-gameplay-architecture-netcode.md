@@ -40,6 +40,8 @@ default, so earlier behaviour and tests are unchanged.
 - `Server.RepeatWhenStarved`: once a player has started, it is simulated every tick; a missing input is replaced by the
   last one (`InputsRepeated`), the late original is dropped and the client's reconciliation corrects the guess.
   Snapshots report `QueuedInputs` and `InputsRepeated` per player. Test: `AStarvedServerRepeatsTheLastInputInsteadOfStandingStill`.
+  After `MaxRepeatTicks` guesses in a row (30, the kit's choice, not the talk's) the player goes on from the newest inputs that arrived, or
+  stands still when there are none. Tests: `ASilentPlayerStopsAfterTheRepeatLimit`, `AClientBehindTheGuessesIsHeardAgainWithinTheLimit`.
 - `Client.MaxDilation` with `StepsDue` (the accumulator): time dilation. A repeat raises the target buffer by the
   inputs that were missing (up to `MaxBuffer`, 8); without one it falls by `BufferDecayPerSecond` (2) towards
   `MinBuffer` (1); the client steps up to `MaxDilation` faster or slower to reach it. Test:

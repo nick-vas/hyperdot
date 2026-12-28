@@ -27,7 +27,7 @@ public sealed class RollbackTests(ITestOutputHelper output)
             return h;
         }
 
-        public void Step(FrameInputs<int> input)
+        public virtual void Step(FrameInputs<int> input)
         {
             var rng = new DeterministicRandom(D.Rng);
             long x0 = Math.Clamp(D.X0 + (input.Player0 % 3 - 1) * 900, 0, 100_000);
@@ -83,14 +83,14 @@ public sealed class RollbackTests(ITestOutputHelper output)
         readonly Func<DuelSim> _sim;
 
         public Match(LinkConditions link, RollbackSettings settings, int seed = 1, int aheadTicks = 0, int frames = 4000,
-            Func<DuelSim>? sim = null)
+            Func<DuelSim>? sim = null, Func<int, DuelSim>? sims = null, Func<int, IRollbackEvents>? events = null)
         {
             _settings = settings;
             _sim = sim ?? (() => new DuelSim());
             Scripts = new[] { Script(0, frames, seed, settings.InputDelay), Script(1, frames, seed, settings.InputDelay) };
             for (int p = 0; p < 2; p++)
             {
-                Peers[p] = new RollbackSession<Duel, int>(_sim(), p, settings);
+                Peers[p] = new RollbackSession<Duel, int>(sims?.Invoke(p) ?? _sim(), p, settings, events: events?.Invoke(p));
                 _links[p] = new SimulatedLink<RollbackPacket<int>>(link, seed * 10 + p);
             }
             _next[1] = aheadTicks * settings.FrameMs;   // peer 0 starts this many ticks before peer 1
@@ -282,6 +282,184 @@ public sealed class RollbackTests(ITestOutputHelper output)
         Assert.NotNull(divergence);
         output.WriteLine($"depth 7 found it at frame {divergence!.Tick}");
         Assert.True(divergence.Tick < 120, $"found at frame {divergence.Tick}");
+    }
+
+    static IEnumerable<(string, object?)> Name(Duel d) => new (string, object?)[]
+    {
+        ("Frame", d.Frame), ("X0", d.X0), ("X1", d.X1), ("Hp0", d.Hp0), ("Hp1", d.Hp1), ("Cool0", d.Cool0), ("Cool1", d.Cool1),
+        ("Meter", d.Meter), ("Rng", d.Rng),
+    };
+
+    // The names are asked for once, after the mismatch, and only the field the bug writes is listed.
+    [Fact]
+    public void ADivergenceNamesTheFieldThatDiffers()
+    {
+        int asked = 0;
+        IEnumerable<(string, object?)> Counted(Duel d) { asked++; return Name(d); }
+        Assert.Null(DeterminismCheck.SyncTest(new DuelSim(), Inputs(600), depth: 7, describe: Counted));
+        Assert.Equal(0, asked);
+        var divergence = DeterminismCheck.SyncTest(new PoseCacheSim(), Inputs(3600), depth: 7, describe: Counted)!;
+        output.WriteLine($"frame {divergence.Tick}: {string.Join("; ", divergence.Fields)}");
+        Assert.Equal(2, asked);
+        Assert.Matches(@"^Meter: \d+, then \d+$", Assert.Single(divergence.Fields));
+        // The same divergence as without names.
+        var plain = DeterminismCheck.SyncTest(new PoseCacheSim(), Inputs(3600), depth: 7)!;
+        Assert.Equal((plain.Tick, plain.Expected, plain.Actual), (divergence.Tick, divergence.Expected, divergence.Actual));
+        Assert.Empty(plain.Fields);
+    }
+
+    // Describes the first state it is asked about as one list of values, and the second as another.
+    static IReadOnlyList<string> FieldsOf((string, object?)[] first, (string, object?)[] again)
+    {
+        int asked = 0;
+        return DeterminismCheck.SyncTest(new PoseCacheSim(), Inputs(3600), depth: 7, describe: _ => asked++ == 0 ? first : again)!.Fields;
+    }
+
+    // A list's own text is only its type: its items are named, and its length. One that changes length hides nothing after it.
+    [Fact]
+    public void ADivergenceInAListNamesTheItemsAndWhatComesAfter()
+    {
+        Assert.Equal(["V[1]: 2, then 3", "After: 1, then 2"], FieldsOf([("V", new[] { 1, 2 }), ("After", 1)], [("V", new[] { 1, 3 }), ("After", 2)]));
+        Assert.Equal(["V.Count: 1, then 3", "After: 1, then 2", "V[1]: missing, then 8", "V[2]: missing, then 9"],
+            FieldsOf([("V", new[] { 7 }), ("After", 1)], [("V", new[] { 7, 8, 9 }), ("After", 2)]));
+        Assert.Equal(["V.Count: 2, then 0", "V[0]: 7, then missing", "V[1]: 8, then missing"],
+            FieldsOf([("V", new[] { 7, 8 }), ("X", 5)], [("V", Array.Empty<int>()), ("X", 5)]));
+        Assert.Equal(["V: <null>, then missing", "V.Count: missing, then 1", "V[0]: missing, then 7"], FieldsOf([("V", null)], [("V", new[] { 7 })]));
+        Assert.Equal(["the same values in another order: A, then B"], FieldsOf([("A", 1), ("B", 2)], [("B", 2), ("A", 1)]));
+        Assert.Equal(["U.Count: 2, then 1", "U[1]: 2, then missing"],
+            FieldsOf([("U", new[] { 1, 2 }), ("U", new[] { 3, 4 })], [("U", new[] { 1 }), ("U", new[] { 3, 4 })]));
+        Assert.Equal(["A: 2, then 3"], FieldsOf([("A", 1), ("A", 2)], [("A", 1), ("A", 3)]));
+    }
+
+    [Fact]
+    public void AnIteratorThatReusesItsItemIsReadAsItGoes()
+    {
+        static IEnumerable<int[]> Reused(int second)
+        {
+            var item = new int[1];
+            foreach (int value in new[] { 1, second, 3 }) { item[0] = value; yield return item; }
+        }
+        Assert.Equal(["V[1][0]: 10, then 20"], FieldsOf([("V", Reused(10))], [("V", Reused(20))]));
+    }
+
+    // A step that draws from outside the state differs in the newest tick, the one no later save holds.
+    sealed class StrayDrawSim : DuelSim
+    {
+        long _draws;
+        protected override long Reach(long x0, long x1) => ++_draws;
+    }
+
+    [Fact]
+    public void ADivergenceInTheNewestTickIsNamedToo()
+    {
+        foreach (int depth in new[] { 1, 7 })
+        {
+            var divergence = DeterminismCheck.SyncTest(new StrayDrawSim(), Inputs(60), depth, Name)!;
+            Assert.Equal(1, divergence.Tick);
+            Assert.Equal("Meter: 1, then 2", Assert.Single(divergence.Fields));
+        }
+        // Names that leave the field out say so instead of answering nothing.
+        var unnamed = DeterminismCheck.SyncTest(new StrayDrawSim(), Inputs(60), 1, d => Name(d).Where(f => f.Item1 != "Meter"))!;
+        Assert.Contains("no named value differs", Assert.Single(unnamed.Fields));
+    }
+
+    // Events: the simulation raises them as it steps, again in every re-simulation, and the queue tells the game which are
+    // new, which are final and which never happened. The truth is the same match played offline.
+    public readonly record struct Hit(int Attacker, int Damage);
+
+    sealed class EventSim(RollbackEvents<Hit> events) : DuelSim
+    {
+        public override void Step(FrameInputs<int> input)
+        {
+            var before = D;
+            base.Step(input);
+            if (D.Hp1 < before.Hp1) events.Raise(new Hit(0, before.Hp1 - D.Hp1));
+            if (D.Hp0 < before.Hp0) events.Raise(new Hit(1, before.Hp0 - D.Hp0));
+        }
+    }
+
+    [Theory]
+    [InlineData(SavePolicy.EveryFrame, 250, 15, 0.02)]
+    [InlineData(SavePolicy.ConfirmedFrame, 250, 15, 0.02)]
+    [InlineData(SavePolicy.EveryFrame, 400, 20, 0.02)]      // pauses
+    [InlineData(SavePolicy.ConfirmedFrame, 400, 20, 0.02)]
+    [InlineData(SavePolicy.EveryFrame, 50, 5, 0)]           // the input delay hides the trip: nothing is predicted
+    public void EachEventIsReportedOncePredictedOnceConfirmedAndUndoneWhenItNeverHappened(SavePolicy saves, double rtt, double jitter, double loss)
+    {
+        var settings = new RollbackSettings { Saves = saves };
+        var queues = new[] { new RollbackEvents<Hit>(), new RollbackEvents<Hit>() };
+        var match = new Match(Link(rtt, jitter, loss), settings, sims: p => new EventSim(queues[p]), events: p => queues[p]);
+        var notices = new[] { new List<RollbackEvent<Hit>>(), new List<RollbackEvent<Hit>>() };
+        match.Run(3600, () => { for (int p = 0; p < 2; p++) notices[p].AddRange(queues[p].Drain()); });
+        for (int p = 0; p < 2; p++) notices[p].AddRange(queues[p].Drain());
+        match.AssertInSync();
+
+        // The truth: raised per frame by an offline run, through a queue where every frame is final at once.
+        var truthQueue = new RollbackEvents<Hit>();
+        var truthSim = new EventSim(truthQueue);
+        var truth = new List<(int, Hit)>();
+        for (int f = 0; f < match.Peers.Max(p => p.Frame); f++)
+        {
+            truthQueue.BeginFrame(f);
+            truthSim.Step(new FrameInputs<int>(match.Scripts[0][f], match.Scripts[1][f]));
+            truthQueue.EndTick(f);
+            truth.AddRange(truthQueue.Drain().Select(e => (e.Frame, e.Event)));
+        }
+
+        for (int p = 0; p < 2; p++)
+        {
+            var peer = match.Peers[p];
+            int final = Math.Min(peer.ConfirmedFrame, peer.Frame - 1);
+            var confirmed = notices[p].Where(e => e.Kind == RollbackEventKind.Confirmed).ToList();
+            // Packets received after the last tick confirm frames the next tick will report.
+            int reported = confirmed.Count == 0 ? -1 : confirmed.Max(e => e.Frame);
+            Assert.Equal(truth.Where(t => t.Item1 <= reported), confirmed.Select(e => (e.Frame, e.Event)));
+            Assert.True(truth.Count(t => t.Item1 <= final) - confirmed.Count <= 2, $"{confirmed.Count} confirmed of {truth.Count(t => t.Item1 <= final)}");
+
+            // Each event's own story: predicted, undone, predicted, ..., confirmed; never twice the same in a row.
+            foreach (var story in notices[p].GroupBy(e => (e.Frame, e.Event)))
+            {
+                bool shown = false, done = false;
+                foreach (var e in story)
+                {
+                    Assert.False(done, $"{story.Key} reported after it was confirmed");
+                    if (e.Kind == RollbackEventKind.Predicted) { Assert.False(shown); shown = true; }
+                    else if (e.Kind == RollbackEventKind.Undone) { Assert.True(shown); shown = false; }
+                    else { Assert.Equal(shown, e.WasPredicted); done = true; }
+                }
+                Assert.True(done || !shown || story.Key.Frame > reported, $"{story.Key} was shown, never confirmed and never undone");
+            }
+            int undone = notices[p].Count(e => e.Kind == RollbackEventKind.Undone), missed = confirmed.Count(e => !e.WasPredicted);
+            output.WriteLine($"{saves}, rtt {rtt}, peer {p}: {confirmed.Count} confirmed, {missed} of them never predicted, {undone} undone");
+            Assert.True(confirmed.Count > 50);
+            if (rtt == 50) { Assert.Equal(0, undone); Assert.Equal(confirmed.Count, missed); }
+            else
+            {
+                Assert.True(undone > 0, "some predictions are wrong");
+                Assert.InRange(missed, 1, confirmed.Count - 1);   // an effect played only on prediction would miss these
+            }
+        }
+    }
+
+    [Fact]
+    public void TwoEqualEventsInOneFrameAreTwoEvents()
+    {
+        var queue = new RollbackEvents<string>();
+        void Frame(int f, int confirmed, params string[] raised)
+        {
+            queue.BeginFrame(f);
+            foreach (string e in raised) queue.Raise(e);
+            queue.EndTick(confirmed);
+        }
+        Frame(5, 4, "spark", "spark");
+        Assert.Equal(new[] { "Predicted spark", "Predicted spark" }, queue.Drain().Select(e => $"{e.Kind} {e.Event}"));
+        Frame(5, 4, "spark");        // the re-simulation has only one
+        Assert.Equal(new[] { "Undone spark" }, queue.Drain().Select(e => $"{e.Kind} {e.Event}"));
+        Frame(5, 5, "spark", "win");
+        Assert.Equal(new[] { "Confirmed spark True", "Confirmed win False" }, queue.Drain().Select(e => $"{e.Kind} {e.Event} {e.WasPredicted}"));
+        Frame(5, 5, "ghost");        // a confirmed frame stepped again (SavePolicy.ConfirmedFrame) reports nothing
+        queue.Raise("outside a frame");
+        Assert.Empty(queue.Drain());
     }
 
     [Fact]

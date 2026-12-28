@@ -10,7 +10,8 @@
     again in the file the entry names (entrySymbolSource), at the repository's newest commit, through raw.githubusercontent.com.
     What a person must judge is listed under review, never applied: a new commit on an add-on doctor warns about because of
     its Godot range or as a prototype (it may now be fit for use), an archived one that is no longer archived, and an
-    entry_symbol or file that is gone (doctor would stop recognising a renamed folder). The weekly canary runs this after
+    entry_symbol or file that is gone (doctor would stop recognising a renamed folder). An entry with status usable is listed
+    only for the platforms it needs no library on (noLibraryNeeded): its new commits need no person, a missing source file does. The weekly canary runs this after
     the version updates: changes go into its pull request, review items into issues.
     The newest release's zip is checked too: an entry with a releaseZip record ({ tag, asset, prefix, checked }; asset is the
     zip's name with {tag} for the release's tag) has that asset's file list read (downloaded to a new temporary folder, listed
@@ -116,7 +117,7 @@ foreach ($entry in @($doc.addons)) {
     } catch { $notes.Add("${id}: could not read $repo with git ($($_.Exception.Message)); left as it was"); continue }
     if ($head -and $head -ne $entry.head) {
         Add-Update $id 'head' $entry.head $head
-        if ($entry.status -ne 'archived') {
+        if ($entry.status -notin 'archived', 'usable') {
             $review.Add([ordered]@{ id = $id; message = "$($entry.name) ($repo) has new commits since $("$($entry.head)".Substring(0, [math]::Min(7, "$($entry.head)".Length))): check whether it is still $($entry.status) (why: $($entry.why)), and update or remove its entry in $relative" })
         }
         $entry.head = $head
@@ -137,6 +138,8 @@ foreach ($entry in @($doc.addons)) {
         $record = if ($record) { $record.Value } else { $null }
         if (-not $release) {
             if ($record) { $review.Add([ordered]@{ id = $id; message = "$repo has no release now, and $relative records the zip of $($record.tag): check where $($entry.name) is published, and update or remove its releaseZip" }) }
+        } elseif (-not $record -and $entry.status -eq 'usable') {
+            # Nothing doctor reports hangs on its release: it is matched by its .gdextension, which is checked below.
         } elseif (-not $record) {
             $review.Add([ordered]@{ id = $id; message = "$repo has a release ($($release.tag)) and $relative has no releaseZip for $($entry.name): read its zip's folders, then add one (docs/addons.md)" })
         } else {
@@ -182,6 +185,14 @@ foreach ($entry in @($doc.addons)) {
             $review.Add([ordered]@{ id = $id; message = "$($entry.entrySymbolSource) in $repo no longer names entry_symbol $($entry.entrySymbol): doctor finds a renamed copy of $($entry.name) by it; update entrySymbol in $relative" })
         }
     } catch { $notes.Add("${id}: could not read $($entry.entrySymbolSource) from $repo ($($_.Exception.Message))") }
+    # A platform that needs no library: the file that makes it so must still be there.
+    foreach ($item in @(if ($entry.PSObject.Properties['noLibraryNeeded']) { $entry.noLibraryNeeded })) {
+        try {
+            if ($null -eq (Get-RepoFile $repo $entry.head $item.source)) {
+                $review.Add([ordered]@{ id = $id; message = "$($item.source) is gone from $repo at $($entry.head): check whether $($entry.name) still needs no library on $($item.platform) ($($item.why)), and update noLibraryNeeded in $relative" })
+            }
+        } catch { $notes.Add("${id}: could not read $($item.source) from $repo ($($_.Exception.Message))") }
+    }
 }
 
 $changed = @()

@@ -56,6 +56,7 @@ function New-AddonSource([string]$Path, [hashtable]$Changes = @{}) {
     $source = @{}
     foreach ($a in (Get-Content -LiteralPath (Join-Path $root 'ci/godot/addons-status.json') -Raw | ConvertFrom-Json).addons) {
         $source[$a.repo] = @{ head = $a.head; archived = $a.archived; files = @{ $a.entrySymbolSource = "entry_symbol = `"$($a.entrySymbol)`"" } }
+        foreach ($item in @(if ($a.PSObject.Properties['noLibraryNeeded']) { $a.noLibraryNeeded })) { $source[$a.repo].files[$item.source] = 'x' }
         if ($a.PSObject.Properties['releaseZip']) {
             # The newest release as the list recorded it: its zip holds the add-on's folder and .gdextension file.
             $zipPath = Join-Path (Split-Path -Parent $Path) "$($a.id)-release.zip"

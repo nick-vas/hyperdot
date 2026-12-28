@@ -16,6 +16,10 @@ Rules from several GDC talks; sources and what was left out: `${CLAUDE_PLUGIN_RO
 - Boot straight into a match from the command line (`--level=X`, `automation-hooks`) before wiring platform
   invites: an accepted invite then goes straight into the game, past the menus.
 
+- **A player number is reused.** When someone leaves, clear everything stored under their number (hand, score, votes, last
+  input, timers) before the number is free, or the next player gets the last one's hand. Test it: leave, join, compare
+  with a fresh match.
+
 ## Linked state and host migration (Destiny, Justin Truman, Bungie)
 
 - **State a script links must travel together.** A switch that opens a door: if "switch on" arrives and "door open" is
