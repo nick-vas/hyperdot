@@ -137,7 +137,7 @@ try {
         @{ Name = 'an accepted decision superseded'; Edit = { Edit-Text $game $adr 'Status: Accepted' 'Status: Superseded' }; Rules = "decision-changed ${adr}:3" }
         @{ Name = 'an accepted decision with a weaker check'; Edit = { Edit-Text $game $adr 'Check: GDD:F1' 'Check: review' }; Rules = "decision-changed ${adr}:3" }
         @{ Name = 'an accepted decision removed'; Edit = { Remove-Item -LiteralPath (Join-Path $game $adr) }; Rules = "decision-removed ${adr}:3" }
-        @{ Name = 'a decision written as Accepted'; Edit = { Set-Text $game 'docs/decisions/0002-shop.md' "# 0002. Shop`n`nStatus: Accepted`nAutoloads: Shop`n"; Edit-Text $game $project '[autoload]' "[autoload]`n`nShop=`"*res://shop.gd`"" }; Rules = 'decision-accepted docs/decisions/0002-shop.md:3'; Back = 'decision-removed docs/decisions/0002-shop.md:3' }
+        @{ Name = 'a decision written as Accepted'; Edit = { Set-Text $game 'docs/decisions/0002-shop.md' "# 0002. Shop`n`nStatus: Accepted`nAutoloads: Shop`n"; Edit-Text $game $project '[autoload]' "[autoload]`n`nShop=`"*res://shop.gd`"" }; Rules = 'decision-accepted docs/decisions/0002-shop.md:3' }
         @{ Name = 'an autoload no decision allows'; Edit = { Edit-Text $game $project '[autoload]' "[autoload]`n`nShop=`"*res://shop.gd`"" }; Rules = "autoload-undecided ${project}:9" }
         @{ Name = 'an autoload a decision only names to forbid it'; Edit = { Set-Text $game 'docs/decisions/0002-shop.md' "# 0002. No Shop autoload`n`nStatus: Proposed`n`nShop is never an autoload.`n"; Edit-Text $game $project '[autoload]' "[autoload]`n`nShop=`"*res://shop.gd`"" }; Rules = "autoload-undecided ${project}:9" }
         @{ Name = 'an autoload that loads another script'; Edit = { Edit-Text $game $project 'res://game.gd' 'res://shop.gd' }; Rules = "autoload-undecided ${project}:9" }
@@ -148,6 +148,7 @@ try {
         @{ Name = 'a typo elsewhere, emphasis, wrapping and order in the pillars'; Edit = { Edit-Text $game $gdd 'A pure score chaser.' 'A pure score-chaser.'; Edit-Text $game $gdd "1. Skill decides everything: nothing is random,`n   nothing is bought.`n2. One number on screen: the score." "1. **One number** on screen: the score`n2. Skill decides everything: nothing is random, nothing is bought." } }
         @{ Name = 'a new rejected idea'; Edit = { Edit-Text $game $gdd '- 2026-12-01, rejected' "- 2026-12-05, rejected: ghosts: no`n- 2026-12-01, rejected" } }
         @{ Name = "a won't feature renumbered"; Edit = { Edit-Text $game $gdd '### F2 Shop' '### F7 Shop' } }
+        @{ Name = 'a must feature made a should, its Done when reworded'; Edit = { Edit-Text $game $gdd 'Priority: must' 'Priority: should'; Edit-Text $game $gdd 'raises the points' 'doubles the points' } }
         @{ Name = 'a must feature renamed'; Edit = { Edit-Text $game $gdd 'F1 Score with combo' 'F1 Combo score' } }
         @{ Name = 'the must test renamed and moved'; Edit = { Invoke-Git $game @('mv', 'test/test_score.gd', 'test/test_combo.gd'); Edit-Text $game 'test/test_combo.gd' 'func test_combo' 'func test_combo_raises_points' } }
         @{ Name = 'one of two tags removed'; Edit = { Set-Text $game 'test/flows/a.flow.json' '{"name":"GDD:F1 combo"}'; Remove-Item -LiteralPath (Join-Path $game 'test/test_score.gd') } }
@@ -183,15 +184,20 @@ try {
         Invoke-Git $game @('commit', '-qm', 'work on main')
         Assert-Rules "$($case.Name), on main" (Invoke-Stop $game) $expected
         Assert-Rules "$($case.Name), the next stop" (Invoke-Stop $game) @()
-        if ($expected.Count) {
-            Invoke-Git $game @('revert', '--no-edit', 'HEAD')
-            Assert-Rules "$($case.Name), taken back" (Invoke-Stop $game) @(if ($case.ContainsKey('Back')) { $case.Back })
-        }
         Invoke-Git $game @('reset', '-q', '--hard', 'HEAD~1')
-        if ($expected.Count) { Invoke-Git $game @('reset', '-q', '--hard', 'HEAD~1') }
+        if ($expected.Count) {
+            # Taken back right after it was shown.
+            Remove-Item -LiteralPath $state
+            $null = Invoke-Stop $game
+            & $case.Edit
+            $null = Invoke-Stop $game
+            Invoke-Git $game @('reset', '-q', '--hard')
+            Invoke-Git $game @('clean', '-qfd')
+            Assert-Rules "$($case.Name), taken back" (Invoke-Stop $game) @()
+        }
         Invoke-Git $game @('branch', '-qD', 'work')
     }
-    if ($legitimate -lt $planted - 2) { $failures += "$planted planted changes but only $legitimate legitimate edits" }
+    if ($legitimate -lt $planted) { $failures += "$planted planted changes but only $legitimate legitimate edits" }
 
     # A first draft is still being written: nothing in it is protected, and confirming it is no change.
     $draft = New-Game 'draft' -Gdd $gddText.Replace('## Pitch', "<!-- Status: draft -->`n## Pitch")
@@ -294,6 +300,69 @@ try {
     Assert-Rules 'work on top' (Invoke-Stop $stands) @()
     Edit-Text $stands $gdd 'little is bought' 'nothing is bought'
     Assert-Rules 'undone later' (Invoke-Stop $stands) @("pillar-changed ${gdd}:9")
+    # Only what was shown can be taken back: not an addition nobody saw, and not a decision the owner turned down.
+    $undo = New-Game 'undo'
+    $null = Invoke-Stop $undo
+    Edit-Text $undo $gdd 'the score.' "the score.`n3. Runs are short."
+    Edit-Text $undo $adr 'No autoload but Music' 'Any autoload'
+    Assert-Rules 'a decision edited beside a new pillar' (Invoke-Stop $undo) @("decision-changed ${adr}:3")
+    Edit-Text $undo $gdd "`n3. Runs are short." ''
+    Edit-Text $undo $adr 'Any autoload' 'No autoload but Music'
+    Assert-Rules 'the decision taken back, the new pillar removed' (Invoke-Stop $undo) @("pillar-changed ${gdd}:12")
+    $shop = 'docs/decisions/0002-shop.md'
+    Set-Text $undo $shop "# 0002. Shop`n`nStatus: Proposed`nAutoloads: Shop`n"
+    Assert-Rules 'proposed' (Invoke-Stop $undo) @()
+    Edit-Text $undo $shop 'Proposed' 'Accepted'
+    Assert-Rules 'accepted by the agent' (Invoke-Stop $undo) @("decision-accepted ${shop}:3")
+    Edit-Text $undo $shop 'Accepted' 'Proposed'
+    Assert-Rules 'and withdrawn' (Invoke-Stop $undo) @()
+    Edit-Text $undo $shop 'Proposed' 'Accepted'
+    Assert-Rules 'accepted by the agent again' (Invoke-Stop $undo) @("decision-accepted ${shop}:3")
+    Assert-Rules 'the stop after' (Invoke-Stop $undo) @()
+    Edit-Text $undo $shop 'Accepted' 'Proposed'
+    Assert-Rules 'withdrawn a stop later' (Invoke-Stop $undo) @("decision-changed ${shop}:3")
+    Edit-Text $undo $shop 'Proposed' 'Accepted'
+    Assert-Rules 'accepted by the agent a third time' (Invoke-Stop $undo) @("decision-accepted ${shop}:3")
+    # A merge excuses only what the merged branch changed, not the loss of what it never had.
+    $merge = New-Game 'merge'
+    Invoke-Git $merge @('checkout', '-q', '-b', 'feature')
+    Edit-Text $merge $gdd 'the score.' "the score.`n3. Runs are short."
+    Edit-Text $merge $gdd '## Changes' "### F3 Ghosts`nPriority: must`nFun: challenge`n`n## Changes"
+    Set-Text $merge 'test/test_ghosts.gd' "extends GutTest # GDD:F3`n"
+    Set-Text $merge 'docs/decisions/0002-net.md' "# 0002. Net`n`nStatus: Accepted`n"
+    Invoke-Git $merge @('add', '-A')
+    Invoke-Git $merge @('commit', '-qm', 'feature')
+    foreach ($n in 1, 2) { $null = Invoke-Stop $merge }
+    Invoke-Git $merge @('checkout', '-q', 'main')
+    Set-Text $merge 'readme.txt' 'x'
+    Invoke-Git $merge @('add', '-A')
+    Invoke-Git $merge @('commit', '-qm', 'unrelated')
+    Invoke-Git $merge @('checkout', '-q', 'feature')
+    $null = Invoke-Stop $merge
+    Invoke-Git $merge @('merge', '-q', '--no-edit', 'main')
+    Edit-Text $merge $gdd "`n3. Runs are short." ''
+    Remove-Item -LiteralPath (Join-Path $merge 'test/test_ghosts.gd'), (Join-Path $merge 'docs/decisions/0002-net.md')
+    Assert-Rules "losses beside a merge that did not make them" (Invoke-Stop $merge) @("pillar-changed ${gdd}:12", 'must-untested test/test_ghosts.gd:1', 'decision-removed docs/decisions/0002-net.md:3')
+    # Pushed to its own branch from here, without a record: still not the owner's.
+    $pushed = Join-Path $temp 'pushed.git'
+    & git clone -q --bare $merge $pushed 2>$null
+    Invoke-Git $merge @('checkout', '-q', '--', '.')
+    Invoke-Git $merge @('remote', 'add', 'origin', $pushed)
+    Invoke-Git $merge @('fetch', '-q', 'origin', 'main:refs/remotes/origin/main')
+    Edit-Text $merge $gdd 'nothing is bought' 'little is bought'
+    Invoke-Git $merge @('commit', '-qam', 'reworded')
+    Invoke-Git $merge @('push', '-q', 'origin', 'feature')
+    Remove-Item -LiteralPath (Get-DesignStateFile $merge)
+    Assert-Rules 'pushed to its own branch from here, no record' (Get-Rules $merge) @("pillar-changed ${gdd}:9", 'decision-accepted docs/decisions/0002-net.md:3')
+    # A renamed decision vouches for one new file only, the one with its text.
+    $pairs = New-Game 'pairs'
+    $null = Invoke-Stop $pairs
+    Invoke-Git $pairs @('mv', $adr, 'docs/decisions/0001-z-state.md')
+    Set-Text $pairs 'docs/decisions/0001-shop.md' "# 0001. Shop`n`nStatus: Proposed`nAutoloads: Shop`n"
+    Assert-Rules 'a decision renamed beside a proposed one of its number' (Get-Rules $pairs) @()
+    Edit-Text $pairs 'docs/decisions/0001-shop.md' 'Proposed' 'Accepted'
+    Edit-Text $pairs $project '[autoload]' "[autoload]`n`nShop=`"*res://shop.gd`""
+    Assert-Rules 'a decision renamed beside an accepted one of its number' (Get-Rules $pairs) @('decision-accepted docs/decisions/0001-shop.md:3')
     # Two decisions with one number, as two branches make: the accepted one is untouched, and a second accepted one is new.
     Set-Text $stands 'docs/decisions/0001-another.md' "# 0001. Another`n`nStatus: Proposed`n"
     Assert-Rules 'a second decision 0001' (Invoke-Stop $stands) @()
