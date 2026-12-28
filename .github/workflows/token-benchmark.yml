@@ -167,9 +167,9 @@ jobs:
         run: |
           $spec = switch ($env:PROGRAMME) { 'game' { 'benchmark/game-benchmark.json' } 'staged' { 'benchmark/game-programme.json' } default { 'benchmark/token-benchmark.json' } }
           $doc = Get-Content $spec -Raw | ConvertFrom-Json -AsHashtable
-          $configs = if ($env:CONFIGURATIONS -eq 'all' -and $doc.Contains('programme') -and $doc.programme.Contains('configurations')) { @($doc.programme.configurations) }
+          $configs = @(if ($env:CONFIGURATIONS -eq 'all' -and $doc.Contains('programme') -and $doc.programme.Contains('configurations')) { @($doc.programme.configurations) }
             elseif ($env:CONFIGURATIONS -eq 'all') { @(@{ model = 'sonnet'; plugin = $false }, @{ model = 'sonnet'; plugin = $true }, @{ model = 'haiku'; plugin = $false }, @{ model = 'haiku'; plugin = $true }) }
-            else { @(@{ model = $(if ($env:MODEL) { $env:MODEL } else { $doc.model }); plugin = ($env:PLUGIN -eq 'true') }) }
+            else { @(@{ model = $(if ($env:MODEL) { $env:MODEL } else { $doc.model }); plugin = ($env:PLUGIN -eq 'true') }) })
           if ($env:BUDGET -and $env:BUDGET -notmatch '^\d+(\.\d+)?$') { throw "budget must be an amount in USD, got '$env:BUDGET'" }
           if ($env:BUDGET -and [double]$env:BUDGET -le 0) { throw 'budget must be more than 0 (leave it empty for none)' }
           $n = [Math]::Max(1, [int]"0$env:SHARDS")

@@ -106,6 +106,24 @@ try {
     $rest = & pwsh @dry -Model haiku -ProfileId ($optional -join ',') -SkipDone (Join-Path $work 'done') 2>$null | Select-Object -Last 1 | ConvertFrom-Json
     Assert-True ($rest.skipped -eq 1 -and $rest.calls -eq 11) "a session of unknown cost runs again ($($rest.skipped) skipped, $($rest.calls) left)"
 
+    # The workflow's own planning step: the budget is that of the whole run, and its jobs share it.
+    $yaml = (Get-Content -LiteralPath (Join-Path $root '.github/workflows/token-benchmark.yml') -Raw) -replace "`r"
+    $step = [regex]::Match($yaml, '(?ms)^ +id: matrix\n.*?^ +run: \|\n(?<run>(?:          [^\n]*\n|\n)+)').Groups['run'].Value -replace '(?m)^          '
+    $stepFile = Join-Path $work 'plan-step.ps1'
+    Set-Content -LiteralPath $stepFile -Value ("Set-Location -LiteralPath '$root'`n`$ErrorActionPreference = 'Stop'`n" + $step) -Encoding utf8
+    foreach ($case in @(@('5', '2', '2.5,2.5'), @('2.6', '1', '2.6'), @('2', '1', ''))) {
+        $written = Join-Path $work "output-$($case[0]).txt"
+        $inputs = @{ PROGRAMME = 'staged'; CONFIGURATIONS = 'one'; MODEL = 'haiku'; PLUGIN = 'true'; TIER = ''; GENRE = 'arcade,cards,racing'; STAGE = ''; LANGUAGE = 'gdscript'; REPEAT = '1'
+            PROFILES = $optional -join ','; TASKS = ''; CONTINUE_RUN = ''; BUDGET = $case[0]; SHARDS = $case[1]; GITHUB_OUTPUT = $written; GITHUB_STEP_SUMMARY = Join-Path $work 'step-summary.md' }
+        $before = @{}
+        foreach ($key in $inputs.Keys) { $before[$key] = [Environment]::GetEnvironmentVariable($key); [Environment]::SetEnvironmentVariable($key, $inputs[$key]) }
+        try { & pwsh -NoProfile -NonInteractive -File $stepFile *> $null; $code = $LASTEXITCODE }
+        finally { foreach ($key in $before.Keys) { [Environment]::SetEnvironmentVariable($key, $before[$key]) } }
+        $line = if (Test-Path -LiteralPath $written) { @(Get-Content -LiteralPath $written | Where-Object { $_ -like 'matrix=*' }) | Select-Object -First 1 }
+        $budgets = if ($line) { @(($line.Substring(7) | ConvertFrom-Json).include | ForEach-Object { $_.budget }) -join ',' } else { '' }
+        Assert-True (($code -eq 0) -eq [bool]$case[2] -and $budgets -eq $case[2]) "a budget of $($case[0]) USD over $($case[1]) job(s) gives '$budgets' (exit $code)"
+    }
+
     # A profile may set the kit's own variables and nothing else.
     $doc = Get-Content -LiteralPath (Join-Path $root 'benchmark/game-benchmark.json') -Raw | ConvertFrom-Json -AsHashtable
     $doc.profiles = @(@{ id = 'P'; env = @{ PATH = '/x' } })
