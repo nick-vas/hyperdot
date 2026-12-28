@@ -286,7 +286,13 @@ function Test-StandIn {
     Add-Run $game
     Set-Text (Join-Path $game 'level.tscn') "[gd_scene format=3]`n`n[node name=`"L`" type=`"Node2D`"]`nposition = Vector2(4, 0)`n"
     Assert-Gate 'a script changed during a content run' (Invoke-Gate $game) "main\.gd.*with the game's tests" ''
+    # The same at a later stop of the turn: the user is told, and the next turn tests it.
+    $game = New-Game 'content-edited-again'
+    Add-Run $game
+    Set-Text (Join-Path $game 'level.tscn') "[gd_scene format=3]`n`n[node name=`"L`" type=`"Node2D`"]`nposition = Vector2(4, 0)`n"
+    Assert-Gate 'a script changed during a content run at a second stop' (Invoke-Gate $game -Again) '' 'does not cover them'
     Set-StandIn @{}
+    Assert-Gate 'is tested in the next turn' (Invoke-Gate $game) '' 'ran the full test'
 
     # Two projects: each its own run, the time counted over both.
     $pair = Join-Path $temp 'pair'
@@ -398,10 +404,29 @@ function Test-Packages {
     $lines = @(Get-History $game).Count
     $got = & $code (& $build '1')
     Assert-True ($got -match '^install-needed: .*No\.Such\.Package\.Hyperdot') "a package that is not there: $got"
+    # Shouldly is on the machine in the version the example names, so an older one would quietly be that one.
+    Assert-True ($text -match '"Shouldly" Version="\d+') 'the example names a version of Shouldly'
+    Set-Text $csproj ($text -replace '("Shouldly" Version=")[^"]+', '${1}1.0.0')
+    $got = & $code (& $build '1')
+    Assert-True ($got -match '^install-needed: .*Shouldly') "a version below the one on the machine: $got"
+    Set-Text $csproj ($text -replace '</Project>\s*$', '')
+    $got = & $code (& $build '1')
+    Assert-True ($got -match '^build-failed') "a project that cannot be read is a failed build: $got"
+    $lines++
+    # The SDKs a project names, in each spelling, looked for before MSBuild can fetch them.
+    . (Join-Path $root 'ci/godot/lib/Common.ps1'); . (Join-Path $root 'ci/godot/lib/Setup.ps1')
+    $script:CatchStops = $true; $script:JsonMode = $true; $env:HYPERDOT_NO_INSTALL = '1'
+    $one = Join-Path $temp 'sdk/a.csproj'
+    foreach ($spelling in "<Project Sdk='No.Such.Sdk/1.2.3' />", '<Project><Import Project="Sdk.props" Sdk="No.Such.Sdk" Version="1.2.3" /></Project>', '<Project><Sdk Version="1.2.3" Name="No.Such.Sdk" /></Project>') {
+        Set-Text $one $spelling
+        $said = try { Restore-InstalledPackages $one; 'passed' } catch { "$($_.Exception.Message)" }
+        Assert-True ($said -match '^The MSBuild SDK No\.Such\.Sdk/1\.2\.3 is not installed') "an SDK named by ${spelling}: $said"
+    }
+    $script:CatchStops = $false; $env:HYPERDOT_NO_INSTALL = $null
     Set-Text $csproj ($text -replace 'Godot\.NET\.Sdk/[\d.]+', 'Godot.NET.Sdk/4.8.99')
     $got = & $code (& $build '1')
     Assert-True ($got -match '^install-needed: ') "an SDK that is not there: $got"
-    Assert-True (@(Get-History $game).Count -eq $lines) 'neither left a line in the history'
+    Assert-True (@(Get-History $game).Count -eq $lines) 'what is not installed left no line in the history'
 }
 
 New-Item -ItemType Directory -Force $temp | Out-Null

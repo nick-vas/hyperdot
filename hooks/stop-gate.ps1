@@ -352,6 +352,7 @@ function Resolve-TestBlock($Block, [string]$ProjectDir, [string]$Cwd, [bool]$Sto
     try { $after = Get-TestBlock $ProjectDir $Cwd $StopAgain $Main }
     catch [System.TimeoutException] { Write-Verbose 'The verdict stands without it.' }
     # Kept with whatever is said below, so that files the tests write into the game do not start a run at every stop.
+    $before = $Block.Stamp
     if ($after -and $after.Stamp) { $Block.Stamp = $after.Stamp }
     $seconds = [int][Math]::Ceiling($run.Seconds)
     if ($run.Verdict -eq 'red') {
@@ -364,6 +365,8 @@ function Resolve-TestBlock($Block, [string]$ProjectDir, [string]$Cwd, [bool]$Sto
     } else {
         $Block.Reason = ''
         $Block.Message = "Hyperdot ran $($what -replace '`')$where after this turn's changes: passed in $seconds s$(if ($run.Doc) { " ($(Format-RunCounts $run.Doc))" })."
+        # A later stop of this turn: not told once more, but the next turn starts with these changes.
+        if ($after -and $after.Scope) { $Block.Stamp = $before }
         if ($after) { $Block.Message += " $(if ($after.Message) { $after.Message } else { 'Game files changed again while it ran, so it does not cover them.' })" }
     }
     return $Block

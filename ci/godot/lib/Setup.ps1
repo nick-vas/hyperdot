@@ -186,8 +186,11 @@ function Restore-InstalledPackages([string]$Solution) {
     $folder = Split-Path $Solution
     foreach ($file in @(Find-ProjectFiles -Root $folder -Filter '*.csproj') + @(Find-ProjectFiles -Root $folder -Filter 'Directory.Build.*')) {
         $text = [System.IO.File]::ReadAllText($file.FullName)
-        foreach ($m in [regex]::Matches($text, 'Sdk="(?<n>[\w.]+)/(?<v>[^"]+)"')) { $null = $sdks.Add("$($m.Groups['n'].Value)/$($m.Groups['v'].Value)") }
-        foreach ($m in [regex]::Matches($text, '<Sdk\s+Name="(?<n>[^"]+)"\s+Version="(?<v>[^"]+)"')) { $null = $sdks.Add("$($m.Groups['n'].Value)/$($m.Groups['v'].Value)") }
+        # Sdk="Name/1.0", also several with semicolons; and <Sdk Name=... Version=.../> and <Import Sdk=... Version=.../>, in any order.
+        foreach ($m in [regex]::Matches($text, 'Sdk\s*=\s*["''](?<s>[^"'']+/[^"'']+)["'']')) { foreach ($one in $m.Groups['s'].Value -split ';') { if ($one -match '/') { $null = $sdks.Add($one.Trim()) } } }
+        foreach ($m in [regex]::Matches($text, '<(Sdk|Import)\s[^>]*>')) {
+            if ($m.Value -match '\s(Name|Sdk)\s*=\s*["''](?<n>[^"''/]+)["'']') { $name = $Matches.n; if ($m.Value -match '\sVersion\s*=\s*["''](?<v>[^"'']+)["'']') { $null = $sdks.Add("$name/$($Matches.v)") } }
+        }
     }
     for ($dir = [System.IO.DirectoryInfo]::new($folder); $dir; $dir = $dir.Parent) {
         $global = Join-Path $dir.FullName 'global.json'
@@ -197,13 +200,27 @@ function Restore-InstalledPackages([string]$Solution) {
         }
         break
     }
-    foreach ($sdk in $sdks) { if (-not (Test-Path -LiteralPath (Join-Path $packages $sdk.ToLowerInvariant()))) { Assert-MayInstall "The MSBuild SDK $sdk" } }
+    $absent = { param([string]$In) @($sdks | Where-Object { -not (Test-Path -LiteralPath (Join-Path $In $_.ToLowerInvariant())) }) }
+    if (@(& $absent $packages).Count) {
+        # A nuget.config can name another folder; dotnet reads it from the folder it runs in.
+        $here = [Environment]::CurrentDirectory
+        try {
+            [Environment]::CurrentDirectory = $folder
+            $said = Invoke-ExternalBounded 'dotnet' @('nuget', 'locals', 'global-packages', '--list')
+        } finally { [Environment]::CurrentDirectory = $here }
+        if ("$(@($said.Lines) -join "`n")" -match 'global-packages:\s*(?<p>\S[^\r\n]*)') { $packages = $Matches.p.Trim() }
+        foreach ($sdk in @(& $absent $packages)) { Assert-MayInstall "The MSBuild SDK $sdk" }
+    }
     $none = Join-Path ([System.IO.Path]::GetTempPath()) "hyperdot-no-source-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     $log = [System.IO.Path]::GetTempFileName()
     New-Item -ItemType Directory -Force $none | Out-Null
     try {
-        if ((Invoke-Logged dotnet @('restore', $Solution, '--source', $none) $log) -eq 0) { return }
+        # Without a source NuGet takes a higher version than the one asked for when that is the one on the machine, with only a
+        # warning (NU1601, NU1603): here an error. A project can add sources of its own, which --source leaves in.
+        if ((Invoke-Logged dotnet @('restore', $Solution, '--source', $none, '-p:RestoreAdditionalProjectSources=', '-warnaserror:NU1601,NU1603') $log) -eq 0) { return }
         $missing = @(Get-Content -LiteralPath $log | ForEach-Object { if ($_ -match 'error (NU\d+: .+?)( No packages exist.*)?( \[.*\])?$') { $Matches[1] } } | Select-Object -Unique -First 3)
+        # A project MSBuild cannot read is the build's to report.
+        if (-not $missing -and @(Select-String -LiteralPath $log -Pattern 'error MSB\d+' -Quiet) -contains $true) { return }
         Assert-MayInstall "A package of $(Split-Path $Solution -Leaf)$(if ($missing) { " ($($missing -join '; '))" })"
     } finally { Remove-Item -LiteralPath $none, $log -Recurse -Force -ErrorAction SilentlyContinue }
 }
