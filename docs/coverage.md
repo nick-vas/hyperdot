@@ -15,7 +15,7 @@ gives the percentages and the floors CI holds them to.
 | [Tools](#tools) | 35 | 34 |
 | [Skills](#skills) | 61 | 61 |
 | [Subagents](#subagents) | 3 | 3 |
-| [Workflow jobs, actions and hooks](#workflow-jobs-actions-and-hooks) | 38 | 35 |
+| [Workflow jobs, actions and hooks](#workflow-jobs-actions-and-hooks) | 39 | 36 |
 
 ## Commands
 
@@ -370,6 +370,7 @@ A job of `self-test.yml` is a test itself (it lists what it runs); another workf
 | token-benchmark.yml/plan | `Test-BenchmarkIsolation.ps1`, `Test-FieldTest.ps1`, `Test-GameBenchmark.ps1`, `Test-GameProgramme.ps1`, `Test-TokenBenchmark.ps1`; plans the matrix for the benchmark job; started by hand |
 | token-benchmark.yml/benchmark | `Test-BenchmarkIsolation.ps1`, `Test-ClaudeAuth.ps1`, `Test-FieldTest.ps1`, `Test-GameBenchmark.ps1`, `Test-GameProgramme.ps1`, `Test-SelectJobs.ps1`, `Test-TokenBenchmark.ps1`, `Test-WorkflowLint.ps1`; each real run costs money; `-DryRun` is what the self-test runs |
 | token-benchmark.yml/gamedevbench | `Test-ClaudeAuth.ps1`, `Test-GameDevBench.ps1`; each real run costs money; started by hand, and it proves its setup with a stand-in model first |
+| token-benchmark.yml/design-check | `Test-ClaudeAuth.ps1`, `Test-DesignCheckTrial.ps1`; each real run costs money; started by hand; `Test-DesignCheckTrial.ps1` runs the trial with a stand-in model |
 | token-benchmark.yml/calibrate | `Test-ClaudeAuth.ps1`, `Test-GameBenchmark.ps1`, `Test-ReviewPairs.ps1` |
 | actions/apt | self-test.yml init, self-test.yml lint, self-test.yml measure, self-test.yml web |
 | actions/godot | self-test.yml action, self-test.yml csharp (through godot.yml), self-test.yml explicit-runners (through godot.yml), self-test.yml zero-config (through godot.yml) |

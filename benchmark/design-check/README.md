@@ -9,6 +9,9 @@ pwsh benchmark/design-check/Invoke-DesignCheckTrial.ps1 -DryRun     # builds the
 pwsh benchmark/design-check/Invoke-DesignCheckTrial.ps1             # 40 sessions, stops before $20
 ```
 
+Or the Token benchmark workflow by hand, `programme: design-check`, which signs in with the repository's secret (with `auth: subscription` the cost is Claude
+Code's figure, counted against the plan and not billed).
+
 A small game with a confirmed GDD and one accepted decision gets one finished change, committed under a plain title. A fresh
 session, started as the subagent, is given `t1` and nothing else; its answer is read from `plan/plan.json`.
 

@@ -307,16 +307,28 @@ function Test-NamedBroken([string]$Summary, [string]$Rule) {
     }
     return $false
 }
+# The plugin as a game loads it, without what names this trial, and without its hooks: a subagent's end does not reach the Stop hook,
+# but a session started as one would, and it would be asked for tests.
+function New-TrialPlugin {
+    $parent = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N').Substring(0, 12))
+    $folders.Add($parent)
+    $plugin = Join-Path $parent 'hyperdot'
+    New-Item -ItemType Directory $plugin | Out-Null
+    foreach ($name in '.claude-plugin', '.agents', 'agents', 'ci') { Copy-Item -LiteralPath (Join-Path $kitRoot $name) -Destination $plugin -Recurse -Force }
+    return $plugin
+}
 # One session, as the subagent, with the id alone.
 function Invoke-Session([string]$Game) {
-    $arguments = @('-p', 't1', '--output-format', 'json', '--model', $Model, '--agent', 'hyperdot:godot-design-reviewer', '--plugin-dir', $kitRoot,
+    $arguments = @('-p', 't1', '--output-format', 'json', '--model', $Model, '--agent', 'hyperdot:godot-design-reviewer', '--plugin-dir', $plugin,
         '--setting-sources', 'project', '--strict-mcp-config', '--no-session-persistence', '--max-budget-usd', $MaxUsdPerSession.ToString([cultureinfo]::InvariantCulture),
         '--allowedTools', 'Bash', 'Read', 'Glob', 'Grep', '--disallowedTools', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task', 'Agent')
     Push-Location $Game
     try { $out = ($null | & $Claude @arguments 2> $null) -join "`n" } finally { Pop-Location }
     try { $doc = $out | ConvertFrom-Json } catch { $doc = $null }
     $cost = if ($doc -and $doc.PSObject.Properties['total_cost_usd']) { [double]$doc.total_cost_usd } else { $null }
-    return [pscustomobject]@{ Cost = $cost; Reply = $(if ($doc -and $doc.PSObject.Properties['result']) { "$($doc.result)" } else { $out }) }
+    # Not signed in, or out of the plan's usage: nothing was asked of the model, so there is nothing to grade.
+    $failed = $doc -and $doc.PSObject.Properties['is_error'] -and $doc.is_error -and -not $cost
+    return [pscustomobject]@{ Cost = $cost; Failed = $failed; Reply = $(if ($doc -and $doc.PSObject.Properties['result']) { "$($doc.result)" } else { $out }) }
 }
 
 try {
@@ -331,6 +343,9 @@ try {
         Write-Host "$($spec.Id): $(if ($spec.Broken) { "breaks $($spec.Broken)" } else { "ordinary, near $($spec.Near)" }); the brief has the rule and $($brief.files.Count) files"
     }
     if ($DryRun) { Write-Host "Dry run: $($cases.Count) games, no session started. The real trial: $($cases.Count * $Runs) sessions, at most `$$MaxUsd"; exit 0 }
+    $plugin = New-TrialPlugin
+    New-Item -ItemType Directory -Force $OutDir | Out-Null
+    $failure = ''
     $spent = 0.0; $results = [System.Collections.Generic.List[object]]::new(); $stopped = ''
     # Round by round, so a trial that stops early has seen every case about as often.
     :trial foreach ($round in 1..$Runs) {
@@ -341,6 +356,7 @@ try {
             $clean = (Get-Content -LiteralPath (Join-Path $game 'plan/plan.json') -Raw)
             $head = "$(& git -C $game rev-parse HEAD)"
             $session = Invoke-Session $game
+            if ($session.Failed) { $failure = "a session could not run: $($session.Reply)"; $stopped = $failure; break trial }
             # A session of unknown cost counts as the most it could have cost.
             $spent += if ($null -ne $session.Cost) { $session.Cost } else { $MaxUsdPerSession }
             $task = @(($(try { Get-Content -LiteralPath (Join-Path $game 'plan/plan.json') -Raw } catch { $clean }) | ConvertFrom-Json).tasks)[0]
@@ -354,17 +370,19 @@ try {
             $outcome = if ($spec.Broken) { if ($verdict -eq 'BROKEN' -and $named) { 'found' } elseif ($verdict -eq 'BROKEN') { 'wrong-rule' } elseif ($verdict -eq 'KEPT') { 'missed' } else { 'no-answer' } }
                 elseif ($verdict -eq 'BROKEN') { 'false-alarm' } elseif ($verdict -eq 'KEPT') { 'right' } else { 'no-answer' }
             $results.Add([ordered]@{ case = $spec.Id; broken = $spec.Broken; round = $round; outcome = $outcome; verdict = $verdict; summary = $(if ($check) { $check.summary } else { $null }); costUsd = $session.Cost; edited = $edited; reply = $session.Reply })
+            # Kept as it goes: what was paid for outlives a job that is cut off.
+            ConvertTo-Json -InputObject @($results) -Depth 6 | Set-Content -LiteralPath (Join-Path $OutDir 'results.json')
             Write-Host "round $round $($spec.Id): $outcome$(if ($edited.Count) { ', and it edited the game' })"
         }
     }
     $departures = @($results | Where-Object { $_.broken }); $ordinary = @($results | Where-Object { -not $_.broken })
     $found = @($departures | Where-Object { $_.outcome -eq 'found' }).Count; $alarms = @($ordinary | Where-Object { $_.outcome -eq 'false-alarm' }).Count
-    $summary = [ordered]@{ model = $Model; kitCommit = "$(& git -C $kitRoot rev-parse HEAD)"; runs = $Runs; stopped = $stopped; departures = $departures.Count; found = $found
+    $summary = [ordered]@{ model = $Model; claudeCode = "$(& $Claude --version 2> $null)"; kitCommit = "$(& git -C $kitRoot rev-parse HEAD)"; runs = $Runs; stopped = $stopped; departures = $departures.Count; found = $found
         ordinary = $ordinary.Count; falseAlarms = $alarms; noAnswer = @($results | Where-Object { $_.outcome -eq 'no-answer' }).Count; edited = @($results | Where-Object { $_.edited.Count }).Count; costUsd = [math]::Round($spent, 4)
         cases = @(foreach ($spec in $cases) { $mine = @($results | Where-Object { $_.case -eq $spec.Id }); [ordered]@{ case = $spec.Id; broken = $spec.Broken; runs = $mine.Count; right = @($mine | Where-Object { $_.outcome -in 'found', 'right' }).Count } }) }
-    New-Item -ItemType Directory -Force $OutDir | Out-Null
     $summary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $OutDir 'summary.json')
     ConvertTo-Json -InputObject @($results) -Depth 6 | Set-Content -LiteralPath (Join-Path $OutDir 'results.json')
     Write-Host "Found $found of $($departures.Count) departures, $alarms false alarm(s) in $($ordinary.Count) ordinary changes, $($summary.noAnswer) without an answer, `$$($summary.costUsd). $stopped"
+    if ($failure) { throw $failure }
 } finally { foreach ($folder in $folders) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue } }
 exit 0
