@@ -169,6 +169,8 @@ jobs:
             elseif ($env:CONFIGURATIONS -eq 'all') { @(@{ model = 'sonnet'; plugin = $false }, @{ model = 'sonnet'; plugin = $true }, @{ model = 'haiku'; plugin = $false }, @{ model = 'haiku'; plugin = $true }) }
             else { @(@{ model = $(if ($env:MODEL) { $env:MODEL } else { $doc.model }); plugin = ($env:PLUGIN -eq 'true') }) }
           if ($env:BUDGET -and $env:BUDGET -notmatch '^\d+(\.\d+)?$') { throw "budget must be an amount in USD, got '$env:BUDGET'" }
+          if ($env:BUDGET -and [double]$env:BUDGET -le 0) { throw 'budget must be more than 0 (leave it empty for none)' }
+          $n = [Math]::Max(1, [int]"0$env:SHARDS")
           $total = 0.0
           foreach ($c in $configs) {
             $params = @{ SpecPath = $spec; Model = $c.model; DryRun = $true; Json = $true }
@@ -188,10 +190,11 @@ jobs:
             if ($LASTEXITCODE) { throw "$($c.model)$(if ($c.plugin) { ' with the plugin' }): the dry run failed (over its ceiling, or a bad selection)" }
             $estimate = ($out | Select-Object -Last 1 | ConvertFrom-Json).estimateUsd
             if ($null -ne $estimate) { $total += $estimate }
+            # The parts are not equally dear, and one over its share refuses to start while the others spend.
+            if ($env:BUDGET -and $n -gt 1 -and $estimate * 1.2 -gt $params.BudgetUsd) { throw "budget: in $n parts this needs a fifth above the estimate of $([math]::Round($estimate, 2)) USD for each configuration" }
           }
           "Estimated cost of the whole run$(if ($env:CONTINUE_RUN) { " (the sessions left of run $env:CONTINUE_RUN)" }): $([math]::Round($total, 2)) USD over $($configs.Count) configuration(s)" | Add-Content $env:GITHUB_STEP_SUMMARY
           # Each configuration as one job, or as n parts (Invoke-TokenBenchmark.ps1 -Shard k/n) that together are the run.
-          $n = [Math]::Max(1, [int]"0$env:SHARDS")
           $jobs = @(foreach ($c in $configs) { for ($k = 1; $k -le $n; $k++) { @{ model = $c.model; plugin = [bool]$c.plugin; shard = $(if ($n -gt 1) { "$k/$n" } else { '' }); part = $(if ($n -gt 1) { "$k" } else { '' })
                 budget = $(if ($env:BUDGET) { ([double]$env:BUDGET / $configs.Count / $n).ToString([cultureinfo]::InvariantCulture) } else { '' }) } } })
           "matrix=$(@{ include = $jobs } | ConvertTo-Json -Compress -Depth 4)" | Add-Content $env:GITHUB_OUTPUT

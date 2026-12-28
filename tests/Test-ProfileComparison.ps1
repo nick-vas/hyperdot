@@ -17,7 +17,7 @@ function Assert-True([bool]$Condition, [string]$What) {
 }
 function New-Row([string]$Side, [int]$Task, [int]$Repetition, [double]$Cost, [bool]$Success, [bool]$Broke = $false) {
     return [ordered]@{ profile = $Side; task = "T$Task"; repetition = $Repetition; configuration = 'm + plugin'; success = $Success; costUsd = $Cost; turns = 5
-        infrastructure = $Broke; spendKnown = -not $Broke; hookTestRuns = [int]($Side -eq 'new'); sessionTestRuns = [int]($Side -eq 'old') }
+        gameReasons = $(if ($Success) { '' } else { 'tests fail: x' }); infrastructure = $Broke; spendKnown = -not $Broke; hookTestRuns = [int]($Side -eq 'new'); sessionTestRuns = [int]($Side -eq 'old') }
 }
 function Save-Rows([string]$Name, [object[]]$Rows) {
     $folder = Join-Path $work $Name
@@ -53,11 +53,20 @@ try {
     $got = Invoke-Compare (Save-Rows 'worse' (New-Rows 0.8 4))
     Assert-True ($got.Code -eq 2 -and $got.Doc.saves -and -not $got.Doc.notWorse -and $got.Doc.passRate.points -eq -10) "a saving that costs a tenth of the passes is not accepted ($($got.Text))"
 
+    # A longer answer is not worse work, and two models are two comparisons.
+    $rows = New-Rows 0.8
+    foreach ($row in @($rows | Where-Object profile -EQ 'new' | Select-Object -First 30)) { $row.success = $false }
+    $got = Invoke-Compare (Save-Rows 'answers' $rows)
+    Assert-True ($got.Doc.accepted -and $got.Doc.passRate.points -eq 0 -and $got.Doc.cand.answerPassedToo -eq 50) 'an answer over its word limit is shown and does not decide'
+    foreach ($row in @($rows | Select-Object -First 8)) { $row.configuration = 'n + plugin' }
+    $got = Invoke-Compare (Save-Rows 'models' $rows)
+    Assert-True ($got.Code -eq 1 -and $got.Text -match 'compare one at a time') 'results of two models are refused'
+
     # A broken session takes its pair out, unless a continuation ran it again.
     $rows = New-Rows 0.8
     $broken = @($rows | ForEach-Object { if ($_.task -eq 'T7' -and $_.repetition -eq 1 -and $_.profile -eq 'new') { New-Row 'new' 7 1 0 $false $true } else { $_ } })
     $first = Save-Rows 'broken' $broken
-    Assert-True ((Invoke-Compare $first).Doc.pairs -eq 79 -and (Invoke-Compare $first).Doc.leftOut -eq 1) 'a pair with a broken session is left out and counted'
+    Assert-True ((Invoke-Compare $first).Doc.pairs -eq 79 -and (Invoke-Compare $first).Doc.lostCand -eq 1 -and (Invoke-Compare $first).Doc.lostBase -eq 0) 'a pair with a broken session is left out and counted'
     $again = Save-Rows 'again' @(New-Row 'new' 7 1 0.06 $true)
     Assert-True ((Invoke-Compare "$first,$again").Doc.pairs -eq 80) 'a continuation completes it'
     $got = Invoke-Compare "$clear,$first"
@@ -66,13 +75,32 @@ try {
     # The programme's own optional profiles: not in a plain run, together in a shard when they are named.
     $programme = Join-Path $root 'benchmark/game-programme.json'
     $optional = @((Get-Content -LiteralPath $programme -Raw | ConvertFrom-Json -AsHashtable).profiles | Where-Object { $_['optional'] } | ForEach-Object { $_.id })
-    $dry = @('-NoProfile', '-NonInteractive', '-File', $bench, '-SpecPath', $programme, '-Genre', 'arcade', '-Language', 'gdscript', '-Stage', 'prototype', '-TaskId', '*.prototype.gdscript.*', '-Repeat', '2', '-Plugin', '-DryRun', '-Json')
+    $dry = @('-NoProfile', '-NonInteractive', '-File', $bench, '-SpecPath', $programme, '-Genre', 'arcade', '-Language', 'gdscript', '-Stage', 'prototype', '-TaskId', 'arcade.prototype.gdscript.*', '-Repeat', '2', '-Plugin', '-DryRun', '-Json')
     $plain = & pwsh @dry 2>$null | Select-Object -Last 1 | ConvertFrom-Json
     $named = & pwsh @dry -ProfileId ($optional -join ',') 2>$null | Select-Object -Last 1 | ConvertFrom-Json
-    Assert-True ($optional.Count -eq 2 -and $plain.calls -eq 8 -and $named.calls -eq 16) "optional profiles run only when named ($($plain.calls) and $($named.calls) sessions)"
+    Assert-True ($optional.Count -eq 2 -and $plain.calls -eq 8 -and $named.calls -eq 12) "optional profiles run only when named ($($plain.calls) and $($named.calls) sessions)"
     $shards = @(foreach ($k in 1..3) { & pwsh @dry -ProfileId ($optional -join ',') -Shard "$k/3" 2>$null | Select-Object -Last 1 | ConvertFrom-Json })
     $split = @(foreach ($s in $shards) { $s.sessions | Group-Object | Where-Object Count -NE 2 })
-    Assert-True ($split.Count -eq 0 -and ($shards.calls | Measure-Object -Sum).Sum -eq 16) 'both sessions of a pair are in the same shard'
+    Assert-True ($split.Count -eq 0 -and ($shards.calls | Measure-Object -Sum).Sum -eq 12) 'both sessions of a pair are in the same shard'
+
+    # What the compared profiles take out of the prompts must leave nothing that sends Claude to the tests by itself.
+    $listed = (Get-Content -LiteralPath $programme -Raw | ConvertFrom-Json -AsHashtable).profiles | Where-Object { $_['optional'] }
+    Assert-True (($listed[0].without -join '|') -ceq ($listed[1].without -join '|') -and ($listed[0].skipTasks -join '|') -ceq ($listed[1].skipTasks -join '|')) 'both profiles get the same tasks and prompts'
+    $still = @(foreach ($file in Get-ChildItem -LiteralPath (Join-Path $root 'benchmark/templates') -Filter *.json) {
+            if (@($listed[0].skipTasks | Where-Object { "x.$($file.BaseName)" -like $_ }).Count) { continue }
+            $text = (Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json).prompt
+            foreach ($phrase in $listed[0].without) { $text = $text.Replace($phrase, '') }
+            if ($text -match "(?i)\b(run|pass|with) the game's|must pass|(tests|checks) and") { "$($file.BaseName): $text" }
+        })
+    Assert-True ($still.Count -eq 0) "no prompt of theirs asks for a test run $($still -join ' | ')"
+
+    # A session whose cost is unknown is of no use to a pair, so a continuation runs it again.
+    $doneFolder = Join-Path $work 'done/1'
+    New-Item -ItemType Directory -Force $doneFolder | Out-Null
+    $done = @(foreach ($id in $optional) { [ordered]@{ configuration = 'haiku + plugin'; profile = $id; task = 'arcade.prototype.gdscript.fix-bug'; repetition = 1; tokensTotal = 10; infrastructure = $false; spendKnown = $id -eq $optional[0] } })
+    ConvertTo-Json -InputObject $done -Depth 4 | Set-Content -LiteralPath (Join-Path $doneFolder 'results.json') -Encoding utf8
+    $rest = & pwsh @dry -Model haiku -ProfileId ($optional -join ',') -SkipDone (Join-Path $work 'done') 2>$null | Select-Object -Last 1 | ConvertFrom-Json
+    Assert-True ($rest.skipped -eq 1 -and $rest.calls -eq 11) "a session of unknown cost runs again ($($rest.skipped) skipped, $($rest.calls) left)"
 
     # A profile may set the kit's own variables and nothing else.
     $doc = Get-Content -LiteralPath (Join-Path $root 'benchmark/game-benchmark.json') -Raw | ConvertFrom-Json -AsHashtable

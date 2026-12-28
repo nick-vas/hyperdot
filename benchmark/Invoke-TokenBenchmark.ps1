@@ -170,7 +170,10 @@ function Get-ClaudeArguments($Spec, $ProfileSpec, [string]$SessionId, [int]$Step
 }
 
 function Get-StepPrompts($ProfileSpec, $TaskSpec) {
-    $text = "Task: $($TaskSpec.title)`n`n$($TaskSpec.prompt.Trim())"
+    $asked = $TaskSpec.prompt.Trim()
+    # Phrases a profile leaves out of every prompt, exactly as they stand there, in this order.
+    foreach ($phrase in @(if ($ProfileSpec.Contains('without')) { $ProfileSpec.without })) { $asked = $asked.Replace([string]$phrase, '') }
+    $text = "Task: $($TaskSpec.title)`n`n$asked"
     # The word limit the answer is checked against is stated in the prompt, so a long answer fails the task, not a secret rule.
     if ($TaskSpec.Contains('expected') -and $TaskSpec.expected.Contains('maxWords')) { $text += " Answer in at most $($TaskSpec.expected.maxWords) words." }
     if ($ProfileSpec.Contains('listContext') -and $ProfileSpec.listContext -and $TaskSpec.Contains('context')) {
@@ -520,7 +523,7 @@ function Format-BenchmarkMarkdown($Summary, $Meta) {
 # tests quote both, and evals/ holds the scenarios the game tasks were made from, with their graders. The EU label forbids a product that recognises its test; here the test cannot be read at all.
 $script:HiddenFromSessions = @('benchmark/', 'docs/token-benchmark.md', 'docs/label.md', 'docs/label/', 'tests/Test-TokenBenchmark.ps1',
     'tests/token-benchmark/', 'tests/Test-HyperdotLabel.ps1', 'tests/label-fixture/', 'tests/Test-GameBenchmark.ps1', 'tests/game-benchmark/', 'tests/Test-GameProgramme.ps1',
-    'evals/', '.github/workflows/token-benchmark.yml', 'tests/Test-BenchmarkIsolation.ps1', 'tests/Test-FieldTest.ps1',
+    'evals/', 'docs/roadmap.md', '.github/workflows/token-benchmark.yml', 'tests/Test-BenchmarkIsolation.ps1', 'tests/Test-FieldTest.ps1',
     'tests/Test-ProfileComparison.ps1')
 
 # A copy of the repository's files (tracked and untracked, not ignored) without those paths, for the sessions to run in.
@@ -576,6 +579,9 @@ if ($script:Isolation) {
 }
 $profiles = @($spec.profiles | Where-Object { if ($ProfileId) { $_.id -in $ProfileId } else { -not ($_.Contains('optional') -and $_.optional) } })
 $tasks = @($spec.tasks | Where-Object { $t = $_; -not $TaskId -or @($TaskId | Where-Object { $t.id -like $_ }).Count })
+# Tasks that would tell a profile nothing: left out for all of the run, so that its profiles do the same ones.
+$skipTasks = @($profiles | ForEach-Object { if ($_.Contains('skipTasks')) { $_.skipTasks } } | Select-Object -Unique)
+if ($skipTasks.Count) { $tasks = @($tasks | Where-Object { $t = $_; @($skipTasks | Where-Object { $t.id -like $_ }).Count -eq 0 }) }
 foreach ($id in $ProfileId) { if ($id -notin @($spec.profiles.id)) { throw "No profile '$id' in $SpecPath" } }
 foreach ($id in $TaskId) { if (@($spec.tasks | Where-Object { $_.id -like $id }).Count -eq 0) { throw "No task matches '$id' in $SpecPath" } }
 if ($profiles.Count -eq 0 -or $tasks.Count -eq 0) { throw 'Nothing to run: no profile or no task selected' }
@@ -594,6 +600,9 @@ if ($Shard) {
     $shardIndex = [int]($Shard -split '/')[0]; $shardCount = [int]($Shard -split '/')[1]
     if ($shardCount -lt 1 -or $shardCount -gt 50 -or $shardIndex -lt 1 -or $shardIndex -gt $shardCount) { throw "-Shard $Shard`: give k/n with 1 <= k <= n <= 50" }
 }
+# Optional profiles are there to be compared with each other: the sessions of one task and repetition stay in one shard, next
+# to each other, on one machine.
+$keepPairs = $profiles.Count -gt 1 -and @($profiles | Where-Object { $_.Contains('optional') -and $_.optional }).Count -gt 0
 # The identity of a session does not depend on the order it runs in (the profile that runs first rotates each repetition).
 function Get-SessionKey([string]$Configuration, [string]$ProfileName, [string]$TaskName, [int]$Repetition) { return "$Configuration|$ProfileName|$TaskName|$Repetition" }
 function Get-ConfigurationName([string]$ModelName, [bool]$WithPlugin) { return "$ModelName$(if ($WithPlugin) { ' + plugin' })" }
@@ -654,6 +663,8 @@ foreach ($entry in $earlierRuns) {
         if ($null -eq $old) { continue }
         $infrastructure = $old.Contains('infrastructure') -and $old.infrastructure
         if ($infrastructure -or [long]$old.tokensTotal -le 0) { continue }
+        # Compared pair by pair, a session is of use only with its cost known: one that lost an attempt's runs again.
+        if ($keepPairs -and $old.Contains('spendKnown') -and -not $old.spendKnown) { continue }
         $doneSessions[(Get-SessionKey ([string]$old.configuration) ([string]$old.profile) ([string]$old.task) ([int]$old.repetition))] = $true
     }
 }
@@ -662,9 +673,6 @@ foreach ($entry in $earlierRuns) {
 $sessionPlan = [System.Collections.Generic.List[object]]::new()
 $sessionNumber = 0
 $skippedCount = 0
-# Optional profiles are there to be compared with each other: the sessions of one task and repetition stay in one shard, next
-# to each other, on one machine.
-$keepPairs = $profiles.Count -gt 1 -and @($profiles | Where-Object { $_.Contains('optional') -and $_.optional }).Count -gt 0
 foreach ($c in $configurations) {
     for ($r = 1; $r -le $repeatCount; $r++) {
         $order = @(for ($i = 0; $i -lt $profiles.Count; $i++) { $profiles[($i + $r - 1) % $profiles.Count] })

@@ -8,7 +8,11 @@ A pair is the two sessions of one task, repetition and configuration (model, plu
 a known cost; the pairs left out are counted. Two figures decide, each with its 95% interval:
 
   the saving      1 - the candidate's cost over the baseline's, summed over the pairs
-  the pass rate   the candidate's minus the baseline's, in points
+  the pass rate   the candidate's minus the baseline's, in points, of the work left in the game (the row's gameReasons).
+                  What the answer lacks (its word limit, say) is shown apart and decides nothing: a session the Stop hook
+                  sent back ends on another message than one it let through, so the two answers are not comparable
+
+One model at a time: results of several configurations are refused.
 
 The intervals come from a bootstrap over the tasks (the repetitions of a task go together, as they are not independent), with
 a fixed seed, so the same results always give the same answer. The candidate is accepted when the saving's interval lies
@@ -54,10 +58,16 @@ foreach ($folder in @($Results | ForEach-Object { $_ -split ',' } | ForEach-Obje
         }
     }
 }
-$pairs = [System.Collections.Generic.List[object]]::new(); $leftOut = 0
+$configurations = @($sessions.Keys | ForEach-Object { ($_ -split '\|')[0] } | Sort-Object -Unique)
+if ($configurations.Count -gt 1) { throw "The results are of $($configurations.Count) configurations ($($configurations -join ', ')): compare one at a time" }
+$pairs = [System.Collections.Generic.List[object]]::new(); $leftOut = 0; $lost = @{ $Baseline = 0; $Candidate = 0 }
 foreach ($key in ($sessions.Keys | Sort-Object -CaseSensitive)) {
     $both = $sessions[$key]
-    if (-not $both.ContainsKey($Baseline) -or -not $both.ContainsKey($Candidate) -or -not $both[$Baseline].Good -or -not $both[$Candidate].Good) { $leftOut++; continue }
+    if (-not $both.ContainsKey($Baseline) -or -not $both.ContainsKey($Candidate) -or -not $both[$Baseline].Good -or -not $both[$Candidate].Good) {
+        $leftOut++
+        foreach ($side in $Baseline, $Candidate) { if (-not $both.ContainsKey($side) -or -not $both[$side].Good) { $lost[$side]++ } }
+        continue
+    }
     $pairs.Add([pscustomobject]@{ Task = $both[$Baseline].Row.task; Base = $both[$Baseline].Row; Cand = $both[$Candidate].Row })
 }
 $groups = @($pairs | Group-Object Task)
@@ -69,7 +79,7 @@ $baseCost = [double[]]::new($n); $candCost = [double[]]::new($n); $passDiff = [d
 for ($i = 0; $i -lt $n; $i++) {
     foreach ($pair in $groups[$i].Group) {
         $baseCost[$i] += [double]$pair.Base.costUsd; $candCost[$i] += [double]$pair.Cand.costUsd
-        $passDiff[$i] += [int][bool]$pair.Cand.success - [int][bool]$pair.Base.success; $count[$i]++
+        $passDiff[$i] += [int](-not $pair.Cand.gameReasons) - [int](-not $pair.Base.gameReasons); $count[$i]++
     }
 }
 $baseSum = ($baseCost | Measure-Object -Sum).Sum; $candSum = ($candCost | Measure-Object -Sum).Sum
@@ -87,7 +97,7 @@ $low = [int][Math]::Floor(0.025 * ($Resamples - 1)); $high = [int][Math]::Ceilin
 
 function Get-SideFigures([string]$Side) {
     $rows = @($pairs | ForEach-Object { $_.$Side })
-    return [ordered]@{ passed = @($rows | Where-Object { $_.success }).Count; costUsd = [Math]::Round(($rows | ForEach-Object { [double]$_.costUsd } | Measure-Object -Sum).Sum, 4)
+    return [ordered]@{ passed = @($rows | Where-Object { -not $_.gameReasons }).Count; answerPassedToo = @($rows | Where-Object { $_.success }).Count; costUsd = [Math]::Round(($rows | ForEach-Object { [double]$_.costUsd } | Measure-Object -Sum).Sum, 4)
         turns = [Math]::Round(($rows | ForEach-Object { [double]$_.turns } | Measure-Object -Average).Average, 2)
         # Results from before the runner counted them have no figure.
         hookTestRuns = @($rows | Where-Object { $_['hookTestRuns'] }).Count; sessionTestRuns = @($rows | Where-Object { $_['sessionTestRuns'] }).Count }
@@ -95,14 +105,14 @@ function Get-SideFigures([string]$Side) {
 $saving = [ordered]@{ percent = [Math]::Round(100 * (1 - $candSum / $baseSum), 1); low = [Math]::Round($savings[$low], 1); high = [Math]::Round($savings[$high], 1) }
 $pass = [ordered]@{ points = [Math]::Round(100 * ($passDiff | Measure-Object -Sum).Sum / $pairs.Count, 1); low = [Math]::Round($diffs[$low], 1); high = [Math]::Round($diffs[$high], 1); marginPoints = $MarginPoints }
 $saves = $savings[$low] -gt 0; $notWorse = $diffs[$low] -gt -$MarginPoints
-$document = [ordered]@{ baseline = $Baseline; candidate = $Candidate; pairs = $pairs.Count; tasks = $n; leftOut = $leftOut
+$document = [ordered]@{ baseline = $Baseline; candidate = $Candidate; pairs = $pairs.Count; tasks = $n; leftOut = $leftOut; lostBase = $lost[$Baseline]; lostCand = $lost[$Candidate]
     base = (Get-SideFigures 'Base'); cand = (Get-SideFigures 'Cand'); saving = $saving; passRate = $pass; saves = $saves; notWorse = $notWorse; accepted = $saves -and $notWorse }
 if ($Json) { $document | ConvertTo-Json -Depth 5 -Compress }
 else {
     $invariant = [cultureinfo]::InvariantCulture
-    Write-Host ([string]::Format($invariant, '{0} pair(s) over {1} task(s), {2} left out', $pairs.Count, $n, $leftOut))
+    Write-Host ([string]::Format($invariant, '{0} pair(s) over {1} task(s), {2} left out ({3} without a usable {4} session, {5} without a {6} one)', $pairs.Count, $n, $leftOut, $lost[$Baseline], $Baseline, $lost[$Candidate], $Candidate))
     foreach ($side in @(@($Baseline, $document.base), @($Candidate, $document.cand))) {
-        Write-Host ([string]::Format($invariant, '  {0}: {1} passed, {2:N2} USD, {3} turns on average; the hook ran the tests in {4} session(s), Claude in {5}', $side[0], $side[1].passed, $side[1].costUsd, $side[1].turns, $side[1].hookTestRuns, $side[1].sessionTestRuns))
+        Write-Host ([string]::Format($invariant, '  {0}: {1} passed ({6} with their answer), {2:N2} USD, {3} turns on average; the hook ran the tests in {4} session(s), Claude in {5}', $side[0], $side[1].passed, $side[1].costUsd, $side[1].turns, $side[1].hookTestRuns, $side[1].sessionTestRuns, $side[1].answerPassedToo))
     }
     Write-Host ([string]::Format($invariant, 'Saving: {0}% (95% interval {1} to {2}): {3}', $saving.percent, $saving.low, $saving.high, $(if ($saves) { 'shown' } else { 'not shown' })))
     Write-Host ([string]::Format($invariant, 'Pass rate: {0} points (95% interval {1} to {2}, margin -{3}): {4}', $pass.points, $pass.low, $pass.high, $MarginPoints, $(if ($notWorse) { 'not worse' } else { 'not shown to be as good' })))
