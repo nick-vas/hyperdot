@@ -381,14 +381,15 @@ meet are in [benchmark/design-check](../benchmark/design-check/README.md). Read 
 - **It gets the id and nothing else** ("have godot-design-reviewer check t3"), so the conversation that wrote the change cannot argue for it.
 - **`plan -Do check -Id t3`** gives it the rest: the pillars, rejected ideas, `won't` features, "Out of scope" entries and accepted decisions as they were
   before the work began, those added since (marked), what the work did to the record, and every changed file of the game,
-  assets and add-ons too (not `docs/` outside the design record, nor Markdown beside `project.godot`; over 200 files, the deepest are given as folders).
+  assets and add-ons too (not `docs/` outside the design record, Markdown beside `project.godot`, the kit, or folders with a
+  `.gdignore` but for their C# code; over 200 files, the deepest are given as folders).
 - **The answer** is `KEPT`, `BROKEN` with the rule and `file:line`, or `NOT RUN`. It is kept on the task in `plan.json`, so commit the plan. A broken rule goes to you: change
   the work, or change the design. Moving the task to `done` accepts it.
 - **`status` says** when a task in `verify` has no check, was changed after it, or broke a rule, in a fresh clone too. A task that changed no game file needs none. A game with no GDD, a draft, or one that names no such rule
   is told that there is nothing to check against, not that it passed.
 
 Where a task began is the commit at `plan -Do move -Column doing` (or a move on the board). One that goes straight to `verify` counts from where its branch left the
-default branch, else from the last commit before the task was added. So move a task to `doing` before the first edit.
+default branch, else from the last commit before the task was added. Work committed before that is not seen, and `status` says that it cannot know. So move a task to `doing` before the first edit.
 
 What it cannot do:
 

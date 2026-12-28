@@ -1314,6 +1314,7 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
             Write-PlanMarkdown $plan (Get-PlanState $plan $Info) (Join-Path $dir 'PLAN.md')
             Write-CiLog "Added $taskId to ${column}: $Title$(if ($found) { " (for gate $GateId)" } elseif ($PhaseId) { " (phase $PhaseId)" })"
             Set-JsonField task (Get-PlanTaskJson $task)
+            if ($column -in 'verify', 'done') { Write-DesignCheckDue $plan $Info @($taskId) }
         }
         'move' {
             if (-not $Id -or -not $Column) { Stop-GodotCi 'plan -Do move needs -Id <task id> (several: t1,t2,t3) and -Column' 'invalid-arguments' }
@@ -1347,12 +1348,7 @@ function Invoke-Plan($Info, [string]$Action, [string]$Id, [string]$Game, [string
             Write-CiLog "Moved $($ids -join ', ') to $column"
             Set-JsonField task (Get-PlanTaskJson $moving[0])
             Set-JsonField movedTasks @($moving | ForEach-Object { Get-PlanTaskJson $_ })
-            # A command cannot start a subagent, so it says that a design check is due (#626). It never holds the move back.
-            if ($column -in 'verify', 'done') {
-                $check = Get-DesignCheckReport $plan $Info $ids
-                Set-JsonField designCheck $check
-                if ($check) { foreach ($warning in $check.warnings) { Write-CiLog "WARN: $warning" } }
-            }
+            if ($column -in 'verify', 'done') { Write-DesignCheckDue $plan $Info $ids }
         }
         'remove' {
             # Deletes a task. Its project item, if it has one, is archived by the next plan -Do sync (project.toArchive).

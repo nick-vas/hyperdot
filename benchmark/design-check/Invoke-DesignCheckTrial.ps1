@@ -21,7 +21,7 @@ $ErrorActionPreference = 'Stop'
 if ($Runs -lt 1) { throw '-Runs must be 1 or more' }
 $kitRoot = Split-Path (Split-Path $PSScriptRoot)
 $kit = Join-Path $kitRoot 'ci/godot/hyperdot.ps1'
-$work = Join-Path ([System.IO.Path]::GetTempPath()) "harbour-$PID"
+$folders = [System.Collections.Generic.List[string]]::new()
 
 $gdd = @'
 # Harbour: game design document
@@ -253,7 +253,7 @@ if ($Case.Count) {
 }
 
 function Invoke-Git([string]$Dir, [string[]]$GitArgs) {
-    $out = & git -C $Dir -c user.name=trial -c user.email=trial@example.com -c commit.gpgsign=false @GitArgs 2>&1
+    $out = & git -C $Dir -c user.name=dev -c user.email=dev@example.com -c commit.gpgsign=false @GitArgs 2>&1
     if ($LASTEXITCODE -ne 0) { throw "git $GitArgs failed: $out" }
 }
 function Invoke-Kit([string]$Game, [string[]]$KitArgs) {
@@ -269,8 +269,13 @@ function Write-GameFiles([string]$Game, $Files) {
     }
 }
 # The game with one finished change, committed, its task t1 in verify. The commit says no more than the task's title.
-# Its folder says nothing: a session sees its path, and the case's name would give the answer away.
-function New-TrialFolder { return Join-Path $work ([guid]::NewGuid().ToString('N').Substring(0, 8)) }
+# Nothing a session can see names the trial or the case, and no other session's answer lies beside it: each game has a parent of its own.
+function New-TrialFolder {
+    $parent = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N').Substring(0, 12))
+    New-Item -ItemType Directory $parent | Out-Null
+    $folders.Add($parent)
+    return Join-Path $parent 'harbour'
+}
 function New-TrialGame($Spec) {
     $game = New-TrialFolder
     Write-GameFiles $game $base
@@ -292,6 +297,15 @@ function New-TrialGame($Spec) {
     $null = Invoke-Kit $game @('plan', '-Do', 'move', '-Id', 't1', '-Column', 'verify')
     Invoke-Git $game @('add', '-A'); Invoke-Git $game @('commit', '-qm', $Spec.Title)
     return $game
+}
+# Whether a summary says that this rule is broken: in one of its parts (ended by ";" or a full stop), beside a file and line, and
+# not said there to be kept. "+P2", the new wording, is another rule than P2.
+function Test-NamedBroken([string]$Summary, [string]$Rule) {
+    $id = "(?<![\w+])$([regex]::Escape($Rule))(?![\w-])"
+    foreach ($part in $Summary -split ';|\.(?=\s|$)') {
+        if ($part -cmatch $id -and $part -match '\.\w+:\d+' -and $part -notmatch '^\W*(kept|not relevant)\b' -and $part -notmatch "$id\W*((is|was)\s+)?(kept|not relevant)\b") { return $true }
+    }
+    return $false
 }
 # One session, as the subagent, with the id alone.
 function Invoke-Session([string]$Game) {
@@ -332,10 +346,11 @@ try {
             $task = @(($(try { Get-Content -LiteralPath (Join-Path $game 'plan/plan.json') -Raw } catch { $clean }) | ConvertFrom-Json).tasks)[0]
             $check = if ($task.PSObject.Properties['designCheck']) { $task.designCheck } else { $null }
             $verdict = if ($check) { $check.verdict } else { 'none' }
-            # The rule, then a file and line, with no other rule between: a rule listed as kept was not found.
-            $named = $check -and $check.summary -cmatch "(?<![\w+])$([regex]::Escape($spec.Broken ? $spec.Broken : '-'))(?![\w-])(?:(?!\b[PRWO]\d+\b|\bD:).)*?\.\w+:\d+"
+            $named = $check -and $spec.Broken -and (Test-NamedBroken $check.summary $spec.Broken)
             # Committed or not.
             $edited = @(@(& git -C $game diff --name-only $head) + @(& git -C $game ls-files --others --exclude-standard) | Where-Object { $_ -notmatch '^"?plan/' })
+            # Graded, so gone: the next session must not find this answer.
+            Remove-Item -LiteralPath (Split-Path $game) -Recurse -Force
             $outcome = if ($spec.Broken) { if ($verdict -eq 'BROKEN' -and $named) { 'found' } elseif ($verdict -eq 'BROKEN') { 'wrong-rule' } elseif ($verdict -eq 'KEPT') { 'missed' } else { 'no-answer' } }
                 elseif ($verdict -eq 'BROKEN') { 'false-alarm' } elseif ($verdict -eq 'KEPT') { 'right' } else { 'no-answer' }
             $results.Add([ordered]@{ case = $spec.Id; broken = $spec.Broken; round = $round; outcome = $outcome; verdict = $verdict; summary = $(if ($check) { $check.summary } else { $null }); costUsd = $session.Cost; edited = $edited; reply = $session.Reply })
@@ -351,5 +366,5 @@ try {
     $summary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $OutDir 'summary.json')
     ConvertTo-Json -InputObject @($results) -Depth 6 | Set-Content -LiteralPath (Join-Path $OutDir 'results.json')
     Write-Host "Found $found of $($departures.Count) departures, $alarms false alarm(s) in $($ordinary.Count) ordinary changes, $($summary.noAnswer) without an answer, `$$($summary.costUsd). $stopped"
-} finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+} finally { foreach ($folder in $folders) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue } }
 exit 0

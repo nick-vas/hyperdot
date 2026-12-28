@@ -211,6 +211,12 @@ try {
         try { Save-Commit $game 'b' } finally { $env:GIT_COMMITTER_DATE = $null }
         $moved = Invoke-Kit $game @('plan', '-Do', 'move', '-Id', 't3', '-Column', 'verify')
         Assert-True ($moved.task.startCommit -eq $old) 'on main it begins at the last commit before the task was added'
+        $game2 = New-Game 'late' -NoDecision
+        Set-Text $game2 'shop.gd' "extends Node`n"
+        Save-Commit $game2 'shop'
+        Start-Sleep -Milliseconds 1100
+        $late = Invoke-Kit $game2 @('plan', '-Do', 'add', '-Title', 'Late', '-Column', 'verify')
+        Assert-True ($late.designCheck.warnings[0] -match 'No change found.*t1' -and (Invoke-Kit $game2 @('status')).warnings -match 'No change found to check against the design for t1') 'work committed before its task was in the plan is not passed over in silence'
 
     }
     if ($Part -eq 'milestone') {
@@ -248,6 +254,12 @@ try {
         $doc.tasks[0].startCommit = 'a' * 40
         $doc | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $plan
         Assert-True ('my game/one.gd' -in (Invoke-Kit $game @('plan', '-Do', 'check', '-Id', 'M1')).designCheck.files) 'a milestone does not lose the work of a task whose start is gone'
+        # Checked, then a task of it sent back: from verify, so its start stays.
+        $brief = (Invoke-Kit $game @('plan', '-Do', 'check', '-Id', 'M1')).designCheck
+        Invoke-Kit $game @('plan', '-Do', 'check', '-Id', 'M1', '-Checked', $brief.tree, '-Verdict', 'KEPT: every rule') | Out-Null
+        Invoke-Kit $game @('plan', '-Do', 'move', '-Id', 't2', '-Column', 'doing') | Out-Null
+        $back = Invoke-Kit $game @('plan', '-Do', 'move', '-Id', 't2', '-Column', 'verify')
+        Assert-True ($back.designCheck.milestones[0].state -eq 'stale') 'a task of a checked milestone taken up again asks for its check again'
         $notRun = Invoke-Kit $game @('plan', '-Do', 'check', '-Id', 't2', '-Verdict', 'NOT RUN: no git here')
         $status = Invoke-Kit $game @('status')
         Assert-True ($notRun.ok -and @(Get-CheckWarnings $status | Where-Object { $_ -match 't2 could not be run: no git here' }).Count -eq 1) 'NOT RUN needs no tree and is not a check'
@@ -305,6 +317,27 @@ try {
         Assert-True ((Invoke-Kit $shallow @('status')).designCheck.tasks[0].state -eq 'kept') 'a large check holds in a shallow clone without the branch'
         Set-Text $shallow 'art/trees/t7.png' 'x'
         Assert-True ((Invoke-Kit $shallow @('status')).designCheck.tasks[0].state -eq 'stale') 'and one changed picture ends it'
+
+        # What Godot and people write beside the game's files is not the change.
+        Invoke-Git $shallow @('checkout', '-q', '--', '.') | Out-Null
+        Set-Text $shallow 'art/trees/t7.png.import' 'x'
+        Set-Text $shallow 'art/trees/tool/project.godot' 'config_version=5'
+        Set-Text $shallow 'art/trees/raw/.gdignore' ''
+        Set-Text $shallow 'art/trees/raw/tree.blend' 'x'
+        Assert-True ((Invoke-Kit $shallow @('status')).designCheck.tasks[0].state -eq 'kept') 'import files, a project inside the game and a folder Godot ignores are not'
+        Invoke-Kit $shallow @('plan', '-Do', 'add', '-Title', 'More', '-Column', 'doing') | Out-Null
+        Set-Text $shallow 'kit/ci/godot/hyperdot.ps1' 'x'
+        Set-Text $shallow 'raw/.gdignore' ''
+        Set-Text $shallow 'raw/core.cs' '// x'
+        Set-Text $shallow 'raw/tree.blend' 'x'
+        Set-Text $shallow 'shop.gd' "extends Node`n"
+        $brief = (Invoke-Kit $shallow @('plan', '-Do', 'check', '-Id', 't2')).designCheck
+        Assert-True ((@($brief.files) -join ',') -eq 'raw/core.cs,shop.gd') "nor are they listed: $($brief.files -join ',')"
+        # A broken rule mended by taking the work out.
+        Invoke-Kit $shallow @('plan', '-Do', 'check', '-Id', 't2', '-Checked', $brief.tree, '-Verdict', 'BROKEN: W1 shop.gd:1 a shop') | Out-Null
+        Remove-Item -LiteralPath (Join-Path $shallow 'shop.gd'), (Join-Path $shallow 'raw/core.cs')
+        $moved = Invoke-Kit $shallow @('plan', '-Do', 'move', '-Id', 't2', '-Column', 'verify')
+        Assert-True ($moved.designCheck.tasks[0].state -eq 'no-change' -and @(Get-CheckWarnings (Invoke-Kit $shallow @('status'))).Count -eq 0) 'a broken rule mended by taking the work out is mended'
 
         # Tasks that touch nothing of the game, and hand edits.
         Invoke-Kit $game @('plan', '-Do', 'add', '-Title', 'Write risks', '-Column', 'doing') | Out-Null

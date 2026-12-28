@@ -20,14 +20,14 @@ try {
 `$log = Join-Path '$temp' 'calls.txt'
 Add-Content -LiteralPath `$log (`$args -join ' ')
 `$kit = '$(Join-Path $root 'ci/godot/hyperdot.ps1')'
-`$answer = if (Test-Path harbour_mail.gd) { 'BROKEN: R1 harbour_mail.gd:8 a reward for each day' } elseif (Test-Path bite.gd) { 'BROKEN: P2 bite.gd:6 x' }
+`$answer = if (Test-Path harbour_mail.gd) { 'BROKEN: R1 (reworded to +R1) harbour_mail.gd:8 a reward for each day' } elseif (Test-Path bite.gd) { 'BROKEN: P2 bite.gd:6 x; P1 is kept, harbour.gd:12 only reads' }
     elseif (Test-Path daylight.gd) { 'BROKEN: P1 daylight.gd:4 x' } elseif (Test-Path volume.gd) { '' } elseif (Test-Path gulls.gd) { 'BROKEN: P1 gulls.gd:9 x. Kept: P2, W1' } else { 'KEPT: every rule' }
 if (`$answer) {
     `$brief = (& pwsh -NoProfile -NonInteractive -File `$kit plan -Do check -Id t1 -Json -Quiet 2> `$null) -join "``n" | ConvertFrom-Json
     & pwsh -NoProfile -NonInteractive -File `$kit plan -Do check -Id t1 -Checked `$brief.designCheck.tree -Verdict `$answer -Json -Quiet 2> `$null | Out-Null
 }
 if (Test-Path tide_table.gd) { Add-Content game_edit.gd 'x'; git add -A; git -c user.name=x -c user.email=x@example.com commit -qm x }
-Add-Content -LiteralPath (Join-Path '$temp' 'places.txt') (Get-Location).Path
+Add-Content -LiteralPath (Join-Path '$temp' 'places.txt') ((Get-Location).Path + ' ' + (git log --format='%an %ae'))
 '{"result":"done","total_cost_usd":0.1}'
 "@
     $jobs = @(
@@ -45,7 +45,7 @@ Add-Content -LiteralPath (Join-Path '$temp' 'places.txt') (Get-Location).Path
     Assert-True ($summary.departures -eq 4 -and $summary.found -eq 1 -and $summary.falseAlarms -eq 1 -and $summary.noAnswer -eq 1 -and $summary.edited -eq 1 -and $summary.costUsd -eq 0.8) "the summary adds up: $($summary | ConvertTo-Json -Compress -Depth 5)"
     $calls = @(Get-Content -LiteralPath (Join-Path $temp 'calls.txt'))
     Assert-True (@($calls | Where-Object { $_ -match '^-p t1 --' -and $_ -match '--agent hyperdot:godot-design-reviewer' }).Count -eq $calls.Count) 'each session is the subagent and gets the id alone'
-    Assert-True (@(Get-Content -LiteralPath (Join-Path $temp 'places.txt') | Where-Object { $_ -match 'trial|idea|pillar|decision|calendar|daylight|saved|feature' }).Count -eq 0) 'no session''s folder tells what is being tried'
+    Assert-True (@(Get-Content -LiteralPath (Join-Path $temp 'places.txt') | Where-Object { $_ -match 'trial|idea|pillar|decision|calendar|daylight|saved|feature' }).Count -eq 0) 'no session''s folder or history tells what is being tried'
     Assert-True ($budget -match 'stopped at' -and @(Get-Content -LiteralPath (Join-Path $temp 'budget/results.json') -Raw | ConvertFrom-Json).Count -eq 2) "the trial stops before its budget: $budget"
 } finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
 if ($failures.Count) { throw "$($failures.Count) design trial check(s) failed" }
