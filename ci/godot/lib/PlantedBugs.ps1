@@ -105,6 +105,24 @@ function Get-CodeSwaps([string]$Text, [bool]$CSharp) {
     }
 }
 
+# Whether the return or continue on this line is the last statement of a switch section: a case or the switch's end follows, or the
+# braces of the section close, with or without braces of its own.
+function Test-EndsSection([string[]]$Code, [int]$At) {
+    $width = { param($Line) $Line.Length - $Line.TrimStart().Length }
+    $next = $At + 1; while ($next -lt $Code.Count -and -not $Code[$next].Trim()) { $next++ }
+    if ($next -ge $Code.Count) { return $false }
+    if ($Code[$next] -match '^\s*(case\b|default\s*:)') { return $true }
+    if ($Code[$next].Trim() -ne '}') { return $false }
+    $indent = & $width $Code[$At]
+    for ($i = $At - 1; $i -ge 0; $i--) {
+        if (-not $Code[$i].Trim() -or (& $width $Code[$i]) -ge $indent) { continue }
+        if ($Code[$i] -match '^\s*(case\b|default\s*:)') { return $true }
+        if ($Code[$i].Trim() -ne '{') { return $false }
+        $indent = (& $width $Code[$i]) + 1      # the line that opens these braces
+    }
+    return $false
+}
+
 # Bigger bugs: a statement taken out, and true for false. Same objects as Get-CodeSwaps, which the benchmark shares and which stays as it is.
 function Get-CodeDrops([string]$Text, [bool]$CSharp) {
     $lines = $Text -split "`n"
@@ -121,12 +139,15 @@ function Get-CodeDrops([string]$Text, [bool]$CSharp) {
     if ($CSharp) {
         # One whole statement on one line: a call, an assignment, ++ or --, return; or continue;, after a line that ended one.
         $before = ''
+        # An out parameter needs a value, so its assignments stay.
+        $outs = [System.Collections.Generic.HashSet[string]]::new([string[]]@([regex]::Matches($code -join "`n", '\bout\s+[\w.<>\[\],?]+\s+(\w+)\s*[,)]') | ForEach-Object { $_.Groups[1].Value }))
         $places = @(for ($i = 0; $i -lt $code.Count; $i++) {
             $trimmed = $code[$i].Trim()
             if (-not $trimmed) { continue }
             if ($before -match '[;{}]$' -and $trimmed -notmatch ';.*;|^\[|^\w+\s*\([^()]*\)\s*=>' -and $trimmed -match '^(?!(return|throw|await|using|yield|break|goto|new|else|case|if|for|foreach|while|switch|lock|do)\b)(this\.|base\.)?[\w.\[\]?!]+(\s*([-+*/|&^%]|<<|>>|\?\?)?=[^=>].*|\+\+|--|(<[\w<>, ]+>)?\(.*\)[^{}]*);$|^(return|continue);$') {
                 # The return or continue that ends a switch section: without it the section falls through.
-                if ($trimmed -match '^(return|continue);$' -and @($code | Select-Object -Skip ($i + 1) | Where-Object { $_.Trim() } | Select-Object -First 1) -match '^\s*(case\b|default\s*:)') { $before = $trimmed; continue }
+                if ($trimmed -match '^(return|continue);$' -and (Test-EndsSection $code $i)) { $before = $trimmed; continue }
+                if ($trimmed -match '^(\w+)\s*[^=!<>]?=[^=]' -and $outs.Contains($Matches[1])) { $before = $trimmed; continue }
                 [pscustomobject]@{ Line = $i + 1; Column = $code[$i].Length - $code[$i].TrimStart().Length } }
             $before = $trimmed
         })
@@ -582,7 +603,7 @@ function Invoke-PlantedBugs($Info, [int]$Count, [string]$In, [string]$Filter, [s
         if (-not $jobs) {
             $jobs = [Math]::Clamp([int][Math]::Floor([Environment]::ProcessorCount / 2), 1, 4)
             # Two copies that open one port fail each other's tests, and that would read as a bug noticed.
-            $opens = if ($jobs -gt 1) { @($copied | Where-Object { $_ -match '\.(gd|cs)$' -and $_ -notmatch '(^|/)addons/' -and [System.IO.File]::ReadAllText([System.IO.Path]::Join($copy, $_)) -cmatch $script:PortOpeners })[0] }
+            $opens = if ($jobs -gt 1) { $copied | Where-Object { $_ -match '\.(gd|cs)$' -and $_ -notmatch '(^|/)addons/' -and [System.IO.File]::ReadAllText([System.IO.Path]::Join($copy, $_)) -cmatch $script:PortOpeners } | Select-Object -First 1 }
             if ($opens) { $jobs = 1; Write-CiLog "Planted bugs: one copy at a time, because $opens opens a port, which two copies cannot share (HYPERDOT_PLANT_JOBS overrides)" }
         }
         $jobs = [Math]::Min($jobs, $chosen.Count)
