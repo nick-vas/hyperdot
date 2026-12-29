@@ -91,6 +91,54 @@ public static class DeterminismCheck
         return null;
     }
 
+    /// <summary>
+    /// What a rollback does that <see cref="SyncTest"/> does not: it steps ticks with wrong inputs, loads, steps the real ones and compares
+    /// each checksum with a simulation that never guessed. SyncTest steps the same inputs again, so a table filled on the wrong guess and
+    /// kept across Load looks right to it.
+    /// The guess is 1, 2, ... <paramref name="depth"/> ticks long in turn (at one fixed length a cache of the last tick was never caught) and
+    /// comes from half a recording further on: holding the last input, as netcode does, hides a bug that remembers the previous button.
+    /// With one or two ticks, or the same input throughout, that guess is the real input and nothing is tested. A static field is shared
+    /// by both simulations, so what a wrong guess leaves in one is not seen.
+    /// </summary>
+    public static Divergence? RollbackTest<TState, TInput>(Func<IDeterministic<TState, TInput>> create, IReadOnlyList<TInput> inputs, int depth = 7)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(depth, 1);
+        IDeterministic<TState, TInput> straight = create(), rolled = create();
+        if (ReferenceEquals(straight, rolled)) throw new ArgumentException("create must make a new simulation each time: one compared with itself always agrees", nameof(create));
+        for (int from = 0, round = 0, to; from < inputs.Count; from = to, round++)
+        {
+            to = Math.Min(inputs.Count, from + 1 + round % depth);
+            TState saved = rolled.Save();
+            for (int k = from; k < to; k++) rolled.Step(inputs[(k + inputs.Count / 2 + 1) % inputs.Count]);
+            rolled.Load(saved);
+            for (int k = from; k < to; k++)
+            {
+                straight.Step(inputs[k]);
+                rolled.Step(inputs[k]);
+                ulong expected = straight.Checksum(), actual = rolled.Checksum();
+                if (actual != expected) return new Divergence(k + 1, expected, actual);
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// A short list of inputs that still fails, not the shortest: takes out halves, quarters and so on down to single ticks. A bug that
+    /// depends on the clock or a global generator does not fail every time, so run the result a few times before you trust it.
+    /// </summary>
+    public static IReadOnlyList<TInput> Reduce<TInput>(IReadOnlyList<TInput> inputs, Func<IReadOnlyList<TInput>, bool> fails)
+    {
+        var kept = inputs.ToList();
+        for (int cut = kept.Count / 2; cut >= 1; cut /= 2)
+            for (int at = 0; at + cut <= kept.Count;)
+            {
+                var shorter = new List<TInput>(kept);
+                shorter.RemoveRange(at, cut);
+                if (fails(shorter)) kept = shorter; else at += cut;
+            }
+        return kept;
+    }
+
     static IReadOnlyList<string> Differences(IEnumerable<(string Name, object? Value)> first, IEnumerable<(string Name, object? Value)> again)
     {
         // As text: a float's shortest round-trip form, so two values that differ in one bit read differently (and -0 from 0).

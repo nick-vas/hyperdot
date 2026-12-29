@@ -1,0 +1,14 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://part_moved.tscn" id="1"]
+
+[node name="Root" type="Node2D"]
+
+[node name="Part" parent="." unique_id=5 instance=ExtResource("1")]
+
+[node name="Hand" parent="Part/Body" parent_id_path=PackedInt32Array(5, 11) index="0" unique_id=22]
+position = Vector2(3, 0)
+
+[connection signal="visibility_changed" from="Part/Body/Hand" to="." method="hide"]
+
+[editable path="Part"]

@@ -1,0 +1,12 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="PackedScene" path="res://part.tscn" id="1"]
+
+[node name="Root" type="Node2D"]
+
+[node name="Part" parent="." instance=ExtResource("1")]
+
+[node name="Leg" parent="Part"]
+position = Vector2(5, 5)
+
+[editable path="Part"]

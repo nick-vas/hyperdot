@@ -1,0 +1,226 @@
+T:System.Random;comes from a generator whose state is not saved: use a seeded one and keep its state in the simulation's state
+T:System.Security.Cryptography.RandomNumberGenerator;comes from a generator whose state is not saved: use a seeded one and keep its state in the simulation's state
+M:System.Guid.NewGuid;comes from a generator whose state is not saved: use a seeded one and keep its state in the simulation's state
+M:System.Guid.CreateVersion7;comes from a generator whose state is not saved: use a seeded one and keep its state in the simulation's state
+M:System.Guid.CreateVersion7(System.DateTimeOffset);comes from a generator whose state is not saved: use a seeded one and keep its state in the simulation's state
+M:System.IO.Path.GetRandomFileName;comes from a generator whose state is not saved: use a seeded one and keep its state in the simulation's state
+M:System.IO.Path.GetTempFileName;comes from a generator whose state is not saved: use a seeded one and keep its state in the simulation's state
+P:System.DateTime.Now;reads the clock: count ticks
+P:System.DateTime.UtcNow;reads the clock: count ticks
+P:System.DateTime.Today;reads the clock: count ticks
+P:System.DateTimeOffset.Now;reads the clock: count ticks
+P:System.DateTimeOffset.UtcNow;reads the clock: count ticks
+P:System.Environment.TickCount;reads the clock: count ticks
+P:System.Environment.TickCount64;reads the clock: count ticks
+T:System.TimeProvider;reads the clock: count ticks
+T:System.Diagnostics.Stopwatch;reads the clock: count ticks
+T:System.Diagnostics.Process;reads the clock: count ticks
+T:System.Threading.Thread;the order threads finish in is not fixed
+T:System.Threading.ThreadPool;the order threads finish in is not fixed
+T:System.Threading.Tasks.Parallel;the order threads finish in is not fixed
+T:System.Linq.ParallelEnumerable;the order threads finish in is not fixed
+T:System.Collections.Concurrent.ConcurrentBag`1;the order threads finish in is not fixed
+M:System.Threading.Tasks.Task.Run(System.Action);the order threads finish in is not fixed
+M:System.Threading.Tasks.Task.Run(System.Action,System.Threading.CancellationToken);the order threads finish in is not fixed
+M:System.Threading.Tasks.Task.Run``1(System.Func{``0});the order threads finish in is not fixed
+M:System.Threading.Tasks.Task.Run``1(System.Func{``0},System.Threading.CancellationToken);the order threads finish in is not fixed
+M:System.Threading.Tasks.Task.Run(System.Func{System.Threading.Tasks.Task});the order threads finish in is not fixed
+M:System.Threading.Tasks.Task.Run(System.Func{System.Threading.Tasks.Task},System.Threading.CancellationToken);the order threads finish in is not fixed
+M:System.Threading.Tasks.Task.Run``1(System.Func{System.Threading.Tasks.Task{``0}});the order threads finish in is not fixed
+M:System.Threading.Tasks.Task.Run``1(System.Func{System.Threading.Tasks.Task{``0}},System.Threading.CancellationToken);the order threads finish in is not fixed
+T:System.Threading.Tasks.TaskFactory;the order threads finish in is not fixed
+T:System.Threading.Tasks.TaskFactory`1;the order threads finish in is not fixed
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan);reads the clock: count ticks
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.TimeProvider);reads the clock: count ticks
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.Threading.CancellationToken);reads the clock: count ticks
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.TimeProvider,System.Threading.CancellationToken);reads the clock: count ticks
+M:System.Threading.Tasks.Task.Delay(System.Int32);reads the clock: count ticks
+M:System.Threading.Tasks.Task.Delay(System.Int32,System.Threading.CancellationToken);reads the clock: count ticks
+T:System.Threading.Timer;reads the clock: count ticks
+T:System.Threading.PeriodicTimer;reads the clock: count ticks
+T:System.Timers.Timer;reads the clock: count ticks
+T:System.HashCode;can differ in every process: compute a hash of your own from the values, such as FNV-1a
+M:System.Object.GetHashCode;can differ in every process: compute a hash of your own from the values, such as FNV-1a
+M:System.String.GetHashCode;can differ in every process: compute a hash of your own from the values, such as FNV-1a
+M:System.String.GetHashCode(System.StringComparison);can differ in every process: compute a hash of your own from the values, such as FNV-1a
+M:System.String.GetHashCode(System.ReadOnlySpan{System.Char});can differ in every process: compute a hash of your own from the values, such as FNV-1a
+M:System.String.GetHashCode(System.ReadOnlySpan{System.Char},System.StringComparison);can differ in every process: compute a hash of your own from the values, such as FNV-1a
+M:System.StringComparer.GetHashCode(System.Object);can differ in every process: compute a hash of your own from the values, such as FNV-1a
+M:System.StringComparer.GetHashCode(System.String);can differ in every process: compute a hash of your own from the values, such as FNV-1a
+M:System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(System.Object);can differ in every process: compute a hash of your own from the values, such as FNV-1a
+M:System.Collections.Generic.EqualityComparer`1.GetHashCode(`0);can differ in every process: compute a hash of your own from the values, such as FNV-1a
+M:System.Collections.Generic.IEqualityComparer`1.GetHashCode(`0);can differ in every process: compute a hash of your own from the values, such as FNV-1a
+T:System.Activator;reaches calls this check cannot see: name the type or method in the code
+M:System.Reflection.MethodBase.Invoke(System.Object,System.Object[]);reaches calls this check cannot see: name the type or method in the code
+M:System.Reflection.MethodBase.Invoke(System.Object,System.Reflection.BindingFlags,System.Reflection.Binder,System.Object[],System.Globalization.CultureInfo);reaches calls this check cannot see: name the type or method in the code
+M:System.Reflection.PropertyInfo.GetValue(System.Object);reaches calls this check cannot see: name the type or method in the code
+M:System.Reflection.PropertyInfo.GetValue(System.Object,System.Object[]);reaches calls this check cannot see: name the type or method in the code
+M:System.Reflection.PropertyInfo.GetValue(System.Object,System.Reflection.BindingFlags,System.Reflection.Binder,System.Object[],System.Globalization.CultureInfo);reaches calls this check cannot see: name the type or method in the code
+M:System.Reflection.FieldInfo.GetValue(System.Object);reaches calls this check cannot see: name the type or method in the code
+T:System.Runtime.InteropServices.DllImportAttribute;is native code, which this check cannot see into and which can differ on another system
+T:System.Runtime.InteropServices.LibraryImportAttribute;is native code, which this check cannot see into and which can differ on another system
+M:System.Math.Acos(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Math.Acosh(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Math.Asin(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Math.Asinh(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Math.Atan(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Math.Atanh(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Math.Atan2(System.Double,System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Math.Cbrt(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Math.Cos(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Math.Cosh(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Math.Exp(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Math.Log(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Math.Log2(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Math.Log10(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Math.Pow(System.Double,System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Math.Sin(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Math.SinCos(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Math.Sinh(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Math.Tan(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Math.Tanh(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Math.Log(System.Double,System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.Acos(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.Acosh(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.Asin(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.Asinh(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.Atan(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.Atanh(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.Atan2(System.Single,System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.Cbrt(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.Cos(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.Cosh(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.Exp(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.Log(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.Log2(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.Log10(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.Pow(System.Single,System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.Sin(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.SinCos(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.Sinh(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.Tan(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.Tanh(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.MathF.Log(System.Single,System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Log2(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Exp(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.ExpM1(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Exp2(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Exp2M1(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Exp10(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Exp10M1(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Atan2(System.Double,System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Atan2Pi(System.Double,System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Acosh(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Asinh(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Atanh(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Cosh(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Sinh(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Tanh(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Log(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Log(System.Double,System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.LogP1(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Log2P1(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Log10(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Log10P1(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Pow(System.Double,System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Cbrt(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Hypot(System.Double,System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.RootN(System.Double,System.Int32);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Acos(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.AcosPi(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Asin(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.AsinPi(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Atan(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.AtanPi(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Cos(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.CosPi(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Sin(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.SinCos(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.SinCosPi(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.SinPi(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.Tan(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Double.TanPi(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Log2(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Exp(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.ExpM1(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Exp2(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Exp2M1(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Exp10(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Exp10M1(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Atan2(System.Single,System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Atan2Pi(System.Single,System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Acosh(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Asinh(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Atanh(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Cosh(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Sinh(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Tanh(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Log(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Log(System.Single,System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.LogP1(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Log10(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Log2P1(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Log10P1(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Pow(System.Single,System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Cbrt(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Hypot(System.Single,System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.RootN(System.Single,System.Int32);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Acos(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.AcosPi(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Asin(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.AsinPi(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Atan(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.AtanPi(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Cos(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.CosPi(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Sin(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.SinCos(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.SinCosPi(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.SinPi(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.Tan(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Single.TanPi(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector2.Cos(System.Numerics.Vector2);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector2.Exp(System.Numerics.Vector2);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector2.Hypot(System.Numerics.Vector2,System.Numerics.Vector2);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector2.Log(System.Numerics.Vector2);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector2.Log2(System.Numerics.Vector2);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector2.Sin(System.Numerics.Vector2);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector2.SinCos(System.Numerics.Vector2);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector3.Cos(System.Numerics.Vector3);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector3.Exp(System.Numerics.Vector3);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector3.Hypot(System.Numerics.Vector3,System.Numerics.Vector3);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector3.Log(System.Numerics.Vector3);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector3.Log2(System.Numerics.Vector3);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector3.Sin(System.Numerics.Vector3);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector3.SinCos(System.Numerics.Vector3);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector4.Cos(System.Numerics.Vector4);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector4.Exp(System.Numerics.Vector4);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector4.Hypot(System.Numerics.Vector4,System.Numerics.Vector4);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector4.Log(System.Numerics.Vector4);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector4.Log2(System.Numerics.Vector4);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector4.Sin(System.Numerics.Vector4);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Vector4.SinCos(System.Numerics.Vector4);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Matrix3x2.CreateRotation(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Matrix3x2.CreateRotation(System.Single,System.Numerics.Vector2);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Matrix3x2.CreateSkew(System.Single,System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Matrix3x2.CreateSkew(System.Single,System.Single,System.Numerics.Vector2);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Matrix4x4.CreateFromAxisAngle(System.Numerics.Vector3,System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Matrix4x4.CreatePerspectiveFieldOfView(System.Single,System.Single,System.Single,System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(System.Single,System.Single,System.Single,System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Matrix4x4.CreateRotationX(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Matrix4x4.CreateRotationX(System.Single,System.Numerics.Vector3);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Matrix4x4.CreateRotationY(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Matrix4x4.CreateRotationY(System.Single,System.Numerics.Vector3);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Matrix4x4.CreateRotationZ(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Matrix4x4.CreateRotationZ(System.Single,System.Numerics.Vector3);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3,System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Quaternion.Slerp(System.Numerics.Quaternion,System.Numerics.Quaternion,System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Quaternion.CreateFromYawPitchRoll(System.Single,System.Single,System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+M:System.Numerics.Matrix4x4.CreateFromYawPitchRoll(System.Single,System.Single,System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+T:System.Numerics.ITrigonometricFunctions`1;comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+T:System.Numerics.IHyperbolicFunctions`1;comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+T:System.Numerics.IExponentialFunctions`1;comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+T:System.Numerics.ILogarithmicFunctions`1;comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+T:System.Numerics.IPowerFunctions`1;comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+T:System.Numerics.Complex;comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
+T:System.Numerics.Vector`1;has another width on another processor

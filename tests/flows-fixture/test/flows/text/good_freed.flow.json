@@ -1,0 +1,1 @@
+{ "scene": "res://menu.tscn", "steps": [ { "call": "Gold", "method": "queue_free", "wait_signal": { "node": "Gold", "signal": "tree_exited" }, "timeout": 20 } ] }

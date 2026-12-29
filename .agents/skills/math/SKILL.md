@@ -100,7 +100,7 @@ Two frames of half the delta land where one full frame does, so 30, 60 and 144 f
 at rate 5. `weight = Rate * delta` is only a linear approximation (99.58 at 30 fps, 99.38 at 144) and passes the target once
 `Rate * delta` exceeds 1; Godot 4.7.2's `Camera2D` position smoothing computes `PositionSmoothingSpeed * delta` that way.
 Each axis or direction may use its own rate: follow vertically only once `IsOnFloor()`, or catch up faster when falling.
-The `architecture` runner warns about a fixed weight in `_Process` (`frame-dependent-lerp`).
+The `architecture` runner warns about a fixed weight in `_Process` (`frame-dependent-lerp`) and a fixed step (`frame-dependent-step`).
 
 ## Easing: bend t, not the value
 

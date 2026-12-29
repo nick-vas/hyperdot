@@ -1,0 +1,1 @@
+{ "scene": "res://menu.tscn", "steps": [ { "press": "text:Start" }, { "wait_signal": { "signal": "opened" }, "timeout": 20 } ] }

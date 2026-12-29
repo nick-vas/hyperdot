@@ -1,0 +1,1 @@
+Fixed: `validate` and the edit hook no longer fail a shader in a subfolder that includes a file beside it (`#include "waves.gdshaderinc"`), such as the kit's own water shader. The failure of a broken shader names the shader as its file, not the kit's own `validate.gd`.

@@ -1,0 +1,1 @@
+namespace Helper; public static class Ext { public static long NowTicks() => DateTime.UtcNow.Ticks; public static double Sine(this double d) => Math.Sin(d); public static int Roll(this int n) => Random.Shared.Next(n); }
