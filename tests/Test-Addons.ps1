@@ -7,7 +7,7 @@
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-foreach ($lib in 'Common', 'Detect', 'Doctor', 'Addons') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
+foreach ($lib in 'Common', 'Detect', 'Doctor', 'Addons', 'Assets') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
 $failures = [System.Collections.Generic.List[string]]::new()
 function Assert-True([bool]$Condition, [string]$What) {
     if ($Condition) { Write-Host "ok     $What" } else { Write-Host "FAILED $What" -ForegroundColor Red; $failures.Add($What) }
@@ -432,6 +432,33 @@ try {
     Assert-True ($ciProblems.Count -eq 1 -and $ciProblems[0].Message -match 'build\.yml\.disabled \(disabled\) pins godot-version 4\.6') "a workflow pinning another minor warns, a matching one does not: $(Get-Messages $ciProblems)"
 } finally {
     Remove-Item -LiteralPath $wave -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# Licences: an add-on with code and no licence file is a gap, wherever it sits; the kit's own template, a game's own add-on
+# with its entry, test and editor add-ons and a folder without code are not.
+$lic = Join-Path ([System.IO.Path]::GetTempPath()) "addons-lic-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
+try {
+    foreach ($f in 'addons/bare/plugin.gd', 'addons/ours/tool.gd', 'addons/ours_listed/tool.gd', 'addons/empty/readme.txt', 'addons/gut/gut.gd',
+        'addons/asset_placer/plugin.gd', 'physics-lib/physics.gdextension', 'physics-lib/lib/physics.so', 'scripts/game.gd', 'root.gdextension') {
+        New-Item -ItemType Directory -Force (Split-Path (Join-Path $lic $f)) | Out-Null
+        Set-Content -LiteralPath (Join-Path $lic $f) 'x'
+    }
+    Copy-Item -Recurse (Join-Path $root 'ci/godot/templates/addons/hyperdot_report_pins') (Join-Path $lic 'addons/hyperdot_report_pins')
+    Set-Content -LiteralPath (Join-Path $lic 'project.godot') "config_version=5`n"
+    Set-Content -LiteralPath (Join-Path $lic 'assets.json') '{ "assets": [ { "path": "addons/ours_listed/**", "source": "own", "licence": "own" } ] }'
+    $gaps = @(Get-AddonLicenceGaps $lic)
+    Assert-True (($gaps.Addon -join ',') -eq 'addons/bare,addons/ours,physics-lib') "add-ons with code and no licence file are gaps, also outside addons/: $($gaps.Addon -join ',')"
+    Assert-True (@($gaps | Where-Object LicenceFile).Count -eq 0 -and $gaps[1].Entry -eq '{"path":"addons/ours/**","source":"own","licence":"own"}') "the entry for a game's own add-on is ready to paste: $($gaps.Entry -join ' ')"
+    Set-Content -LiteralPath (Join-Path $lic 'physics-lib/LICENSE') "MIT License`n`nCopyright (c) 2021 Someone`n`nPermission is hereby granted, free of charge, to any person"
+    Assert-True (@(Get-AddonLicenceGaps $lic | Where-Object { $_.Addon -eq 'physics-lib' -and $_.Licence -eq 'MIT' -and $_.Entry -match '"licenceFile":"physics-lib/LICENSE"' }).Count -eq 1) 'with its licence copied in, the full entry is offered'
+    Set-Content -LiteralPath (Join-Path $lic 'export_presets.cfg') "[preset.0]`n`nname=`"Linux`"`nplatform=`"Linux`"`nrunnable=true`ncustom_features=`"`"`nexport_filter=`"all_resources`"`ninclude_filter=`"`"`nexclude_filter=`"addons/gut/*`"`nexport_path=`"build/game.x86_64`"`n`n[preset.0.options]`n"
+    $doc = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') doctor -Project $lic -Json 2>$null | Out-String | ConvertFrom-Json
+    $bare = @($doc.checks | Where-Object { $_.message -match '^addons/bare has no licence file' })
+    Assert-True ($bare.Count -eq 1 -and $bare[0].status -eq 'WARN' -and $bare[0].fix -match "Someone else's: copy" -and $bare[0].fix -match 'Your own: add') "doctor says what to do for someone else's add-on and for your own: $($bare.fix)"
+    $ships = @($doc.checks | Where-Object { $_.message -match 'addons/(asset_placer|gut)\b' -and $_.message -match 'Linux' })
+    Assert-True ($ships.Count -eq 1 -and $ships[0].message -match 'asset_placer') "a preset that ships Asset Placer warns, one that leaves GUT out does not: $($ships.message)"
+} finally {
+    Remove-Item -LiteralPath $lic -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 if ($failures.Count) { throw "$($failures.Count) add-on check(s) failed" }
