@@ -1,0 +1,6 @@
+{ "scene": "res://menu.tscn", "steps": [
+  { "assert": { "node": "text:SHOUT", "exists": true } },
+  { "assert": { "node": "text:Your name", "exists": true } },
+  { "assert": { "node": "text:Once upon", "exists": false } },
+  { "assert": { "node": "text:Faded", "exists": false } }
+] }

@@ -262,6 +262,7 @@ func _take_flows(flows: PackedStringArray, passes: PackedStringArray, own_locale
 	var first := true
 	for pass_name in passes:
 		_set_pass(pass_name, own_locale)
+		var stems := {}
 		for path in flows:
 			# Every flow, in every locale, starts from the same state: without what one before it saved, or the scale it set.
 			if not first:
@@ -284,6 +285,20 @@ func _take_flows(flows: PackedStringArray, passes: PackedStringArray, own_locale
 				return "" if saved == true else "the picture could not be taken"
 			print("@@flow begin %s" % path)
 			await player.play(path)
+			# What was on screen when it stopped, or at its end when the flow asks for no picture of its own.
+			# Named by its path, so that two flows of one name keep both and the name never depends on what else is played.
+			var stem := path.trim_prefix("res://").trim_suffix(".flow.json").replace("/", "-")
+			# "a/b" and "a-b" come out the same; a file system may not tell capitals apart either.
+			var free := stem
+			var number := 2
+			while stems.has(free.to_lower()):
+				free = "%s-%d" % [stem, number]
+				number += 1
+			stem = free
+			stems[stem.to_lower()] = true
+			if player.scene() != null and (player.failure != "" or player.pictures == 0):
+				var why: String = player.failure
+				var _missed: String = await player.shoot.call(stem + (".failed" if why != "" else ".end"))
 			if player.failure != "":
 				print("@@shot flow-failed %s|%s" % [path, player.failure])
 			print("@@flow end %s %s" % [path, player.failure if player.failure != "" else "ok"])

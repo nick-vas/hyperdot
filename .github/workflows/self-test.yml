@@ -118,6 +118,10 @@ jobs:
         if: matrix.part == 1
         shell: pwsh
         run: ./tests/Test-CoverageRecording.ps1
+      - name: init -SceneMerge gives gdmerge what git cannot merge, and a broken result is a conflict
+        if: matrix.part == 3
+        shell: pwsh
+        run: ./tests/Test-SceneMerge.ps1
       - name: doctor reports LFS pointers, committed keys, Windows-reserved names, case twins and res:// paths in the wrong case
         if: matrix.part == 3
         shell: pwsh
@@ -983,6 +987,10 @@ jobs:
         if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-StaleTres.ps1
+      - name: validate fails a scene that lost a node, a change or a signal connection, and passes good ones
+        if: matrix.part == 'screens'
+        shell: pwsh
+        run: ./tests/Test-OrphanNodes.ps1
       - name: The edit hook reports a broken script or scene at once and says nothing for a file that loads
         if: matrix.part == 'screens'
         shell: pwsh

@@ -92,15 +92,24 @@ try {
 
     $broken = Join-Path $temp 'broken'
     $r = Invoke-Kit shot @('-Flow', 'res://broken/stops.flow.json', '-Output', $broken)
-    Assert-True ($r.error.code -eq 'shot-flow-failed' -and $r.error.message -match 'step 2 .*no node Missing' -and @($r.shots).Count -eq 1 -and -not (Test-Path -LiteralPath (Join-Path $broken 'after.png'))) "a step that fails stops the flow, and there is no picture of what was not reached: $($r.error.code) $($r.error.message)"
+    Assert-True ($r.error.code -eq 'shot-flow-failed' -and $r.error.message -match 'step 2 .*no node Missing' -and @($r.shots).Count -eq 2 -and $r.shots[-1].failed -and (Test-Path -LiteralPath (Join-Path $broken 'broken-stops.failed.png')) -and -not (Test-Path -LiteralPath (Join-Path $broken 'after.png'))) "a step that fails stops the flow, and there is no picture of what was not reached: $($r.error.code) $($r.error.message)"
+
+    # Two paths that come out as one name keep a picture each.
+    New-Item -ItemType Directory -Force (Join-Path $project 'a') | Out-Null
+    foreach ($same in 'a/b.flow.json', 'a-b.flow.json') { Set-Content -LiteralPath (Join-Path $project $same) -Value '{ "scene": "res://menu.tscn", "steps": [{ "press": "Missing" }] }' }
+    $r = Invoke-Kit shot @('-Flow', 'res://a/b.flow.json,res://a-b.flow.json', '-Pseudo', '-Output', (Join-Path $temp 'same'))
+    Assert-True ((@(Get-ChildItem -LiteralPath (Join-Path $temp 'same') -Filter 'a-b*.png' | ForEach-Object Name | Sort-Object) -join ',') -eq (('a-b.failed.png', 'a-b-2.failed.png', 'a-b.failed.pseudo.png', 'a-b-2.failed.pseudo.png' | Sort-Object) -join ',')) "two flows whose names come out the same keep a picture each: $($r.error.message)"
+    Remove-Item -LiteralPath (Join-Path $project 'a/b.flow.json'), (Join-Path $project 'a-b.flow.json')
 
     Set-Content -LiteralPath (Join-Path $project 'none.flow.json') -Value '{ "scene": "res://menu.tscn", "steps": [{ "wait": 1 }] }'
     Set-Content -LiteralPath (Join-Path $project 'named.flow.json') -Value '{ "scene": "res://menu.tscn", "steps": [{ "shot": "a/b" }] }'
     Set-Content -LiteralPath (Join-Path $project 'mixed.flow.json') -Value '{ "scene": "res://menu.tscn", "steps": [{ "wait": 3, "shot": "panel" }] }'
     Set-Content -LiteralPath (Join-Path $project 'twice.flow.json') -Value '{ "scene": "res://menu.tscn", "steps": [{ "shot": "Panel" }] }'
     Set-Content -LiteralPath (Join-Path $project 'bad.flow.json') -Value '{ "scene": '
+    $ended = Join-Path $temp 'ended'
+    $r = Invoke-Kit shot @('-Flow', 'res://none.flow.json', '-Output', $ended)
+    Assert-True ($r.ok -and @($r.shots).Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $ended 'none.end.png'))) "a flow without a shot step is pictured at its end: $($r.error.message)"
     foreach ($case in @(
-            @{ More = @('-Flow', 'res://none.flow.json'); Match = 'no shot step' }
             @{ More = @('-Flow', 'res://named.flow.json'); Match = 'needs a name' }
             @{ More = @('-Flow', 'res://flows/options.flow.json,res://twice.flow.json'); Match = 'used twice' }
             @{ More = @('-Flow', 'res://mixed.flow.json'); Match = 'something else in it \(wait\)' }

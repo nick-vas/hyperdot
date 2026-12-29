@@ -7,3 +7,10 @@ config/name="clean"
 [autoload]
 
 Events="*res://Events.cs"
+
+[input]
+
+pause={
+"deadzone": 0.5,
+"events": []
+}

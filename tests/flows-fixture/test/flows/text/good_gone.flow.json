@@ -1,0 +1,1 @@
+{ "scene": "res://menu.tscn", "steps": [ { "assert": { "node": "text:Loading", "exists": true } }, { "wait_until": { "node": "text:Loading", "exists": false }, "timeout": 120 }, { "assert": { "node": ".", "prop": "loading", "equals": 0 } }, { "assert": { "node": "text:Secret", "exists": false } } ] }
