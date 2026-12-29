@@ -36,6 +36,7 @@ func _check(path: String) -> String:
 		# Loading does not compile a shader headless; asking for its uniforms does, and prints SHADER ERROR if it is broken
 		# (validate.gd does the same, with different text so no compile cache can skip it).
 		var fresh: Shader = Shader.new()
+		fresh.resource_path = path + ".validate"  # an #include "x.gdshaderinc" is looked for beside this path, when the code is set
 		fresh.code = (resource as Shader).code + "\n// validate\n"
 		var _uniforms: Array = fresh.get_shader_uniform_list()
 	return ""

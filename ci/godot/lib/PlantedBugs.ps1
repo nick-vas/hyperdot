@@ -22,7 +22,9 @@ function Test-PlantableFile([string]$Relative, [string]$Path) {
 # line: a C# block comment (Block), a string of three or more quotes (Triple, the quote, and Quotes, how many) and a C# verbatim string, @"..." (Verbatim).
 function Hide-CodeLiterals([string]$Line, [bool]$CSharp, [hashtable]$State) {
     $chars = $Line.ToCharArray()
-    $i = 0; $quote = [char]0
+    $i = 0
+    # A plain GDScript string may go on over several lines too.
+    $quote = if (-not $CSharp -and $State['Open']) { [char]$State['Open'] } else { [char]0 }
     while ($i -lt $chars.Length) {
         $c = $chars[$i]
         $next = if ($i + 1 -lt $chars.Length) { $chars[$i + 1] } else { [char]0 }
@@ -35,6 +37,7 @@ function Hide-CodeLiterals([string]$Line, [bool]$CSharp, [hashtable]$State) {
             $i++; continue
         }
         if ($State['Triple']) {
+            if (-not $CSharp -and $c -eq '\') { $chars[$i] = ' '; if ($i + 1 -lt $chars.Length) { $chars[$i + 1] = ' ' }; $i += 2; continue }   # \""" does not end it; a C# raw string has no escapes
             $end = [string]::new([char]$State['Triple'], $State['Quotes'])
             if ($i + $end.Length -le $chars.Length -and (-join $chars[$i..($i + $end.Length - 1)]) -ceq $end) { $State['Triple'] = $null; $i += $end.Length; continue }
             $chars[$i] = ' '; $i++; continue
@@ -61,6 +64,7 @@ function Hide-CodeLiterals([string]$Line, [bool]$CSharp, [hashtable]$State) {
         if ($CSharp -and $c -eq '/' -and $next -eq '*') { $State['Block'] = $true; $chars[$i] = ' '; $chars[$i + 1] = ' '; $i += 2; continue }
         $i++
     }
+    if (-not $CSharp) { $State['Open'] = if ($quote -eq [char]0) { $null } else { $quote } }
     return -join $chars
 }
 
@@ -84,7 +88,7 @@ function Get-CodeSwaps([string]$Text, [bool]$CSharp) {
                 $open = 0
             }
             $open += [regex]::Matches($code, '[(\[{]').Count - [regex]::Matches($code, '[)\]}]').Count
-            $goesOn = $open -gt 0 -or $trimmed.EndsWith('\') -or [bool]$state['Triple']
+            $goesOn = $open -gt 0 -or $trimmed.EndsWith('\') -or [bool]$state['Triple'] -or [bool]$state['Open']
             if ($atMargin) { $inBody = -not $goesOn -and $trimmed.EndsWith(':'); continue }
             if (-not $inBody -or $skip) { continue }
         }

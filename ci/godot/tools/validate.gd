@@ -94,6 +94,7 @@ func _check(path: String, capture: Object) -> String:
 		# A fresh Shader with the same code compiles here, between this file's markers, even if Godot already compiled (and
 		# reported) the loaded one at startup.
 		var fresh := Shader.new()
+		fresh.resource_path = path + ".validate"  # an #include "x.gdshaderinc" is looked for beside this path, when the code is set
 		fresh.code = (resource as Shader).code + "\n// validate\n"  # different text, so no compile cache can skip it
 		fresh.get_shader_uniform_list()
 	return ""

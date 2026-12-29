@@ -149,6 +149,17 @@ public sealed class PlaytestTests
     }
 
     [Fact]
+    public void TheLevelsEndClosesAStayBesideASolvedPuzzle()
+    {
+        _tracker.StartLevel("cave");
+        _now = 10; _tracker.Move(2, 2);
+        _tracker.PuzzleSolved(7);
+        _now = 45; _tracker.EndLevel(LevelResult.Finished);
+        Assert.Equal(new[] { PlaytestEvents.SolvedButStayed, PlaytestEvents.LevelTime }, Events().Select(e => e.Name));
+        Assert.Equal(35, Events(PlaytestEvents.SolvedButStayed)[0]["seconds"]!.GetValue<double>());
+    }
+
+    [Fact]
     public void ALevelTheSchemaDoesNotListIsRefused()
     {
         _tracker.StartLevel("secret_room");
