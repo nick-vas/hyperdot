@@ -155,6 +155,24 @@ func test_a_level_the_game_did_not_list_is_refused() -> void:
 	assert_eq(_tracker.queued().size(), 0)
 
 
+func test_the_levels_end_closes_a_stay_beside_a_solved_puzzle() -> void:
+	_tracker.start_level("cave")
+	_now = 10; _tracker.move(2, 2)
+	_tracker.puzzle_solved(7)
+	_now = 45; _tracker.end_level("finished")
+	assert_eq(_events(), [PlaytestTracker.SOLVED_BUT_STAYED, PlaytestTracker.LEVEL_TIME])
+	assert_eq(_events(PlaytestTracker.SOLVED_BUT_STAYED)[0]["seconds"], 35.0)
+
+
+func test_a_full_queue_drops_the_oldest_event_and_the_numbers_show_the_gap() -> void:
+	_tracker.start_level("hub")
+	for i in PlaytestTracker.MAX_QUEUE + 5:
+		_tracker.item_found(i)
+	assert_eq(_tracker.queued().size(), PlaytestTracker.MAX_QUEUE)
+	assert_eq(_tracker.queued()[0]["seq"], 6)
+	assert_eq(_tracker.queued()[0]["fields"]["item"], 5)
+
+
 # ci/godot/templates/playtest-events.json is what hyperdot.ps1 playtest reads the sessions with: every event the
 # tracker writes must have exactly its fields, of its kinds and within its ranges. The template is found while the
 # example sits in the kit; a game copied from it, with no kit two folders up, has nothing to compare with.
