@@ -17,8 +17,8 @@ feels and passthrough are listed as not run in `docs/roadmap.md`.
       a runtime such as SteamVR, or both. The Mobile renderer is the manual's recommendation for either; Forward+ runs, but
       the manual says it "isn't well optimized for XR right now".
 - [ ] The vendors plugin (`godot-addons`): version 5.x needs Godot 4.6+. One vendor per Android preset, none in a Web preset,
-      and keep each vendor's own licence. 5.0 renamed its classes (`OpenXRFbPassthroughExtensionWrapper` is now
-      `OpenXRFbPassthroughExtension`), so test that the names you use exist.
+      and keep each vendor's own licence. 5.0 renamed classes (the Meta passthrough
+      extension's lost the `Wrapper` at its end), so test that the names you use exist.
 - [ ] Play space: seated, standing or room scale. Room scale changes how the player's body works (section 4).
 - [ ] Input: controllers (the action map), optical hand tracking, or both. Controllers are the reliable path; runtimes differ a lot in hand
       tracking (`hands.md`).
