@@ -304,7 +304,9 @@ judging anything ([json.md](json.md)). The `game` skill (`/game`) does the judgi
    must be made (the Content table, the milestones, their tasks), or once it exists the current milestone's next task;
    tasks in `unplanned` are linked, kept for a later phase or dropped, and offered only once linked.
 
-Scope rule: before building anything the GDD does not contain, the agent asks whether to add it as a feature or drop it.
+Scope rule: what you ask for directly and the GDD does not contain, the agent writes into the GDD and builds, without asking again; it still
+asks when the request goes against a pillar, a rejected idea, a `won't` feature, what is out of scope or an accepted decision. An idea of its own, or one
+from an issue or the board, it puts to you first: add it as a feature or drop it.
 
 The `weekly-review` skill writes `plan/reviews/<date>.md` (done, health, phase, risks) and proposes next week's tasks.
 It also reads `docs/kit-notes.md`, the line the agent appends each time the kit got in the way (`init -Agents` creates the file), and proposes up to three kit changes for you to approve; approved ones become kit pull
