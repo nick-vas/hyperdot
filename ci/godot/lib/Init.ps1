@@ -590,10 +590,14 @@ function Resolve-GitCommonFolder([string]$Dir, [string]$Answer) {
     if ([System.IO.Path]::IsPathFullyQualified($Answer)) { $Answer } else { [System.IO.Path]::GetFullPath([System.IO.Path]::Join($Dir, $Answer)) }
 }
 
-function Add-SceneMergeDriver($Info) {
+# Checked before init writes anything.
+function Assert-SceneMergeProgram {
     if (-not (Get-Command gdmerge -CommandType Application -ErrorAction SilentlyContinue)) {
         Stop-GodotCi '-SceneMerge needs gdmerge on PATH: take it from https://github.com/hyprtuna/gdmerge/releases or run "cargo install gdmerge", then run this again' 'gdmerge-not-found'
     }
+}
+
+function Add-SceneMergeDriver($Info) {
     $root = Get-GitRoot $Info.ProjectDir
     if (-not $root) { Write-InitStep skipped 'scene merges: not a git repository'; return }
     # The clone's .git folder, which linked worktrees share. Relative to the folder git was asked in, unless it is a full path.

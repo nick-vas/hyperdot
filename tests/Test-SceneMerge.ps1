@@ -51,6 +51,7 @@ try {
     $r = Invoke-SceneMergeInit $repo
     if ($r.ok -or $r.error.code -ne 'gdmerge-not-found') { $failures.Add("without gdmerge: expected gdmerge-not-found, got $($r | ConvertTo-Json -Depth 5 -Compress)") }
     if (Test-Path -LiteralPath (Join-Path $repo '.gitattributes')) { $failures.Add('without gdmerge .gitattributes was written') }
+    if ((Invoke-TestGit $repo status --porcelain).Text.Trim()) { $failures.Add("without gdmerge init wrote something: $((Invoke-TestGit $repo status --porcelain).Text)") }
 
     # 2. With it: both places are written. git runs the file without an extension in its own sh; PowerShell on Windows finds the .cmd.
     [IO.File]::WriteAllText((Join-Path $bin 'gdmerge'), "#!/bin/sh`nif [ `"`$1`" = merge ]; then [ `"`$GDMERGE_FAKE`" = crash ] && kill -SEGV `$`$; printf '%b\n' `"`$GDMERGE_FAKE`" > `"`$3`"; exit 0; fi`n! grep -q broken `"`$2`"`n")
@@ -124,6 +125,17 @@ try {
     $merge = Invoke-TestGit $same merge --no-edit o
     $text = Get-Content -LiteralPath (Join-Path $same 's.tscn') -Raw
     if ($merge.Code -ne 0 -or $text -match 'asked|N2') { $failures.Add("a merge git can do should stay git's: exit $($merge.Code), $text") }
+
+    # A scene that failed the check before the merge: git's clean merge stays.
+    $null = Invoke-TestGit $same checkout -q -B main; $flawed = @('broken') + (& $nodes @('A', 'B', 'C', 'D'))
+    $sides = [ordered]@{ base = $flawed; left = $flawed + (& $nodes @('E')); right = @($flawed[0]) + (& $nodes @('Z')) + $flawed[1..16] }
+    foreach ($name in $sides.Keys) {
+        if ($name -ne 'base') { $null = Invoke-TestGit $same checkout -q -B $name main }
+        Set-Content -LiteralPath (Join-Path $same 'old.tscn') -Value $sides[$name]; $null = Invoke-TestGit $same add -A; $null = Invoke-TestGit $same commit -qm $name
+    }
+    $merge = Invoke-TestGit $same merge --no-edit left
+    $text = Get-Content -LiteralPath (Join-Path $same 'old.tscn') -Raw
+    if ($merge.Code -ne 0 -or $text -notmatch '(?s)"Z".*"E"') { $failures.Add("a fault older than the merge should not make it a conflict: exit $($merge.Code), $($merge.Text) $text") }
 
     # 5. A worktree has the driver; a clone has only the rule.
     $tree = Join-Path $temp 'tree'

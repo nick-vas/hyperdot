@@ -20,8 +20,8 @@ markers() { git merge-file --marker-size="${size:-7}" -L ours -L base -L theirs 
 
 # Is the scene whole? gdmerge's own check, and then the order: Godot loses a node that stands before its parent, and gdmerge
 # 0.3.6 writes such files and does not notice.
-whole() {
-    gdmerge check "$ours" >&2 || return 1
+whole() { # file
+    gdmerge check "$1" >&2 || return 1
     awk '/^\[node / {
             parent = match($0, / parent="[^"]*"/) ? substr($0, RSTART + 9, RLENGTH - 10) : ""
             sub(/^\.\//, "", parent)
@@ -33,19 +33,20 @@ whole() {
             for (i = 1; i <= count; i++) if (above[i] in place && place[above[i]] > i) {
                 print "error: a node stands before its parent \"" above[i] "\", so Godot would lose its place"; exit 1
             }
-        }' "$ours" >&2
+        }' "$1" >&2
 }
 
 size=$4
-kept=$(mktemp) && trap 'rm -f "$kept"' EXIT && cat "$ours" > "$kept" || { markers; exit 1; }
+kept=$(mktemp) && trap 'rm -f "$kept"' EXIT && cat "$ours" > "$kept" || { markers && exit 0; exit 1; }
 if ! command -v gdmerge >/dev/null 2>&1; then
     text 2>/dev/null && exit 0
     cat "$kept" > "$ours"; markers
     exit 1
 fi
-if text 2>/dev/null && whole 2>/dev/null; then exit 0; fi
+# A fault this side had before the merge is not the merge's: git's clean result stays, and validate names the fault.
+if text 2>/dev/null && { whole "$ours" || ! whole "$kept"; } 2>/dev/null; then exit 0; fi
 cat "$kept" > "$ours" || exit 1
-if gdmerge merge "$base" "$ours" "$theirs" "$4" "$5"; then whole && exit 0; exit 1; fi
+if gdmerge merge "$base" "$ours" "$theirs" "$4" "$5"; then whole "$ours" && exit 0; exit 1; fi
 # gdmerge asks, or died. Without markers the file would look merged while it holds one side only.
 if ! grep -q '^<<<<<<<' "$ours"; then cat "$kept" > "$ours"; markers; fi
 exit 1

@@ -1059,6 +1059,7 @@ if ($Command -in 'test', 'build', 'export', 'bench', 'shot', 'deck', 'soak', 'au
 switch ($Command) {
     'doctor' { Invoke-Doctor $info -ReportIssue:$ReportIssue }
     'init' {
+        if ($SceneMerge) { Assert-SceneMergeProgram }
         Initialize-Project $info
         if ($Agents -or $Plugin -or $CopySkills) { Add-AgentFiles $info $PSCommandPath ([bool]$CopySkills) $PluginSource $PSBoundParameters.ContainsKey('PluginSource') }
         if ($Mcp -ne 'none' -or $McpDiagnostics -or $McpAseprite) { Add-McpConfig $info $Mcp ([bool]$McpDiagnostics) $McpAseprite }
