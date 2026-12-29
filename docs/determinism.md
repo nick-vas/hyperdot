@@ -120,7 +120,9 @@ after 100,000 ticks, 0.47 s after the engine started, 0.28 s of the sound had pl
 
 `examples/csharp/src/Example.Core/Determinism/Replay.cs` turns the above into code: `IDeterministic` (`Save`, `Load`,
 `Step`, `Checksum`), `DeterminismCheck.Record` (a checksum every `interval` ticks), `Verify` (the first checkpoint that
-differs), `SyncTest` (every tick, re-run the last `depth` ticks and compare; depth 7 in `RollbackTests`; with `describe`, `Divergence.Fields` names each field that differs and both values), `Fnv1a` (a hash that is the same in every process)
+differs), `SyncTest` (every tick, re-run the last `depth` ticks and compare; depth 7 in `RollbackTests`; with `describe`, `Divergence.Fields` names each field that differs and both values), `RollbackTest` (steps wrong
+inputs, loads, steps the real ones and compares with a simulation that never guessed: it finds a table by tick that `Load` does not clear, which
+`SyncTest` cannot see), `Reduce` (cuts a failing run to a short one that still fails), `Fnv1a` (a hash that is the same in every process)
 and `DeterministicRandom` (xorshift64*, its whole state one `ulong`). `DeterminismTests.cs` runs a ball in 1/1000 px
 integer units for 3600 ticks: the replay matches all 61 checkpoints, an input changed at tick 137 is found at tick 180,
 SyncTest catches a shared `System.Random` kept outside the state, `TheRandomSequenceIsFixedForever` pins the generator's
