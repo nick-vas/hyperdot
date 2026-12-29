@@ -76,7 +76,7 @@ try {
     Set-Balance
     Set-Content -LiteralPath $duel -Value $rules.Replace('"dagger": [3, 5, 1.0]', '"dagger": [4, 6, 1.0]').Replace('"axe": [7, 13, 0.55]', '"axe": [6, 11, 0.6]')
     $fair = Invoke-Gate
-    Assert-True ($fair.Ok -and $fair.Passed -eq 4) "with fair weapons every test passes ($($fair.Passed) of 4): $($fair.Failures -join '; ')"
+    Assert-True ($fair.Ok -and $fair.Passed -eq 7) "with fair weapons every test passes ($($fair.Passed) of 7): $($fair.Failures -join '; ')"
     Set-Content -LiteralPath $duel -Value $rules.Replace('state.potions -= 1', 'state.potions -= state.flasks')
     $broken = Invoke-Balance
     Assert-True ($broken.Code -eq 2 -and $broken.Report.error.code -eq 'balance-rules-failed' -and $broken.Report.error.message -match "^sword: .*flasks.*duel_rules\.gd:\d+") "an error in the rules stops the run: $($broken.Text)"

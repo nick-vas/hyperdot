@@ -63,6 +63,15 @@ public sealed class BalanceSimTests
         Assert.Equal("outside", Verdict("[0.9, null]"));
     }
 
+    [Fact]
+    public void AThirdChoiceWithFewGamesLeavesTheGapUnclear()
+    {
+        const string One = """{"name":"N","bot":"careful","group":"weapon","games":G,"set":{"enemyHp":45,"enemyHit":8}}""";
+        var scenarios = new[] { 2000, 2000, 2 }.Select((games, i) => One.Replace("N", $"{i}").Replace("G", $"{games}"));
+        var config = JsonNode.Parse("""{"groups":{"weapon":{"maxGap":0.3}},"scenarios":[ALL]}""".Replace("ALL", string.Join(",", scenarios)))!.AsObject();
+        Assert.Equal("unclear", (string?)BalanceSim.Run(config, new DuelRules())["groups"]![0]!["checks"]![0]!["verdict"]);
+    }
+
     const string Two = """{"scenarios":[{"name":"a","bot":"careful","group":"weapon"},{"name":"b","bot":"careful","group":"weapon"}]""";
 
     [Theory]
@@ -70,6 +79,7 @@ public sealed class BalanceSimTests
     [InlineData("""{"scenarios":[{"name":"a","bot":"careful","games":0}]}""", "a: 'games' needs a whole number from 1")]
     [InlineData("""{"schema":"x/1","seed":1.5,"games":"9","maxTurns":0,"scenarios":[]}""", "'schema' is not hyperdot-balance/1; 'seed' needs a whole number; 'games' needs a whole number from 1; 'maxTurns' needs a whole number from 1; 'scenarios' needs at least one entry")]
     [InlineData("""{"scenarios":[7,{"name":"a","bot":"careful","set":[],"expect":{"winRate":[0.9,0.1],"turns.p10":[null,null],"turns.p90":["1",2]}}]}""", "each scenario needs to be an object; a: 'set' needs an object; a: expect 'winRate' needs [low, high], null for no limit; a: expect 'turns.p10' needs [low, high], null for no limit; a: expect 'turns.p90' needs [low, high], null for no limit")]
+    [InlineData("""{"schema":5,"scenarios":[{"name":"a","bot":"careful","group":5,"expct":{}}]}""", "'schema' is not hyperdot-balance/1; a: unknown key 'expct'; a: 'group' needs a name")]
     [InlineData("""{"groups":{"weapon":3},"scenarios":[{"name":"a","bot":"careful"}]}""", "groups.weapon: needs an object")]
     [InlineData(Two + """, "groups":{"weapon":{"maxgap":0.1}}}""", "groups.weapon: unknown key 'maxgap'; groups.weapon: 'maxGap' needs a number")]
     [InlineData(Two + """, "groups":{"weapon":{}}}""", "groups.weapon: 'maxGap' needs a number")]

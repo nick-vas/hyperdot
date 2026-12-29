@@ -4,7 +4,8 @@ extends RefCounted
 const Luck := preload("luck.gd")
 
 
-## A new game; `settings` is the scenario's "set". Refuse a key you do not know: the simulation cannot tell.
+## A new game; `settings` is the scenario's "set". Refuse a key you do not
+## know with push_error(), which stops the run: the simulation cannot tell.
 func start(_settings: Dictionary, _luck: Luck) -> Variant:
 	return {}
 

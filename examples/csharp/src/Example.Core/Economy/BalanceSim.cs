@@ -30,7 +30,7 @@ public static class BalanceSim
     const long Most = 1L << 53;  // the largest whole number that a JSON number holds exactly in both languages
     static readonly string[] Shares = ["mean", "p10", "median", "p90"];
 
-    /// <summary>Runs every scenario of a balance.json and returns its report (docs/json.md, "The balance report").</summary>
+    /// <summary>Runs every scenario of a balance.json and returns its report (docs/balance.md).</summary>
     public static JsonObject Run<TState, TAction>(JsonObject config, IBalanceRules<TState, TAction> rules)
     {
         var problems = CheckConfig(config);
@@ -73,6 +73,7 @@ public static class BalanceSim
             foreach (var (name, value) in rules.Metrics(state))
             {
                 if (name == "turns") continue;   // the simulation's own count
+                if (!double.IsFinite(value)) throw new InvalidOperationException($"{(string?)scenario["name"]}: Metrics gave {value} for '{name}', not a finite number");
                 if (!values.TryGetValue(name, out var list)) values[name] = list = [];
                 list.Add(value);
             }
@@ -140,6 +141,7 @@ public static class BalanceSim
             }
             if (!s.ContainsKey("group")) continue;
             string group = Word(s, "group");
+            if (group == "") { problems.Add($"{label}: 'group' needs a name"); continue; }
             used[group] = used.GetValueOrDefault(group) + 1;
             if (!groups.ContainsKey(group)) problems.Add($"{label}: 'groups' has no '{group}'");
         }
@@ -157,7 +159,8 @@ public static class BalanceSim
 
     static bool IsObject(JsonObject from, string key) => !from.ContainsKey(key) || from[key] is JsonObject;
 
-    static double? Number(JsonNode? node) => node is JsonValue v && v.GetValueKind() == JsonValueKind.Number ? double.Parse(v.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture) : null;
+    static double? Number(JsonNode? node) =>
+        node is JsonValue v && v.GetValueKind() == JsonValueKind.Number && double.Parse(v.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture) is var n && double.IsFinite(n) ? n : null;
 
     static bool Whole(JsonObject from, string key, long least) =>
         !from.ContainsKey(key) || (Number(from[key]) is { } n && n >= least && n <= Most && n == Math.Floor(n));
@@ -182,7 +185,9 @@ public static class BalanceSim
             double low = Number(band![0]) ?? double.NegativeInfinity, high = Number(band[1]) ?? double.PositiveInfinity;
             if (key == "winRate") { checks.Add(Verdict(key, (double)played["winRate"]!, from, to, low, high)); continue; }
             string[] parts = key.Split('.');
-            double? value = key == "unfinished" ? Round(unfinished) : (double?)played["stats"]![parts[0]]?[parts[1]];
+            // Judged as it is: one game in 200,000 is not none.
+            if (key == "unfinished") { checks.Add(Verdict(key, unfinished > 0 ? Math.Max(Round(unfinished), 0.0001) : 0, unfinished, unfinished, low, high)); continue; }
+            double? value = (double?)played["stats"]![parts[0]]?[parts[1]];
             checks.Add(value is { } v ? Verdict(key, v, v, v, low, high)
                 : new JsonObject { ["key"] = key, ["verdict"] = "outside", ["message"] = $"the rules' metrics have no '{parts[0]}'" });
         }
@@ -195,7 +200,7 @@ public static class BalanceSim
         string verdict = from >= low && to <= high ? "inside" : to < low || from > high ? "outside" : "unclear";
         string band = double.IsInfinity(low) ? $"at most {Text(high)}" : double.IsInfinity(high) ? $"at least {Text(low)}" : $"{Text(low)} to {Text(high)}";
         string message = $"{key} is {Text(value)}, wanted {band}";
-        if (verdict == "unclear") message += $" (95%: {Text(Round(from))} to {Text(Round(to))}; play more games)";
+        if (verdict == "unclear") message += $" ({(key == "winRate" ? "95%:" : "could be")} {Text(Round(from))} to {Text(Round(to))}; play more games)";
         return new() { ["key"] = key, ["value"] = value, ["verdict"] = verdict, ["message"] = message };
     }
 
@@ -208,7 +213,10 @@ public static class BalanceSim
             var best = members.MaxBy(m => (double)m["winRate"]!)!;
             var worst = members.MinBy(m => (double)m["winRate"]!)!;
             double gap = Round((double)best["winRate"]! - (double)worst["winRate"]!);
-            double from = Math.Max(0, (double)best["winRate95"]![0]! - (double)worst["winRate95"]![1]!), to = (double)best["winRate95"]![1]! - (double)worst["winRate95"]![0]!;
+            // Every member counts: one with few games may be the best or the worst after all.
+            var lows = members.Select(m => (double)m["winRate95"]![0]!).ToList();
+            var highs = members.Select(m => (double)m["winRate95"]![1]!).ToList();
+            double from = Math.Max(0, lows.Max() - highs.Min()), to = highs.Max() - lows.Min();
             double limit = Number(config["groups"]![members.Key!]!["maxGap"])!.Value;
             groups.Add(new JsonObject
             {
@@ -223,7 +231,7 @@ public static class BalanceSim
     {
         var sorted = values.Order().ToList();
         double At(double share) => Round(sorted[(int)(share * (sorted.Count - 1))]);
-        return new() { ["mean"] = Round(values.Sum() / values.Count), ["p10"] = At(0.1), ["median"] = At(0.5), ["p90"] = At(0.9) };
+        return new() { ["n"] = values.Count, ["mean"] = Round(values.Sum() / values.Count), ["p10"] = At(0.1), ["median"] = At(0.5), ["p90"] = At(0.9) };
     }
 
     static double Round(double value) => Math.Floor(value * 10000 + 0.5) / 10000;

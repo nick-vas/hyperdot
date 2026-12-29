@@ -22,16 +22,16 @@ const Z := 1.959964
 const MOST := 1 << 53
 
 
-# The first error in the rules or a bot. Godot goes on after one, so its games would be counted as if they meant something.
+# The first error in the rules or a bot, push_error() too. Godot goes on after one, so its games would be counted as if they meant something.
 class Errors extends Logger:
 	var first := ""
 
 	func _log_error(_function: String, file: String, line: int, code: String, rationale: String, _notify: bool, type: int, _backtraces: Array[ScriptBacktrace]) -> void:
-		if type == ERROR_TYPE_SCRIPT and first == "":
+		if type in [ERROR_TYPE_SCRIPT, ERROR_TYPE_ERROR] and first == "":
 			first = "%s (%s:%d)" % [rationale if rationale != "" else code, file, line]
 
 
-## Runs every scenario of a balance.json and returns its report (docs/json.md). `rules` null: the script at config.rules.
+## Runs every scenario of a balance.json and returns its report (docs/balance.md). `rules` null: the script at config.rules.
 static func run(config: Dictionary, rules: Rules = null) -> Dictionary:
 	var problems := check_config(config)
 	if not problems.is_empty():
@@ -70,7 +70,6 @@ static func play(rules: Rules, scenario: Dictionary, seed_value: int, games: int
 	var choose := rules.bot(scenario.bot)
 	var values := {"turns": PackedFloat64Array()}
 	var results := {}
-	var unfinished := 0
 	for game in games:
 		if errors.first != "":
 			return {}
@@ -84,7 +83,6 @@ static func play(rules: Rules, scenario: Dictionary, seed_value: int, games: int
 			turns += 1
 			result = rules.result(state)
 		if result == "":
-			unfinished += 1
 			result = "unfinished"
 		results[result] = results.get(result, 0) + 1
 		values.turns.append(turns)
@@ -94,6 +92,9 @@ static func play(rules: Rules, scenario: Dictionary, seed_value: int, games: int
 				continue      # the simulation's own count
 			if not values.has(key):
 				values[key] = PackedFloat64Array()
+			if not _number(metrics[key]):
+				errors.first = "metrics() gave '%s' for '%s', not a finite number" % [metrics[key], key]
+				return {}
 			values[key].append(metrics[key])
 	var wins: int = results.get("win", 0)
 	var range95 := interval(wins, games)
@@ -101,7 +102,7 @@ static func play(rules: Rules, scenario: Dictionary, seed_value: int, games: int
 	for key: String in values:
 		stats[key] = _stats(values[key])
 	var out := {"name": scenario.name, "bot": scenario.bot, "games": games, "results": results, "winRate": _round(float(wins) / games), "winRate95": [_round(range95[0]), _round(range95[1])], "stats": stats}
-	out["checks"] = _checks(scenario.get("expect", {}), out, range95, float(unfinished) / games)
+	out["checks"] = _checks(scenario.get("expect", {}), out, range95, float(results.get("unfinished", 0)) / games)
 	return out
 
 
@@ -120,7 +121,7 @@ static func check_config(config: Dictionary) -> Array[String]:
 	for key: String in config:
 		if key not in ["schema", "rules", "seed", "games", "maxTurns", "scenarios", "groups"]:
 			out.append("unknown key '%s'" % key)
-	if config.get("schema", SCHEMA) != SCHEMA:
+	if config.has("schema") and _text(config, "schema") != SCHEMA:
 		out.append("'schema' is not %s" % SCHEMA)
 	if not _whole(config.get("seed", 1), -MOST):
 		out.append("'seed' needs a whole number")
@@ -162,6 +163,9 @@ static func check_config(config: Dictionary) -> Array[String]:
 		if not scenario.has("group"):
 			continue
 		var group := _text(scenario, "group")
+		if group == "":
+			out.append("%s: 'group' needs a name" % label)
+			continue
 		used[group] = used.get(group, 0) + 1
 		if not groups.has(group):
 			out.append("%s: 'groups' has no '%s'" % [label, group])
@@ -184,7 +188,7 @@ static func _text(from: Dictionary, key: String) -> String:
 
 
 static func _number(value: Variant) -> bool:
-	return value is int or value is float
+	return value is int or value is float and is_finite(value)
 
 
 # JSON.parse_string makes every number a float, so 2000.0 is whole too.
@@ -216,9 +220,10 @@ static func _checks(expect: Dictionary, played: Dictionary, range95: Array[float
 			from = range95[0]
 			to = range95[1]
 		elif key == "unfinished":
-			value = _round(unfinished)
-			from = value
-			to = value
+			# Judged as it is: one game in 200,000 is not none.
+			value = maxf(_round(unfinished), 0.0001) if unfinished > 0 else 0.0
+			from = unfinished
+			to = unfinished
 		else:
 			var parts := key.split(".")
 			if not played.stats.has(parts[0]):
@@ -237,7 +242,7 @@ static func _verdict(key: String, value: float, from: float, to: float, low: flo
 	var band := "at most %s" % high if low == -INF else "at least %s" % low if high == INF else "%s to %s" % [low, high]
 	var message := "%s is %s, wanted %s" % [key, value, band]
 	if verdict == "unclear":
-		message += " (95%%: %s to %s; play more games)" % [_round(from), _round(to)]
+		message += " (%s %s to %s; play more games)" % ["95%:" if key == "winRate" else "could be", _round(from), _round(to)]
 	return {"key": key, "value": value, "verdict": verdict, "message": message}
 
 
@@ -258,8 +263,11 @@ static func _groups(config: Dictionary, played: Array[Dictionary]) -> Array[Dict
 			if one.winRate < worst.winRate:
 				worst = one
 		var gap := _round(best.winRate - worst.winRate)
-		var from: float = maxf(0.0, best.winRate95[0] - worst.winRate95[1])
-		var to: float = best.winRate95[1] - worst.winRate95[0]
+		# Every member counts: one with few games may be the best or the worst after all.
+		var lows: Array = members[group].map(func(one: Dictionary) -> float: return one.winRate95[0])
+		var highs: Array = members[group].map(func(one: Dictionary) -> float: return one.winRate95[1])
+		var from: float = maxf(0.0, lows.max() - highs.min())
+		var to: float = highs.max() - lows.min()
 		var limit: float = config.groups[group].maxGap
 		out.append({"name": group, "best": best.name, "worst": worst.name, "gap": gap, "checks": [_verdict("gap", gap, from, to, -INF, limit)]})
 	return out
@@ -272,7 +280,7 @@ static func _stats(values: PackedFloat64Array) -> Dictionary:
 	for value in values:
 		sum += value
 	var at := func(share: float) -> float: return _round(sorted[int(share * (sorted.size() - 1))])
-	return {"mean": _round(sum / values.size()), "p10": at.call(0.1), "median": at.call(0.5), "p90": at.call(0.9)}
+	return {"n": values.size(), "mean": _round(sum / values.size()), "p10": at.call(0.1), "median": at.call(0.5), "p90": at.call(0.9)}
 
 
 static func _round(value: float) -> float:
