@@ -1,0 +1,123 @@
+diff --git a/.agents/skills/saves/SKILL.md b/.agents/skills/saves/SKILL.md
+index b7bd698..88f8d2c 100644
+--- a/.agents/skills/saves/SKILL.md
++++ b/.agents/skills/saves/SKILL.md
+@@ -71,7 +71,7 @@ public static readonly IReadOnlyDictionary<int, Func<JsonObject, JsonObject>> Mi
+ ```
+ 
+ - One step per version, applied in order, kept forever. Refuse to start if a step is missing.
+-- A save from a newer version is neither loaded nor overwritten: tell the player to update. Xbox makes this a
++- A save from a newer version is neither loaded nor overwritten (`Save` and `SaveResolved` throw): tell the player to update. Xbox makes this a
+   certification rule (XR-003: no permanent data loss when an updated save meets the base version).
+ - Write a migrated save back at the current version on the next normal save, not during the load.
+ - When a version ships, commit one real save from it as a golden file (`tests/.../Saves/golden/v3.json`). CI loads every
+@@ -126,6 +126,6 @@ Decide in the game, the way git fast-forwards:
+ - [ ] truncating the save at every byte and flipping a bit at every byte never loads wrong data and never throws
+ - [ ] each crash state (partial tmp, unswapped tmp, missing save with tmp and bak, damaged save) loads the right copy,
+       and after a recovery the next save still leaves a good backup
+-- [ ] a save from a newer version is refused and left byte-for-byte unchanged
++- [ ] a save from a newer version is refused and left byte-for-byte unchanged, by the next two saves as well
+ - [ ] cloud decisions: same, ahead, behind and diverged lineages, including a clock set years ahead
+ - [ ] the bindings, settings and saves are three files; settings are not in the cloud's file pattern
+diff --git a/changelog.d/save-newer-version.md b/changelog.d/save-newer-version.md
+new file mode 100644
+index 0000000..e3f957a
+--- /dev/null
++++ b/changelog.d/save-newer-version.md
+@@ -0,0 +1 @@
++Fixed: the C# example's `SaveStore.Save` replaced a save written by a newer version of the game, and the second save removed its backup. `Save` and `SaveResolved` now throw and leave the files as they are; copy `Saves/SaveStore.cs` again if your game uses it.
+diff --git a/examples/csharp/src/Example.Core/Saves/SaveStore.cs b/examples/csharp/src/Example.Core/Saves/SaveStore.cs
+index cc735f9..97e9394 100644
+--- a/examples/csharp/src/Example.Core/Saves/SaveStore.cs
++++ b/examples/csharp/src/Example.Core/Saves/SaveStore.cs
+@@ -17,7 +17,7 @@ public enum SaveStatus
+     Missing,
+     /// <summary>Every copy is unreadable or fails its checksum. Nothing was overwritten.</summary>
+     Corrupt,
+-    /// <summary>The save was written by a newer version of the game. Nothing was loaded or overwritten.</summary>
++    /// <summary>The save was written by a newer version of the game. Nothing was loaded or overwritten; Save refuses too.</summary>
+     TooNew,
+ }
+ 
+@@ -67,8 +67,11 @@ public sealed class SaveStore
+     public string PendingPath => _path + ".tmp";
+     public string BackupPath => _path + ".bak";
+ 
++    /// <summary>Writes the save. Throws InvalidOperationException, and changes nothing, when a file of this save was written
++    /// by a newer version of the game: tell the player to update.</summary>
+     public SaveMeta Save(JsonObject data, double playTimeSeconds, DateTime? nowUtc = null)
+     {
++        RefuseNewerFiles();
+         string hash = Hash(data);
+         var history = new List<string>(_history);
+         if (history.Count == 0 || history[^1] != hash) history.Add(hash);
+@@ -111,11 +114,26 @@ public sealed class SaveStore
+     /// </summary>
+     public SaveMeta SaveResolved(JsonObject chosen, double playTimeSeconds, SaveMeta other, DateTime? nowUtc = null)
+     {
++        RefuseNewer("The other device's save", other);
++        RefuseNewerFiles();
+         foreach (string hash in other.History) if (!_history.Contains(hash)) _history.Add(hash);
+         _generation = Math.Max(_generation, other.Generation);
+         return Save(chosen, playTimeSeconds, nowUtc);
+     }
+ 
++    /// <summary>Load refuses these files too, but a game may save without loading, or a cloud client may bring one later.</summary>
++    void RefuseNewerFiles()
++    {
++        foreach (string file in new[] { _path, PendingPath, BackupPath })
++            if (File.Exists(file) && Read(file).Meta is { } meta) RefuseNewer(file, meta);
++    }
++
++    void RefuseNewer(string what, SaveMeta meta)
++    {
++        if (meta.Version > _currentVersion)
++            throw new InvalidOperationException($"{what} was written by a newer version of the game ({meta.Version} > {_currentVersion})");
++    }
++
+     /// <summary>Antivirus and cloud-sync clients hold files open for a moment on Windows; Godot itself retries for this.</summary>
+     static void Retry(Action action)
+     {
+diff --git a/examples/csharp/tests/Example.Core.Tests/SaveStoreTests.cs b/examples/csharp/tests/Example.Core.Tests/SaveStoreTests.cs
+index 422f4c0..4696350 100644
+--- a/examples/csharp/tests/Example.Core.Tests/SaveStoreTests.cs
++++ b/examples/csharp/tests/Example.Core.Tests/SaveStoreTests.cs
+@@ -214,6 +214,38 @@ public sealed class SaveStoreTests : IDisposable
+         Assert.Equal(before, File.ReadAllText(SavePath));
+     }
+ 
++    [Theory]
++    [InlineData("", true)]
++    [InlineData("", false)]                                  // a game that saves without loading first
++    [InlineData(".tmp", false)]
++    [InlineData(".bak", false)]
++    public void SavingNeverReplacesASaveFromANewerGame(string where, bool loadFirst)
++    {
++        var future = new SaveStore(SavePath, 4, new Dictionary<int, Func<JsonObject, JsonObject>>
++        {
++            [1] = BreakoutSave.Migrations[1], [2] = BreakoutSave.Migrations[2], [3] = d => d,
++        }, BreakoutSave.Format, bareVersionOne: true);
++        future.Save(Current(999), 99);
++        if (where != "") File.Move(SavePath, SavePath + where);
++        string before = File.ReadAllText(SavePath + where);
++        var store = BreakoutSave.Open(SavePath);
++        if (loadFirst) store.Load();
++        for (int i = 0; i < 2; i++) Assert.Throws<InvalidOperationException>(() => store.Save(Current(1), 1));
++        Assert.Equal(before, File.ReadAllText(SavePath + where));
++        Assert.Equal(where == "", File.Exists(SavePath));
++    }
++
++    [Fact]
++    public void AConflictWithASaveFromANewerGameCannotBeResolvedHere()
++    {
++        var store = BreakoutSave.Open(SavePath);
++        var mine = store.Save(Current(100), 10);
++        string before = File.ReadAllText(SavePath);
++        Assert.Throws<InvalidOperationException>(() => store.SaveResolved(Current(100), 10, mine with { Version = 4, Hash = "x", History = ["x"] }));
++        Assert.Equal(before, File.ReadAllText(SavePath));
++        Assert.DoesNotContain("x", store.Save(Current(101), 11).History);   // nothing of the other save was taken over
++    }
++
+     [Fact]
+     public void AMissingMigrationIsRefusedAtStartup() =>
+         Assert.Throws<ArgumentException>(() => new SaveStore(SavePath, 3, new Dictionary<int, Func<JsonObject, JsonObject>> { [1] = d => d }, BreakoutSave.Format));

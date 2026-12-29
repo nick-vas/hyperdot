@@ -1,0 +1,143 @@
+diff --git a/ci/godot/lib/Assets.ps1 b/ci/godot/lib/Assets.ps1
+index 330a7a1..9b864d8 100644
+--- a/ci/godot/lib/Assets.ps1
++++ b/ci/godot/lib/Assets.ps1
+@@ -260,26 +260,35 @@ function Get-LicenceCopyright([string]$Text) {
+     return $null
+ }
+ 
+-# Add-ons whose folder has a licence file (LICENSE*, LICENCE*, COPYING*) but whose code no assets.json entry covers, so
+-# credits writes no notice for code that ships in the game. Test and editor add-ons that are not exported (GUT, gdUnit4,
+-# the git plugin; doctor warns separately when a preset ships them) are left out. Each gap has addon, licenceFile,
+-# licence (guessed from the text), copyright (its first Copyright line) and entry, the assets.json entry to add.
++# Add-ons whose code no assets.json entry covers, so credits writes no notice for code that ships in the game: every folder
++# in addons/, and any other folder with a .gdextension (some must sit elsewhere). Test and editor add-ons that are not exported (GUT, gdUnit4,
++# the git plugin; doctor warns separately when a preset ships them) are left out, and the kit's own report
++# pins, which need no notice (MIT-0). Each gap has addon, licenceFile (LICENSE*, LICENCE*, COPYING*; empty when the folder
++# has none), licence (guessed from the text), copyright (its first Copyright line) and entry, the assets.json entry to add.
+ $script:DevOnlyAddons = @('gut', 'gdUnit4', 'godot-git-plugin', 'asset_placer')
+ function Get-AddonLicenceGaps([string]$ProjectDir) {
+     $addonsDir = Join-Path $ProjectDir 'addons'
+-    if (-not (Test-Path -LiteralPath $addonsDir)) { return @() }
++    $dirs = @(if (Test-Path -LiteralPath $addonsDir) { Get-ChildItem -LiteralPath $addonsDir -Directory | Sort-Object Name })
++    $root = [System.IO.Path]::GetFullPath($ProjectDir).TrimEnd('/', '\')
++    $dirs += @(Find-ProjectFiles -Root $ProjectDir -Filter '*.gdextension' | ForEach-Object Directory | Where-Object { $_.FullName -ne $root } | Sort-Object FullName -Unique)
++    if ($dirs.Count -eq 0) { return @() }
+     $rules = @(foreach ($entry in Read-AssetManifestEntries $ProjectDir) { if ($entry['path']) { ConvertTo-AssetPathRegex "$($entry['path'])" } })
+     $codeExtensions = '.gd', '.cs', '.gdextension', '.gdshader', '.gdshaderinc', '.tscn', '.tres', '.so', '.dll', '.dylib', '.wasm', '.framework'
+-    return @(foreach ($dir in @(Get-ChildItem -LiteralPath $addonsDir -Directory | Sort-Object Name)) {
+-        if ($dir.Name -in $script:DevOnlyAddons -or (Test-Path -LiteralPath (Join-Path $dir.FullName '.gdignore'))) { continue }
++    return @(foreach ($dir in $dirs) {
++        if ($dir.Name -in $script:DevOnlyAddons -or $dir.Name -eq 'hyperdot_report_pins' -or (Test-Path -LiteralPath (Join-Path $dir.FullName '.gdignore'))) { continue }
+         $licenceFile = @(Get-ChildItem -LiteralPath $dir.FullName -File | Where-Object { $_.Name -match '^(LICEN[SC]E|COPYING)' } | Sort-Object Name)
+-        if ($licenceFile.Count -eq 0) { continue }
+-        $folder = "addons/$($dir.Name)"
++        $folder = [System.IO.Path]::GetRelativePath($root, $dir.FullName) -replace '\\', '/'
+         $code = @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File | Where-Object { $_.Extension -in $codeExtensions } |
+             ForEach-Object { [System.IO.Path]::GetRelativePath($ProjectDir, $_.FullName) -replace '\\', '/' })
++        if ($code.Count -eq 0 -and $licenceFile.Count -eq 0) { continue }
+         if ($code.Count -eq 0) { $code = @("$folder/$($licenceFile[0].Name)") }
+         $uncovered = @($code | Where-Object { $file = $_; -not @($rules | Where-Object { $file -match $_ }).Count })
+         if ($uncovered.Count -eq 0) { continue }
++        if ($licenceFile.Count -eq 0) {
++            [pscustomobject]@{ Addon = $folder; LicenceFile = ''; Licence = ''; Copyright = $null; Uncovered = $uncovered.Count
++                Entry = ([ordered]@{ path = "$folder/**"; source = 'own'; licence = 'own' } | ConvertTo-Json -Depth 10 -Compress) }
++            continue
++        }
+         $text = [System.IO.File]::ReadAllText($licenceFile[0].FullName)
+         $licence = Get-LicenceIdFromText $text
+         $copyright = Get-LicenceCopyright $text
+diff --git a/ci/godot/lib/Doctor.ps1 b/ci/godot/lib/Doctor.ps1
+index 145b466..1b4335c 100644
+--- a/ci/godot/lib/Doctor.ps1
++++ b/ci/godot/lib/Doctor.ps1
+@@ -1394,6 +1394,11 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
+     }
+     # Add-on code ships in the game, so its licence notice does too; credits writes notices only for assets.json entries.
+     foreach ($gap in @(Get-DoctorScan 'add-on licences' { Get-AddonLicenceGaps $project })) {
++        if (-not $gap.LicenceFile) {
++            Add-Check WARN "$($gap.Addon) has no licence file and no assets.json entry covers its code, so credits writes no notice for it" `
++                "Someone else's: copy the licence from its repository into $($gap.Addon)/, then run doctor again for the entry. Your own: add $($gap.Entry) to assets.json (godot-addons)"
++            continue
++        }
+         Add-Check WARN "$($gap.Addon) has a licence file ($($gap.LicenceFile)$(if ($gap.Licence -ne '<SPDX id>') { ", $($gap.Licence)" })) but no assets.json entry covers its code, so credits writes no notice for it" `
+             "Add this entry to assets.json with the real source: $($gap.Entry) (godot-addons)"
+     }
+diff --git a/docs/reference.md b/docs/reference.md
+index aab033f..43c1090 100644
+--- a/docs/reference.md
++++ b/docs/reference.md
+@@ -317,7 +317,7 @@ unless its `licence` asks for one. The rules: `legal` section 4 and [gdc/contrac
+ from the engine, and the .NET runtime's notices for a C# game). It fails (`credits-invalid`) when an entry lacks what its
+ licence asks for. A picture, sound, model, font or shader outside `addons/` that no complete entry covers does not fail it, since the game's own work may
+ not be listed yet: each is a warning (`asset-not-listed`), and `credits.unlisted` counts them. `doctor` reports the same files, and
+-add-ons with a licence file and no entry. A file of one of those names that the kit did not write is never replaced: `credits` stops
++add-ons with no entry, whether they have a licence file or not. A file of one of those names that the kit did not write is never replaced: `credits` stops
+ (`credits-not-generated`) before it writes anything. Optional fields help: `title`, `copyright` (the original copyright line), `modified` (what you changed),
+ `licenceFile` and `noticeFile` (paths of the upstream licence and NOTICE files). Licence texts for MIT, ISC, BSD-2-Clause,
+ BSD-3-Clause, Apache-2.0, MPL-2.0, OFL-1.1 and Zlib come with the kit (`ci/godot/templates/licences`). `export` copies
+diff --git a/tests/Test-Addons.ps1 b/tests/Test-Addons.ps1
+index f2a6317..4c7eb61 100644
+--- a/tests/Test-Addons.ps1
++++ b/tests/Test-Addons.ps1
+@@ -7,7 +7,7 @@
+ Set-StrictMode -Version 3.0
+ $ErrorActionPreference = 'Stop'
+ $root = Split-Path $PSScriptRoot
+-foreach ($lib in 'Common', 'Detect', 'Doctor', 'Addons') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
++foreach ($lib in 'Common', 'Detect', 'Doctor', 'Addons', 'Assets') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
+ $failures = [System.Collections.Generic.List[string]]::new()
+ function Assert-True([bool]$Condition, [string]$What) {
+     if ($Condition) { Write-Host "ok     $What" } else { Write-Host "FAILED $What" -ForegroundColor Red; $failures.Add($What) }
+@@ -397,6 +397,30 @@ try {
+     Remove-Item -LiteralPath $wave -Recurse -Force -ErrorAction SilentlyContinue
+ }
+ 
++# Licences: an add-on with code and no licence file is a gap, wherever it sits; the kit's own template, a game's own add-on
++# with its entry, test and editor add-ons and a folder without code are not.
++$lic = Join-Path ([System.IO.Path]::GetTempPath()) "addons-lic-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
++try {
++    foreach ($f in 'addons/bare/plugin.gd', 'addons/ours/tool.gd', 'addons/ours_listed/tool.gd', 'addons/empty/readme.txt', 'addons/gut/gut.gd',
++        'addons/asset_placer/plugin.gd', 'physics-lib/physics.gdextension', 'physics-lib/lib/physics.so', 'scripts/game.gd', 'root.gdextension') {
++        New-Item -ItemType Directory -Force (Split-Path (Join-Path $lic $f)) | Out-Null
++        Set-Content -LiteralPath (Join-Path $lic $f) 'x'
++    }
++    Copy-Item -Recurse (Join-Path $root 'ci/godot/templates/addons/hyperdot_report_pins') (Join-Path $lic 'addons/hyperdot_report_pins')
++    Set-Content -LiteralPath (Join-Path $lic 'project.godot') "config_version=5`n"
++    Set-Content -LiteralPath (Join-Path $lic 'assets.json') '{ "assets": [ { "path": "addons/ours_listed/**", "source": "own", "licence": "own" } ] }'
++    $gaps = @(Get-AddonLicenceGaps $lic)
++    Assert-True (($gaps.Addon -join ',') -eq 'addons/bare,addons/ours,physics-lib') "add-ons with code and no licence file are gaps, also outside addons/: $($gaps.Addon -join ',')"
++    Assert-True (@($gaps | Where-Object LicenceFile).Count -eq 0 -and $gaps[1].Entry -eq '{"path":"addons/ours/**","source":"own","licence":"own"}') "the entry for a game's own add-on is ready to paste: $($gaps.Entry -join ' ')"
++    Set-Content -LiteralPath (Join-Path $lic 'physics-lib/LICENSE') "MIT License`n`nCopyright (c) 2021 Someone`n`nPermission is hereby granted, free of charge, to any person"
++    Assert-True (@(Get-AddonLicenceGaps $lic | Where-Object { $_.Addon -eq 'physics-lib' -and $_.Licence -eq 'MIT' -and $_.Entry -match '"licenceFile":"physics-lib/LICENSE"' }).Count -eq 1) 'with its licence copied in, the full entry is offered'
++    $doc = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') doctor -Project $lic -Json 2>$null | Out-String | ConvertFrom-Json
++    $bare = @($doc.checks | Where-Object { $_.message -match '^addons/bare has no licence file' })
++    Assert-True ($bare.Count -eq 1 -and $bare[0].status -eq 'WARN' -and $bare[0].fix -match "Someone else's: copy" -and $bare[0].fix -match 'Your own: add') "doctor says what to do for someone else's add-on and for your own: $($bare.fix)"
++} finally {
++    Remove-Item -LiteralPath $lic -Recurse -Force -ErrorAction SilentlyContinue
++}
++
+ if ($failures.Count) { throw "$($failures.Count) add-on check(s) failed" }
+ Write-Host 'add-on self-test passed'
+ # The doctor run above failed on purpose; GitHub's pwsh wrapper would exit with its code.
+diff --git a/tests/Test-AssetManifest.ps1 b/tests/Test-AssetManifest.ps1
+index 2014077..54af139 100755
+--- a/tests/Test-AssetManifest.ps1
++++ b/tests/Test-AssetManifest.ps1
+@@ -45,6 +45,7 @@ $expected = [ordered]@{
+     'licensed uses'  = '^INFO Commissioned work licensed, not owned.*: music/menu\.ogg \(game, store\)$'
+     'MPL'            = '^INFO File-level copyleft \(MPL-2\.0\).*: shaders/noise\.gdshader$'
+     'add-on licence' = '^WARN addons/tween_kit has a licence file \(addons/tween_kit/LICENSE, MIT\) but no assets\.json entry covers its code'
++    'no licence file' = '^WARN addons/no_licence has no licence file and no assets\.json entry covers its code'
+     'past due'       = '^FAIL Placeholders past their due date in assets\.json: audio/boss_theme\.ogg \(due 2020-01-31, needed\)$'
+     'placeholders'   = '^WARN 2 placeholder\(s\) in assets\.json to replace before release: art/stand_in/\*\* \(due 2099-01-31, in-progress\), art/title\.png \(wanted\)$'
+     'bad due'        = "^WARN assets\.json: placeholder art/title\.png has due 'next week', not a yyyy-MM-dd date$"
+@@ -53,7 +54,7 @@ $expected = [ordered]@{
+ $failures = @(foreach ($name in $expected.Keys) { if (-not ($checks -match $expected[$name])) { $name } })
+ $fixes = @((($out -join "`n") | ConvertFrom-Json).checks | Where-Object { $_.message -match '^addons/tween_kit' } | ForEach-Object fix)
+ if (-not ($fixes -match [regex]::Escape('{"path":"addons/tween_kit/**","source":"<where you downloaded it>","licence":"MIT","copyright":"2021 Sam Roe","licenceFile":"addons/tween_kit/LICENSE"}')))  { $failures += "the add-on entry suggested: $fixes" }
+-if ($checks -match 'addons/(covered|gut|no_licence) has a licence') { $failures += 'a covered, test or unlicensed add-on was reported' }
++if ($checks -match 'addons/(covered|gut) has (a|no) licence') { $failures += 'a covered or test add-on was reported' }
+ if ($checks -match 'same content') { $failures += 'empty files were reported as copies' }
+ # status counts the same placeholders and warns about the one past due.
+ $status = (& pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') status -Json -Project $game 2>$null) -join "`n" | ConvertFrom-Json

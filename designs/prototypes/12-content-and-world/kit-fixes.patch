@@ -1,0 +1,32 @@
+--- a/ci/godot/tools/validate.gd
++++ b/ci/godot/tools/validate.gd
+@@ -87,6 +87,7 @@
+ 		# A fresh Shader with the same code compiles here, between this file's markers, even if Godot already compiled (and
+ 		# reported) the loaded one at startup.
+ 		var fresh := Shader.new()
++		fresh.resource_path = path + ".validate"  # an #include "x.gdshaderinc" is looked for beside this path
+ 		fresh.code = (resource as Shader).code + "\n// validate\n"  # different text, so no compile cache can skip it
+ 		fresh.get_shader_uniform_list()
+ 	return ""
+--- a/ci/godot/lib/Addons.ps1
++++ b/ci/godot/lib/Addons.ps1
+@@ -473,7 +473,7 @@
+     }
+ 
+     # Test and editor add-ons in an export: they ship to players for nothing (GUT's own scripts, gdUnit4, the git plugin).
+-    $devOnly = 'addons/gut', 'addons/gdUnit4', 'addons/godot-git-plugin'
++    $devOnly = 'addons/gut', 'addons/gdUnit4', 'addons/godot-git-plugin', 'addons/asset_placer'
+     foreach ($folder in $devOnly) {
+         if (-not (Test-Path -LiteralPath (Join-Path $ProjectDir $folder))) { continue }
+         foreach ($preset in @($Presets)) {
+--- a/ci/godot/lib/Assets.ps1
++++ b/ci/godot/lib/Assets.ps1
+@@ -264,7 +264,7 @@
+ # credits writes no notice for code that ships in the game. Test and editor add-ons that are not exported (GUT, gdUnit4,
+ # the git plugin; doctor warns separately when a preset ships them) are left out. Each gap has addon, licenceFile,
+ # licence (guessed from the text), copyright (its first Copyright line) and entry, the assets.json entry to add.
+-$script:DevOnlyAddons = @('gut', 'gdUnit4', 'godot-git-plugin')
++$script:DevOnlyAddons = @('gut', 'gdUnit4', 'godot-git-plugin', 'asset_placer')
+ function Get-AddonLicenceGaps([string]$ProjectDir) {
+     $addonsDir = Join-Path $ProjectDir 'addons'
+     if (-not (Test-Path -LiteralPath $addonsDir)) { return @() }

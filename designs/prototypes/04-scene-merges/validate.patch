@@ -1,0 +1,223 @@
+diff --git a/ci/godot/lib/Common.ps1 b/ci/godot/lib/Common.ps1
+index f544161..551685d 100644
+--- a/ci/godot/lib/Common.ps1
++++ b/ci/godot/lib/Common.ps1
+@@ -1442,6 +1442,8 @@ function Get-FailureLocation([string]$Text) {
+         }
+         $file = $m.Groups['file'].Value
+         if ($file -match '[\\/]addons[\\/]') { continue }
++        # A tool of the kit asked Godot to load the file; its own line in the backtrace is not where the failure is.
++        if ($file -match '[\\/]ci[\\/]godot[\\/]tools[\\/]') { continue }
+         if ($env:GITHUB_WORKSPACE) {
+             $relative = [System.IO.Path]::GetRelativePath($env:GITHUB_WORKSPACE, $file)
+             if (-not $relative.StartsWith('..')) { $file = $relative -replace '\\', '/' }
+diff --git a/ci/godot/tools/validate.gd b/ci/godot/tools/validate.gd
+index e071bab..1fa85ce 100644
+--- a/ci/godot/tools/validate.gd
++++ b/ci/godot/tools/validate.gd
+@@ -26,7 +26,7 @@ func _initialize() -> void:
+ 		if capture:
+ 			capture.take()  # drop anything logged before this file
+ 		print("@@validate begin %s" % path)
+-		var problem := _check(path)
++		var problem := _check(path, capture)
+ 		if capture:
+ 			for line in capture.take():
+ 				print("@@validate error %s" % line)  # filtered by the runner like any engine error
+@@ -48,7 +48,7 @@ func _collect(dir: String, files: Array[String]) -> void:
+ 			files.append(dir.path_join(file))
+ 
+ 
+-func _check(path: String) -> String:
++func _check(path: String, capture: Object) -> String:
+ 	var resource := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+ 	if resource == null:
+ 		return "failed to load"
+@@ -62,6 +62,11 @@ func _check(path: String) -> String:
+ 		var node := (resource as PackedScene).instantiate()
+ 		if node == null:
+ 			return "scene does not instantiate"
++		var problems := PackedStringArray()
++		if capture:
++			problems = _misplaced_nodes(path, resource as PackedScene, capture.vanished())
++		problems.append_array(_clashing_nodes(path, resource as PackedScene))
++		problems.append_array(_dropped_connections(path, resource as PackedScene, node))
+ 		# This asks scripts for their properties and tries keys on them; what they print meanwhile is not the scene's error.
+ 		var print_errors := Engine.print_error_messages
+ 		Engine.print_error_messages = false
+@@ -70,7 +75,9 @@ func _check(path: String) -> String:
+ 			lost.append_array(_lost_in_sub_resources(path, _text_sections(path)))
+ 		Engine.print_error_messages = print_errors
+ 		node.free()
+-		return _lost_message(lost)
++		if not lost.is_empty():
++			problems.append(_lost_message(lost))
++		return "; ".join(problems)
+ 	elif path.get_extension() == "tres":
+ 		var sections := _text_sections(path)
+ 		var lost := PackedStringArray()
+@@ -118,6 +125,84 @@ func _unknown_keys(sections: Array[Dictionary], resource: Resource) -> PackedStr
+ 	return unknown
+ 
+ 
++# The nodes this scene saves under a parent that is not there (a merge or a hand edit removed it or put it after the node, or an
++# instanced or inherited scene lost it), and its changes to a node an instanced or inherited scene no longer has. Godot only
++# warns: it moves such a node to the scene's root and drops such a change. The warnings also come from scenes this one
++# instances, so each is matched with what this scene itself saves; a node Godot found again by its unique id gives no warning.
++func _misplaced_nodes(path: String, scene: PackedScene, warnings: PackedStringArray) -> PackedStringArray:
++	var misplaced := PackedStringArray()
++	if warnings.is_empty():
++		return misplaced
++	var state := scene.get_state()
++	for i in range(1, state.get_node_count()):
++		var name := state.get_node_name(i)
++		var parent := str(state.get_node_path(i, true))
++		var moved := "Parent path '%s' for node '%s' has vanished" % [parent, name]
++		var dropped := "Node '%s/%s' was modified from inside an instance" % [parent if parent == "." else parent.trim_prefix("./"), name]
++		var at := parent.trim_prefix("./")
++		for warning in warnings:
++			if warning.begins_with(moved):
++				misplaced.append("node %s is saved under %s, which is not in the scene or stands later in the file%s: Godot puts it under the root" % [name, at, _node_line(path, name, at)])
++				break
++			if warning.begins_with(dropped):
++				misplaced.append("the scene changes %s, which its instanced or inherited scene no longer has%s: the change is dropped" % [str(name) if at == "." else at.path_join(name), _node_line(path, name, at)])
++				break
++	return misplaced
++
++
++# Two nodes saved with one path, as when two branches each add a child of that name. Godot loads both, every path finds the first,
++# and the next save in the editor renames one.
++func _clashing_nodes(path: String, scene: PackedScene) -> PackedStringArray:
++	var clashing := PackedStringArray()
++	var seen := {}
++	var state := scene.get_state()
++	for i in state.get_node_count():
++		var at := str(state.get_node_path(i)).trim_prefix("./")
++		if seen.has(at):
++			var parent := str(state.get_node_path(i, true)).trim_prefix("./")
++			clashing.append("the scene saves two nodes at %s%s" % [at, _node_line(path, state.get_node_name(i), parent)])
++		seen[at] = true
++	return clashing
++
++
++# The signal connections this scene saves from or to a node that is not there. Godot drops them without a word.
++func _dropped_connections(path: String, scene: PackedScene, top: Node) -> PackedStringArray:
++	var dropped := PackedStringArray()
++	var state := scene.get_state()
++	for i in state.get_connection_count():
++		var from := state.get_connection_source(i)
++		var to := state.get_connection_target(i)
++		var gone := from if not top.has_node(from) else to
++		var what := [state.get_connection_signal(i), state.get_connection_method(i)]
++		if top.has_node(gone) or _connects(top, what[0], what[1]):  # Godot can find a moved node again by its unique id
++			continue
++		var line := _header_line(path, "[connection signal=\"%s\"" % what[0], " from=\"%s\" to=\"%s\" method=\"%s\"" % [str(from).trim_prefix("./"), str(to).trim_prefix("./"), what[1]])
++		dropped.append("the connection of %s to %s() names %s, which is not in the scene%s: it is dropped" % [what[0], what[1], str(gone).trim_prefix("./"), line])
++	return dropped
++
++
++func _connects(node: Node, signal_name: StringName, method: StringName) -> bool:
++	if node.has_signal(signal_name):
++		for connection in node.get_signal_connection_list(signal_name):
++			if connection["callable"].get_method() == method and connection["flags"] & CONNECT_PERSIST:
++				return true
++	return node.get_children().any(func(child: Node) -> bool: return _connects(child, signal_name, method))
++
++
++# " (res://x.tscn:12)", the line of a node's header in a text scene (the last, when two have one path), or nothing for a binary one.
++func _node_line(path: String, name: String, parent: String) -> String:
++	return _header_line(path, "[node name=\"%s\"" % name, " parent=\"%s\"" % parent)
++
++
++func _header_line(path: String, start: String, part: String) -> String:
++	if path.get_extension() == "tscn":
++		var lines := FileAccess.get_file_as_string(path).split("\n")
++		for i in range(lines.size() - 1, -1, -1):
++			if lines[i].begins_with(start) and lines[i].contains(part):
++				return " (%s:%d)" % [path, i + 1]
++	return ""
++
++
+ # The values this scene saves for its scripted nodes that no node takes. The scene's state lists every saved key, also the
+ # ones the node drops, and for a node of an instanced or inherited scene only what this scene changes.
+ func _lost_in_nodes(scene: PackedScene, top: Node) -> PackedStringArray:
+diff --git a/ci/godot/tools/validate_logger.gd b/ci/godot/tools/validate_logger.gd
+index e9b093a..2b45c2e 100644
+--- a/ci/godot/tools/validate_logger.gd
++++ b/ci/godot/tools/validate_logger.gd
+@@ -3,13 +3,19 @@
+ extends Logger
+ 
+ const PREFIX := {0: "ERROR", 2: "SCRIPT ERROR", 3: "SHADER ERROR"}  # ErrorType; warnings (1) are not failures
++const WARNING := 1
+ 
+ var _lines: PackedStringArray = []
++var _vanished: PackedStringArray = []
+ var _mutex := Mutex.new()
+ 
+ 
+ func _log_error(_function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool,
+ 		error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
++	if error_type == WARNING and code.contains("has vanished"):
++		_mutex.lock()
++		_vanished.append(code)  # validate.gd decides whether the file it checks is the one that lost a node
++		_mutex.unlock()
+ 	if not PREFIX.has(error_type):
+ 		return
+ 	var text := rationale if rationale != "" else code
+@@ -23,5 +29,14 @@ func take() -> PackedStringArray:
+ 	_mutex.lock()
+ 	var lines := _lines.duplicate()
+ 	_lines.clear()
++	_vanished.clear()
++	_mutex.unlock()
++	return lines
++
++
++# Godot's warnings since the last take() about nodes whose place in the scene is gone.
++func vanished() -> PackedStringArray:
++	_mutex.lock()
++	var lines := _vanished.duplicate()
+ 	_mutex.unlock()
+ 	return lines
+diff --git a/tests/Test-OrphanNodes.ps1 b/tests/Test-OrphanNodes.ps1
+new file mode 100644
+index 0000000..970b26b
+--- /dev/null
++++ b/tests/Test-OrphanNodes.ps1
+@@ -0,0 +1,35 @@
++#!/usr/bin/env pwsh
++# Self-test of validate's check of a scene's structure on tests/orphan-fixture, what a bad merge leaves: each bad_*.tscn must fail and
++# name what is wrong, with its file and line, and every other file must pass, good_uses_bad.tscn among them, which only
++# instances a broken scene, and good_recovered.tscn, whose moved node Godot finds again by its unique id. Needs Godot.
++Set-StrictMode -Version 3.0
++$ErrorActionPreference = 'Stop'
++$root = Split-Path $PSScriptRoot
++$results = Join-Path ([IO.Path]::GetTempPath()) "orphan-results-$PID"
++$expected = [ordered]@{
++    'bad_merge.tscn'              = @(5, 'node N is saved under P')
++    'bad_order.tscn'              = @(5, 'node N is saved under P')
++    'bad_deep.tscn'               = @(7, 'node N is saved under A/Gone')
++    'bad_instance_child.tscn'     = @(9, 'node Glove is saved under Part/Leg')
++    'bad_inherited.tscn'          = @(7, 'node Glove is saved under Leg')
++    'bad_instance_override.tscn'  = @(9, 'the scene changes Part/Leg')
++    'bad_inherited_override.tscn' = @(7, 'the scene changes Leg')
++    'bad_twins.tscn'              = @(7, 'the scene saves two nodes at A')
++    'bad_connection.tscn'         = @(8, 'the connection of pressed to hide() names Panel/Quit')
++}
++try {
++    $json = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') test -Project (Join-Path $PSScriptRoot 'orphan-fixture') -Runners validate -Results $results -Json 2>$null
++} finally { Remove-Item -LiteralPath $results -Recurse -Force -ErrorAction SilentlyContinue }
++$run = @(($json | Out-String | ConvertFrom-Json).runnerResults)[0]
++$failures = [System.Collections.Generic.List[string]]::new()
++$found = @{}
++foreach ($f in @($run.failures)) { $found[[IO.Path]::GetFileName("$($f.file)")] = $f }
++foreach ($name in $expected.Keys) {
++    if (-not $found.ContainsKey($name)) { $failures.Add("$name should fail"); continue }
++    $line, $says = $expected[$name]
++    if ($found[$name].line -ne $line -or -not "$($found[$name].message)".Contains($says)) { $failures.Add("${name}: expected line $line and '$says', got line $($found[$name].line): $($found[$name].message)") }
++}
++foreach ($name in $found.Keys) { if (-not $expected.Contains($name)) { $failures.Add("$name should pass: $($found[$name].message)") } }
++if ($failures.Count) { $failures | ForEach-Object { Write-Host "FAIL $_" -ForegroundColor Red }; exit 1 }
++Write-Host "validate fails the $($expected.Count) broken scenes with their file and line, and passes the $($run.passed) other files"
++exit 0

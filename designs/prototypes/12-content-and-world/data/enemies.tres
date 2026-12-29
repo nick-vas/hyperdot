@@ -1,0 +1,46 @@
+[gd_resource type="Resource" script_class="Registry" format=3 uid="uid://mvlxdaja4n8e"]
+
+[ext_resource type="Script" uid="uid://dqtv77mng5dyh" path="res://addons/yard/registry.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+_version = 2
+_scan_auto = false
+_uids_to_string_ids = Dictionary[StringName, StringName]({
+&"uid://b45kqvscfc6t": &"wolf",
+&"uid://b4wnwgdqtrhx": &"slime",
+&"uid://b7tfvauvn34u": &"imp",
+&"uid://b7xjne3n5tmy": &"golem",
+&"uid://bdq0tmgspbst": &"rat",
+&"uid://bmu6bcyfuwbw": &"ghost",
+&"uid://bnkvu0fx1rmr": &"ogre",
+&"uid://brvg27jfeb2u": &"bat"
+})
+_string_ids_to_uids = Dictionary[StringName, StringName]({
+&"bat": &"uid://brvg27jfeb2u",
+&"ghost": &"uid://bmu6bcyfuwbw",
+&"golem": &"uid://b7xjne3n5tmy",
+&"imp": &"uid://b7tfvauvn34u",
+&"ogre": &"uid://bnkvu0fx1rmr",
+&"rat": &"uid://bdq0tmgspbst",
+&"slime": &"uid://b4wnwgdqtrhx",
+&"wolf": &"uid://b45kqvscfc6t"
+})
+_property_index = Dictionary[StringName, Dictionary]({
+&"level": {
+1: {
+&"bat": true,
+&"imp": true,
+&"slime": true
+},
+2: {
+&"ghost": true,
+&"rat": true,
+&"wolf": true
+},
+3: {
+&"golem": true,
+&"ogre": true
+}
+}
+})

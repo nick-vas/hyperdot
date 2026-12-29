@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'ExportRelease'">
+    <!-- Stack traces in crash reports name source files; this maps them to /_/ instead of this machine's paths (often a user name). -->
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Chickensoft.LogicBlocks" Version="6.2.3" />
+    <PackageReference Include="Chickensoft.SaveFileBuilder" Version="2.1.0" />
+    <PackageReference Include="Gamesmiths.Forge" Version="0.5.0" Condition="'$(ForgeSource)' == ''" />
+    <ProjectReference Include="$(ForgeSource)" Condition="'$(ForgeSource)' != ''" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(ForgeSource)' != ''"><DefineConstants>$(DefineConstants);FORGE_SNAPSHOTS</DefineConstants></PropertyGroup>
+</Project>

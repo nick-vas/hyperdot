@@ -1,0 +1,6 @@
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><EnableDynamicLoading>true</EnableDynamicLoading><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+  <PropertyGroup Condition="'$(Xbox)' == 'true'"><DefineConstants>$(DefineConstants);XBOX_PC</DefineConstants></PropertyGroup>
+  <ItemGroup><Compile Remove="addons/godot_gdk_csharp/**" /><Compile Remove="Platform/Xbox/**" Condition="'$(Xbox)' != 'true'" /></ItemGroup>
+  <ItemGroup Condition="'$(Xbox)' == 'true'"><ProjectReference Include="addons/godot_gdk_csharp/GodotGdkCSharp.csproj" /></ItemGroup>
+</Project>

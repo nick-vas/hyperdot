@@ -1,0 +1,134 @@
+diff --git a/examples/csharp/src/Example.Core/Determinism/Replay.cs b/examples/csharp/src/Example.Core/Determinism/Replay.cs
+index 02c5e38..6868a5d 100644
+--- a/examples/csharp/src/Example.Core/Determinism/Replay.cs
++++ b/examples/csharp/src/Example.Core/Determinism/Replay.cs
+@@ -75,6 +75,51 @@ public static class DeterminismCheck
+         return null;
+     }
+ 
++    /// <summary>
++    /// What a rollback does that <see cref="SyncTest"/> does not: it steps ticks with wrong inputs, loads, steps the real ones and compares
++    /// each checksum with a simulation that never guessed. SyncTest steps the same inputs again, so a table filled on the wrong guess and
++    /// kept across Load looks right to it.
++    /// The guess is 1, 2, ... <paramref name="depth"/> ticks long in turn (at one fixed length a cache of the last tick was never caught) and
++    /// comes from half a recording further on: holding the last input, as netcode does, hides a bug that remembers the previous button.
++    /// </summary>
++    public static Divergence? RollbackTest<TState, TInput>(Func<IDeterministic<TState, TInput>> create, IReadOnlyList<TInput> inputs, int depth = 7)
++    {
++        ArgumentOutOfRangeException.ThrowIfLessThan(depth, 1);
++        IDeterministic<TState, TInput> straight = create(), rolled = create();
++        for (int from = 0, round = 0, to; from < inputs.Count; from = to, round++)
++        {
++            to = Math.Min(inputs.Count, from + 1 + round % depth);
++            TState saved = rolled.Save();
++            for (int k = from; k < to; k++) rolled.Step(inputs[(k + inputs.Count / 2 + 1) % inputs.Count]);
++            rolled.Load(saved);
++            for (int k = from; k < to; k++)
++            {
++                straight.Step(inputs[k]);
++                rolled.Step(inputs[k]);
++                ulong expected = straight.Checksum(), actual = rolled.Checksum();
++                if (actual != expected) return new Divergence(k + 1, expected, actual);
++            }
++        }
++        return null;
++    }
++
++    /// <summary>
++    /// A short list of inputs that still fails, not the shortest: takes out halves, quarters and so on down to single ticks. A bug that
++    /// depends on the clock or a global generator does not fail every time, so run the result a few times before you trust it.
++    /// </summary>
++    public static IReadOnlyList<TInput> Reduce<TInput>(IReadOnlyList<TInput> inputs, Func<IReadOnlyList<TInput>, bool> fails)
++    {
++        var kept = inputs.ToList();
++        for (int cut = kept.Count / 2; cut >= 1; cut /= 2)
++            for (int at = 0; at + cut <= kept.Count;)
++            {
++                var shorter = new List<TInput>(kept);
++                shorter.RemoveRange(at, cut);
++                if (fails(shorter)) kept = shorter; else at += cut;
++            }
++        return kept;
++    }
++
+     /// <summary>FNV-1a over raw bytes: stable across runs and machines, unlike <see cref="HashCode"/>, which is seeded per process.</summary>
+     public static ulong Fnv1a(ReadOnlySpan<byte> bytes, ulong hash = 14695981039346656037)
+     {
+diff --git a/examples/csharp/tests/Example.Core.Tests/RollbackTests.cs b/examples/csharp/tests/Example.Core.Tests/RollbackTests.cs
+index e731df4..570dcdb 100644
+--- a/examples/csharp/tests/Example.Core.Tests/RollbackTests.cs
++++ b/examples/csharp/tests/Example.Core.Tests/RollbackTests.cs
+@@ -7,7 +7,7 @@ namespace Example.Core.Tests;
+ 
+ // Peer-to-peer rollback (Net/Rollback.cs) between two peers over SimulatedLink, driven by simulated time: no sockets,
+ // no clock, no waiting. Every assertion is on counts and checksums, so the result is the same on any machine.
+-public sealed class RollbackTests(ITestOutputHelper output)
++public sealed partial class RollbackTests(ITestOutputHelper output)
+ {
+     // A 1 v 1 fighter in 1/1000 px integer units. Input: 0..5, move = v % 3 - 1, attack = v >= 3.
+     public record struct Duel(int Frame, long X0, long X1, int Hp0, int Hp1, int Cool0, int Cool1, long Meter, ulong Rng);
+@@ -16,8 +16,8 @@ public sealed class RollbackTests(ITestOutputHelper output)
+     {
+         protected Duel D = new(0, 30_000, 70_000, 1000, 1000, 0, 0, 0, 7);
+ 
+-        public Duel Save() => D;
+-        public void Load(Duel state) => D = state;
++        public virtual Duel Save() => D;
++        public virtual void Load(Duel state) => D = state;
+ 
+         public ulong Checksum()
+         {
+@@ -27,7 +27,7 @@ public sealed class RollbackTests(ITestOutputHelper output)
+             return h;
+         }
+ 
+-        public void Step(FrameInputs<int> input)
++        public virtual void Step(FrameInputs<int> input)
+         {
+             var rng = new DeterministicRandom(D.Rng);
+             long x0 = Math.Clamp(D.X0 + (input.Player0 % 3 - 1) * 900, 0, 100_000);
+@@ -284,6 +284,44 @@ public sealed class RollbackTests(ITestOutputHelper output)
+         Assert.True(divergence.Tick < 120, $"found at frame {divergence.Tick}");
+     }
+ 
++    // (5) A hundred matches through both checks. A failure is cut down to a few inputs, printed as C# to paste into a test of its own.
++    static string? FindDesync(Func<DuelSim> create, int seeds = 100)
++    {
++        var checks = new (string Name, Func<IReadOnlyList<FrameInputs<int>>, Divergence?> Run)[]
++            { ("SyncTest", i => DeterminismCheck.SyncTest(create(), i, 7)), ("RollbackTest", i => DeterminismCheck.RollbackTest(create, i, 7)) };
++        for (int seed = 0; seed < seeds; seed++)
++            foreach (var (name, run) in checks)
++            {
++                if (run(Inputs(3600, seed)) is not { } first) continue;
++                var few = DeterminismCheck.Reduce(Inputs(3600, seed), i => run(i) is not null);
++                int again = Enumerable.Range(0, 5).Count(_ => run(few) is not null);
++                return $"{name}, seed {seed}: differs at frame {first.Tick}. {few.Count} frames are enough"
++                    + (again == 5 ? "" : $", but fail only {again} times of 5: look for the clock, a generator whose state is not saved, or threads")
++                    + $": new FrameInputs<int>[] {{ {string.Join(", ", few.Select(i => $"new({i.Player0}, {i.Player1})"))} }}";
++            }
++        return null;
++    }
++
++    [Fact]
++    public void AHundredMatchesStayInSync() => Assert.Null(FindDesync(() => new DuelSim()));
++
++    // A table by frame that Load does not clear: right for SyncTest, which steps the same inputs again.
++    sealed class FrameTableSim : DuelSim
++    {
++        readonly Dictionary<int, long> _reach = new();
++        protected override long Reach(long x0, long x1) => _reach.TryGetValue(D.Frame, out long known) ? known : _reach[D.Frame] = (x1 - x0) / 1000;
++    }
++
++    [Fact]
++    public void OnlyRollbackTestFindsATableFilledOnAWrongGuess()
++    {
++        for (int seed = 0; seed < 100; seed++) Assert.Null(DeterminismCheck.SyncTest(new FrameTableSim(), Inputs(3600, seed), 7));
++        string? said = FindDesync(() => new FrameTableSim());
++        output.WriteLine(said);
++        Assert.StartsWith("RollbackTest, seed 0", said);
++        Assert.Contains(" 3 frames are enough: ", said);
++    }
++
+     [Fact]
+     public void TheSameBugDesyncsARollbackSession()
+     {

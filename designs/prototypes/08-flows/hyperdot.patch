@@ -1,0 +1,560 @@
+diff --git a/ci/godot/lib/Measure.ps1 b/ci/godot/lib/Measure.ps1
+index 3209b23..960ba6c 100644
+--- a/ci/godot/lib/Measure.ps1
++++ b/ci/godot/lib/Measure.ps1
+@@ -727,7 +727,6 @@ function Resolve-ShotFlows($Info, [string[]]$Flow, [switch]$ForceResolution, [sw
+         try { $flowData = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable -Depth 32 } catch { Stop-GodotCi "-Flow ${given} is not valid JSON: $($_.Exception.Message)" 'invalid-arguments' }
+         $steps = @(if ($flowData -is [System.Collections.IDictionary] -and $flowData.Contains('steps')) { $flowData['steps'] }) | Where-Object { $_ -is [System.Collections.IDictionary] }
+         $shotSteps = @($steps | Where-Object { $_.Contains('shot') })
+-        if (-not $shotSteps.Count) { Stop-GodotCi "-Flow ${given} has no shot step: add { ""shot"": ""<name>"" } where the picture is wanted" 'invalid-arguments' }
+         foreach ($step in $shotSteps) {
+             $name = $step['shot']
+             if ($name -isnot [string] -or $name -notmatch '^[A-Za-z0-9_-]+$') { Stop-GodotCi "-Flow ${given}: a shot step needs a name for its picture (letters, digits, _ and -), not '$name'" 'invalid-arguments' }
+@@ -853,6 +852,7 @@ function Invoke-Shot {
+         } elseif ($line -match '^@@shot flow (?<flow>[^|]+)\|(?<name>.+)$' -and $shots) {
+             # Printed right after its picture: the flow and the shot step that took it.
+             $shots[-1]['flow'] = $Matches.flow; $shots[-1]['name'] = $Matches.name
++            if ($Matches.name.EndsWith('.failed')) { $shots[-1]['failed'] = $true }
+         } elseif ($line -match '^@@shot flow-failed (?<flow>[^|]+)\|(?<why>.+)$') {
+             $flowFailures += "$($Matches.flow): $($Matches.why)"
+         } elseif ($line -match '^@@shot window (?<wb>\d+x\d+)\|(?<wa>\d+x\d+)\|(?<sb>\d+x\d+)\|(?<sa>\d+x\d+)$' -and $shots) {
+@@ -1128,7 +1128,7 @@ function Invoke-Shot {
+         # An error the game printed is often why the step failed.
+         $printed = @(Get-GodotErrorDetails @(Get-Content -LiteralPath $log) | Where-Object { $_.Text -notin @(if ($validation) { $validation.Lines }) })
+         if ($printed) { Set-EngineErrors $printed; $flowFailures += "Godot reported $($printed.Count) error(s) during the run, first: $($printed[0].Text)" }
+-        Stop-GodotCi "$($flowFailures -join '; '). $(if ($shots) { "The $($shots.Count) picture(s) taken before that are kept" } else { 'No picture was taken' })$(if ($problems) { " ($($problems -join '; '))" })" 'shot-flow-failed'
++        Stop-GodotCi "$($flowFailures -join '; '). $(if ($shots) { "$(if ($at = @($shots | Where-Object { $_['failed'] })) { "What was on screen then: $(@($at | ForEach-Object { $_.file }) -join ', '). " })The $($shots.Count) picture(s) taken are kept" } else { 'No picture was taken' })$(if ($problems) { " ($($problems -join '; '))" })" 'shot-flow-failed'
+     }
+     if ($RequireResolution -and $sizeOff) {
+         Stop-GodotCi "-RequireResolution: not $($Resolution): $($sizeCauses -join '; '). To fix it, $sizeAdvice" 'shot-size'
+diff --git a/ci/godot/tools/flow_player.gd b/ci/godot/tools/flow_player.gd
+index 9e6bae9..5868f9a 100644
+--- a/ci/godot/tools/flow_player.gd
++++ b/ci/godot/tools/flow_player.gd
+@@ -12,9 +12,11 @@ const RESET_METHODS := ["hyperdot_reset_flow_state", "HyperdotResetFlowState"]
+ # "hold" is a step of its own and, beside "action", its number of frames.
+ const STEPS := {
+ 	"wait": [], "press": ["force"], "action": ["hold", "strength"], "hold": ["strength"], "release": [], "resize": [],
+-	"set": ["prop", "value"], "call": ["method", "args"], "assert": [], "wait_until": ["timeout"], "shot": [],
++	"set": ["prop", "value"], "call": ["method", "args"], "assert": [], "wait_until": ["timeout"], "wait_signal": ["timeout"], "shot": [],
+ }
+ const OPERATORS := ["equals", "not_equals", "gt", "ge", "lt", "le", "contains"]
++# In front of a node's path: the control that shows this text instead. No node name can hold a ":", so it is never a path.
++const BY_TEXT := "text:"
+ const FLOW_KEYS := ["scene", "seed", "steps"]
+ # JSON has no comments: these keys, and any that starts with "_", "/" or "$", are the author's own notes, in a flow, a step or a condition.
+ const WHOLE_TYPES := [TYPE_VECTOR2I, TYPE_VECTOR3I, TYPE_VECTOR4I, TYPE_RECT2I]
+@@ -33,12 +35,19 @@ var shoot := Callable()
+ var _scene: Node
+ # Whether this flow's scene was loaded, also once the game freed it (a freed node equals null).
+ var _loaded := false
++# How many "shot" steps this flow has reached.
++var pictures := 0
+ # The "shot" steps of this flow that took no picture.
+ var _not_taken: Array[String] = []
+ # Whether a press moved the mouse during this flow.
+ var _mouse_moved := false
+ # The node paths this flow has found so far: "exists": false on one of them is no typo, even when its parent went too.
+ var _found := {}
++# The signal this step waits for: whether it came, since the step began. null without one.
++var _heard: Variant = null
++# Why the last "text:" lookup found no single control ("" when it did), and how many it found.
++var _no_text := ""
++var _shown := 0
+ # Actions pressed by a hold step and not yet released, in the order they were held.
+ var _held: Array[String] = []
+ # The children of the root window when the first flow starts (the autoloads): whatever a flow adds there later is its own.
+@@ -85,6 +94,7 @@ func scene() -> Node:
+ func play(path: String) -> void:
+ 	failure = ""
+ 	_not_taken.clear()
++	pictures = 0
+ 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+ 	if typeof(parsed) != TYPE_DICTIONARY:
+ 		failure = "not a JSON object"
+@@ -130,7 +140,7 @@ func play(path: String) -> void:
+ 	# let a drawn frame pass. Set after the scene's _ready, so a game that sets its own value is overridden for the run.
+ 	Engine.max_physics_steps_per_frame = 1
+ 
+-	if not steps.any(func(step: Variant) -> bool: return typeof(step) == TYPE_DICTIONARY and (step.has("assert") or step.has("wait_until"))):
++	if not steps.any(func(step: Variant) -> bool: return typeof(step) == TYPE_DICTIONARY and (step.has("assert") or step.has("wait_until") or step.has("wait_signal"))):
+ 		print("@@flow unchecked %s" % path)
+ 	for i in steps.size():
+ 		var step: Variant = steps[i]
+@@ -140,7 +150,7 @@ func play(path: String) -> void:
+ 		var problem: String = await _step(step)
+ 		if problem != "":
+ 			# On one line, as the kit reads it.
+-			failure = ("step %d (%s): %s" % [i + 1, JSON.stringify(step), problem]).replace("\n", "\\n")
++			failure = ("step %d (%s): %s" % [i + 1, JSON.stringify(step, "", false), problem]).replace("\n", "\\n")
+ 			break
+ 	if not _not_taken.is_empty():
+ 		print("@@flow note %s took no picture for its shot step%s (%s): shot -Flow does" % [path, "" if _not_taken.size() == 1 else "s", ", ".join(_not_taken)])
+@@ -221,11 +231,47 @@ func _step(step: Dictionary) -> String:
+ 	var problem := _step_key_problem(step, verbs)
+ 	if problem != "":
+ 		return problem
++	# The signal is listened for before the rest of the step runs: a press may emit it at once.
++	var stop := Callable()
++	if step.has("wait_signal"):
++		var listening: Variant = _listen(step["wait_signal"])
++		if listening is String:
++			return listening
++		stop = listening
+ 	for verb in verbs:
+ 		problem = await _do(verb, step)
+ 		if problem != "":
+-			return problem
+-	return ""
++			break
++	if stop.is_valid():
++		stop.call()
++	return problem
++
++
++# Connects to the signal of a wait_signal step: what disconnects it again, or why it cannot.
++func _listen(cond: Dictionary) -> Variant:
++	var path := str(cond.get("node", "."))
++	var name := str(cond.get("signal", ""))
++	var node := _node(path)
++	if node == null:
++		return _none(path)
++	if not node.has_signal(name):
++		var names: Array = node.get_signal_list().map(func(s: Dictionary) -> String: return s["name"])
++		var near := _closest(name, names)
++		return "%s has no signal \"%s\"%s" % [path, name, "; did you mean \"%s\"?" % near if near != "" else ""]
++	var count := 0
++	for s: Dictionary in node.get_signal_list():
++		if s["name"] == name:
++			count = (s["args"] as Array).size()
++	var heard := [false]
++	_heard = heard
++	var hear := (func() -> void: heard[0] = true).unbind(count) if count > 0 else func() -> void: heard[0] = true
++	node.connect(name, hear)
++	# By reference: calling a lambda that holds a freed node is an engine error, and that would fail the flow.
++	var emitter: WeakRef = weakref(node)
++	return func() -> void:
++		var alive := emitter.get_ref() as Node
++		if alive != null and alive.is_connected(name, hear):
++			alive.disconnect(name, hear)
+ 
+ 
+ # What the step does, in the order it is written (a parsed JSON object keeps it).
+@@ -243,9 +289,9 @@ func _do(verb: String, step: Dictionary) -> String:
+ 			await tree.physics_frame
+ 		return ""
+ 	if verb == "press":
+-		var button := _node(str(step["press"]))
++		var button := _node(str(step["press"]), true)
+ 		if button == null:
+-			return "no node %s" % step["press"]
++			return _none(str(step["press"]))
+ 		if not button is BaseButton:
+ 			return "%s is not a button" % step["press"]
+ 		var force: Variant = step.get("force", false)
+@@ -302,7 +348,7 @@ func _do(verb: String, step: Dictionary) -> String:
+ 	if verb == "set":
+ 		var target := _node(str(step["set"]))
+ 		if target == null:
+-			return "no node %s" % step["set"]
++			return _none(str(step["set"]))
+ 		if str(step.get("prop", "")) == "":
+ 			return "set needs a prop"
+ 		if not step.has("value"):
+@@ -326,7 +372,7 @@ func _do(verb: String, step: Dictionary) -> String:
+ 	if verb == "call":
+ 		var callee := _node(str(step["call"]))
+ 		if callee == null:
+-			return "no node %s" % step["call"]
++			return _none(str(step["call"]))
+ 		var method := str(step.get("method", ""))
+ 		if not callee.has_method(method):
+ 			return "%s has no method %s" % [step["call"], method]
+@@ -342,10 +388,19 @@ func _do(verb: String, step: Dictionary) -> String:
+ 				return ""
+ 			await tree.physics_frame
+ 		return "condition not met after %d frames: %s" % [limit, _check(step["wait_until"])]
++	if verb == "wait_signal":
++		var limit := mini(_frames(step.get("timeout", 300)), FRAME_LIMIT)
++		var cond: Dictionary = step["wait_signal"]
++		for _n in limit:
++			if _heard[0]:
++				return ""
++			await tree.physics_frame
++		return "" if _heard[0] else "%s did not emit %s within %d frames of the step's start" % [cond.get("node", "."), cond["signal"], limit]
+ 	if verb == "shot":
+ 		var picture: Variant = step["shot"]
+ 		if typeof(picture) != TYPE_STRING or RegEx.create_from_string("^[A-Za-z0-9_-]+$").search(picture) == null:
+ 			return "shot needs a name for the picture: letters, digits, _ and -"
++		pictures += 1
+ 		if not shoot.is_valid():
+ 			_not_taken.append(picture)
+ 			return ""
+@@ -402,6 +457,17 @@ func _step_key_problem(step: Dictionary, verbs: Array[String]) -> String:
+ 		return "strength is a number, not %s" % JSON.stringify(step["strength"])
+ 	if step.has("args") and typeof(step["args"]) != TYPE_ARRAY:
+ 		return "args is a list, not %s" % JSON.stringify(step["args"])
++	if step.has("wait_signal"):
++		var cond: Variant = step["wait_signal"]
++		if typeof(cond) != TYPE_DICTIONARY or typeof((cond as Dictionary).get("signal")) != TYPE_STRING:
++			return "wait_signal needs { \"node\": \"<path>\", \"signal\": \"<name>\" }"
++		for key: String in cond:
++			if not key in ["node", "signal"] and not _is_note(key):
++				return "wait_signal has no \"%s\"%s" % [key, _hint(key, ["node", "signal"])]
++		# Keys run in the order they are written, so this would wait for what the press has not done yet.
++		for verb in verbs.slice(verbs.find("wait_signal") + 1):
++			if not verb in ["wait", "assert", "wait_until"]:
++				return "\"%s\" comes after wait_signal, so it would run only once the signal had come: write it before wait_signal, or in a step of its own" % verb
+ 	for key: String in ["assert", "wait_until"]:
+ 		var problem := _condition_key_problem(step[key]) if step.has(key) else ""
+ 		if problem != "":
+@@ -684,10 +750,14 @@ func _project_size() -> Vector2i:
+ 	return Vector2i(width, height)
+ 
+ 
+-func _node(path: String) -> Node:
++func _node(path: String, button := false) -> Node:
+ 	var node: Node = null
+ 	var stage := scene()
+-	if path.begins_with("/"):
++	_no_text = ""
++	_shown = 0
++	if path.begins_with(BY_TEXT):
++		node = _with_text(path.trim_prefix(BY_TEXT), button)
++	elif path.begins_with("/"):
+ 		node = root.get_node_or_null(path)
+ 	elif path == "" or path == ".":
+ 		node = stage
+@@ -698,6 +768,46 @@ func _node(path: String) -> Node:
+ 	return node
+ 
+ 
++# Why there is no such node, for a path or a "text:".
++func _none(path: String) -> String:
++	if _no_text == "":
++		return "no node %s" % path
++	return _no_text + ("; give the path of the one you mean" if _shown > 1 else "")
++
++
++# The one control on screen that shows this text (as the player reads it, translated), or null with _no_text saying why.
++func _with_text(text: String, button: bool) -> Node:
++	var kind := "button" if button else "control"
++	var found: Array[Control] = []
++	var seen: Array[String] = []
++	for control: Control in root.find_children("*", "BaseButton" if button else "Control", true, false):
++		var shown := _shown_text(control)
++		if shown == "" or not control.is_visible_in_tree():
++			continue
++		if shown == text:
++			found.append(control)
++		elif seen.size() < 12 and not JSON.stringify(shown.left(40)) in seen:
++			seen.append(JSON.stringify(shown.left(40)))
++	_shown = found.size()
++	if _shown == 1:
++		return found[0]
++	if _shown == 0:
++		_no_text = "no %s on screen shows \"%s\" (%s)" % [kind, text, "there: %s" % ", ".join(seen) if not seen.is_empty() else "none there has text"]
++	else:
++		_no_text = "%d %ss on screen show \"%s\": %s" % [_shown, kind, text, ", ".join(found.map(_name_of))]
++	return null
++
++
++func _shown_text(control: Control) -> String:
++	if control is RichTextLabel:
++		return (control as RichTextLabel).get_parsed_text().strip_edges()
++	if not "text" in control:
++		return ""
++	var text := str(control.get("text"))
++	# What a player typed is not translated.
++	return (text if control is LineEdit or control is TextEdit else control.atr(text)).strip_edges()
++
++
+ # Condition: { node, [exists], [prop with one or more of OPERATORS] }; every part of it must hold.
+ func _check(cond: Dictionary) -> String:
+ 	var path := str(cond.get("node", "."))
+@@ -705,16 +815,17 @@ func _check(cond: Dictionary) -> String:
+ 	var asked := OPERATORS.filter(func(op: String) -> bool: return cond.has(op))
+ 	if cond.has("exists"):
+ 		var wanted := bool(_number(cond["exists"]))
+-		var found := node != null
++		# A text can be on screen more than once: then it exists, though no step can tell which one is meant.
++		var found := node != null or _shown > 1
+ 		var parent := path.get_base_dir()
+-		if not found and not wanted and not _found.has(path) and _node(parent) == null:
++		if not found and not wanted and not path.begins_with(BY_TEXT) and not _found.has(path) and _node(parent) == null:
+ 			return "node %s is missing, and so is its parent %s: is the path right? (a node an earlier step found may go with its parent)" % [path, parent]
+ 		if found != wanted:
+-			return "node %s %s" % [path, "is missing" if not found else "exists"]
++			return _no_text if _no_text != "" else "node %s %s" % [path, "exists" if found else "is missing"]
+ 		if not cond.has("prop") and asked.is_empty():
+ 			return ""
+ 	if node == null:
+-		return "no node %s" % path
++		return _none(path)
+ 	var prop := str(cond.get("prop", ""))
+ 	if prop == "":
+ 		return "condition needs a prop"
+diff --git a/ci/godot/tools/shot.gd b/ci/godot/tools/shot.gd
+index d79fd89..74b31ad 100644
+--- a/ci/godot/tools/shot.gd
++++ b/ci/godot/tools/shot.gd
+@@ -284,6 +284,13 @@ func _take_flows(flows: PackedStringArray, passes: PackedStringArray, own_locale
+ 				return "" if saved == true else "the picture could not be taken"
+ 			print("@@flow begin %s" % path)
+ 			await player.play(path)
++			# What was on screen when it stopped, or at its end when the flow asks for no picture of its own.
++			var stem := path.get_file().trim_suffix(".flow.json")
++			if Array(flows).any(func(other: String) -> bool: return other != path and other.get_file() == path.get_file()):
++				stem = path.trim_prefix("res://").trim_suffix(".flow.json").replace("/", "-")   # two flows of one name
++			if player.scene() != null and (player.failure != "" or player.pictures == 0):
++				var why: String = player.failure
++				var _missed: String = await player.shoot.call(stem + (".failed" if why != "" else ".end"))
+ 			if player.failure != "":
+ 				print("@@shot flow-failed %s|%s" % [path, player.failure])
+ 			print("@@flow end %s %s" % [path, player.failure if player.failure != "" else "ok"])
+diff --git a/tests/Test-Flows.ps1 b/tests/Test-Flows.ps1
+index 5797cef..db915d3 100644
+--- a/tests/Test-Flows.ps1
++++ b/tests/Test-Flows.ps1
+@@ -280,6 +280,29 @@ foreach ($file in $want.Keys) {
+ }
+ Assert-True ($ignored.Cases.Count -eq $want.Count) "every flow with something ignored ran: $($ignored.Cases.Count) of $($want.Count)"
+ 
++# Controls found by the text they show, and signals waited for from the start of the step.
++$text = Invoke-Flows 'flows/text/'
++$want = [ordered]@{
++    'bad_text.flow.json'        = 'step 1 .*: no button on screen shows "Strat" \(there: "Start", "Quit", "Buy"\)'
++    'bad_hidden.flow.json'      = 'step 1 .*: no button on screen shows "Secret"'
++    'bad_label.flow.json'       = 'step 1 .*: no button on screen shows "Gold: 100"'
++    'bad_two.flow.json'         = 'step 1 .*: 2 buttons on screen show "Quit": .*; give the path of the one you mean'
++    'bad_which.flow.json'       = 'step 1 .*: 2 controls on screen show "Quit": .*; give the path of the one you mean'
++    'bad_still_there.flow.json' = 'step 1 .*: 2 controls on screen show "Quit": '
++    'bad_exists.flow.json'      = 'step 1 .*: no control on screen shows "Game over"'
++    'bad_name.flow.json'        = 'step 1 .*: \. has no signal "openned"; did you mean "opened"\?'
++    'bad_key.flow.json'         = 'step 1 .*: wait_signal needs \{ "node": "<path>", "signal": "<name>" \}'
++    'bad_late.flow.json'        = 'step 2 .*: \. did not emit opened within 20 frames'
++    'bad_timeout.flow.json'     = 'step 1 .*: \. did not emit bought within 10 frames'
++    'bad_order.flow.json'       = 'step 1 .*: "press" comes after wait_signal.*write it before wait_signal'
++}
++foreach ($file in $want.Keys) {
++    $message = Get-Message $text $file
++    Assert-True ($message -match $want[$file]) "$file fails with its reason: $message"
++}
++foreach ($file in 'good_signal.flow.json', 'good_gone.flow.json', 'good_freed.flow.json') { $message = Get-Message $text $file; Assert-True ($message -eq '') "$file passes: $message" }
++Assert-True ($text.Cases.Count -eq $want.Count + 3) "every text and signal flow ran: $($text.Cases.Count) of $($want.Count + 3)"
++
+ $nocheck = Invoke-Flows 'flows/nocheck/'
+ $unchecked = @($nocheck.Warnings | Where-Object { $_.rule -eq 'flow-without-check' })
+ Assert-True ($nocheck.Ok -and $unchecked.Count -eq 1 -and $unchecked[0].file -eq 'res://test/flows/nocheck/only_waits.flow.json') "a flow with no assert or wait_until is a warning naming it: $(@($nocheck.Warnings | ForEach-Object { "$($_.rule) $($_.file)" }) -join ' | ')"
+diff --git a/tests/Test-ShotFlow.ps1 b/tests/Test-ShotFlow.ps1
+index 7060581..3b3d44e 100644
+--- a/tests/Test-ShotFlow.ps1
++++ b/tests/Test-ShotFlow.ps1
+@@ -92,15 +92,17 @@ try {
+ 
+     $broken = Join-Path $temp 'broken'
+     $r = Invoke-Kit shot @('-Flow', 'res://broken/stops.flow.json', '-Output', $broken)
+-    Assert-True ($r.error.code -eq 'shot-flow-failed' -and $r.error.message -match 'step 2 .*no node Missing' -and @($r.shots).Count -eq 1 -and -not (Test-Path -LiteralPath (Join-Path $broken 'after.png'))) "a step that fails stops the flow, and there is no picture of what was not reached: $($r.error.code) $($r.error.message)"
++    Assert-True ($r.error.code -eq 'shot-flow-failed' -and $r.error.message -match 'step 2 .*no node Missing' -and @($r.shots).Count -eq 2 -and $r.shots[-1].failed -and (Test-Path -LiteralPath (Join-Path $broken 'stops.failed.png')) -and -not (Test-Path -LiteralPath (Join-Path $broken 'after.png'))) "a step that fails stops the flow, and there is no picture of what was not reached: $($r.error.code) $($r.error.message)"
+ 
+     Set-Content -LiteralPath (Join-Path $project 'none.flow.json') -Value '{ "scene": "res://menu.tscn", "steps": [{ "wait": 1 }] }'
+     Set-Content -LiteralPath (Join-Path $project 'named.flow.json') -Value '{ "scene": "res://menu.tscn", "steps": [{ "shot": "a/b" }] }'
+     Set-Content -LiteralPath (Join-Path $project 'mixed.flow.json') -Value '{ "scene": "res://menu.tscn", "steps": [{ "wait": 3, "shot": "panel" }] }'
+     Set-Content -LiteralPath (Join-Path $project 'twice.flow.json') -Value '{ "scene": "res://menu.tscn", "steps": [{ "shot": "Panel" }] }'
+     Set-Content -LiteralPath (Join-Path $project 'bad.flow.json') -Value '{ "scene": '
++    $ended = Join-Path $temp 'ended'
++    $r = Invoke-Kit shot @('-Flow', 'res://none.flow.json', '-Output', $ended)
++    Assert-True ($r.ok -and @($r.shots).Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $ended 'none.end.png'))) "a flow without a shot step is pictured at its end: $($r.error.message)"
+     foreach ($case in @(
+-            @{ More = @('-Flow', 'res://none.flow.json'); Match = 'no shot step' }
+             @{ More = @('-Flow', 'res://named.flow.json'); Match = 'needs a name' }
+             @{ More = @('-Flow', 'res://flows/options.flow.json,res://twice.flow.json'); Match = 'used twice' }
+             @{ More = @('-Flow', 'res://mixed.flow.json'); Match = 'something else in it \(wait\)' }
+diff --git a/tests/flows-fixture/menu.gd b/tests/flows-fixture/menu.gd
+new file mode 100644
+index 0000000..f968755
+--- /dev/null
++++ b/tests/flows-fixture/menu.gd
+@@ -0,0 +1,54 @@
++extends Control
++
++signal opened
++signal bought(item: String, price: int)
++
++var gold := 100
++var loading := 2
++
++
++func _ready() -> void:
++	var texts := {"Start": _on_start, "Quit": func() -> void: pass, "Buy": _on_buy}
++	var y := 0
++	for text: String in texts:
++		var button := Button.new()
++		button.text = text
++		button.position = Vector2(20, 20 + y)
++		button.size = Vector2(200, 40)
++		button.pressed.connect(texts[text])
++		add_child(button)
++		y += 60
++	var twin := Button.new()
++	twin.text = "Quit"
++	twin.position = Vector2(400, 20)
++	twin.size = Vector2(200, 40)
++	add_child(twin)
++	var label := Label.new()
++	label.name = "Gold"
++	label.text = "Gold: 100"
++	label.position = Vector2(400, 200)
++	add_child(label)
++	var hidden := Button.new()
++	hidden.text = "Secret"
++	hidden.hide()
++	add_child(hidden)
++	# Two labels with one text that go one after the other.
++	for i in 2:
++		var busy := Label.new()
++		busy.text = "Loading"
++		busy.position = Vector2(400, 300 + 40 * i)
++		add_child(busy)
++		get_tree().create_timer(0.2 + 0.3 * i).timeout.connect(func() -> void:
++			busy.free()
++			loading -= 1)
++
++
++func _on_start() -> void:
++	opened.emit()
++
++
++func _on_buy() -> void:
++	await get_tree().create_timer(0.3).timeout
++	gold -= 30
++	$Gold.text = "Gold: %d" % gold
++	bought.emit("potion", 30)
+diff --git a/tests/flows-fixture/menu.gd.uid b/tests/flows-fixture/menu.gd.uid
+new file mode 100644
+index 0000000..d924161
+--- /dev/null
++++ b/tests/flows-fixture/menu.gd.uid
+@@ -0,0 +1 @@
++uid://ysvjcffdbxmm
+diff --git a/tests/flows-fixture/menu.tscn b/tests/flows-fixture/menu.tscn
+new file mode 100644
+index 0000000..5935979
+--- /dev/null
++++ b/tests/flows-fixture/menu.tscn
+@@ -0,0 +1,10 @@
++[gd_scene format=3]
++
++[ext_resource type="Script" path="res://menu.gd" id="1"]
++
++[node name="Menu" type="Control"]
++layout_mode = 3
++anchors_preset = 15
++anchor_right = 1.0
++anchor_bottom = 1.0
++script = ExtResource("1")
+diff --git a/tests/flows-fixture/test/flows/text/bad_exists.flow.json b/tests/flows-fixture/test/flows/text/bad_exists.flow.json
+new file mode 100644
+index 0000000..653f0fc
+--- /dev/null
++++ b/tests/flows-fixture/test/flows/text/bad_exists.flow.json
+@@ -0,0 +1 @@
++{ "scene": "res://menu.tscn", "steps": [ { "assert": { "node": "text:Game over", "exists": true } } ] }
+diff --git a/tests/flows-fixture/test/flows/text/bad_hidden.flow.json b/tests/flows-fixture/test/flows/text/bad_hidden.flow.json
+new file mode 100644
+index 0000000..4458944
+--- /dev/null
++++ b/tests/flows-fixture/test/flows/text/bad_hidden.flow.json
+@@ -0,0 +1 @@
++{ "scene": "res://menu.tscn", "steps": [ { "press": "text:Secret" } ] }
+diff --git a/tests/flows-fixture/test/flows/text/bad_key.flow.json b/tests/flows-fixture/test/flows/text/bad_key.flow.json
+new file mode 100644
+index 0000000..10906f9
+--- /dev/null
++++ b/tests/flows-fixture/test/flows/text/bad_key.flow.json
+@@ -0,0 +1 @@
++{ "scene": "res://menu.tscn", "steps": [ { "wait_signal": { "node": ".", "sinal": "opened" } } ] }
+diff --git a/tests/flows-fixture/test/flows/text/bad_label.flow.json b/tests/flows-fixture/test/flows/text/bad_label.flow.json
+new file mode 100644
+index 0000000..daa13d9
+--- /dev/null
++++ b/tests/flows-fixture/test/flows/text/bad_label.flow.json
+@@ -0,0 +1 @@
++{ "scene": "res://menu.tscn", "steps": [ { "press": "text:Gold: 100" } ] }
+diff --git a/tests/flows-fixture/test/flows/text/bad_late.flow.json b/tests/flows-fixture/test/flows/text/bad_late.flow.json
+new file mode 100644
+index 0000000..f6eb15d
+--- /dev/null
++++ b/tests/flows-fixture/test/flows/text/bad_late.flow.json
+@@ -0,0 +1 @@
++{ "scene": "res://menu.tscn", "steps": [ { "press": "text:Start" }, { "wait_signal": { "signal": "opened" }, "timeout": 20 } ] }
+diff --git a/tests/flows-fixture/test/flows/text/bad_name.flow.json b/tests/flows-fixture/test/flows/text/bad_name.flow.json
+new file mode 100644
+index 0000000..89f3dd4
+--- /dev/null
++++ b/tests/flows-fixture/test/flows/text/bad_name.flow.json
+@@ -0,0 +1 @@
++{ "scene": "res://menu.tscn", "steps": [ { "press": "text:Start", "wait_signal": { "signal": "openned" } } ] }
+diff --git a/tests/flows-fixture/test/flows/text/bad_order.flow.json b/tests/flows-fixture/test/flows/text/bad_order.flow.json
+new file mode 100644
+index 0000000..5a439bf
+--- /dev/null
++++ b/tests/flows-fixture/test/flows/text/bad_order.flow.json
+@@ -0,0 +1 @@
++{ "scene": "res://menu.tscn", "steps": [ { "wait_signal": { "signal": "opened" }, "press": "text:Start", "timeout": 30 } ] }
+diff --git a/tests/flows-fixture/test/flows/text/bad_still_there.flow.json b/tests/flows-fixture/test/flows/text/bad_still_there.flow.json
+new file mode 100644
+index 0000000..d70b683
+--- /dev/null
++++ b/tests/flows-fixture/test/flows/text/bad_still_there.flow.json
+@@ -0,0 +1 @@
++{ "scene": "res://menu.tscn", "steps": [ { "assert": { "node": "text:Quit", "exists": false } } ] }
+diff --git a/tests/flows-fixture/test/flows/text/bad_text.flow.json b/tests/flows-fixture/test/flows/text/bad_text.flow.json
+new file mode 100644
+index 0000000..2a27be2
+--- /dev/null
++++ b/tests/flows-fixture/test/flows/text/bad_text.flow.json
+@@ -0,0 +1 @@
++{ "scene": "res://menu.tscn", "steps": [ { "press": "text:Strat" } ] }
+diff --git a/tests/flows-fixture/test/flows/text/bad_timeout.flow.json b/tests/flows-fixture/test/flows/text/bad_timeout.flow.json
+new file mode 100644
+index 0000000..adfe2ee
+--- /dev/null
++++ b/tests/flows-fixture/test/flows/text/bad_timeout.flow.json
+@@ -0,0 +1 @@
++{ "scene": "res://menu.tscn", "steps": [ { "wait_signal": { "signal": "bought" }, "timeout": 10 } ] }
+diff --git a/tests/flows-fixture/test/flows/text/bad_two.flow.json b/tests/flows-fixture/test/flows/text/bad_two.flow.json
+new file mode 100644
+index 0000000..af82177
+--- /dev/null
++++ b/tests/flows-fixture/test/flows/text/bad_two.flow.json
+@@ -0,0 +1 @@
++{ "scene": "res://menu.tscn", "steps": [ { "press": "text:Quit" } ] }
+diff --git a/tests/flows-fixture/test/flows/text/bad_which.flow.json b/tests/flows-fixture/test/flows/text/bad_which.flow.json
+new file mode 100644
+index 0000000..23e8faa
+--- /dev/null
++++ b/tests/flows-fixture/test/flows/text/bad_which.flow.json
+@@ -0,0 +1 @@
++{ "scene": "res://menu.tscn", "steps": [ { "assert": { "node": "text:Quit", "exists": true, "prop": "disabled", "equals": false } } ] }
+diff --git a/tests/flows-fixture/test/flows/text/good_freed.flow.json b/tests/flows-fixture/test/flows/text/good_freed.flow.json
+new file mode 100644
+index 0000000..9c2df8b
+--- /dev/null
++++ b/tests/flows-fixture/test/flows/text/good_freed.flow.json
+@@ -0,0 +1 @@
++{ "scene": "res://menu.tscn", "steps": [ { "call": "Gold", "method": "queue_free", "wait_signal": { "node": "Gold", "signal": "tree_exited" }, "timeout": 20 } ] }
+diff --git a/tests/flows-fixture/test/flows/text/good_gone.flow.json b/tests/flows-fixture/test/flows/text/good_gone.flow.json
+new file mode 100644
+index 0000000..e9fc2ff
+--- /dev/null
++++ b/tests/flows-fixture/test/flows/text/good_gone.flow.json
+@@ -0,0 +1 @@
++{ "scene": "res://menu.tscn", "steps": [ { "assert": { "node": "text:Loading", "exists": true } }, { "wait_until": { "node": "text:Loading", "exists": false }, "timeout": 120 }, { "assert": { "node": ".", "prop": "loading", "equals": 0 } }, { "assert": { "node": "text:Secret", "exists": false } } ] }
+diff --git a/tests/flows-fixture/test/flows/text/good_signal.flow.json b/tests/flows-fixture/test/flows/text/good_signal.flow.json
+new file mode 100644
+index 0000000..7f334bf
+--- /dev/null
++++ b/tests/flows-fixture/test/flows/text/good_signal.flow.json
+@@ -0,0 +1 @@
++{ "scene": "res://menu.tscn", "steps": [ { "press": "text:Start", "wait_signal": { "signal": "opened" }, "timeout": 5 }, { "press": "text:Buy", "wait_signal": { "node": ".", "signal": "bought" } }, { "assert": { "node": "text:Gold: 70", "exists": true } }, { "assert": { "node": "text:Gold: 100", "exists": false } }, { "assert": { "node": "text:Gold: 70", "prop": "position:x", "equals": 400 } } ] }

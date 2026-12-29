@@ -1,0 +1,3 @@
+{ "coin": { "name": "Coin", "stack_size": 10, "max_stack_size": 99, "price": 1 },
+  "sword": { "name": "Sword", "price": 40, "weight": 3.5 },
+  "axe": { "inherits": "sword", "name": "Axe", "price": 55 } }

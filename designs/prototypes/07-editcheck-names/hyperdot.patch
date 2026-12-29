@@ -1,0 +1,225 @@
+diff --git a/.github/scripts/job-patterns.json b/.github/scripts/job-patterns.json
+index 7d9a3a4..dd77344 100644
+--- a/.github/scripts/job-patterns.json
++++ b/.github/scripts/job-patterns.json
+@@ -28,7 +28,7 @@
+   ],
+   "measure": [
+     "^ci/godot/lib/(Measure|Audio|SoundUsage|SoundStyle|TextSize|Layout|Deck|Palette|ShotCompare|Playthrough|Soak|Credits|Localization|Clip|Art|Juice|Placement|Runners)\\.ps1$",
+-    "^ci/godot/tools/(bench|shot|textsize|text_fonts|layout|notices|glyphs|Palette|editcheck|meshes|mix|run|run_marker|stage|stand_in|placement|styles|validate|flows|flow_player)\\.(gd|cs)$",
++    "^ci/godot/tools/(bench|shot|textsize|text_fonts|layout|notices|glyphs|Palette|editcheck(_names)?|meshes|mix|run|run_marker|stage|stand_in|placement|styles|validate|flows|flow_player)\\.(gd|cs)$",
+     "^hooks/edit-check\\.ps1$",
+     "^docs/json\\.md$",
+     "^\\.agents/skills/(materials|lighting|godot-shaders-vfx|performance|game-audio|look|world|asset-pipeline|procgen|physics|servers)/",
+diff --git a/ci/godot/tools/editcheck.gd b/ci/godot/tools/editcheck.gd
+index 6cc4f7c..523e412 100644
+--- a/ci/godot/tools/editcheck.gd
++++ b/ci/godot/tools/editcheck.gd
+@@ -15,9 +15,22 @@ func _initialize() -> void:
+ 		print("@@editcheck usage: -- res://path")
+ 		quit(2)
+ 		return
++	# editcheck_names.gd listens from the start: a script that compiled with an engine error gets no second look, so the error is not lost.
++	var names: Object = null
++	if args[0].ends_with(".gd") and ClassDB.class_exists("Logger"):
++		@warning_ignore("unsafe_cast", "unsafe_method_access")
++		names = (load((get_script() as Script).resource_path.get_base_dir().path_join("editcheck_names.gd")) as Script).new()
++		OS.call("add_logger", names)
+ 	var problem: String = _check(args[0])
+ 	if problem != "":
+ 		print("@@editcheck %s: %s" % [args[0], problem])
++	elif names != null and names.get("errors") == 0:
++		# From here the engine's own lines are not the file's fault: the hook reads only the names.
++		print("@@editcheck second look")
++		@warning_ignore("unsafe_cast")
++		var found: Array[String] = names.call("look", args[0]) as Array[String]
++		for line: String in found:
++			print("@@editcheck name %s:%s" % [args[0], line])
+ 	quit(1 if problem != "" else 0)
+ 
+ 
+diff --git a/ci/godot/tools/editcheck_names.gd b/ci/godot/tools/editcheck_names.gd
+new file mode 100644
+index 0000000..f10d134
+--- /dev/null
++++ b/ci/godot/tools/editcheck_names.gd
+@@ -0,0 +1,132 @@
++# A second look at a script that compiles, for editcheck.gd: methods and properties that a value of a known type does not have. Godot
++# says so only in a warning that is off by default (unsafe_method_access, unsafe_property_access), because a subtype may have them, so
++# "sprite.set_texure()" and "scene.instance()" pass until the line runs. Here the warnings are on for one load, and a name counts only
++# when nothing that could stand behind the type has it. Needs Godot 4.5 (Logger).
++extends Logger
++
++const WARNINGS: Array[String] = ["unsafe_method_access", "unsafe_property_access"]
++const LIMIT: int = 8
++const UNSURE: Array[String] = ["Object", "RefCounted", "Resource", "Node"]
++
++# Errors logged before the second look: anything but a warning (1).
++var errors: int = 0
++var _file: String = ""
++var _lines: Array[String] = []
++var _texts: Array[String] = []
++# C# declares a name in too many ways to tell a declaration from a use: any mention there counts.
++var _csharp: String = ""
++
++
++func _log_error(_function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
++	if _file == "":
++		errors += 0 if error_type == 1 else 1
++	elif file == _file:
++		_lines.append("%d|%s" % [line, rationale if rationale != "" else code])
++
++
++# The names nobody has, one per line: "49: Sprite2D has no method "set_texure"; did you mean "set_texture"?".
++func look(path: String) -> Array[String]:
++	for warning: String in WARNINGS:
++		ProjectSettings.set_setting("debug/gdscript/warnings/" + warning, 2)
++	# The compiler reads the settings when they are announced, which Godot does at the end of the frame. Announced here instead: waiting
++	# would run the game's autoloads.
++	ProjectSettings.settings_changed.emit()
++	_file = path
++	# What it uses is compiled already, so only this file is judged by the raised warnings.
++	var _script: Resource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
++	OS.remove_logger(self)
++	var pattern: RegEx = RegEx.create_from_string("^(\\d+)\\|.*?(method|property) \"(\\w+)(?:\\(\\))?\" is not present on the inferred type \"([\\w.]+)\"")
++	var found: Array[String] = []
++	for text: String in _lines:
++		var m: RegExMatch = pattern.search(text)
++		if m == null or m.get_string(4) == "Variant" or found.size() == LIMIT:
++			continue
++		var type: String = m.get_string(4)
++		var name: String = m.get_string(3)
++		if _somebody_has(type, name):
++			continue
++		var near: String = _closest(name, _members(type))
++		# A plain node or object may be anything at run time, also a class of an add-on that is not installed: only a slip counts there.
++		# A Timer or a Sprite2D is one, so any name it lacks counts.
++		if near == "" and type in UNSURE:
++			continue
++		found.append("%s: %s has no %s \"%s\"%s" % [m.get_string(1), type, m.get_string(2), name, "; did you mean \"%s\"?" % near if near != "" else ""])
++	return found
++
++
++# Whether an engine class that extends the type, or any script of the project, has a member of this name.
++func _somebody_has(type: String, name: String) -> bool:
++	for other: String in ClassDB.get_class_list():
++		if (not ClassDB.class_exists(type) or ClassDB.is_parent_class(other, type)) and name in _native_members(other, true):
++			return true
++	if _texts.is_empty():
++		_read("res://")
++	var declared: RegEx = RegEx.create_from_string("\\b(func|var|signal|const|enum|class)\\s+%s\\b" % name)
++	return name in _csharp or _texts.any(func(text: String) -> bool: return text.contains(name) and declared.search(text) != null)
++
++
++func _read(dir: String) -> void:
++	for sub: String in DirAccess.get_directories_at(dir):
++		if not sub.begins_with("."):
++			_read(dir.path_join(sub))
++	for file: String in DirAccess.get_files_at(dir):
++		if file.ends_with(".gd"):
++			_texts.append(FileAccess.get_file_as_string(dir.path_join(file)))
++		elif file.ends_with(".cs"):
++			_csharp += FileAccess.get_file_as_string(dir.path_join(file))
++
++
++func _native_members(type: String, own: bool) -> Array[String]:
++	var names: Array[String] = []
++	for list: Array[Dictionary] in [ClassDB.class_get_method_list(type, own), ClassDB.class_get_property_list(type, own), ClassDB.class_get_signal_list(type, own)]:
++		for member: Dictionary in list:
++			names.append(member["name"])
++	return names
++
++
++func _members(type: String) -> Array[String]:
++	var names: Array[String] = []
++	var native: String = type
++	for entry: Dictionary in ProjectSettings.get_global_class_list():
++		if entry["class"] != type:
++			continue
++		var script: Script = load(str(entry["path"])) as Script
++		while script != null:
++			for list: Array[Dictionary] in [script.get_script_method_list(), script.get_script_property_list(), script.get_script_signal_list()]:
++				for member: Dictionary in list:
++					names.append(member["name"])
++			native = script.get_instance_base_type()
++			script = script.get_base_script()
++	if ClassDB.class_exists(native):
++		names.append_array(_native_members(native, false))
++	return names
++
++
++# The name at most two slips away (one for a short name), or "".
++func _closest(key: String, names: Array[String]) -> String:
++	var best: String = ""
++	var least: int = 3
++	for name: String in names:
++		if absi(name.length() - key.length()) > 2:
++			continue
++		var slips: int = _slips(key, name)
++		if slips < least and slips <= maxi(1, floori(name.length() / 3.0)):
++			best = name
++			least = slips
++	return best
++
++
++# How many letters to add, drop, change or swap with the next one to make a into b.
++func _slips(a: String, b: String) -> int:
++	var above: PackedInt32Array = []
++	var before: PackedInt32Array = PackedInt32Array(range(b.length() + 1))
++	for i: int in a.length():
++		var row: PackedInt32Array = [i + 1]
++		for j: int in b.length():
++			var least: int = mini(mini(before[j + 1], row[j]) + 1, before[j] + (0 if a[i] == b[j] else 1))
++			if i > 0 and j > 0 and a[i] == b[j - 1] and a[i - 1] == b[j]:
++				least = mini(least, above[j - 1] + 1)
++			var _more: bool = row.append(least)
++		above = before
++		before = row
++	return before[b.length()]
+diff --git a/hooks/edit-check.ps1 b/hooks/edit-check.ps1
+index d0a7a51..d5a4021 100644
+--- a/hooks/edit-check.ps1
++++ b/hooks/edit-check.ps1
+@@ -84,6 +84,8 @@ try {
+     # The engine prints a missing reference or a broken script as an ERROR line, and a scene with a missing script still
+     # exits 0, so the lines count as much as the exit code. Stack frames of the checking tool itself say nothing.
+     $errors = @($lines | Where-Object { $_ -match '^(SCRIPT ERROR|SHADER ERROR|ERROR|@@editcheck)' -or $_ -match '^\s+at: ' })
++    # A script that compiled got a second look (editcheck_names.gd): only the names it found count, after the first look's own errors.
++    if ($lines -contains '@@editcheck second look') { $errors = @($lines | Where-Object { $_ -match '^@@editcheck name ' } | ForEach-Object { $_ -replace '^@@editcheck name ', '' }) }
+     if ($errors.Count -eq 0) { Exit-Quiet }   # the engine failed without saying why (a crash on start-up): not a verdict on this file
+     # The lines are the engine's words about the game's files, which can carry text from them: they go to Claude as data in a
+     # fenced block, cut short, without control characters or backticks (so the block cannot be closed from inside), with the
+diff --git a/tests/Test-EditCheck.ps1 b/tests/Test-EditCheck.ps1
+index 07ae605..b81885a 100644
+--- a/tests/Test-EditCheck.ps1
++++ b/tests/Test-EditCheck.ps1
+@@ -105,6 +105,16 @@ try {
+     Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'side_effect.tscn')) $noGodot) 'a scene with an _init side effect'
+     if (Test-Path -LiteralPath (Join-Path $game 'ran.txt')) { $failures += 'the hook instantiated a scene and ran the project''s _init' }
+ 
++    # A script that compiles and names a method or property nothing has (editcheck_names.gd). One that only a subtype has, one that
++    # another script declares and one on an untyped value say nothing.
++    Set-Content -LiteralPath (Join-Path $game 'slip.gd') -Value "extends Node`nfunc f(s: Sprite2D, p: PackedScene) -> void:`n`ts.set_texure(null)`n`tprint(p.instance())`n"
++    Set-Content -LiteralPath (Join-Path $game 'invented.gd') -Value "extends Node`nfunc f(c: CharacterBody2D, s: Sprite2D, t: Timer) -> void:`n`tprint(c.move_and_slide_with_snap(Vector2.ZERO, Vector2.UP))`n`ts.set_image(null)`n`tt.strat()`n`tt.begin()`n"
++    Set-Content -LiteralPath (Join-Path $game 'other.gd') -Value "extends Node`nfunc only_here() -> void:`n`tpass`n"
++    Set-Content -LiteralPath (Join-Path $game 'fine.gd') -Value "extends Node`nfunc f(n: Node, u: Variant) -> void:`n`tn.only_here()`n`tn.set_position(Vector2.ZERO)`n`tn.addon_method()`n`tu.anything()`n"
++    Assert-Note (Invoke-Hook (New-EditInput $game (Join-Path $game 'slip.gd')) $noGodot) 'a misspelled method' @('res://slip.gd:3: Sprite2D has no method "set_texure"; did you mean "set_texture"?', 'res://slip.gd:4: PackedScene has no method "instance"')
++    Assert-Note (Invoke-Hook (New-EditInput $game (Join-Path $game 'invented.gd')) $noGodot) 'invented names on nodes' @('res://invented.gd:3: CharacterBody2D has no method "move_and_slide_with_snap"', 'res://invented.gd:4: Sprite2D has no method "set_image"', 'res://invented.gd:5: Timer has no method "strat"; did you mean "start"?', 'res://invented.gd:6: Timer has no method "begin"')
++    Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'fine.gd')) $noGodot) 'names that a subtype, another script or an untyped value may have'
++
+     # Where it must stay quiet.
+     Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'project.godot')) $noGodot) 'a file that is not a script, scene or resource'
+     Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'addons/some_addon/broken.gd')) $noGodot) 'a file under addons/'
+diff --git a/tests/Test-StrictWarnings.ps1 b/tests/Test-StrictWarnings.ps1
+index 5b5be6b..eca3c70 100644
+--- a/tests/Test-StrictWarnings.ps1
++++ b/tests/Test-StrictWarnings.ps1
+@@ -52,7 +52,7 @@ try {
+ 
+     $paths = @(foreach ($file in @(Get-ChildItem -LiteralPath (Split-Path $copy) -Filter '*.gd')) { $file.FullName }) +
+         # Started as they are: by the edit hook and by the runs of the game itself.
+-        @(foreach ($name in 'editcheck.gd', 'run.gd', 'run_marker.gd') { Join-Path $root "ci/godot/tools/$name" })
++        @(foreach ($name in 'editcheck.gd', 'editcheck_names.gd', 'run.gd', 'run_marker.gd') { Join-Path $root "ci/godot/tools/$name" })
+     foreach ($path in $paths) {
+         $output = & $env:GODOT_BIN --headless --path $game --check-only -s $path 2>&1 | Out-String
+         $errors = @([regex]::Matches($output, 'Parse Error: [^\r\n]*[\r\n]+[^\r\n]*') | ForEach-Object { $_.Value -replace '\s+', ' ' })
