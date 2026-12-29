@@ -481,6 +481,13 @@ public sealed class RollbackTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void OneSimulationComparedWithItselfIsRefused()
+    {
+        var sim = new DuelSim();
+        Assert.Throws<ArgumentException>(() => DeterminismCheck.RollbackTest(() => sim, Inputs(60, 1)));
+    }
+
+    [Fact]
     public void AHundredMatchesStayInSync() => Assert.Null(FindDesync(() => new DuelSim()));
 
     // A table by frame that Load does not clear: right for SyncTest, which steps the same inputs again.
