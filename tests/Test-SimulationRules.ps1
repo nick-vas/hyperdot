@@ -148,5 +148,5 @@ try {
 } finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
 if ($failures.Count) { Write-Host "$($failures.Count) check(s) failed" -ForegroundColor Red; exit 1 }
 Write-Host 'Simulation rules: all checks passed'
-# A build above fails on purpose; GitHub's pwsh wrapper would exit with its code.
+# Builds above fail on purpose: GitHub's pwsh wrapper exits with the last program's code, so do not leave it to that.
 exit 0
