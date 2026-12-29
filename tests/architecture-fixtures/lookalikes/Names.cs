@@ -13,5 +13,8 @@ public partial class Names : Node2D {
     public override void _Process(double delta) {
         Position = new Vector2(Position.X + 2f, Position.Y);
         Rotate(0.1f); // BAD
+        Vector2 offset = Vector2.Zero, scale = Vector2.One;
+        offset += new Vector2(4, 4);
+        scale += new Vector2(4, 4);
     }
 }

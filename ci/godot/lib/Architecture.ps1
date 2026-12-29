@@ -312,7 +312,7 @@ function Test-EditorCondition([string]$Condition, [bool]$Result) {
     if ($rest -match '^\((?<r>.+)\)$') { return Test-EditorCondition $Matches.r $Result }
     if ($rest -match '^(?<r>.+?)\s*(?<o>[=!]=)\s*(?<b>true|false)$') { return Test-EditorCondition $Matches.r ($Result -eq (($Matches.o -eq '==') -eq ($Matches.b -eq 'true'))) }
     if ($rest -match '(?i)has_?feature\s*\(\s*"template"') { return -not $Result }
-    return $Result -and $rest -match '(?i)has_?feature\s*\(\s*"editor"|\bis_?editor_?hint\b|\bis_?debug_?build\b'
+    return $Result -and $rest -match '(?i)has_?feature\s*\(\s*"(editor|editor_runtime|editor_hint|debug|template_debug)"|\bis_?editor_?hint\b|\bis_?debug_?build\b'
 }
 
 # The condition of an if, elif or while line, and what follows it on the line; $null for another line. $Uncommented keeps its strings.
@@ -492,6 +492,20 @@ function Find-ConstantStep([string[]]$Code, [int]$Index, [string]$Text) {
     $owner = $what.Groups['o'].Value; $moved = $what.Groups['p'].Value -replace '_' -replace '(?i)^global' ; $part = $what.Groups['c'].Value
     $moved = if ($moved -match '(?i)^rotat') { 'rotation' } elseif ($moved -match '(?i)^(translate|move|transform)') { 'position' } else { $moved -replace '(?i)^self' }
     if ($owner -match '^\w+$' -and $Text -match "(?m)^\s+(?:var|Rect2I?|Aabb|Transform[23]D|Vector[234]I?)\s+$owner\s*(?::\s*\w+\s*)?:?=\s*(?!\$|%|(?:this\.|self\.)?get_?node)") { return $null }
+    # A local variable or a parameter that only has a property's name.
+    if (-not $owner -and $line -notmatch '^(self|this)\.') {
+        $name = $what.Groups['p'].Value
+        $declared = '(var\s+' + $name + '\b|(?!(return|await|else|in|new)\b)[A-Za-z_][\w.]*(<[^=]*>)?(\[\])?\??\s+([^=;]+=[^;]*,\s*)?' + $name + '\s*[=;,)])'
+        for ($i = $Index - 1; $i -ge 0; $i--) {
+            $above = $Code[$i].Trim()
+            $starts = $above -match '^(static\s+)?func\b|^(public|private|protected|internal|override|static)\b.*\('
+            if ($starts) {
+                if ($above -cmatch ('[(,]\s*' + $declared) -or $above -cmatch ('[(,]\s*' + $name + '\s*[:,=)]')) { return $null }
+                break
+            }
+            if ($above -cmatch ('^' + $declared)) { return $null }
+        }
+    }
     # Set from something else earlier in the same body (look_at, then a half turn; position = target, then an offset): it does not add up.
     for ($i = $Index - 1; $i -ge 0; $i--) {
         $above = $Code[$i].Trim()

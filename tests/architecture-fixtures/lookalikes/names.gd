@@ -15,6 +15,8 @@ func save_to(path: String) -> void:
 	cfg.save(path)
 	if editor:
 		cfg.save("res://x.cfg")
+	if OS.has_feature("editor_runtime"):
+		cfg.save("res://y.cfg")
 	cfg.save("res://BAD.cfg")
 func q(undo_stack: Object) -> void:
 	for action in ["jump", "fire"]:

@@ -14,3 +14,6 @@ func _process(_delta: float) -> void:
 	$S.position.x += 3 # BAD
 	$S.look_at(Vector2.ZERO)
 	$S.rotation += 1.5
+	var offset := Vector2.ZERO
+	offset += Vector2(4, 4)
+	$S.offset += Vector2(4, 4) # BAD
