@@ -192,7 +192,9 @@ func _dropped_connections(path: String, scene: PackedScene, top: Node) -> Packed
 	var state := scene.get_state()
 	var saved := _instanced_paths(state)
 	for i in state.get_node_count():
-		saved[str(state.get_node_path(i)).trim_prefix("./")] = true
+		# A change to an instance's node is saved without a type. It makes no node, and Godot may have found its node elsewhere.
+		if i == 0 or state.get_node_type(i) != &"" or state.get_node_instance(i) != null or state.get_node_instance_placeholder(i) != "":
+			saved[str(state.get_node_path(i)).trim_prefix("./")] = true
 	for i in state.get_connection_count():
 		var from := state.get_connection_source(i)
 		var to := state.get_connection_target(i)

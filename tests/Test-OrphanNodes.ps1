@@ -18,6 +18,7 @@ $expected = [ordered]@{
     'bad_inherited_twin.tscn'     = @(7, 'the scene saves two nodes at Arm')
     'bad_instance_twin.tscn'      = @(9, 'the scene saves two nodes at Part/Arm')
     'bad_signal.tscn'             = @($null, 'no_such_signal')
+    'bad_renamed.tscn'            = @(12, 'the connection of visibility_changed to hide() names Part/Body/Hand')
     'bad_connection.tscn'         = @(8, 'the connection of pressed to hide() names Panel/Quit')
 }
 $failures = [System.Collections.Generic.List[string]]::new()
@@ -33,6 +34,8 @@ try {
         foreach ($file in @(Get-ChildItem -LiteralPath $game -File -Filter '*.tscn')) {
             if ($(if ($part -eq 1) { $file.Name -in $second } else { $file.Name -notin $second -and $file.Name -ne 'part.tscn' })) { Remove-Item -LiteralPath $file.FullName }
         }
+        # A path with a space and parentheses keeps its line too.
+        if ($part -eq 2) { New-Item -ItemType Directory (Join-Path $game 'my level (a)') | Out-Null; Move-Item -LiteralPath (Join-Path $game 'bad_shared_handler.tscn') -Destination (Join-Path $game 'my level (a)/bad_shared_handler.tscn') }
         $json = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') test -Project $game -Runners validate -Results (Join-Path $work "results$part") -Json 2>$null
         $run = @(($json | Out-String | ConvertFrom-Json).runnerResults)[0]
         $passed += $run.passed
