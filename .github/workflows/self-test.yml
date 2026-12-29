@@ -598,6 +598,9 @@ jobs:
       - name: The kit inside a C# game stays out of its build (init adds Compile Remove, doctor fails without it)
         shell: pwsh
         run: ./tests/Test-KitInCSharpGame.ps1
+      - name: Simulation folders refuse calls that differ between runs, and only they do
+        shell: pwsh
+        run: ./tests/Test-SimulationRules.ps1
       - name: validate compiles every shader, used or not
         shell: pwsh
         run: |

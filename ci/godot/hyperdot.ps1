@@ -271,6 +271,9 @@ param(
     [string]$Mcp = 'none',
     # init: also register minimal-godot-mcp (GDScript diagnostics and the running game's console).
     [switch]$McpDiagnostics,
+    # init: folders of simulation code (below the project, or of a library beside it) in which a C# call that differs between runs or
+    # machines (Random, the clock, sine, threads, hash codes) no longer builds.
+    [string[]]$Simulation = @(),
     # init: also register aseprite-mcp (an agent draws pixel art in Aseprite) for this Aseprite: the program or its folder.
     [string]$McpAseprite,
     # init: also add AGENTS.md, CLAUDE.md and docs/kit-notes.md, and enable this kit as a Claude Code plugin in .claude/settings.json, which
@@ -365,7 +368,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
-foreach ($lib in 'Common', 'Setup', 'Detect', 'Report', 'Runners', 'Doctor', 'Init', 'Plan', 'Measure', 'Status', 'Architecture', 'Structure', 'Juice', 'Audio', 'SoundUsage', 'SoundStyle', 'Assets', 'Localization', 'Soak', 'Data', 'TextSize', 'Layout', 'Credits', 'Store', 'Web', 'Platforms', 'Sfx', 'Playthrough', 'Version', 'Steam', 'Context', 'Addons', 'Playtest', 'Palette', 'ShotCompare', 'BuildSize', 'Help', 'Deck', 'Placement', 'Telemetry', 'Workflow', 'WorkingTree', 'DesignGate', 'DesignCheck', 'Calendar', 'Brief', 'Promo', 'Clip', 'Art', 'Content', 'GdStatements', 'GdCoverage', 'PlantedBugs') { . (Join-Path $PSScriptRoot "lib/$lib.ps1") }
+foreach ($lib in 'Common', 'Setup', 'Detect', 'Report', 'Runners', 'Doctor', 'Init', 'Plan', 'Measure', 'Status', 'Architecture', 'Structure', 'Juice', 'Audio', 'SoundUsage', 'SoundStyle', 'Assets', 'Localization', 'Soak', 'Data', 'TextSize', 'Layout', 'Credits', 'Store', 'Web', 'Platforms', 'Sfx', 'Playthrough', 'Version', 'Steam', 'Context', 'Addons', 'Playtest', 'Palette', 'ShotCompare', 'BuildSize', 'Help', 'Deck', 'Placement', 'Telemetry', 'Workflow', 'WorkingTree', 'DesignGate', 'DesignCheck', 'Calendar', 'Brief', 'Promo', 'Clip', 'Art', 'Content', 'SimRules', 'GdStatements', 'GdCoverage', 'PlantedBugs') { . (Join-Path $PSScriptRoot "lib/$lib.ps1") }
 Start-KitCoverage $Command
 if ($Json) {
     Enable-JsonMode $Command
@@ -1064,11 +1067,14 @@ switch ($Command) {
     'doctor' { Invoke-Doctor $info -ReportIssue:$ReportIssue }
     'init' {
         if ($SceneMerge) { Assert-SceneMergeProgram }
+        $simulationFolders = @($Simulation -split ',' | ForEach-Object Trim | Where-Object { $_ })
+        if ($PSBoundParameters.ContainsKey('Simulation')) { Assert-SimulationFolders $info.ProjectDir $simulationFolders }
         Initialize-Project $info
         if ($Agents -or $Plugin -or $CopySkills) { Add-AgentFiles $info $PSCommandPath ([bool]$CopySkills) $PluginSource $PSBoundParameters.ContainsKey('PluginSource') }
         if ($Mcp -ne 'none' -or $McpDiagnostics -or $McpAseprite) { Add-McpConfig $info $Mcp ([bool]$McpDiagnostics) $McpAseprite }
         if ($Promo) { New-PromoWorkflow $info }
         if ($SceneMerge) { Add-SceneMergeDriver $info }
+        if ($PSBoundParameters.ContainsKey('Simulation')) { Add-SimulationRules $info.ProjectDir $simulationFolders }
         Write-CiLog "Done. Next: $(Format-KitCommand 'doctor'), then $(Format-KitCommand 'test')"
     }
     'plan' {

@@ -1,0 +1,2 @@
+is_global = true
+dotnet_diagnostic.RS0030.severity = none
