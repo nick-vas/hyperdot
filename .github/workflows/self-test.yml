@@ -975,6 +975,10 @@ jobs:
         if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-StaleTres.ps1
+      - name: validate fails a scene that lost a node, a change or a signal connection, and passes good ones
+        if: matrix.part == 'screens'
+        shell: pwsh
+        run: ./tests/Test-OrphanNodes.ps1
       - name: The edit hook reports a broken script or scene at once and says nothing for a file that loads
         if: matrix.part == 'screens'
         shell: pwsh

@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[node name="Part" type="Node2D"]
+
+[node name="Body" type="Node2D" parent="." unique_id=11]
+
+[node name="Arm" type="Node2D" parent="Body" unique_id=22]

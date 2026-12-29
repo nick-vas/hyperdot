@@ -26,7 +26,7 @@ func _initialize() -> void:
 		if capture:
 			capture.take()  # drop anything logged before this file
 		print("@@validate begin %s" % path)
-		var problem := _check(path)
+		var problem := _check(path, capture)
 		if capture:
 			for line in capture.take():
 				print("@@validate error %s" % line)  # filtered by the runner like any engine error
@@ -48,7 +48,7 @@ func _collect(dir: String, files: Array[String]) -> void:
 			files.append(dir.path_join(file))
 
 
-func _check(path: String) -> String:
+func _check(path: String, capture: Object) -> String:
 	var resource := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
 	if resource == null:
 		return "failed to load"
@@ -62,6 +62,11 @@ func _check(path: String) -> String:
 		var node := (resource as PackedScene).instantiate()
 		if node == null:
 			return "scene does not instantiate"
+		var problems := PackedStringArray()
+		if capture:
+			problems = _misplaced_nodes(path, resource as PackedScene, capture.vanished())
+		problems.append_array(_clashing_nodes(path, resource as PackedScene))
+		problems.append_array(_dropped_connections(path, resource as PackedScene, node))
 		# This asks scripts for their properties and tries keys on them; what they print meanwhile is not the scene's error.
 		var print_errors := Engine.print_error_messages
 		Engine.print_error_messages = false
@@ -70,7 +75,9 @@ func _check(path: String) -> String:
 			lost.append_array(_lost_in_sub_resources(path, _text_sections(path)))
 		Engine.print_error_messages = print_errors
 		node.free()
-		return _lost_message(lost)
+		if not lost.is_empty():
+			problems.append(_lost_message(lost))
+		return "; ".join(problems)
 	elif path.get_extension() == "tres":
 		var sections := _text_sections(path)
 		var lost := PackedStringArray()
@@ -116,6 +123,84 @@ func _unknown_keys(sections: Array[Dictionary], resource: Resource) -> PackedStr
 			if not key.begins_with("metadata/") and not stored.has(key):
 				unknown.append(key)
 	return unknown
+
+
+# The nodes this scene saves under a parent that is not there (a merge or a hand edit removed it or put it after the node, or an
+# instanced or inherited scene lost it), and its changes to a node an instanced or inherited scene no longer has. Godot only
+# warns: it moves such a node to the scene's root and drops such a change. The warnings also come from scenes this one
+# instances, so each is matched with what this scene itself saves; a node Godot found again by its unique id gives no warning.
+func _misplaced_nodes(path: String, scene: PackedScene, warnings: PackedStringArray) -> PackedStringArray:
+	var misplaced := PackedStringArray()
+	if warnings.is_empty():
+		return misplaced
+	var state := scene.get_state()
+	for i in range(1, state.get_node_count()):
+		var name := state.get_node_name(i)
+		var parent := str(state.get_node_path(i, true))
+		var moved := "Parent path '%s' for node '%s' has vanished" % [parent, name]
+		var dropped := "Node '%s/%s' was modified from inside an instance" % [parent if parent == "." else parent.trim_prefix("./"), name]
+		var at := parent.trim_prefix("./")
+		for warning in warnings:
+			if warning.begins_with(moved):
+				misplaced.append("node %s is saved under %s, which is not in the scene or stands later in the file%s: Godot puts it under the root" % [name, at, _node_line(path, name, at)])
+				break
+			if warning.begins_with(dropped):
+				misplaced.append("the scene changes %s, which its instanced or inherited scene no longer has%s: the change is dropped" % [str(name) if at == "." else at.path_join(name), _node_line(path, name, at)])
+				break
+	return misplaced
+
+
+# Two nodes saved with one path, as when two branches each add a child of that name. Godot loads both, every path finds the first,
+# and the next save in the editor renames one.
+func _clashing_nodes(path: String, scene: PackedScene) -> PackedStringArray:
+	var clashing := PackedStringArray()
+	var seen := {}
+	var state := scene.get_state()
+	for i in state.get_node_count():
+		var at := str(state.get_node_path(i)).trim_prefix("./")
+		if seen.has(at):
+			var parent := str(state.get_node_path(i, true)).trim_prefix("./")
+			clashing.append("the scene saves two nodes at %s%s" % [at, _node_line(path, state.get_node_name(i), parent)])
+		seen[at] = true
+	return clashing
+
+
+# The signal connections this scene saves from or to a node that is not there. Godot drops them without a word.
+func _dropped_connections(path: String, scene: PackedScene, top: Node) -> PackedStringArray:
+	var dropped := PackedStringArray()
+	var state := scene.get_state()
+	for i in state.get_connection_count():
+		var from := state.get_connection_source(i)
+		var to := state.get_connection_target(i)
+		var gone := from if not top.has_node(from) else to
+		var what := [state.get_connection_signal(i), state.get_connection_method(i)]
+		if top.has_node(gone) or _connects(top, what[0], what[1]):  # Godot can find a moved node again by its unique id
+			continue
+		var line := _header_line(path, "[connection signal=\"%s\"" % what[0], " from=\"%s\" to=\"%s\" method=\"%s\"" % [str(from).trim_prefix("./"), str(to).trim_prefix("./"), what[1]])
+		dropped.append("the connection of %s to %s() names %s, which is not in the scene%s: it is dropped" % [what[0], what[1], str(gone).trim_prefix("./"), line])
+	return dropped
+
+
+func _connects(node: Node, signal_name: StringName, method: StringName) -> bool:
+	if node.has_signal(signal_name):
+		for connection in node.get_signal_connection_list(signal_name):
+			if connection["callable"].get_method() == method and connection["flags"] & CONNECT_PERSIST:
+				return true
+	return node.get_children().any(func(child: Node) -> bool: return _connects(child, signal_name, method))
+
+
+# " (res://x.tscn:12)", the line of a node's header in a text scene (the last, when two have one path), or nothing for a binary one.
+func _node_line(path: String, name: String, parent: String) -> String:
+	return _header_line(path, "[node name=\"%s\"" % name, " parent=\"%s\"" % parent)
+
+
+func _header_line(path: String, start: String, part: String) -> String:
+	if path.get_extension() == "tscn":
+		var lines := FileAccess.get_file_as_string(path).split("\n")
+		for i in range(lines.size() - 1, -1, -1):
+			if lines[i].begins_with(start) and lines[i].contains(part):
+				return " (%s:%d)" % [path, i + 1]
+	return ""
 
 
 # The values this scene saves for its scripted nodes that no node takes. The scene's state lists every saved key, also the
