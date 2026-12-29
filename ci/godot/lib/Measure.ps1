@@ -727,7 +727,6 @@ function Resolve-ShotFlows($Info, [string[]]$Flow, [switch]$ForceResolution, [sw
         try { $flowData = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable -Depth 32 } catch { Stop-GodotCi "-Flow ${given} is not valid JSON: $($_.Exception.Message)" 'invalid-arguments' }
         $steps = @(if ($flowData -is [System.Collections.IDictionary] -and $flowData.Contains('steps')) { $flowData['steps'] }) | Where-Object { $_ -is [System.Collections.IDictionary] }
         $shotSteps = @($steps | Where-Object { $_.Contains('shot') })
-        if (-not $shotSteps.Count) { Stop-GodotCi "-Flow ${given} has no shot step: add { ""shot"": ""<name>"" } where the picture is wanted" 'invalid-arguments' }
         foreach ($step in $shotSteps) {
             $name = $step['shot']
             if ($name -isnot [string] -or $name -notmatch '^[A-Za-z0-9_-]+$') { Stop-GodotCi "-Flow ${given}: a shot step needs a name for its picture (letters, digits, _ and -), not '$name'" 'invalid-arguments' }
@@ -853,6 +852,7 @@ function Invoke-Shot {
         } elseif ($line -match '^@@shot flow (?<flow>[^|]+)\|(?<name>.+)$' -and $shots) {
             # Printed right after its picture: the flow and the shot step that took it.
             $shots[-1]['flow'] = $Matches.flow; $shots[-1]['name'] = $Matches.name
+            if ($Matches.name.EndsWith('.failed')) { $shots[-1]['failed'] = $true }
         } elseif ($line -match '^@@shot flow-failed (?<flow>[^|]+)\|(?<why>.+)$') {
             $flowFailures += "$($Matches.flow): $($Matches.why)"
         } elseif ($line -match '^@@shot window (?<wb>\d+x\d+)\|(?<wa>\d+x\d+)\|(?<sb>\d+x\d+)\|(?<sa>\d+x\d+)$' -and $shots) {
@@ -1128,7 +1128,7 @@ function Invoke-Shot {
         # An error the game printed is often why the step failed.
         $printed = @(Get-GodotErrorDetails @(Get-Content -LiteralPath $log) | Where-Object { $_.Text -notin @(if ($validation) { $validation.Lines }) })
         if ($printed) { Set-EngineErrors $printed; $flowFailures += "Godot reported $($printed.Count) error(s) during the run, first: $($printed[0].Text)" }
-        Stop-GodotCi "$($flowFailures -join '; '). $(if ($shots) { "The $($shots.Count) picture(s) taken before that are kept" } else { 'No picture was taken' })$(if ($problems) { " ($($problems -join '; '))" })" 'shot-flow-failed'
+        Stop-GodotCi "$($flowFailures -join '; '). $(if ($shots) { "$(if ($at = @($shots | Where-Object { $_['failed'] })) { "What was on screen then: $(@($at | ForEach-Object { $_.file }) -join ', '). " })The $($shots.Count) picture(s) taken are kept" } else { 'No picture was taken' })$(if ($problems) { " ($($problems -join '; '))" })" 'shot-flow-failed'
     }
     if ($RequireResolution -and $sizeOff) {
         Stop-GodotCi "-RequireResolution: not $($Resolution): $($sizeCauses -join '; '). To fix it, $sizeAdvice" 'shot-size'
