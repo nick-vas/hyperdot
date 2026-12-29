@@ -17,13 +17,16 @@ public enum SaveStatus
     Missing,
     /// <summary>Every copy is unreadable or fails its checksum. Nothing was overwritten.</summary>
     Corrupt,
-    /// <summary>The save was written by a newer version of the game. Nothing was loaded or overwritten.</summary>
+    /// <summary>The save was written by a newer version of the game. Nothing was loaded or overwritten; Save refuses too.</summary>
     TooNew,
 }
 
 public sealed record SaveMeta(int Version, long Generation, DateTime SavedAtUtc, double PlayTimeSeconds, string Hash, IReadOnlyList<string> History);
 
 public sealed record LoadResult(SaveStatus Status, JsonObject? Data, SaveMeta? Meta, SaveSource Source, IReadOnlyList<string> Notes);
+
+/// <summary>Save refuses to replace a save from a newer version of the game: tell the player to update.</summary>
+public sealed class SaveTooNewException(string message) : InvalidOperationException(message);
 
 /// <summary>
 /// A versioned, checksummed save file that survives power loss and old versions:
@@ -67,8 +70,11 @@ public sealed class SaveStore
     public string PendingPath => _path + ".tmp";
     public string BackupPath => _path + ".bak";
 
+    /// <summary>Writes the save. Throws SaveTooNewException, and changes nothing, when a file of this save was written
+    /// by a newer version of the game: tell the player to update. Throws IOException when such a file stays locked.</summary>
     public SaveMeta Save(JsonObject data, double playTimeSeconds, DateTime? nowUtc = null)
     {
+        RefuseNewerFiles();
         string hash = Hash(data);
         var history = new List<string>(_history);
         if (history.Count == 0 || history[^1] != hash) history.Add(hash);
@@ -111,9 +117,27 @@ public sealed class SaveStore
     /// </summary>
     public SaveMeta SaveResolved(JsonObject chosen, double playTimeSeconds, SaveMeta other, DateTime? nowUtc = null)
     {
+        RefuseNewer("The other device's save", other);
+        RefuseNewerFiles();
         foreach (string hash in other.History) if (!_history.Contains(hash)) _history.Add(hash);
         _generation = Math.Max(_generation, other.Generation);
         return Save(chosen, playTimeSeconds, nowUtc);
+    }
+
+    /// <summary>Load refuses these files too, but a game may save without loading, or a cloud client may bring one later.</summary>
+    void RefuseNewerFiles()
+    {
+        foreach (string file in new[] { _path, PendingPath, BackupPath })
+        {
+            if (!File.Exists(file)) continue;
+            if (Read(file).Meta is { } meta) RefuseNewer(file, meta);
+        }
+    }
+
+    void RefuseNewer(string what, SaveMeta meta)
+    {
+        if (meta.Version > _currentVersion)
+            throw new SaveTooNewException($"{what} was written by a newer version of the game ({meta.Version} > {_currentVersion})");
     }
 
     /// <summary>Antivirus and cloud-sync clients hold files open for a moment on Windows; Godot itself retries for this.</summary>
@@ -122,9 +146,14 @@ public sealed class SaveStore
         for (int attempt = 1; ; attempt++)
         {
             try { action(); return; }
-            catch (IOException) when (attempt < 10 && OperatingSystem.IsWindows()) { Thread.Sleep(20 * attempt); }
+            catch (IOException e) when (attempt < 10 && OperatingSystem.IsWindows() && e is not FileNotFoundException) { Thread.Sleep(20 * attempt); }
         }
     }
+
+    /// <summary>Another program holds the file: a sharing or lock violation on Windows, EWOULDBLOCK from .NET's flock elsewhere
+    /// (11 on Linux, 35 on macOS).</summary>
+    static bool IsLocked(IOException e) =>
+        OperatingSystem.IsWindows() ? (e.HResult & 0xFFFF) is 32 or 33 : e.HResult == (OperatingSystem.IsMacOS() ? 35 : 11);
 
     /// <summary>
     /// The rename is only durable once the directory is synced (fsync(2)); .NET has no API for it, so call libc on Linux.
@@ -143,6 +172,8 @@ public sealed class SaveStore
     [DllImport("libc")] static extern int fsync(int fd);
     [DllImport("libc")] static extern int close(int fd);
 
+    /// <summary>Loads the save, or the best copy left of it. Throws IOException, and changes nothing, when another program keeps
+    /// the save locked, or a copy of it that is needed: it may be a newer save on its way in, so the backup is not put in its place. Try again.</summary>
     public LoadResult Load()
     {
         var notes = new List<string>();
@@ -150,7 +181,13 @@ public sealed class SaveStore
         foreach (var (source, path) in new[] { (SaveSource.Primary, _path), (SaveSource.PendingWrite, PendingPath), (SaveSource.Backup, BackupPath) })
         {
             if (!File.Exists(path)) continue;
-            var (envelope, meta, problem) = Read(path);
+            JsonObject? envelope; SaveMeta? meta; string? problem;
+            try { (envelope, meta, problem) = Read(path); }
+            catch (IOException e) when (IsLocked(e) && valid.Count > 0 && valid[0].Source == SaveSource.Primary)
+            {
+                notes.Add($"{source}: locked by another program");      // the save itself is good, so nothing takes its place
+                continue;
+            }
             if (problem != null) { notes.Add($"{source}: {problem}"); continue; }
             if (meta!.Version > _currentVersion)
             {
@@ -198,12 +235,18 @@ public sealed class SaveStore
     }
 
     /// <summary>Reads one file. With bareVersionOne, a file without the envelope is a version 1 save from before envelopes
-    /// existed; without it, such a file is not this game's save.</summary>
+    /// existed; without it, such a file is not this game's save. A file that stays locked throws: what it holds is not known.</summary>
     (JsonObject? Envelope, SaveMeta? Meta, string? Problem) Read(string path)
     {
         JsonObject root;
-        try { root = JsonNode.Parse(File.ReadAllText(path)) as JsonObject ?? throw new JsonException("not an object"); }
-        catch (Exception e) when (e is JsonException or IOException or InvalidOperationException) { return (null, null, $"unreadable ({e.Message})"); }
+        try
+        {
+            string text = "";
+            Retry(() => text = File.ReadAllText(path));
+            root = JsonNode.Parse(text) as JsonObject ?? throw new JsonException("not an object");
+            _ = root.Count;                                  // a repeated key only throws (ArgumentException) once the object is used
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException || (e is IOException io && !IsLocked(io))) { return (null, null, $"unreadable ({e.Message})"); }
 
         // Version 1 had no envelope at all. Anything with an envelope field is an envelope, damaged or not: a flipped bit in
         // "format" must not turn a current save into a "legacy" one and migrate it into nonsense.
@@ -219,11 +262,13 @@ public sealed class SaveStore
             string checksum = root["checksum"]!.GetValue<string>();
             root.Remove("checksum");
             if (Checksum(root) != checksum) return (null, null, "checksum mismatch");
+            int version = root["version"]!.GetValue<int>();
+            if (version > _currentVersion) return (root, NewerMeta(root, version, File.GetLastWriteTimeUtc(path), checksum), null);
             var data = root["data"] as JsonObject ?? throw new JsonException("no data");
             string hash = root["hash"]!.GetValue<string>();
             if (Hash(data) != hash) return (null, null, "data hash mismatch");
             var meta = new SaveMeta(
-                root["version"]!.GetValue<int>(),
+                version,
                 root["generation"]?.GetValue<long>() ?? 0,      // saves from before v3.1 have none
                 DateTime.Parse(root["savedAtUtc"]!.GetValue<string>(), null, System.Globalization.DateTimeStyles.RoundtripKind),
                 root["playTimeSeconds"]!.GetValue<double>(),
@@ -231,10 +276,25 @@ public sealed class SaveStore
                 root["history"]!.AsArray().Select(n => n!.GetValue<string>()).ToList());
             return (root, meta, null);
         }
-        catch (Exception e) when (e is JsonException or InvalidOperationException or NullReferenceException or FormatException)
+        catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException or NullReferenceException or FormatException)
         {
             return (null, null, $"damaged envelope ({e.Message})");
         }
+    }
+
+    /// <summary>What a whole file of a newer game says about itself. It may keep other fields than this game knows, so one that is
+    /// missing or of another kind gets a stand-in, and the file never counts as damaged for it.</summary>
+    static SaveMeta NewerMeta(JsonObject root, int version, DateTime written, string checksum)
+    {
+        static T Known<T>(JsonNode? node, T otherwise) => node is JsonValue value && value.TryGetValue(out T? found) ? found! : otherwise;
+        var history = root["history"] as JsonArray ?? new JsonArray();
+        return new SaveMeta(
+            version,
+            Known(root["generation"], 0L),
+            DateTime.TryParse(Known(root["savedAtUtc"], ""), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var at) ? at : written,
+            Known(root["playTimeSeconds"], 0.0),
+            Known(root["hash"], checksum),      // never one that two different saves could share
+            history.Select(n => Known(n, "")).Where(h => h != "").ToList());
     }
 
     /// <summary>Identity of the game data alone: what cloud sync compares and the history records.</summary>
