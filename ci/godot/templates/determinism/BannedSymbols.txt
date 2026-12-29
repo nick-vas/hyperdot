@@ -28,6 +28,17 @@ M:System.Threading.Tasks.Task.Run(System.Func{System.Threading.Tasks.Task});the 
 M:System.Threading.Tasks.Task.Run(System.Func{System.Threading.Tasks.Task},System.Threading.CancellationToken);the order threads finish in is not fixed
 M:System.Threading.Tasks.Task.Run``1(System.Func{System.Threading.Tasks.Task{``0}});the order threads finish in is not fixed
 M:System.Threading.Tasks.Task.Run``1(System.Func{System.Threading.Tasks.Task{``0}},System.Threading.CancellationToken);the order threads finish in is not fixed
+T:System.Threading.Tasks.TaskFactory;the order threads finish in is not fixed
+T:System.Threading.Tasks.TaskFactory`1;the order threads finish in is not fixed
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan);reads the clock: count ticks
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.TimeProvider);reads the clock: count ticks
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.Threading.CancellationToken);reads the clock: count ticks
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.TimeProvider,System.Threading.CancellationToken);reads the clock: count ticks
+M:System.Threading.Tasks.Task.Delay(System.Int32);reads the clock: count ticks
+M:System.Threading.Tasks.Task.Delay(System.Int32,System.Threading.CancellationToken);reads the clock: count ticks
+T:System.Threading.Timer;reads the clock: count ticks
+T:System.Threading.PeriodicTimer;reads the clock: count ticks
+T:System.Timers.Timer;reads the clock: count ticks
 T:System.HashCode;can differ in every process: compute a hash of your own from the values, such as FNV-1a
 M:System.Object.GetHashCode;can differ in every process: compute a hash of your own from the values, such as FNV-1a
 M:System.String.GetHashCode;can differ in every process: compute a hash of your own from the values, such as FNV-1a
@@ -233,6 +244,10 @@ M:Godot.Time.GetTimeStringFromSystem(System.Boolean);reads the clock: count tick
 M:Godot.Time.GetUnixTimeFromSystem;reads the clock: count ticks
 M:Godot.Time.GetTicksMsec;reads the clock: count ticks
 M:Godot.Time.GetTicksUsec;reads the clock: count ticks
+T:Godot.WorkerThreadPool;the order threads finish in is not fixed
+T:Godot.WorkerThreadPoolInstance;the order threads finish in is not fixed
+T:Godot.GodotThread;the order threads finish in is not fixed
+M:Godot.GodotObject.GetInstanceId;is another number in every run: use an id of your own
 M:Godot.SceneTree.CreateTimer(System.Double,System.Boolean,System.Boolean,System.Boolean);waits outside the state, so a rollback cannot take it back: count ticks
 M:Godot.Mathf.Acos(System.Single);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point
 M:Godot.Mathf.Acos(System.Double);comes from the C library and can differ in the last bit on another system: use integers, a table or fixed-point

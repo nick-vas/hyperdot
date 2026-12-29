@@ -1060,7 +1060,7 @@ if ($Command -in 'test', 'build', 'export', 'bench', 'shot', 'deck', 'soak', 'au
 switch ($Command) {
     'doctor' { Invoke-Doctor $info -ReportIssue:$ReportIssue }
     'init' {
-        $simulationFolders = @($Simulation -split ',' | ForEach-Object Trim)
+        $simulationFolders = @($Simulation -split ',' | ForEach-Object Trim | Where-Object { $_ })
         if ($PSBoundParameters.ContainsKey('Simulation')) { Assert-SimulationFolders $info.ProjectDir $simulationFolders }
         Initialize-Project $info
         if ($Agents -or $Plugin -or $CopySkills) { Add-AgentFiles $info $PSCommandPath ([bool]$CopySkills) $PluginSource $PSBoundParameters.ContainsKey('PluginSource') }

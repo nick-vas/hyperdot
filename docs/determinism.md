@@ -60,7 +60,9 @@ a `GodotSharp.dll`; run it again for a new Godot.
 
 Measured on 71 lines, 68 that break determinism and 3 harmless ones (`tests/simulation-fixture`): 52 of the 68 do not build. The 16 others:
 helpers in another project (3), the order of a hash table (5), text in the machine's culture, a call through `dynamic`, two through generic
-code, a native import, and three silenced by a pragma or `[SuppressMessage]`. One harmless line, a `nameof`, is reported too. It is a net under the replay tests, not a replacement: only a replay proves that a simulation repeats.
+code, a native import, and three silenced by a pragma or `[SuppressMessage]`. One harmless line, a `nameof`, is reported too. Every call to a `GetHashCode` is refused, an `int`'s harmless one too: the list cannot tell them apart, and a checksum of your own is
+better anyway. A project that already uses the analyzer keeps its own list, and `init` says so: add the rows you want to it.
+It is a net under the replay tests, not a replacement: only a replay proves that a simulation repeats.
 
 ## Other sources of nondeterminism in .NET (tested)
 

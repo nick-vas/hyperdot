@@ -11,7 +11,7 @@ gives the percentages and the floors CI holds them to.
 |---|---|---|
 | [Commands](#commands) | 24 | 24 |
 | [Error codes](#error-codes) | 102 | 98 |
-| [Library files](#library-files) | 52 | 49 |
+| [Library files](#library-files) | 52 | 50 |
 | [Tools](#tools) | 36 | 36 |
 | [Skills](#skills) | 61 | 61 |
 | [Subagents](#subagents) | 3 | 3 |
@@ -201,7 +201,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Setup.ps1` | 11/28 | `Test-DownloadFailed.ps1`, `Test-BenchSweep.ps1`, `Test-Flows.ps1`, `Test-InstallLock.ps1`, `Test-Art.ps1`, `Test-Detect.ps1`, `Test-ExportGut.ps1`, `Test-GameVersion.ps1` and 43 more |
 | `Sfx.ps1` | 5/6 | `Test-SelectJobs.ps1`, `Test-Sfx.ps1` |
 | `ShotCompare.ps1` | 0/15 | `Test-ShotChanged.ps1` |
-| `SimRules.ps1` | 0/3 | **none** |
+| `SimRules.ps1` | 0/6 | `Test-SimulationRules.ps1` |
 | `Soak.ps1` | 5/15 | `Test-Soak.ps1` |
 | `SoundStyle.ps1` | 0/8 | **none** |
 | `SoundUsage.ps1` | 0/6 | **none** |
@@ -391,7 +391,6 @@ A job of `self-test.yml` is a test itself (it lists what it runs); another workf
 - Code `export-template-missing`
 - Code `unknown-godot-version`
 - Code `checksum-mismatch`
-- File `SimRules.ps1`
 - File `SoundStyle.ps1`
 - File `SoundUsage.ps1`
 - Job `pages.yml/deploy`: publishes the site the build job made and `Test-Site.ps1` checked; runs on main only

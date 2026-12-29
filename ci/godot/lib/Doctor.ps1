@@ -1546,18 +1546,22 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     # Simulation in C# that nothing stops from calling the clock or a global generator: folders named in architecture.json, and libraries
     # beside the game that implement IDeterministic.
     $unchecked = @(Get-DoctorScan 'simulation code' {
-        $named = @((Get-ArchitectureConfig $project).simulation | Where-Object { $_ -notmatch '[*?]' } | ForEach-Object { Join-Path $project $_ })
+        $before = $script:CatchStops
+        $script:CatchStops = $true
+        $listed = try { (Get-ArchitectureConfig $project).simulation } catch { Add-Check WARN $_.Exception.Message 'Correct architecture.json: the architecture runner stops on it'; @() }
+        finally { $script:CatchStops = $before }
+        $named = @($listed | Where-Object { $_ -notmatch '[*?]' } | ForEach-Object { Join-Path $project $_ })
         foreach ($csproj in @(Find-ProjectFiles -Root $searchRoot -Filter '*.csproj')) {
             $c = Get-Content -LiteralPath $csproj.FullName -Raw
-            if ($c -match 'BannedApiAnalyzers|Microsoft\.NET\.Test\.Sdk') { continue }
+            if ($c -match 'Microsoft\.NET\.Test\.Sdk') { continue }
             $inside = $csproj.DirectoryName + [System.IO.Path]::DirectorySeparatorChar
             $folders = if ($csproj.DirectoryName -eq $project) { @($named | Where-Object { $_.StartsWith($inside) -and (Test-Path -LiteralPath $_ -PathType Container) -and @(Find-ProjectFiles -Root $_ -Filter '*.cs' | Select-Object -First 1).Count }) }
-                elseif (-not $project.StartsWith($inside)) { @(Find-ProjectFiles -Root $csproj.DirectoryName -Filter '*.cs' | Where-Object { [System.IO.File]::ReadAllText($_.FullName) -match '\b(class|struct|record)\b[^{;]*:[^{;]*\bIDeterministic<' } | ForEach-Object DirectoryName | Select-Object -Unique) }
-            foreach ($folder in $folders) { [System.IO.Path]::GetRelativePath($project, $folder) -replace '\\', '/' }
+                elseif (-not $project.StartsWith($inside)) { @(Find-ProjectFiles -Root $csproj.DirectoryName -Filter '*.cs' | Where-Object { Test-DeterministicType ([System.IO.File]::ReadAllText($_.FullName)) } | ForEach-Object DirectoryName | Select-Object -Unique) }
+            foreach ($folder in $folders) { if (Test-SimulationRules $csproj.FullName $folder) { continue }; [System.IO.Path]::GetRelativePath($project, $folder) -replace '\\', '/' }
         }
     })
     if ($unchecked.Count -gt 0) {
-        Add-Check INFO "Simulation code in $($unchecked -join ', ') may call the clock or a global generator without a build error (determinism)" (Format-KitCommand "init -Simulation $($unchecked -join ',')")
+        Add-Check INFO "Simulation code in $($unchecked -join ', ') may call the clock or a global generator without a build error (determinism)" (Format-KitCommand "init -Simulation $(if ("$unchecked" -match "[^\w./, -]| ") { "'$($unchecked -join ',')'" } else { $unchecked -join ',' })")
     }
     # Godot builds and runs a C# game in Debug, and a plain library it references inherits that: no optimisation. A hot path
     # in one (a server tick, pathfinding, a simulation) can run several times slower than it will ship, and bench measures it

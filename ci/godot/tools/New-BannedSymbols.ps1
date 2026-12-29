@@ -65,7 +65,7 @@ $maths = { param([type[]]$Types)
             if ($m.Name -cin $libm -or (Test-CallsLibm $m)) { $rows.Add("$(Get-MemberId $(if ($properties.ContainsKey($m.Name)) { $properties[$m.Name] } else { $m }));$math") }
         }
     } }
-[void][System.Linq.ParallelEnumerable]; [void][System.Diagnostics.Process]; [void][System.Collections.Concurrent.ConcurrentBag[int]]; [void][System.Threading.Tasks.Parallel]; [void][System.Runtime.InteropServices.LibraryImportAttribute]
+[void][System.Timers.Timer]; [void][System.Linq.ParallelEnumerable]; [void][System.Diagnostics.Process]; [void][System.Collections.Concurrent.ConcurrentBag[int]]; [void][System.Threading.Tasks.Parallel]; [void][System.Runtime.InteropServices.LibraryImportAttribute]
 & $type 'System.Random' $random
 & $type 'System.Security.Cryptography.RandomNumberGenerator' $random
 & $need ([guid]) @('NewGuid', 'CreateVersion7') $random
@@ -76,6 +76,9 @@ $maths = { param([type[]]$Types)
 foreach ($t in 'System.TimeProvider', 'System.Diagnostics.Stopwatch', 'System.Diagnostics.Process') { & $type $t $clock }
 foreach ($t in 'System.Threading.Thread', 'System.Threading.ThreadPool', 'System.Threading.Tasks.Parallel', 'System.Linq.ParallelEnumerable', 'System.Collections.Concurrent.ConcurrentBag`1') { & $type $t $threads }
 & $need ([System.Threading.Tasks.Task]) @('Run') $threads
+foreach ($t in 'System.Threading.Tasks.TaskFactory', 'System.Threading.Tasks.TaskFactory`1') { & $type $t $threads }
+& $need ([System.Threading.Tasks.Task]) @('Delay') $clock
+foreach ($t in 'System.Threading.Timer', 'System.Threading.PeriodicTimer', 'System.Timers.Timer') { & $type $t $clock }
 & $type 'System.HashCode' $hash
 foreach ($t in [object], [string], [StringComparer], [System.Runtime.CompilerServices.RuntimeHelpers], [System.Collections.Generic.EqualityComparer`1], [System.Collections.Generic.IEqualityComparer`1]) { & $need $t @('GetHashCode') $hash }
 & $type 'System.Activator' $hidden
@@ -98,6 +101,8 @@ if ($GodotSharp) {
     & $need (& $g 'Collections.Array') @('Shuffle', 'PickRandom') $random
     & $need (& $g 'Collections.Array`1') @('Shuffle', 'PickRandom') $random
     & $need (& $g 'Time') @((& $g 'Time').GetMethods('Public,Static') | Where-Object { $_.Name -match '^Get(Ticks|UnixTimeFromSystem|DatetimeStringFromSystem|DatetimeDictFromSystem|DateStringFromSystem|DateDictFromSystem|TimeStringFromSystem|TimeDictFromSystem)' } | ForEach-Object Name | Select-Object -Unique) $clock
+    foreach ($name in 'WorkerThreadPool', 'WorkerThreadPoolInstance', 'GodotThread') { & $type "Godot.$name" $threads }
+    & $need (& $g 'GodotObject') @('GetInstanceId') 'is another number in every run: use an id of your own'
     & $need (& $g 'SceneTree') @('CreateTimer') 'waits outside the state, so a rollback cannot take it back: count ticks'
     & $maths @(foreach ($name in 'Mathf', 'Vector2', 'Vector3', 'Quaternion', 'Basis', 'Transform2D', 'Transform3D', 'Projection') { & $g $name })
 }

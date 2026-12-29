@@ -28,6 +28,17 @@ M:System.Threading.Tasks.Task.Run(System.Func{System.Threading.Tasks.Task});the 
 M:System.Threading.Tasks.Task.Run(System.Func{System.Threading.Tasks.Task},System.Threading.CancellationToken);the order threads finish in is not fixed
 M:System.Threading.Tasks.Task.Run``1(System.Func{System.Threading.Tasks.Task{``0}});the order threads finish in is not fixed
 M:System.Threading.Tasks.Task.Run``1(System.Func{System.Threading.Tasks.Task{``0}},System.Threading.CancellationToken);the order threads finish in is not fixed
+T:System.Threading.Tasks.TaskFactory;the order threads finish in is not fixed
+T:System.Threading.Tasks.TaskFactory`1;the order threads finish in is not fixed
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan);reads the clock: count ticks
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.TimeProvider);reads the clock: count ticks
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.Threading.CancellationToken);reads the clock: count ticks
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.TimeProvider,System.Threading.CancellationToken);reads the clock: count ticks
+M:System.Threading.Tasks.Task.Delay(System.Int32);reads the clock: count ticks
+M:System.Threading.Tasks.Task.Delay(System.Int32,System.Threading.CancellationToken);reads the clock: count ticks
+T:System.Threading.Timer;reads the clock: count ticks
+T:System.Threading.PeriodicTimer;reads the clock: count ticks
+T:System.Timers.Timer;reads the clock: count ticks
 T:System.HashCode;can differ in every process: compute a hash of your own from the values, such as FNV-1a
 M:System.Object.GetHashCode;can differ in every process: compute a hash of your own from the values, such as FNV-1a
 M:System.String.GetHashCode;can differ in every process: compute a hash of your own from the values, such as FNV-1a

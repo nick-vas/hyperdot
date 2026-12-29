@@ -74,6 +74,42 @@ try {
     $said = @(& $say)
     Assert-True ($said.Count -eq 1 -and "$($said[0].status)" -match 'INFO' -and $said[0].message -match '\.\./src/Core\b' -and $said[0].fix -match 'init -Simulation') "doctor names a library with IDeterministic: $($said | ConvertTo-Json -Compress -Depth 5)"
 
+    # A constraint, a comment or a long text table is no simulation; a settings file doctor cannot read is a warning, not its end.
+    Write-Text "$core/State.cs" ("namespace Core; public interface IDeterministic<T> { } // class World : IDeterministic<int>`n" +
+        "public static class Runner<T> where T : IDeterministic<int> { }`npublic static class Lines { public static readonly string[] All = [`n" + ("`"the class of record: a`",`n" * 3000) + "]; }`n")
+    Write-Text "$game/architecture.json" '{ "simulatoin": ["sim"] }'
+    $timer = [System.Diagnostics.Stopwatch]::StartNew(); $doc = Invoke-Kit @('doctor'); $timer.Stop()
+    Assert-True (-not @($doc.checks | Where-Object { $_.message -match 'without a build error' }).Count -and $timer.Elapsed.TotalSeconds -lt 60) "doctor takes no constraint, comment or table for a simulation ($([int]$timer.Elapsed.TotalSeconds) s)"
+    Assert-True (@($doc.checks | Where-Object { $_.status -eq 'WARN' -and $_.message -match 'simulatoin' }).Count -eq 1) 'doctor warns about architecture.json and goes on'
+    $doc = Invoke-Kit @('init', '-Simulation', 'sim')
+    Assert-True ($doc.error.code -eq 'invalid-arguments' -and [System.IO.File]::ReadAllText($csproj) -notmatch 'Hyperdot') 'init stops on it before it writes'
+
+    # An empty entry is not the whole game, comments in architecture.json stay, and a folder may be given in full.
+    Write-Text "$game/architecture.json" "{ `"maxAutoloads`": 6 /* six */ }"
+    [void](Invoke-Kit @('init', '-Simulation', 'sim, ,'))
+    Assert-True ([System.IO.File]::ReadAllText("$game/architecture.json").Contains('/* six */') -and -not (Test-Path -LiteralPath "$game/.editorconfig")) 'a comment in architecture.json stays, and an empty entry names no folder'
+
+    # Versions kept centrally, and an analyzer the repository already has for every project: its rule and its list stay as they are.
+    foreach ($case in 'central', 'shared') {
+        $lib = "$work/$case/Lib"
+        Write-Text "$lib/Sim/S.cs" "namespace L; public static class S { public static double F(double x) => System.Math.Sin(x); }`n"
+        Write-Text "$lib/Ui/U.cs" "namespace L; public static class U { public static double F(double x) => System.Math.Sin(x) + System.DateTime.Now.Second; }`n"
+        Write-Text "$lib/Lib.csproj" "<Project Sdk=`"Microsoft.NET.Sdk`"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>`n"
+        if ($case -eq 'central') { Write-Text "$work/$case/Directory.Packages.props" '<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup></Project>' }
+        else {
+            Write-Text "$work/$case/BannedSymbols.txt" "P:System.DateTime.Now;team rule`n"
+            $version = [regex]::Match((Get-Content -LiteralPath (Join-Path $root 'ci/godot/lib/SimRules.ps1') -Raw), 'BannedApiAnalyzers" Version="([\d.]+)').Groups[1].Value
+            Write-Text "$work/$case/Directory.Build.props" "<Project><ItemGroup><PackageReference Include=`"Microsoft.CodeAnalysis.BannedApiAnalyzers`" Version=`"$version`" PrivateAssets=`"all`" /><AdditionalFiles Include=`"`$(MSBuildThisFileDirectory)BannedSymbols.txt`" /></ItemGroup></Project>"
+        }
+        $doc = Invoke-Kit @('init', '-Simulation', "$lib/Sim")   # in full, not relative to the game
+        $log = @(& dotnet build "$lib/Lib.csproj" --nologo -v q -clp:NoSummary 2>&1 | ForEach-Object { "$_" }) -join "`n"
+        if ($case -eq 'central') { Assert-True ($log -match 'S\.cs.*error RS0030' -and $log -notmatch 'NU1008|U\.cs') "central package versions: the folder is checked: $log" }
+        else {
+            Assert-True ($log -match 'U\.cs.*RS0030' -and $log -notmatch 'NU1504' -and [System.IO.File]::ReadAllText("$lib/Lib.csproj") -notmatch 'BannedApi') "an analyzer from Directory.Build.props keeps its rule for the rest: $log"
+            Assert-True (@($doc.steps | Where-Object { $_.message -match 'only that list applies' }).Count -eq 1) 'and init says the folder has only that list'
+        }
+    }
+
     $dll = @(Get-ChildItem -Path (Join-Path $(if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $HOME '.nuget/packages' }) 'godotsharp/*/lib/*/GodotSharp.dll') -ErrorAction SilentlyContinue |
         Where-Object { $_.FullName -match "[\\/]$([regex]::Escape($godot))[\\/]" })
     if ($dll.Count) {
