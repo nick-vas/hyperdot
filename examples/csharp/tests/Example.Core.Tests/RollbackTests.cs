@@ -462,6 +462,44 @@ public sealed class RollbackTests(ITestOutputHelper output)
         Assert.Empty(queue.Drain());
     }
 
+    // A hundred matches through both checks. A failure is cut down to a few inputs, printed as C# to paste into a test of its own.
+    static string? FindDesync(Func<DuelSim> create, int seeds = 100)
+    {
+        var checks = new (string Name, Func<IReadOnlyList<FrameInputs<int>>, Divergence?> Run)[]
+            { ("SyncTest", i => DeterminismCheck.SyncTest(create(), i, 7)), ("RollbackTest", i => DeterminismCheck.RollbackTest(create, i, 7)) };
+        for (int seed = 0; seed < seeds; seed++)
+            foreach (var (name, run) in checks)
+            {
+                if (run(Inputs(3600, seed)) is not { } first) continue;
+                var few = DeterminismCheck.Reduce(Inputs(3600, seed), i => run(i) is not null);
+                int again = Enumerable.Range(0, 5).Count(_ => run(few) is not null);
+                return $"{name}, seed {seed}: differs at frame {first.Tick}. {few.Count} frames are enough"
+                    + (again == 5 ? "" : $", but fail only {again} times of 5: look for the clock, a generator whose state is not saved, or threads")
+                    + $": new FrameInputs<int>[] {{ {string.Join(", ", few.Select(i => $"new({i.Player0}, {i.Player1})"))} }}";
+            }
+        return null;
+    }
+
+    [Fact]
+    public void AHundredMatchesStayInSync() => Assert.Null(FindDesync(() => new DuelSim()));
+
+    // A table by frame that Load does not clear: right for SyncTest, which steps the same inputs again.
+    sealed class FrameTableSim : DuelSim
+    {
+        readonly Dictionary<int, long> _reach = new();
+        protected override long Reach(long x0, long x1) => _reach.TryGetValue(D.Frame, out long known) ? known : _reach[D.Frame] = (x1 - x0) / 1000;
+    }
+
+    [Fact]
+    public void OnlyRollbackTestFindsATableFilledOnAWrongGuess()
+    {
+        for (int seed = 0; seed < 100; seed++) Assert.Null(DeterminismCheck.SyncTest(new FrameTableSim(), Inputs(3600, seed), 7));
+        string? said = FindDesync(() => new FrameTableSim());
+        output.WriteLine(said);
+        Assert.StartsWith("RollbackTest, seed 0", said);
+        Assert.Contains(" 3 frames are enough: ", said);
+    }
+
     [Fact]
     public void TheSameBugDesyncsARollbackSession()
     {
