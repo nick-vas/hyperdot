@@ -119,6 +119,19 @@ public sealed class SaveStoreIOTests : IDisposable
     }
 
     [Fact]
+    public void ASaveDamagedWhileTheGameRunsNeverBecomesTheBackup()
+    {
+        var (file, _) = Open();
+        file.Save(Data(100)); file.Save(Data(200));
+        file.Load<SaveData>();
+        File.WriteAllText(SavePath, "{ damaged");
+        file.Save(Data(300));
+        Assert.Equal(300, Open().File.Load<SaveData>()!.Best.Score);
+        File.Delete(SavePath);
+        Assert.Equal(100, Open().File.Load<SaveData>()!.Best.Score);
+    }
+
+    [Fact]
     public void ASaveThatCanBeReadAfterAllIsNotSetAside()
     {
         Open().File.Save(Data(100));

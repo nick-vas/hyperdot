@@ -22,6 +22,9 @@ func run() -> void:
 		refused += int(BagSave.restore(bag, bag.serialize()) == null)
 	check(refused == kinds.size(), "values that are not plain are refused (%d of %d)" % [refused, kinds.size()])
 	bag.clear()
+	bag.create_and_add_item("coin").set_property("image", "")
+	check(BagSave.restore(bag, JSON.parse_string(JSON.stringify(BagSave.save(bag)))) == [] and bag.get_items()[0].get_property("image") == "", "an item with no picture is kept")
+	bag.clear()
 	bag.create_and_add_item("coin")
 	check(BagSave.restore(bag, JSON.parse_string(JSON.stringify(bag.serialize()).replace("items.json", "other.json"))) == [] and bag.protoset.resource_path == "res://items.json", "the item list comes from the game, not from the save")
 	_limits()
@@ -43,6 +46,13 @@ func _limits() -> void:
 	var gone: Variant = BagSave.restore(other, saved)
 	var back: GridConstraint = other.get_constraint(GridConstraint)
 	check(gone == ["removed_item"] and back.size == Vector2i(6, 4) and back.get_item_position(other.get_items()[0]) == Vector2i(2, 3) and back.get_item_position(other.get_items()[1]) == Vector2i(5, 1), "items keep their places in the grid when one before them is gone")
+	var refused := 0
+	for key: String in ["size", "item_positions"]:
+		var broken: Dictionary = saved.duplicate(true)
+		for kind: String in broken.constraints:
+			broken.constraints[kind].data.erase(key)
+		refused += int(BagSave.restore(other, broken) == null and other.get_item_count() == 0)
+	check(refused == 2, "a grid without its size or its places is a broken save (%d of 2)" % refused)
 
 
 func _slot() -> void:

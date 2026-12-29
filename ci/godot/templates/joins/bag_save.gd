@@ -6,15 +6,15 @@ extends RefCounted
 
 # The types a saved property may have, as whole text. Any other type is refused: lists, dictionaries,
 # objects. Keep such data beside the bag, in the save's own JSON.
-const _NUMBER := r"-?\d+(\.\d+)?(e[+-]?\d+)?"
+const _NUMBER := r"-?\d+(\.\d+)?(e[+-]?\d+)?"      # no inf or nan: GLoot itself cannot load them
 const _TEXT := r"\"([^\"\\]|\\[\"\\])*+\""
 const _PLAIN := {
 	TYPE_BOOL: "true|false", TYPE_INT: r"-?\d+", TYPE_FLOAT: _NUMBER, TYPE_STRING: _TEXT, TYPE_STRING_NAME: "&" + _TEXT,
 	TYPE_VECTOR2: r"Vector2\(N, N\)", TYPE_VECTOR2I: r"Vector2i\(-?\d+, -?\d+\)", TYPE_VECTOR3: r"Vector3\(N, N, N\)",
 	TYPE_VECTOR3I: r"Vector3i\(-?\d+, -?\d+, -?\d+\)", TYPE_COLOR: r"Color\(N, N, N, N\)",
 }
-# This property names a picture: only a file of the game's own.
-const _PICTURE := r"\"(res|uid)://((?!\.\.)[^\"\\])*+\""
+# This property names a picture: only a file of the game's own, or none.
+const _PICTURE := r"\"((res|uid)://((?!\.\.)[^\"\\])*+)?\""
 
 static var _patterns: Dictionary[String, RegEx] = {}
 
@@ -78,7 +78,7 @@ static func _clean_bag(bag: Inventory, saved: Dictionary, gone: Array[String]) -
 		return null
 	for kind: String in limits:      # only kinds the game gave this bag
 		if saved_limits.has(kind):
-			var data: Variant = _clean_limit(saved_limits[kind], moved)
+			var data: Variant = _clean_limit(saved_limits[kind], limits[kind]["data"], moved)
 			if data == null:
 				return null
 			limits[kind]["data"] = data
@@ -105,10 +105,16 @@ static func _clean_item(known: ProtoTree, saved: Variant, gone: Array[String]) -
 	return {"prototype_id": saved.prototype_id, "properties": properties}
 
 
-# Weight, count and grid limits hold numbers, a size, and the places of the items by number.
-static func _clean_limit(saved: Variant, moved: Dictionary) -> Variant:
+# Weight, count and grid limits hold numbers, a size, and the places of the items by number. GLoot ignores a limit that lacks
+# one of them, and the bag keeps its default: so all that the bag's own limit saves must be there (GLoot leaves out this one key).
+static func _clean_limit(saved: Variant, own: Dictionary, moved: Dictionary) -> Variant:
 	if not (saved is Dictionary and saved.get("data") is Dictionary):
 		return null
+	for key: String in own:
+		var number := own[key] is int or own[key] is float
+		var value: Variant = saved.data.get(key)
+		if key != "insertion_priority" and not (value is int or value is float if number else typeof(value) == typeof(own[key])):
+			return null
 	var out := {}
 	for key: Variant in saved.data:
 		var value: Variant = saved.data[key]

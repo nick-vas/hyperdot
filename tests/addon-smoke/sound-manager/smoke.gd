@@ -21,8 +21,14 @@ func run() -> void:
 		sfx.play(stream)
 	await frames(2)
 	check(_heard(many) == 30, "with sfx.gd 30 sounds in one frame all play (%d)" % _heard(many))
+	var more := _tones(10)
+	for stream in more:
+		sfx.play(stream)
+	await frames(2)
+	check(_heard(many + more) == 32, "32 at once are the most (%d)" % _heard(many + more))
+	await get_tree().create_timer(1.3).timeout
 	var same := _tones(1)[0]
-	check(sfx.play(same) == null or sfx.play(same) == null, "the same sound twice in a frame is one sound, and 32 at once are the most")
+	check(sfx.play(same) != null and sfx.play(same) == null, "the same sound twice in a frame is one sound")
 	await get_tree().create_timer(1.3).timeout
 	check(sounds.sound_effects.busy_players.is_empty() and sounds.sound_effects.available_players.size() <= 8, "the pool shrinks again")
 

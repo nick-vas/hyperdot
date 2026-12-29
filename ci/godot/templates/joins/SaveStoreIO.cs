@@ -20,11 +20,12 @@ public sealed class SaveStoreIO(SaveStore store, Func<double> playTimeSeconds) :
         return new MemoryStream(System.Text.Encoding.UTF8.GetBytes(LastLoad.Data!.ToJsonString()));
     }
 
-    /// <summary>Throws InvalidOperationException, and changes nothing, over a damaged save (see SetDamagedSaveAside) or, from
-    /// SaveStore.Save itself, over one from a newer version of the game.</summary>
+    /// <summary>Throws InvalidOperationException, and changes nothing, when every copy on disk is damaged (see SetDamagedSaveAside)
+    /// or, from SaveStore.Save itself, when one is from a newer version of the game.</summary>
     public void Write(Stream data)
     {
-        LastLoad ??= store.Load();        // the game may never have tried to load
+        // Looked at each time: a file damaged since the last load would become the backup. Load puts the good copy back first.
+        LastLoad = store.Load();
         if (LastLoad is { Status: SaveStatus.Corrupt })
             throw new InvalidOperationException("The save on disk is damaged. Ask the player, then call SetDamagedSaveAside");
         store.Save((JsonObject)JsonNode.Parse(data)!, playTimeSeconds());

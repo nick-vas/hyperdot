@@ -1126,7 +1126,7 @@ operator or raises one whole number by 1, runs the unit tests, and puts it back,
 
 `ci/godot/tools/Invoke-AddonSmoke.ps1 -Json` prints `schema` `hyperdot-addons-smoke-check/1`, `godot`, `ok` and `addons[]`. Each has `id`, `ref`,
 `ok`, `stage` (`fetch`, `import`, `run` or `done`), `importRetries` (a crashed import is repeated), `importFaults[]` (errors the pin names),
-`importErrors[]` (others, at most 5), `checks[]`, `newFaults[]`, `fixedFaults[]` (known ones that did not happen: correct the row, the pin and
+`importErrors[]` (others, at most 5), `runErrors[]` (errors of a run that passed, at most 5: a check may have wanted them), `checks[]`, `newFaults[]`, `fixedFaults[]` (known ones that did not happen: correct the row, the pin and
 the script) and `message`. Exit code 0 when every add-on passed, else 1.
 
 ## The canary's document

@@ -16,7 +16,7 @@
       "why": "sky_clock.gd needs it; its row waits for a look on a real graphics card" },
     { "id": "nebula", "repo": "Heavenlode/Nebula", "ref": "v1.11.0", "commit": "2b71393753d4efae32a2366a657b744025d28039",
       "folder": "addons/Nebula", "joins": ["NebulaSoak.cs"], "arguments": ["--soak-role=server", "--soak-port=24571"], "knownFaults": [],
-      "importFaults": { "leaks-at-the-end-of-an-import": "DummyTextureE. were leaked at exit" } },
+      "importFaults": { "leaks-at-the-end-of-an-import": "DummyTextureE. were leaked at exit" }, "runErrors": "Host not created" },
     { "id": "savefilebuilder", "repo": "chickensoft-games/SaveFileBuilder", "ref": "2.1.0", "package": "Chickensoft.SaveFileBuilder",
       "joins": ["SaveStoreIO.cs"], "knownFaults": [] }
   ] }

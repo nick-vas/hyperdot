@@ -56,15 +56,19 @@ try {
     Add-Case 'wrong' "`tcheck(two == 3, `"two is three`")`n"
     Add-Case 'error' ($good + "`tvar nothing: Object = null`n`tnothing.call(`"x`")`n`tcheck(true, `"never reached`")`n")
     Add-Case 'endless' ($good + "`tawait get_tree().create_timer(600).timeout`n")
+    Add-Case 'hidden' ($good + "`tfor i in 6:`n`t`tpush_error(`"noise %d`" % i)`n`tvar nothing: Object = null`n`tnothing.call(`"x`")`n")
+    Add-Case 'crash' ($good + "`ttree_exiting.connect(func() -> void: OS.crash(`"on the way out`"))`n")
+    Add-Case 'talks' ($good + "`tprint(`"loading scene done`")`n`tpush_error(`"wanted`")`n`tawait get_tree().create_timer(11).timeout`n")
     Add-Case 'empty' "`tprint(two)`n"
     Add-Case 'replaced' $good @{ sha256 = '0' * 64 }
     Add-Case 'import' $good @{ plugin = 'plugin.cfg' }
     $wanted = [ordered]@{
         good = @($true, 'done', '^1 check'); newfault = @($false, 'run', 'broken-now'); fixed = @($true, 'done', 'gone-by-now'); wrong = @($false, 'run', 'two is three')
-        error = @($false, 'run', 'SCRIPT ERROR'); endless = @($false, 'run', 'never finished'); empty = @($false, 'run', 'nothing was checked')
+        error = @($false, 'run', 'SCRIPT ERROR'); endless = @($false, 'run', 'never finished'); hidden = @($false, 'run', 'SCRIPT ERROR'); crash = @($false, 'run', 'every check ran, then Godot exited with'); talks = @($true, 'done', 'and Godot printed: ERROR: wanted')
+        empty = @($false, 'run', 'nothing was checked')
         replaced = @($false, 'fetch', 'not the pinned one'); import = @($false, 'import', 'loud while it imports')
     }
-    $all = Invoke-Tool '' 8
+    $all = Invoke-Tool '' 14
     Assert-True ($all.Code -eq 1 -and $all.Doc -and -not $all.Doc.ok -and @($all.Doc.addons).Count -eq $wanted.Count) "every made-up add-on is tried, exit code 1: $($all.Code)$(if (-not $all.Doc) { ", $($all.Said)" })"
     foreach ($id in $wanted.Keys) {
         $one = @($all.Doc.addons | Where-Object id -eq $id)[0]; $ok, $stage, $says = $wanted[$id]
@@ -72,7 +76,7 @@ try {
     }
     $two = Invoke-Tool 'good, fixed'
     Assert-True ($two.Code -eq 0 -and $two.Doc.ok -and (@($two.Doc.addons.id) -join ',') -eq 'good,fixed') 'a comma list runs those, exit code 0'
-    $script:list[8]['importFaults'] = @{ 'is-loud' = 'loud while it imports' }
+    @($script:list | Where-Object { $_.id -eq 'import' })[0]['importFaults'] = @{ 'is-loud' = 'loud while it imports' }
     $named = Invoke-Tool 'import'
     Assert-True ($named.Doc.addons[0].ok -and @($named.Doc.addons[0].importFaults) -contains 'is-loud') "an import error the pin names lets it go on: $($named.Doc.addons[0].message)"
     Assert-True ((Invoke-Tool 'nobody').Said -match "No add-on 'nobody'") 'an unknown id stops'
@@ -106,6 +110,12 @@ exit 0
     $said = @(& pwsh -NoProfile -NonInteractive -File $read -Bench $bench -Trace (Join-Path $work 'x.trace') -TraceProcessor $stub 2>&1 | ForEach-Object { "$_" })
     $want = @('3 of 4 hitches found in the trace, which started 3.004 s earlier', 't=0.086 s, 58.49 ms: enemies 58.2, path 0.1', 't=0.932 s, 55.06 ms: loot 54.0', 't=1.5 s, 60 ms: nothing the game marked', 't=9 s, 70 ms: not in the trace')
     Assert-True (($said -join "`n") -ceq ($want -join "`n")) "Read-BenchTrace.ps1 names what filled each hitch: $($said -join ' | ')"
+    # The first hitch came before the trace: the others still find the offset. One alone could be any long frame.
+    Set-Content -LiteralPath $bench -Value '{ "hitches": [ { "t": 0.02, "ms": 70.0 }, { "t": 0.086, "ms": 58.49 }, { "t": 0.932, "ms": 55.06 } ] }'
+    $said = "$(& pwsh -NoProfile -NonInteractive -File $read -Bench $bench -Trace x -TraceProcessor $stub 2>&1)"
+    Assert-True ($said -match '^2 of 3 hitches found in the trace, which started 3\.004 s earlier t=0\.02 s, 70 ms: not in the trace .*enemies 58\.2.*loot 54\.0') "a first hitch that is not in the trace does not move the others: $said"
+    Set-Content -LiteralPath $bench -Value '{ "hitches": [ { "t": 0.932, "ms": 55.06 } ] }'
+    Assert-True ("$(& pwsh -NoProfile -NonInteractive -File $read -Bench $bench -Trace x -TraceProcessor $stub 2>&1)" -match 'Another offset fits as well, so the causes are a guess') 'one hitch alone is called a guess'
     Set-Content -LiteralPath $bench -Value '{ "hitches": [] }'
     Assert-True ("$(& pwsh -NoProfile -NonInteractive -File $read -Bench $bench -Trace x -TraceProcessor $stub 2>&1)" -eq 'bench reported no hitches') 'and says when there were none'
 } finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction Ignore }

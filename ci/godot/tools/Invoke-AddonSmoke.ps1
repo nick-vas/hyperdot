@@ -130,31 +130,36 @@ function Test-Project($Entry, $Result, [string]$Temp) {
     $log = Join-Path $Temp 'run.log'
     $arguments = @('--headless', '--path', $game, 'res://smoke.tscn'); $own = @(Get-PinValue $Entry 'arguments' @())
     if ($own.Count) { $arguments += @('--') + $own }
-    $code = Invoke-Logged $Godot $arguments $log -DoneLine '[smoke] done' -TimeoutSec $TimeoutSec
+    $code = Invoke-Logged $Godot $arguments $log -DoneLine '^\[smoke\] done$' -TimeoutSec $TimeoutSec
     $lines = @(Get-Content -LiteralPath $log)
     $Result.checks = @(@($lines -match '^\[smoke\] ok ') -replace '^\[smoke\] ok ')
     $failed = @(@($lines -match '^\[smoke\] fail ') -replace '^\[smoke\] fail ')
     $happened = @(@($lines -match '^\[smoke\] fault ') -replace '^\[smoke\] fault ')
-    $errors = @($lines -match '^(SCRIPT ERROR|ERROR): ' | Select-Object -Unique -First 5)
-    if ($lines -notcontains '[smoke] done') { throw "run: never finished (exit $code)$(if ($errors.Count) { ': ' + ($errors -join ' | ') })" }
+    $errors = @($lines -match '^(SCRIPT ERROR|ERROR): ' | Select-Object -Unique)
+    if ($lines -notcontains '[smoke] done') { throw "run: never finished (exit $code)$(if ($errors.Count) { ': ' + (@($errors | Select-Object -First 5) -join ' | ') })" }
     $known = @(Get-PinValue $Entry 'knownFaults' @())
     $Result.newFaults = @($happened | Where-Object { $_ -notin $known })
     $Result.fixedFaults = @($known | Where-Object { $_ -notin $happened }) + @($named | ForEach-Object Name | Where-Object { $_ -notin $Result.importFaults })
     if ($failed.Count -or $Result.newFaults.Count) { throw "run: $(@($failed + $Result.newFaults) -join '; ')" }
-    # A script error ends the check it is in and nothing else, so the checks after it would be missing without a word.
-    $script = @($errors -match '^SCRIPT ERROR: ')
-    if ($script.Count) { throw "run: $($script -join ' | ')" }
+    # A script error or a C# exception ends the check it is in and nothing else, so the checks after it would be missing without a word.
+    # "runErrors" in the pin is a regex for one that depends on the machine and stops no check.
+    $allowed = Get-PinValue $Entry 'runErrors'
+    $thrown = @($errors -match '^SCRIPT ERROR: |^ERROR: .*Exception\b' | Where-Object { -not $allowed -or $_ -notmatch $allowed })
+    if ($thrown.Count) { throw "run: $(@($thrown | Select-Object -First 5) -join ' | ')" }
+    if ($code) { throw "run: every check ran, then Godot $(if ($script:LastLoggedRun.StoppedAfterDone) { 'did not exit' } else { "exited with $code" })" }
+    # Other errors may be what a check wanted to see, so they are only told.
+    $Result.runErrors = @($errors | Select-Object -First 5)
 }
 
 function Test-Addon($Entry) {
     $temp = Join-Path ([System.IO.Path]::GetTempPath()) "addon-smoke-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     New-Item -ItemType Directory -Force $temp | Out-Null
-    $result = [ordered]@{ id = $Entry.id; ref = $Entry.ref; ok = $false; stage = 'fetch'; importRetries = 0; importFaults = @(); importErrors = @(); checks = @(); newFaults = @(); fixedFaults = @(); message = '' }
+    $result = [ordered]@{ id = $Entry.id; ref = $Entry.ref; ok = $false; stage = 'fetch'; importRetries = 0; importFaults = @(); importErrors = @(); runErrors = @(); checks = @(); newFaults = @(); fixedFaults = @(); message = '' }
     try {
         if (Get-PinValue $Entry 'package') { Test-Package $Entry $result $temp } else { Test-Project $Entry $result $temp }
         if (-not $result.checks.Count) { throw 'run: nothing was checked' }
         $result.ok = $true; $result.stage = 'done'
-        $result.message = if ($result.fixedFaults.Count) { "no longer happens, so correct the pin, docs/addons.md and the script: $($result.fixedFaults -join ', ')" } else { "$($result.checks.Count) check(s)" }
+        $result.message = if ($result.fixedFaults.Count) { "no longer happens, so correct the pin, docs/addons.md and the script: $($result.fixedFaults -join ', ')" } else { "$($result.checks.Count) check(s)$(if ($result.runErrors.Count) { ", and Godot printed: $($result.runErrors -join ' | ')" })" }
     }
     catch { $result.message = "$($_.Exception.Message)" }
     finally { if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force } }

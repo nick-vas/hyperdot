@@ -20,7 +20,9 @@ public partial class NebulaSoak : Node
 
     public override async void _Ready()
     {
-        var args = OS.GetCmdlineUserArgs().Select(a => a.Split('=', 2)).Where(p => p.Length == 2).ToDictionary(p => p[0], p => p[1]);
+        var args = new Dictionary<string, string>();
+        foreach (string[] pair in OS.GetCmdlineUserArgs().Select(a => a.Split('=', 2)))
+            if (pair.Length == 2) args[pair[0]] = pair[1];       // the last one counts, as in the kit's own bot
         Role = args.GetValueOrDefault("--soak-role", "");
         if (Role == "") return;
         try

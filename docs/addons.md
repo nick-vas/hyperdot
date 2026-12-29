@@ -174,7 +174,7 @@ Klotho each need an `assets.json` entry with their licence text. No check finds 
 | `Read-BenchTrace.ps1` | godot-perfetto | What the game was doing in each hitch `bench` found. Needs Google's `trace_processor_shell`; tried on one recorded trace |
 
 `pwsh ci/godot/tools/Invoke-AddonSmoke.ps1` runs the first eight on the real add-ons, at the versions pinned in
-`ci/godot/addons-smoke.json`, and says when a fault above no longer happens. **It downloads and runs other people's code with your
+`ci/godot/addons-smoke.json`, and says when a fault that a pin names (not every fault above has a check) no longer happens. **It downloads and runs other people's code with your
 rights**, so nothing starts it by itself: run it by hand after moving a pin, and before a release of the kit. On 29 December 2026 all
 eight passed on Linux; for Nebula only that its server says so when the system lacks IPv6 support.
 
