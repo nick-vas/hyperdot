@@ -39,11 +39,11 @@
   "game-benchmark": [
     "^benchmark/(?!games/)",
     "^benchmark/games/(arcade|cards)/gdscript/",
-    "^ci/godot/lib/(PlantedBugs|Doctor|Context|Addons|Architecture|Assets|Juice|Playthrough|Placement|Soak|Platforms|Steam|Store|Audio|SoundUsage|SoundStyle|Localization|Data|Measure|Version|Art)\\.ps1$"
+    "^ci/godot/lib/(PlantedBugs|GdStatements|Doctor|Context|Addons|Architecture|Assets|Juice|Playthrough|Placement|Soak|Platforms|Steam|Store|Audio|SoundUsage|SoundStyle|Localization|Data|Measure|Version|Art)\\.ps1$"
   ],
   "field-test": [
     "^benchmark/(?!games/)",
-    "^ci/godot/lib/PlantedBugs\\.ps1$"
+    "^ci/godot/lib/(PlantedBugs|GdStatements)\\.ps1$"
   ],
   "web": [
     "^ci/godot/lib/(Web|BuildSize|Measure|Platforms)\\.ps1$",

@@ -23,7 +23,7 @@ the full log is in test-results/hyperdot.log. Done means a fresh full run with "
 Stop hook, after a change to scenes and resources only, when each one embeds no script, has no resource with a script, is no autoload and changes no signal connection, node script or method track (compared with what the last full run tested).
 -FixedFps 60 (the game's physics tick rate) runs smoke and the gdUnit4 tests at fixed game time, as fast as the CPU allows:
 tests that wait for physics ticks stop waiting for the wall clock. Audio, the network and .NET timers still run on real time.
--PlantBugs 10 checks the tests themselves: after a green run it plants 10 bugs, one at a time in a throwaway copy, in the lines
+-PlantBugs 10 checks the tests themselves: after a green run it plants 10 bugs, each on its own in a throwaway copy, in the lines
 changed on this branch (-PlantIn all: anywhere), and lists in plantedBugs.missed[] those no GUT or plain .NET test notices.
 
 ### build
