@@ -5,7 +5,8 @@
 # of the turn:
 #   godot --headless --path <project> -s <this file> -- res://path/to/file.gd
 # It is validate.gd for one file (the same loads and script check, without instantiating scenes or the stale-key and
-# shader passes), so it costs about the engine's start-up (0.2 s) whatever the project's size. Exit code 1 and a "@@editcheck" line when the file is broken.
+# shader passes), so it costs about the engine's start-up (0.2 s), plus at most about a second when editcheck_names.gd has
+# names to look up in the project's scripts. Exit code 1 and a "@@editcheck" line when the file is broken.
 extends SceneTree
 
 

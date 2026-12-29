@@ -115,6 +115,22 @@ try {
     Assert-Note (Invoke-Hook (New-EditInput $game (Join-Path $game 'invented.gd')) $noGodot) 'invented names on nodes' @('res://invented.gd:3: CharacterBody2D has no method "move_and_slide_with_snap"', 'res://invented.gd:4: Sprite2D has no method "set_image"', 'res://invented.gd:5: Timer has no method "strat"; did you mean "start"?', 'res://invented.gd:6: Timer has no method "begin"')
     Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'fine.gd')) $noGodot) 'names that a subtype, another script or an untyped value may have'
 
+    # Names the project or the run may still supply: the script property, a page's object, a value of an unnamed enum, a method of a script
+    # kept inside a scene. A link to a folder above must not keep the search going, and warnings switched off in the project change nothing.
+    Set-Content -LiteralPath (Join-Path $game 'inside.tscn') -Value "[gd_scene format=3]`n[sub_resource type=`"GDScript`" id=`"1`"]`nscript/source = `"extends Panel`nfunc open_drawer() -> void:`n`tpass`n`"`n[node name=`"X`" type=`"Panel`"]`nscript = SubResource(`"1`")`n"
+    Set-Content -LiteralPath (Join-Path $game 'modes.gd') -Value "extends Panel`nenum {`n`tMODE_OPEN,`n`tMODE_SHUT }`n"
+    Set-Content -LiteralPath (Join-Path $game 'supplied.gd') -Value "extends Node`nfunc f(p: Panel, j: JavaScriptObject, g: GDScript) -> void:`n`tprint(p.script)`n`tp.open_drawer()`n`tprint(p.MODE_SHUT)`n`tj.anything()`n`tg.its_static()`n"
+    if (-not $IsWindows) { New-Item -ItemType Directory (Join-Path $game 'deep') | Out-Null; [void][System.IO.Directory]::CreateSymbolicLink((Join-Path $game 'deep/up'), $game) }
+    Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'supplied.gd')) $noGodot) 'names the project or the run may supply'
+    Set-Content -LiteralPath (Join-Path $game 'kinds.gd') -Value "extends Node`nfunc f(c: Control, t: Timer) -> void:`n`tprint(c.rect_size)`n`tprint(t.wait_tme)`n"
+    $settings = Join-Path $game 'project.godot'
+    $before = Get-Content -LiteralPath $settings -Raw
+    Set-Content -LiteralPath $settings -Value "$before`n[debug]`n`ngdscript/warnings/enable=false`n"
+    $kinds = Invoke-Hook (New-EditInput $game (Join-Path $game 'kinds.gd')) $noGodot
+    Assert-Note $kinds 'a missing property, with the warnings switched off' @('Control has no property "rect_size"', 'Timer has no property "wait_tme"; did you mean "wait_time"?', "the kit's own reading")
+    if ($kinds.Out -match 'set_size') { $failures += "a method is suggested for a property: $($kinds.Out)" }
+    Set-Content -LiteralPath $settings -Value $before -NoNewline
+
     # Where it must stay quiet.
     Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'project.godot')) $noGodot) 'a file that is not a script, scene or resource'
     Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'addons/some_addon/broken.gd')) $noGodot) 'a file under addons/'
