@@ -669,6 +669,9 @@ jobs:
       - name: test -Retry reports tests that passed on a retry; quarantine.json excuses only its own test, until its date
         shell: pwsh
         run: ./tests/Test-Flaky.ps1
+      - name: test -Coverage reports the GDScript lines the GUT tests reach, and leaves the game alone
+        shell: pwsh
+        run: ./tests/Test-GdCoverage.ps1
       - name: The playtest tracker's tests leave the game's files alone when the tracker does not compile
         shell: pwsh
         run: ./tests/Test-PlaytestTracker.ps1
