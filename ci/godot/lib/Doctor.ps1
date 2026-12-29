@@ -1394,6 +1394,16 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     }
     # Add-on code ships in the game, so its licence notice does too; credits writes notices only for assets.json entries.
     foreach ($gap in @(Get-DoctorScan 'add-on licences' { Get-AddonLicenceGaps $project })) {
+        if (-not $gap.LicenceFile -and $gap.Elsewhere.Count) {
+            Add-Check WARN "$($gap.Addon) has no licence file of its own, only $(@($gap.Elsewhere | Select-Object -First 3) -join ', ')$(if ($gap.Elsewhere.Count -gt 3) { " and $($gap.Elsewhere.Count - 3) more" }), and no assets.json entry covers its code, so credits writes no notice for it" `
+                "Add an entry to assets.json for each part, with its path, source, licence and licenceFile (godot-addons)"
+            continue
+        }
+        if (-not $gap.LicenceFile) {
+            Add-Check WARN "$($gap.Addon) has no licence file and no assets.json entry covers its code, so credits writes no notice for it" `
+                "Someone else's: copy the licence from its repository into $($gap.Addon)/, then run doctor again for the entry. Your own: add $($gap.Entry) to assets.json (godot-addons)"
+            continue
+        }
         Add-Check WARN "$($gap.Addon) has a licence file ($($gap.LicenceFile)$(if ($gap.Licence -ne '<SPDX id>') { ", $($gap.Licence)" })) but no assets.json entry covers its code, so credits writes no notice for it" `
             "Add this entry to assets.json with the real source: $($gap.Entry) (godot-addons)"
     }
