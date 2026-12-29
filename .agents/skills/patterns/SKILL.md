@@ -52,6 +52,9 @@ per-decision generator (`procgen`).
 | [Object Pool](https://gameprogrammingpatterns.com/object-pool.html) | none | many short-lived objects (bullets, particles, damage numbers) and creating them hitches | creating them does not show in `bench` |
 | [Spatial Partition](https://gameprogrammingpatterns.com/spatial-partition.html) | the physics broadphase; `Area2D`/`Area3D`; space-state queries | many non-physics proximity queries per frame: a uniform grid | physics queries answer it |
 
+A flow of five or more states with rules on entering and leaving (menus, a match, a boss), or one that designers want as a
+diagram: LogicBlocks (MIT, a NuGet package) writes it in plain C#, so xUnit tests it without Godot. Fewer states: an enum.
+
 ## Turns as named phases
 
 A turn-based game (cards, tactics, board games, a battle menu) writes its turn as named phases in a plain class: an

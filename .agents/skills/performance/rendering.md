@@ -104,3 +104,6 @@ on a GPU that supports it. Not measured here: measure the saving with `bench` on
 | A render graph | No user-facing graph | `Compositor` effects at Godot's callback points, `RenderingDevice` for passes of your own |
 | Unreal-style PSO precaching | No separate precache step | The shader baker (§4) and showing each visual once while loading |
 | Per-system CPU timing for scripts | No monitor | `dotnet-trace` (C#), the editor's Profiler (GDScript), or timing your own code with `Time.get_ticks_usec()` into a custom monitor |
+
+Named blocks of the game's own code on a timeline, beside the hitches `bench` found: the godot-perfetto add-on
+(`godot-addons`). Mark systems, not single enemies; it has no Web or iOS library.

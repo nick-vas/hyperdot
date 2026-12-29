@@ -109,8 +109,8 @@ Lobbies, host migration, crossplay: [sessions.md](sessions.md).
   every peer. Put the synchronizer in the base scene so inherited variants replicate; parts that detach or spawn at
   run time are their own scenes in a `MultiplayerSpawner`.
 - `MultiplayerSynchronizer` replicates properties (`ReplicationInterval`, `DeltaInterval`, visibility per peer) but
-  does no prediction or interpolation: build those on top, or use netfox (MIT; GDScript, Netfox Sharp for C# is
-  experimental) or PurrNet Cheetah (prediction.md). Resources cannot be synchronised.
+  does no prediction or interpolation: build those on top, or use netfox, Klotho or Nebula (rollback-field.md,
+  "Ready-made") or PurrNet Cheetah (prediction.md). Resources cannot be synchronised.
 - `SceneMultiplayer.AllowObjectDecoding` stays false: decoded objects can run code.
 - In the `AuthCallback` (`SendAuth`/`CompleteAuth`) the client sends its build id and sorted enabled feature toggles;
   the server drops a peer whose list differs, saying why (Sea of Thieves, Rare, GDC 2018).

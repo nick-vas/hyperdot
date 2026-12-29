@@ -27,6 +27,9 @@ platform's own documentation, read once the studio is registered, decides.
   source generators to reflection (System.Text.Json's, as `saves` describes).
 - Ratings: digital stores accept IARC ratings; Xbox validates the age rating at submission.
 
+**Xbox on PC only:** Microsoft's XBOX-Godot-Sample (`godot-addons`) for the Microsoft Store and Game Pass for PC. Source only,
+Windows only, not tried by the kit. It is no way onto a console.
+
 ## 2. What fails (Xbox's own statistics, console share)
 
 | Test case | Share of failures | What it means for the game |

@@ -168,6 +168,9 @@ LimboAI (MIT; behaviour trees and a hierarchical state machine, with an editor a
 engine-module build, which means a custom editor and export templates. Beehave (MIT) is GDScript only. For a C# game on
 stock Godot, plain C# classes like the C# example's are the portable choice.
 
+GdPlanningAI (Apache-2.0) plans goals (GOAP) for GDScript on Windows, Linux and macOS. Take its release zip: the source has
+no built library. A C# game has `GoapPlanner` (section 4).
+
 ## 9. Prove it
 
 Decision logic is plain C#: unit tests under 10 ms each, with seeded randomness. Scenario tests run in Godot
