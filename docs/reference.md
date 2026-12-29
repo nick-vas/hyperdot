@@ -265,7 +265,7 @@ reads it when the project has such files, and warns about:
 - licences it does not recognise
 - commissioned work with no `agreement`, with `rights` other than `assigned` or `licensed`, or licensed with no `uses`
 - add-ons whose code no entry covers, in `addons/` or in another folder with a `.gdextension`. With a licence file
-  (`LICENSE*`, `LICENCE*`, `COPYING*`) the fix is the entry to add, with `licence` read from the text, `copyright` from its
+  (`LICENSE*`, `LICENCE*`, `COPYING*`, `UNLICENSE`, `*-LICENSE`) the fix is the entry to add, with `licence` read from the text, `copyright` from its
   first `Copyright` line and `licenceFile` pointing at it. Without one, copy the add-on's licence in first, or add the entry
   given for an add-on of your own (GUT, gdUnit4, the git plugin and Asset Placer, which are not exported, are left out)
 - placeholders still to replace (below); one past its `due` date is a `FAIL`
