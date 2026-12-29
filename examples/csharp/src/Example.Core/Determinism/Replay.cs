@@ -97,6 +97,7 @@ public static class DeterminismCheck
     /// kept across Load looks right to it.
     /// The guess is 1, 2, ... <paramref name="depth"/> ticks long in turn (at one fixed length a cache of the last tick was never caught) and
     /// comes from half a recording further on: holding the last input, as netcode does, hides a bug that remembers the previous button.
+    /// With one or two ticks, or the same input throughout, that guess is the real input and nothing is tested.
     /// </summary>
     public static Divergence? RollbackTest<TState, TInput>(Func<IDeterministic<TState, TInput>> create, IReadOnlyList<TInput> inputs, int depth = 7)
     {
