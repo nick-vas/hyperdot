@@ -137,6 +137,19 @@ try {
     $text = Get-Content -LiteralPath (Join-Path $same 'old.tscn') -Raw
     if ($merge.Code -ne 0 -or $text -notmatch '(?s)"Z".*"E"') { $failures.Add("a fault older than the merge should not make it a conflict: exit $($merge.Code), $($merge.Text) $text") }
 
+    # Beside that older fault, a new one still counts: one side moves a node to the end, the other puts a child below it.
+    $null = Invoke-TestGit $same checkout -q -B main; $node = { param([string]$Name, [string]$Parent) "[node name=`"$Name`" type=`"Node2D`" parent=`"$Parent`"]"; 'position = Vector2(0, 0)'; '' }
+    $middle = @((& $node 'A' '.') + (& $node 'B' '.') + (& $node 'C' '.'))
+    $sides = [ordered]@{ base2 = @('broken') + (& $node 'P' '.') + $middle; moved = @('broken') + $middle + (& $node 'P' '.'); child = @('broken') + (& $node 'P' '.') + (& $node 'A' '.') + (& $node 'K' 'P') + (& $node 'B' '.') + (& $node 'C' '.') }
+    foreach ($name in $sides.Keys) {
+        if ($name -ne 'base2') { $null = Invoke-TestGit $same checkout -q -B $name main }
+        Set-Content -LiteralPath (Join-Path $same 'late.tscn') -Value $sides[$name]; $null = Invoke-TestGit $same add -A; $null = Invoke-TestGit $same commit -qm $name
+    }
+    $env:GDMERGE_FAKE = 'broken\n[node name="K" type="Node2D" parent="P"]\n[node name="P" type="Node2D" parent="."]'
+    $merge = Invoke-TestGit $same merge --no-edit moved
+    if ($merge.Code -ne 1 -or $merge.Text -notmatch 'P/K stands before its parent') { $failures.Add("a new fault beside an old one should be a conflict: exit $($merge.Code), $($merge.Text)") }
+    $null = Invoke-TestGit $same merge --abort
+
     # 5. A worktree has the driver; a clone has only the rule.
     $tree = Join-Path $temp 'tree'
     $null = Invoke-TestGit $repo worktree add -q $tree one
