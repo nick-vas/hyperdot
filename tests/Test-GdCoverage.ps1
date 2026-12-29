@@ -59,10 +59,11 @@ if (-not $NoGodot) {
         # annotation on a line of its own above a statement of several lines.
         New-Item -ItemType Directory -Force (Join-Path $game 'spec'), (Join-Path $game 'obj') | Out-Null
         $written = [ordered]@{
+            'parts/tables.gd' = "class_name Tables`n`n`nstatic func one() -> int:`n`treturn 1`n"      # no extends: valid, a RefCounted
             'spec/game_test.gd' = "class_name GameTest`nextends GutTest`n`n`nfunc one() -> int:`n`treturn 1`n"
             'spec/test_crate.gd' = "extends GameTest`n`n`nfunc test_crate() -> void:`n`tassert_eq(Crate.half(7), More.two() + one())`n"
             'obj/more.gd' = "class_name More`nextends RefCounted`n`n`nstatic func two() -> int:`n`treturn 2`n"
-            'parts/crate.gd' = "class_name Crate`nextends RefCounted`n`n`nstatic func half(a: int) -> int:`n`t@warning_ignore(`"integer_division`")`n`tvar z: int = maxi(`n`t`ta / 2,`n`t`t0)`n`treturn z`n"
+            'parts/crate.gd' = "class_name Crate`nextends RefCounted`n`n`nstatic func half(a: int) -> int:`n`t@warning_ignore(`"integer_division`")  # whole cells`n`t# rounds down`n`n`tvar z: int = maxi(`n`t`ta / 2,`n`t`t0)`n`treturn z`n"
             '.gutconfig.json' = '{ "dirs": ["res://test", "res://spec"], "include_subdirs": true, "should_exit": true }' }
         foreach ($name in $written.Keys) { Set-Content -LiteralPath (Join-Path $game $name) -Value $written[$name] }
         $settings = Join-Path $game 'project.godot'; $text = Get-Content -LiteralPath $settings -Raw
@@ -72,7 +73,7 @@ if (-not $NoGodot) {
         $doc = Invoke-Kit @('-Coverage')
         [xml]$xml = Get-Content -LiteralPath (Join-Path $temp 'results/gut/coverage/gut.cobertura.xml') -Raw
         $rows = @($xml.coverage.packages.package.classes.class | ForEach-Object { "$($_.name) $(@($_.lines.line | Where-Object hits -eq '1').Count)/$(@($_.lines.line).Count)" } | Sort-Object)
-        Assert-True ($doc.ok -and ($rows -join ', ') -eq 'hub.gd 1/1, parts.crate.gd 2/2, parts.never_loaded.gd 0/2, parts.rules.gd 3/4') "a strict game with tests in spec/: $($rows -join ', ') $("$($doc['error'] | ConvertTo-Json -Compress -Depth 5)")"
+        Assert-True ($doc.ok -and ($rows -join ', ') -eq 'hub.gd 1/1, parts.crate.gd 2/2, parts.never_loaded.gd 0/2, parts.rules.gd 3/4, parts.tables.gd 0/1') "a strict game with tests in spec/: $($rows -join ', ') $("$($doc['error'] | ConvertTo-Json -Compress -Depth 5)")"
 
         # A copy that does not run as the game did: this test crashes there only.
         Set-Content -LiteralPath (Join-Path $game 'test/test_place.gd') -Value "extends GutTest`n`n`nfunc test_place() -> void:`n`tif FileAccess.file_exists(`"res://hyperdot_cover.gd`"):`n`t`tOS.crash(`"only on the copy`")`n`tpass_test(`"`")"

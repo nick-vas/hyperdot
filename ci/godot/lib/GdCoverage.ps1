@@ -5,10 +5,18 @@ $script:GdCoverMark = 'preload("res://hyperdot_cover.gd").n'
 # The text with a mark in front of every statement, on the statement's own line, so line numbers do not move.
 function Add-GdMarks([string]$Text, [object[]]$Statements, [int]$FirstMark) {
     $lines = $Text -split "`n"
+    $state = @{ Block = $false; Triple = $null; Open = $null; Quotes = 3; Verbatim = $false }
+    $code = @(foreach ($line in $lines) { Hide-CodeLiterals $line.TrimEnd("`r") $false $state })
+    $starts = [System.Collections.Generic.HashSet[int]]::new([int[]]@($Statements | ForEach-Object Line))
     for ($i = 0; $i -lt $Statements.Count; $i++) {
         $s = $Statements[$i]; $at = $s.Line - 1
         # An annotation on a line of its own covers what comes next, so the mark goes in front of it.
-        while ($at -gt 0 -and $s.Column -and $lines[$at - 1] -match '^[ \t]+@\w+(\(.*\))?\s*$' -and $lines[$at - 1].Length - $lines[$at - 1].TrimStart().Length -eq $s.Column) { $at-- }
+        # Comments and empty lines may stand between them.
+        for ($up = $at - 1; $up -ge 0 -and $s.Column -and -not $starts.Contains($up + 1); $up--) {
+            if (-not $code[$up].Trim()) { continue }
+            if ($code[$up] -notmatch '^[ \t]+@\w+(\s*\(.*\))?\s*$' -or $code[$up].Length - $code[$up].TrimStart().Length -ne $s.Column) { break }
+            $at = $up
+        }
         $line = $lines[$at]
         $lines[$at] = $line.Substring(0, $s.Column) + $(if ($s.Column -and $line[$s.Column - 1] -eq ':') { ' ' }) + "$($script:GdCoverMark)[$($FirstMark + $i)] = 1; " + $line.Substring($s.Column).TrimStart()
     }
@@ -44,7 +52,7 @@ function Get-GdGameFiles([string]$Root) {
         $text = [System.IO.File]::ReadAllText($file.FullName)
         [pscustomobject]@{ File = $file; Relative = [System.IO.Path]::GetRelativePath($Root, $file.FullName) -replace '\\', '/'; Text = $text
             Class = [regex]::Match($text, '(?m)^(?:@\w+\s+)*class_name\s+(\w+)').Groups[1].Value
-            From = [regex]::Match($text, '(?m)^(?:class_name\s+\w+\s+)?extends\s+(?:"(?:res://)?([^"]+)"|(\w+))').Groups[1, 2].Where{ $_.Success }.Value -join '' }
+            From = [regex]::Match($text, '(?m)^(?:class_name\s+\w+\s+)?extends\s+(?:"(?:res://)?([^"]+)"|(\w+))').Groups[1, 2] | Where-Object Success | ForEach-Object Value }
     })
     $tests = [System.Collections.Generic.HashSet[string]]::new([string[]]@('GutTest', 'addons/gut/test.gd'))
     do { $before = $tests.Count

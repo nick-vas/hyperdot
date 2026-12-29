@@ -65,6 +65,8 @@ try {
     $said = & $drops "class A {`n  [Attr(true)]`n  const bool B = true;`n  bool ok = true;`n  void F() {`n    x = 1;`n    Foo();`n    if (a)`n      b = 1;`n    var y = 1;`n    GD.Print(1);`n    i++;`n    x =`n      5;`n    return;`n  }`n}`n" $true
     $odd = & $drops "class A {`n  A(int a) => _a = a;`n  [DllImport(`"c`")] static extern int f(int d);`n  void F() {`n    Foo(); return 3;`n    switch (a) {`n      case 1:`n        Foo();`n        return;`n      case 2:`n        break;`n    }`n    x = b switch { true => 1, false => 2 };`n    while (true) { }`n  }`n}`n" $true
     Assert-True ($odd -ceq '13:x = b switch { true => 1, false => 2 };>;') "C# code that would not compile without is left alone: $odd"
+    $odd = & $drops "class A {`n  void F(out int n) {`n    n = 1;`n    switch (a) {`n      case 1:`n        if (b)`n        {`n          return;`n        }`n        return;`n      case 2:`n      {`n        Foo();`n        return;`n      }`n      default:`n        return;`n    }`n  }`n}`n" $true
+    Assert-True ($odd -ceq '8:return;>; | 13:Foo();>;') "the return that ends the last section of a switch and what fills an out parameter stay: $odd"
     $odd = & $drops "func f():`n`ta(); var k = 3`n`tprinter.append(3)`n`tif a:`n`t`tif b: hp = 3`n`telse:`n`t`tprints(k)`n`twhile true:`n`t`tbreak`n" $false
     Assert-True ($odd -ceq '3:printer.append(3)>pass | 5:if b: hp = 3>pass') "GDScript: a declaration after a semicolon stays, an else belongs to its own if: $odd"
     foreach ($case in @(@('server.listen(80)', $true), @('peer.create_server(80, 4)', $true), @('new TcpListener(ip, 0)', $true), @('_listen_to(a)', $false), @('callable.bind(3)', $false))) {
