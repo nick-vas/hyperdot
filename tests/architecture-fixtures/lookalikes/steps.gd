@@ -7,6 +7,8 @@ func _process(_delta: float) -> void:
 	size = $B.size
 	size += Vector2(4, 4)
 	$Shadow.position = $Player.position
+	if rotation == 0.0:
+		print(size)
 	position.x += 2 # BAD
 	rotation += 0.1 # BAD
 	if not Input.is_action_pressed("jump"):

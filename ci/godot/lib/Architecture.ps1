@@ -495,12 +495,12 @@ function Find-ConstantStep([string[]]$Code, [int]$Index, [string]$Text) {
     # A local variable or a parameter that only has a property's name.
     if (-not $owner -and $line -notmatch '^(self|this)\.') {
         $name = $what.Groups['p'].Value
-        $declared = '(var\s+' + $name + '\b|(?!(return|await|else|in|new)\b)[A-Za-z_][\w.]*(<[^=]*>)?(\[\])?\??\s+([^=;]+=[^;]*,\s*)?' + $name + '\s*[=;,)])'
+        $declared = '(var\s+' + $name + '\b|(?!(return|await|else|in|new|if|elif|while|not|and|or|is|as|when|case)\b)[A-Za-z_][\w.]*(<[^=]*>)?(\[\])?\??\s+([^=;]+=[^;]*,\s*)?' + $name + '\s*(=(?!=)|[;,)]))'
         for ($i = $Index - 1; $i -ge 0; $i--) {
             $above = $Code[$i].Trim()
             $starts = $above -match '^(static\s+)?func\b|^(public|private|protected|internal|override|static)\b.*\('
             if ($starts) {
-                if ($above -cmatch ('[(,]\s*' + $declared) -or $above -cmatch ('[(,]\s*' + $name + '\s*[:,=)]')) { return $null }
+                if ($above -cmatch ('[(,]\s*' + $declared) -or $above -cmatch ('[(,]\s*' + $name + '\s*([:,)]|=(?!=))')) { return $null }
                 break
             }
             if ($above -cmatch ('^' + $declared)) { return $null }
