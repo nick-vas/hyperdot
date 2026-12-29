@@ -601,10 +601,18 @@ jobs:
           Set-Content (Join-Path $game 'project.godot') "config_version=5`n[application]`nconfig/name=`"Shaders`""
           Set-Content (Join-Path $game 'good.gdshader') "shader_type canvas_item;`nvoid fragment() {`n`tCOLOR.rgb = vec3(1.0);`n}"
           Set-Content (Join-Path $game 'bad.gdshader') "shader_type canvas_item;`nvoid fragment() {`n`tCOLOR = vec4(undefined_thing, 1.0);`n}"
+          # An include is looked for beside the shader (#643); one that is missing still fails.
+          $sub = New-Item -ItemType Directory (Join-Path $game 'my water')
+          Set-Content (Join-Path $sub 'half.gdshaderinc') 'float half_of(float x) { return x * 0.5; }'
+          Set-Content (Join-Path $sub 'good_include.gdshader') "shader_type canvas_item;`n#include `"half.gdshaderinc`"`nvoid fragment() {`n`tCOLOR.r = half_of(1.0);`n}"
+          Set-Content (Join-Path $sub 'missing_include.gdshader') "shader_type canvas_item;`n#include `"gone.gdshaderinc`"`nvoid fragment() {`n`tCOLOR.r = 1.0;`n}"
+          Set-Content (Join-Path $game 'z_broken.gd') "extends Node`nfunc f() -> int:`n`treturn undefined_thing"   # its place must not become a shader's
           $d = pwsh -NoProfile -File ./ci/godot/hyperdot.ps1 test -Json -Project $game -Runners validate -Results (Join-Path $game 'r') 2>$null | ConvertFrom-Json
           $failed = @($d.runnerResults[0].failures | ForEach-Object name)
           # Godot may also report the broken shader once at startup; the good one must never be named.
-          if ($d.ok -or 'validate.res://bad.gdshader' -notin $failed -or ($failed -match 'good')) { throw "bad.gdshader, and only it, should fail: $($d | ConvertTo-Json -Depth 6)" }
+          if ($d.ok -or 'validate.res://bad.gdshader' -notin $failed -or 'validate.res://my water/missing_include.gdshader' -notin $failed -or ($failed -match 'good')) { throw "bad.gdshader and missing_include.gdshader, and of the shaders only they, should fail: $($d | ConvertTo-Json -Depth 6)" }
+          $files = @($d.runnerResults[0].failures | Where-Object { $_.name -like 'validate.res://*' } | ForEach-Object file)
+          if ('bad.gdshader' -notin $files -or 'my water/missing_include.gdshader' -notin $files) { throw "each failure should name its shader as the file, got: $files" }
           exit 0   # the run failed on purpose
       - name: Shaders quoted in skills compile
         shell: pwsh

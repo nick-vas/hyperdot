@@ -78,6 +78,10 @@ try {
     Set-Content -LiteralPath (Join-Path $game 'good.gdshader') -Value "shader_type canvas_item;`nuniform float amount = 1.0;`nvoid fragment() { COLOR = vec4(amount); }`n"
     Set-Content -LiteralPath (Join-Path $game 'broken_name.gdshader') -Value "shader_type canvas_item;`nvoid fragment() { COLOR = vec4(undefined_var); }`n"
     Set-Content -LiteralPath (Join-Path $game 'broken_syntax.gdshader') -Value "shader_type canvas_item;`nvoid fragment() { COLOR = vec4(1.0) }`n"
+    New-Item -ItemType Directory -Force (Join-Path $game 'water') | Out-Null
+    Set-Content -LiteralPath (Join-Path $game 'water/half.gdshaderinc') -Value 'float half_of(float x) { return x * 0.5; }'
+    Set-Content -LiteralPath (Join-Path $game 'water/good_include.gdshader') -Value "shader_type canvas_item;`n#include `"half.gdshaderinc`"`nvoid fragment() { COLOR.r = half_of(1.0); }`n"
+    Set-Content -LiteralPath (Join-Path $game 'water/missing_include.gdshader') -Value "shader_type canvas_item;`n#include `"gone.gdshaderinc`"`nvoid fragment() { COLOR.r = 1.0; }`n"
     New-Item -ItemType Directory -Force (Join-Path $game 'addons/some_addon') | Out-Null
     Set-Content -LiteralPath (Join-Path $game 'addons/some_addon/broken.gd') -Value "extends Node`nfunc f(:`n"
 
@@ -93,6 +97,9 @@ try {
     Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'good.gdshader')) $noGodot) 'a working shader'
     Assert-Note (Invoke-Hook (New-EditInput $game (Join-Path $game 'broken_name.gdshader')) $noGodot) 'a shader with an unknown identifier' @('res://broken_name.gdshader', 'undefined_var')
     Assert-Note (Invoke-Hook (New-EditInput $game (Join-Path $game 'broken_syntax.gdshader')) $noGodot) 'a shader with a syntax error' @('res://broken_syntax.gdshader', 'SHADER ERROR')
+    # An include is looked for beside the shader, not in the project's root (#643); one that is missing is still named.
+    Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'water/good_include.gdshader')) $noGodot) 'a shader that includes a file beside it'
+    Assert-Note (Invoke-Hook (New-EditInput $game (Join-Path $game 'water/missing_include.gdshader')) $noGodot) 'a shader whose include is missing' @('res://water/missing_include.gdshader', 'SHADER ERROR')
     # Write, with a path relative to the working folder.
     Assert-Note (Invoke-Hook (New-EditInput $game 'broken_syntax.gd' 'Write') $noGodot) 'a relative path from Write' @('res://broken_syntax.gd')
     # The same editor-built Godot named by GODOT_BIN: found there too.
