@@ -28,6 +28,23 @@ func _ready() -> void:
 	label.text = "Gold: 100"
 	label.position = Vector2(400, 200)
 	add_child(label)
+	# What stands on screen is SHOUT and the hint; what is faded out or not typed yet is not there.
+	var loud := Label.new()
+	loud.text = "Shout"
+	loud.uppercase = true
+	add_child(loud)
+	var typed := Label.new()
+	typed.text = "Once upon"
+	typed.visible_characters = 0
+	add_child(typed)
+	var faded := Label.new()
+	faded.text = "Faded"
+	faded.modulate.a = 0.0
+	add_child(faded)
+	var field := LineEdit.new()
+	field.placeholder_text = "Your name"
+	field.position = Vector2(400, 400)
+	add_child(field)
 	var hidden := Button.new()
 	hidden.text = "Secret"
 	hidden.hide()

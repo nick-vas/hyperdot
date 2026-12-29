@@ -260,7 +260,7 @@ func _listen(cond: Dictionary) -> Variant:
 		return "%s has no signal \"%s\"%s" % [path, name, "; did you mean \"%s\"?" % near if near != "" else ""]
 	var heard := [false]
 	_heard = heard
-	# Any number of arguments: a game may emit more than the signal declares.
+	# Up to ten arguments, of any type: a game may emit more than the signal declares.
 	var hear := func(_a: Variant = null, _b: Variant = null, _c: Variant = null, _d: Variant = null, _e: Variant = null, _f: Variant = null,
 			_g: Variant = null, _h: Variant = null, _i: Variant = null, _j: Variant = null) -> void: heard[0] = true
 	node.connect(name, hear)
@@ -780,7 +780,7 @@ func _with_text(text: String, button: bool) -> Node:
 	var seen: Array[String] = []
 	for control: Control in root.find_children("*", "BaseButton" if button else "Control", true, false):
 		var shown := _shown_text(control)
-		if shown == "" or not control.is_visible_in_tree():
+		if shown == "" or not control.is_visible_in_tree() or _transparent(control):
 			continue
 		if shown == text:
 			found.append(control)
@@ -797,13 +797,31 @@ func _with_text(text: String, button: bool) -> Node:
 
 
 func _shown_text(control: Control) -> String:
+	# A label that types its text out and has not begun shows nothing.
+	if (control is Label or control is RichTextLabel) and control.get("visible_characters") == 0:
+		return ""
 	if control is RichTextLabel:
 		return (control as RichTextLabel).get_parsed_text().strip_edges()
 	if not "text" in control:
 		return ""
 	var text := str(control.get("text"))
-	# What a player typed is not translated.
-	return (text if control is LineEdit or control is TextEdit else control.atr(text)).strip_edges()
+	# What a player typed is not translated; the hint in an empty field is.
+	if control is LineEdit or control is TextEdit:
+		return (text if text != "" else control.atr(str(control.get("placeholder_text")))).strip_edges()
+	text = control.atr(text).strip_edges()
+	return text.to_upper() if control is Label and (control as Label).uppercase else text
+
+
+# Faded out entirely, itself or through what it is in.
+func _transparent(control: Control) -> bool:
+	if is_zero_approx(control.self_modulate.a):
+		return true
+	var item: Node = control
+	while item is CanvasItem:
+		if is_zero_approx((item as CanvasItem).modulate.a):
+			return true
+		item = item.get_parent()
+	return false
 
 
 # Condition: { node, [exists], [prop with one or more of OPERATORS] }; every part of it must hold.

@@ -94,6 +94,13 @@ try {
     $r = Invoke-Kit shot @('-Flow', 'res://broken/stops.flow.json', '-Output', $broken)
     Assert-True ($r.error.code -eq 'shot-flow-failed' -and $r.error.message -match 'step 2 .*no node Missing' -and @($r.shots).Count -eq 2 -and $r.shots[-1].failed -and (Test-Path -LiteralPath (Join-Path $broken 'broken-stops.failed.png')) -and -not (Test-Path -LiteralPath (Join-Path $broken 'after.png'))) "a step that fails stops the flow, and there is no picture of what was not reached: $($r.error.code) $($r.error.message)"
 
+    # Two paths that come out as one name keep a picture each.
+    New-Item -ItemType Directory -Force (Join-Path $project 'a') | Out-Null
+    foreach ($same in 'a/b.flow.json', 'a-b.flow.json') { Set-Content -LiteralPath (Join-Path $project $same) -Value '{ "scene": "res://menu.tscn", "steps": [{ "press": "Missing" }] }' }
+    $r = Invoke-Kit shot @('-Flow', 'res://a/b.flow.json,res://a-b.flow.json', '-Output', (Join-Path $temp 'same'))
+    Assert-True ((@(Get-ChildItem -LiteralPath (Join-Path $temp 'same') -Filter 'a-b*.failed.png' | ForEach-Object Name | Sort-Object) -join ',') -eq 'a-b-2.failed.png,a-b.failed.png') "two flows whose names come out the same keep a picture each: $($r.error.message)"
+    Remove-Item -LiteralPath (Join-Path $project 'a/b.flow.json'), (Join-Path $project 'a-b.flow.json')
+
     Set-Content -LiteralPath (Join-Path $project 'none.flow.json') -Value '{ "scene": "res://menu.tscn", "steps": [{ "wait": 1 }] }'
     Set-Content -LiteralPath (Join-Path $project 'named.flow.json') -Value '{ "scene": "res://menu.tscn", "steps": [{ "shot": "a/b" }] }'
     Set-Content -LiteralPath (Join-Path $project 'mixed.flow.json') -Value '{ "scene": "res://menu.tscn", "steps": [{ "wait": 3, "shot": "panel" }] }'

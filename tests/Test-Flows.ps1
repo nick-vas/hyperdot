@@ -300,8 +300,8 @@ foreach ($file in $want.Keys) {
     $message = Get-Message $text $file
     Assert-True ($message -match $want[$file]) "$file fails with its reason: $message"
 }
-foreach ($file in 'good_signal.flow.json', 'good_gone.flow.json', 'good_freed.flow.json') { $message = Get-Message $text $file; Assert-True ($message -eq '') "$file passes: $message" }
-Assert-True ($text.Cases.Count -eq $want.Count + 3) "every text and signal flow ran: $($text.Cases.Count) of $($want.Count + 3)"
+foreach ($file in 'good_signal.flow.json', 'good_gone.flow.json', 'good_freed.flow.json', 'good_shown.flow.json') { $message = Get-Message $text $file; Assert-True ($message -eq '') "$file passes: $message" }
+Assert-True ($text.Cases.Count -eq $want.Count + 4) "every text and signal flow ran: $($text.Cases.Count) of $($want.Count + 4)"
 
 $nocheck = Invoke-Flows 'flows/nocheck/'
 $unchecked = @($nocheck.Warnings | Where-Object { $_.rule -eq 'flow-without-check' })

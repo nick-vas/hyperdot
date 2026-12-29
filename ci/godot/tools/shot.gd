@@ -61,6 +61,7 @@ void fragment() {
 """
 
 var _options := {}
+var _stems := {}
 # --shot-dir and the valid kinds of --shot-colorvision.
 var _dir := ""
 var _kinds := PackedStringArray()
@@ -287,6 +288,10 @@ func _take_flows(flows: PackedStringArray, passes: PackedStringArray, own_locale
 			# What was on screen when it stopped, or at its end when the flow asks for no picture of its own.
 			# Named by its path, so that two flows of one name keep both and the name never depends on what else is played.
 			var stem := path.trim_prefix("res://").trim_suffix(".flow.json").replace("/", "-")
+			# "a/b" and "a-b" come out the same; a file system may not tell capitals apart either.
+			_stems[stem.to_lower()] = _stems.get(stem.to_lower(), 0) + 1
+			if _stems[stem.to_lower()] > 1:
+				stem += "-%d" % _stems[stem.to_lower()]
 			if player.scene() != null and (player.failure != "" or player.pictures == 0):
 				var why: String = player.failure
 				var _missed: String = await player.shoot.call(stem + (".failed" if why != "" else ".end"))
