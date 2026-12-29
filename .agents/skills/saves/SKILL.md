@@ -17,7 +17,8 @@ pass the game's own format name (`new SaveStore(path, currentVersion, migrations
   in the editor. `DirAccess.Rename` on Windows deletes the target before moving, which has the same hole.
 - Use `System.IO` on the real path: `ProjectSettings.GlobalizePath("user://saves/slot1.json")`.
 - Pin `application/config/use_custom_user_dir` and `custom_user_dir_name` before the first release. `user://` is named
-  after the project name otherwise, so renaming the game moves (loses) every player's saves.
+  after the project name otherwise, so renaming the game moves (loses) every player's saves. Never save under `res://`: an installed game often cannot
+  write there, and the `architecture` runner flags it (`save-to-res`).
 - Saves and settings are separate files. Settings (resolution, volume) are per device and stay out of the cloud.
 - C# games cannot export to the web in Godot 4, so `user://` is always a real folder.
 - Kit runs must not read or write the player's save: tests, flows, `shot`, `clip`, `audio -Mix`, `soak` and `export -Run`
