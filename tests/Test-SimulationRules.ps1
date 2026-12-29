@@ -90,12 +90,16 @@ try {
     Assert-True ([System.IO.File]::ReadAllText("$game/architecture.json").Contains('/* six */') -and -not (Test-Path -LiteralPath "$game/.editorconfig")) 'a comment in architecture.json stays, and an empty entry names no folder'
 
     # Versions kept centrally, and an analyzer the repository already has for every project: its rule and its list stay as they are.
-    foreach ($case in 'central', 'shared') {
+    foreach ($case in 'central', 'locked', 'nested', 'shared') {
         $lib = "$work/$case/Lib"
         Write-Text "$lib/Sim/S.cs" "namespace L; public static class S { public static double F(double x) => System.Math.Sin(x); }`n"
         Write-Text "$lib/Ui/U.cs" "namespace L; public static class U { public static double F(double x) => System.Math.Sin(x) + System.DateTime.Now.Second; }`n"
         Write-Text "$lib/Lib.csproj" "<Project Sdk=`"Microsoft.NET.Sdk`"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>`n"
-        if ($case -eq 'central') { Write-Text "$work/$case/Directory.Packages.props" '<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup></Project>' }
+        if ($case -eq 'locked') { Write-Text "$work/$case/Directory.Packages.props" '<Project><PropertyGroup><ManagePackageVersionsCentrally Condition="true">true</ManagePackageVersionsCentrally><CentralPackageVersionOverrideEnabled>false</CentralPackageVersionOverrideEnabled></PropertyGroup></Project>' }
+        elseif ($case -eq 'nested') {
+            Write-Text "$work/$case/Directory.Packages.props" '<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup></Project>'
+            Write-Text "$lib/Directory.Packages.props" '<Project><Import Project="$([MSBuild]::GetPathOfFileAbove(Directory.Packages.props, $(MSBuildThisFileDirectory)../))" /></Project>'
+        } elseif ($case -eq 'central') { Write-Text "$work/$case/Directory.Packages.props" '<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup></Project>' }
         else {
             Write-Text "$work/$case/BannedSymbols.txt" "P:System.DateTime.Now;team rule`n"
             $version = [regex]::Match((Get-Content -LiteralPath (Join-Path $root 'ci/godot/lib/SimRules.ps1') -Raw), 'BannedApiAnalyzers" Version="([\d.]+)').Groups[1].Value
@@ -103,12 +107,19 @@ try {
         }
         $doc = Invoke-Kit @('init', '-Simulation', "$lib/Sim")   # in full, not relative to the game
         $log = @(& dotnet build "$lib/Lib.csproj" --nologo -v q -clp:NoSummary 2>&1 | ForEach-Object { "$_" }) -join "`n"
-        if ($case -eq 'central') { Assert-True ($log -match 'S\.cs.*error RS0030' -and $log -notmatch 'NU1008|U\.cs') "central package versions: the folder is checked: $log" }
+        if ($case -eq 'locked') {
+            Assert-True ($log -match 'Build succeeded' -and @($doc.steps | Where-Object { $_.message -match 'which allows no other' }).Count -eq 1) "central versions that allow no other: the project still builds, and init says what to do: $log"
+        } elseif ($case -in 'central', 'nested') { Assert-True ($log -match 'S\.cs.*error RS0030' -and $log -notmatch 'NU1008|U\.cs') "$case package versions: the folder is checked: $log" }
         else {
             Assert-True ($log -match 'U\.cs.*RS0030' -and $log -notmatch 'NU1504' -and [System.IO.File]::ReadAllText("$lib/Lib.csproj") -notmatch 'BannedApi') "an analyzer from Directory.Build.props keeps its rule for the rest: $log"
             Assert-True (@($doc.steps | Where-Object { $_.message -match 'only that list applies' }).Count -eq 1) 'and init says the folder has only that list'
         }
     }
+
+    # A rule the user turned off in the folder is said, not taken for protection.
+    Write-Text "$work/central/Lib/Sim/.editorconfig" "[*.cs]`ndotnet_diagnostic.RS0030.severity = none`n"
+    $doc = Invoke-Kit @('init', '-Simulation', "$work/central/Lib/Sim")
+    Assert-True (@($doc.steps | Where-Object { $_.message -match 'sets RS0030 to none' }).Count -eq 1) 'a folder that turns the rule off is not called checked'
 
     $dll = @(Get-ChildItem -Path (Join-Path $(if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $HOME '.nuget/packages' }) 'godotsharp/*/lib/*/GodotSharp.dll') -ErrorAction SilentlyContinue |
         Where-Object { $_.FullName -match "[\\/]$([regex]::Escape($godot))[\\/]" })

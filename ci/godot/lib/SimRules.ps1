@@ -1,15 +1,30 @@
 # How the project that builds a folder gets the analyzer: its own reference or one from a Directory.Build or Directory.Packages file above it
 # (Has), init's block (Kit), and whether package versions are kept centrally, where a Version in the csproj fails the build (Central).
-function Get-SimulationPackage([string]$Csproj) {
+function Get-SimulationPackage([string]$Csproj, [switch]$Ask) {
     $read = { param($File) [System.IO.File]::ReadAllText($File) -replace '(?s)<!--.*?-->' }
     $own = & $read $Csproj
     $shared = ''
     foreach ($name in 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props') {
-        # MSBuild reads the nearest one only.
-        for ($at = Split-Path $Csproj; $at; $at = Split-Path $at) { $file = Join-Path $at $name; if (Test-Path -LiteralPath $file) { $shared += & $read $file; break } }
+        # MSBuild reads the nearest one, and the next one up only when that imports something.
+        for ($at = Split-Path $Csproj; $at; $at = Split-Path $at) { $file = Join-Path $at $name; if (Test-Path -LiteralPath $file) { $text = & $read $file; $shared += $text; if ($text -notmatch '<Import\b') { break } } }
     }
     $reference = '<(Global)?PackageReference\b[^>]*BannedApiAnalyzers'
-    return [pscustomobject]@{ Has = "$own$shared" -match $reference; Kit = $own -match 'hyperdot\.globalconfig'; Central = "$own$shared" -match '(?i)<ManagePackageVersionsCentrally>\s*true' }
+    $all = "$own$shared"
+    $found = [pscustomobject]@{ Has = $all -match $reference; Kit = $own -match 'hyperdot\.globalconfig'
+        Central = $all -match '(?i)<ManagePackageVersionsCentrally\b[^>]*>\s*true'; NoOverride = $all -match '(?i)<CentralPackageVersionOverrideEnabled\b[^>]*>\s*false' }
+    # The text does not say how a condition or an import came out; MSBuild does, when it is there and can read the project.
+    if ($Ask -and (Get-Command dotnet -CommandType Application -ErrorAction SilentlyContinue)) {
+        $said = & dotnet msbuild $Csproj -nologo '-getProperty:ManagePackageVersionsCentrally,CentralPackageVersionOverrideEnabled' '-getItem:PackageReference,GlobalPackageReference' 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            $doc = try { ($said -join "`n") | ConvertFrom-Json -AsHashtable } catch { $null }
+            if ($doc) {
+                $found.Central = $doc['Properties']['ManagePackageVersionsCentrally'] -eq 'true'
+                $found.NoOverride = $doc['Properties']['CentralPackageVersionOverrideEnabled'] -eq 'false'
+                $found.Has = @(@($doc['Items']['PackageReference']) + @($doc['Items']['GlobalPackageReference']) | Where-Object { $_ -and $_['Identity'] -match 'BannedApiAnalyzers' }).Count -gt 0
+            }
+        }
+    }
+    return $found
 }
 
 # Whether RS0030 is on in a folder: a project that brought the analyzer itself has it on everywhere, init's is on where an .editorconfig says so.
@@ -19,7 +34,7 @@ function Test-SimulationRules([string]$Csproj, [string]$Folder) {
     $top = Split-Path $Csproj
     for ($at = $Folder.TrimEnd('/', '\'); $at -and $at.Length -ge $top.Length; $at = Split-Path $at) {
         $file = Join-Path $at '.editorconfig'
-        if ((Test-Path -LiteralPath $file) -and [System.IO.File]::ReadAllText($file) -match 'RS0030') { return $true }
+        if ((Test-Path -LiteralPath $file) -and [System.IO.File]::ReadAllText($file) -match 'RS0030\.severity\s*=\s*error') { return $true }
     }
     return $false
 }
@@ -81,9 +96,13 @@ function Add-SimulationRules([string]$ProjectDir, [string[]]$Folders) {
         if (-not $csproj) { Write-InitStep skipped "$folder has no C# project in it or above it, so no build checks it: name a folder inside one"; continue }
         $home_ = $csproj.DirectoryName; $name = $csproj.Name
         $content = Get-Content -LiteralPath $csproj.FullName -Raw
-        $package = Get-SimulationPackage $csproj.FullName
+        $package = Get-SimulationPackage $csproj.FullName -Ask
         if ($package.Has -and -not $package.Kit) { Write-InitStep skipped "$name already uses BannedApiAnalyzers with a list of its own, and only that list applies in $($folder): add the rows of ci/godot/templates/determinism/BannedSymbols.txt you want to it"; $own = $true }
         elseif ($package.Kit) { Write-InitStep skipped "$name already references BannedApiAnalyzers"; $own = $false }
+        elseif ($package.Central -and $package.NoOverride) {
+            Write-InitStep skipped "$name takes its package versions from Directory.Packages.props, which allows no other: add Microsoft.CodeAnalysis.BannedApiAnalyzers there and to $name by hand, with BannedSymbols.txt as in ci/godot/templates/determinism/"
+            continue
+        }
         elseif ($content -notmatch '</Project>\s*$') { Write-InitStep skipped "$name does not end with </Project>: add the BannedApiAnalyzers package by hand"; continue }
         else {
             $block = @'
@@ -111,7 +130,7 @@ function Add-SimulationRules([string]$ProjectDir, [string[]]$Folders) {
         }
         elseif (-not $own) {
             # A library without Godot cannot resolve the Godot rows; they would do no harm, but they are noise.
-            $rows = [System.IO.File]::ReadAllLines($template) | Where-Object { $content -match 'Godot\.NET\.Sdk' -or $_ -notmatch '^\w:Godot\.' }
+            $rows = [System.IO.File]::ReadAllLines($template) | Where-Object { $content -match 'Godot\.NET\.Sdk|"GodotSharp"' -or $_ -notmatch '^\w:Godot\.' }
             [System.IO.File]::WriteAllText($list, ($rows -join "`n") + "`n"); Write-InitStep added "$name BannedSymbols.txt ($(@($rows).Count) entries)"
         }
         # Off everywhere else, but only where init added the package: a project that had it uses the rule in its own way.
@@ -119,7 +138,8 @@ function Add-SimulationRules([string]$ProjectDir, [string[]]$Folders) {
         if ($content -match 'hyperdot\.globalconfig' -and -not (Test-Path -LiteralPath $off)) { [System.IO.File]::WriteAllText($off, "is_global = true`ndotnet_diagnostic.RS0030.severity = none`n") }
         $rules = Join-Path $dir '.editorconfig'
         $text = if (Test-Path -LiteralPath $rules) { [System.IO.File]::ReadAllText($rules) } else { '' }
-        if ($text -match 'RS0030') { Write-InitStep skipped "$folder/.editorconfig already sets RS0030" }
+        if ($text -match 'RS0030\.severity\s*=\s*error') { Write-InitStep skipped "$folder/.editorconfig already sets RS0030" }
+        elseif ($text -match 'RS0030\.severity\s*=\s*(?<s>\w+)') { Write-InitStep skipped "$folder/.editorconfig sets RS0030 to $($Matches.s), so these calls still build there: set it to error to have them refused" }
         else {
             $newline = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
             [System.IO.File]::WriteAllText($rules, "$(if ($text) { $text.TrimEnd() + $newline + $newline })[*.cs]$($newline)dotnet_diagnostic.RS0030.severity = error$newline"); Write-InitStep updated "$folder/.editorconfig: RS0030 is an error"
