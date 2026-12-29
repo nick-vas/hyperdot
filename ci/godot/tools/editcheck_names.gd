@@ -26,6 +26,8 @@ var _seen: Dictionary[String, bool] = {}
 var _owners: Dictionary[String, PackedStringArray] = {}
 var _answers: Dictionary[String, bool] = {}
 var _listed: Dictionary[String, Array] = {}
+# Whether a class of the project answers for names it does not declare, by class.
+var _answering: Dictionary[String, bool] = {}
 
 
 func _log_error(_function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
@@ -50,6 +52,7 @@ func look(path: String) -> Array[String]:
 	var pattern: RegEx = RegEx.create_from_string("^(\\d+)\\|.*?(method|property) \"(\\w+)(?:\\(\\))?\" is not present on the inferred type \"([\\w.]+)\"")
 	var found: Array[String] = []
 	_deadline = Time.get_ticks_msec() + BUDGET
+	var own: String = FileAccess.get_file_as_string(path)
 	for text: String in _lines:
 		var m: RegExMatch = pattern.search(text)
 		if m == null or m.get_string(4) == "Variant" or found.size() == LIMIT:
@@ -62,14 +65,28 @@ func look(path: String) -> Array[String]:
 		if has:
 			continue
 		var kind: String = m.get_string(2)
+		# The file asks for the name first, with has_method("name") or "name" in thing; or the type answers for any property.
+		if own.contains("\"%s\"" % name) or own.contains("'%s'" % name) or (kind == "property" and _answers_for_any(type)):
+			continue
 		var near: String = _closest(name, _members(type, kind))
+		# On a plain object, isConnected beside is_connected is a plugin's own way of writing, not a slip.
+		if type in UNSURE and near == name.to_snake_case():
+			near = ""
 		# A plain node or object may be anything at run time, also a class of an add-on that is not installed: only a slip counts there.
 		# A Timer or a Sprite2D is one, so any name it lacks counts.
 		# So does a property where some script answers for names it does not declare (_get).
-		if near == "" and (type in UNSURE or (kind == "property" and _declared("_get"))):
+		if near == "" and (type in UNSURE or (kind == "property" and (_declared("_get") or " _Get(" in _csharp))):
 			continue
 		found.append("%s: %s has no %s \"%s\"%s" % [m.get_string(1), type, kind, name, "; did you mean \"%s\"?" % near if near != "" else ""])
 	return found
+
+
+# Whether the class, one of the project's, has a _get or a C# _Get of its own.
+func _answers_for_any(type: String) -> bool:
+	if not _answering.has(type):
+		var native: Array[String] = _members(type, "method")
+		_answering[type] = not ClassDB.class_exists(type) and ("_get" in native or "_Get" in native)
+	return _answering[type]
 
 
 # Whether an engine class that extends the type, or any script of the project, has a member of this name.
@@ -103,7 +120,7 @@ func _declared(name: String) -> bool:
 	if name in _csharp:
 		return true
 	# The values of an enum without a name are members too.
-	var declared: RegEx = RegEx.create_from_string("\\b(?:(?:func|var|signal|const|enum|class)\\s+%s\\b|enum\\s*\\{[^}]*\\b%s\\b)" % [name, name])
+	var declared: RegEx = RegEx.create_from_string("\\b(?:(?:func|var|signal|const|enum|class)\\s+%s\\b|enum\\s*\\{(?:#[^\\n]*|[^}#])*?\\b%s\\b)" % [name, name])
 	for text: String in _texts:
 		if text.contains(name) and declared.search(text) != null:
 			return true
@@ -151,7 +168,11 @@ func _native_members(type: String, own: bool, kind: String) -> Array[String]:
 	if kind != "method":
 		lists.append(ClassDB.class_get_property_list(type, own))
 		lists.append(ClassDB.class_get_signal_list(type, own))
-	return _names_in(lists)
+	var names: Array[String] = _names_in(lists)
+	if kind != "method":
+		names.append_array(ClassDB.class_get_integer_constant_list(type, own))
+		names.append_array(ClassDB.class_get_enum_list(type, own))
+	return names
 
 
 func _names_in(lists: Array) -> Array[String]:
