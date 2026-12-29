@@ -1,0 +1,22 @@
+{ "schema": "hyperdot-addons-smoke/1",
+  "addons": [
+    { "id": "sound-manager", "repo": "nathanhoad/godot_sound_manager", "ref": "v2.7.0", "commit": "55d611f0a6c22df973f6306c8f7bad62d53de0f8",
+      "folder": "addons/sound_manager", "plugin": "plugin.cfg", "autoloads": { "SoundManager": "sound_manager.gd" }, "joins": ["sfx.gd"], "knownFaults": ["more-than-8-sounds-in-a-frame"] },
+    { "id": "yard", "repo": "elliotfontaine/yard-godot", "ref": "v1.3.2", "commit": "58c9f906d5e8bfc1df2e48dbd8f232824785788a",
+      "folder": "addons/yard", "plugin": "plugin.cfg", "joins": ["registry_loader.gd"], "knownFaults": ["progress-stops-on-a-missing-file"] },
+    { "id": "gloot", "repo": "peter-kish/gloot", "ref": "v3.0.2", "commit": "ce88b7adc7b952b4df8ebe4836339de334d0d0cc",
+      "folder": "addons/gloot", "plugin": "plugin.cfg", "joins": ["bag_save.gd"], "knownFaults": [] },
+    { "id": "road-generator", "repo": "TheDuckCow/godot-road-generator", "ref": "0.9.5", "commit": "7cbefde04e57a84499c5d8ba636c9cb4fd7d22c0",
+      "folder": "addons/road-generator", "plugin": "plugin.cfg", "joins": ["road_builder.gd"], "knownFaults": [],
+      "importFaults": { "leaks-when-its-plugin-is-on": "RID allocations of type .* were leaked at exit|Pages in use exist at exit in PagedAllocator" } },
+    { "id": "pathmesh3d", "repo": "iiMidknightii/PathMesh3D", "ref": "v1.8.0", "asset": "addons.zip", "sha256": "e93f26758f0674984f4b1737ddc4652f4298e7afe030e7f89832c440d269b48d",
+      "folder": "addons/PathMesh3D", "joins": ["fence_bake.gd"], "knownFaults": [] },
+    { "id": "sky3d", "repo": "TokisanGames/Sky3D", "ref": "v2.1.0", "commit": "6e151bc3d941906643443b3751a1df545a08feda",
+      "folder": "addons/sky_3d", "plugin": "plugin.cfg", "joins": ["sky_clock.gd"], "arguments": ["--hour=18.5"], "knownFaults": [],
+      "why": "sky_clock.gd needs it; its row waits for a look on a real graphics card" },
+    { "id": "nebula", "repo": "Heavenlode/Nebula", "ref": "v1.11.0", "commit": "2b71393753d4efae32a2366a657b744025d28039",
+      "folder": "addons/Nebula", "joins": ["NebulaSoak.cs"], "arguments": ["--soak-role=server", "--soak-port=24571"], "knownFaults": [],
+      "importFaults": { "leaks-at-the-end-of-an-import": "DummyTextureE. were leaked at exit" } },
+    { "id": "savefilebuilder", "repo": "chickensoft-games/SaveFileBuilder", "ref": "2.1.0", "package": "Chickensoft.SaveFileBuilder",
+      "joins": ["SaveStoreIO.cs"], "knownFaults": [] }
+  ] }

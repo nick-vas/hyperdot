@@ -159,6 +159,25 @@ crashed import; in your own scripts, run it again when the exit code is 128 or m
 **NuGet packages ship in the game.** LogicBlocks, SaveFileBuilder, Forge's core, and LiteNetLib and Newtonsoft.Json through
 Klotho each need an `assets.json` entry with their licence text. No check finds them.
 
+**Scripts that join them to the kit's checks**, to copy from `ci/godot/templates/joins/` by a game that has the add-on:
+
+| Script | Add-on | What it does |
+|---|---|---|
+| `bag_save.gd` | GLoot | A save that is checked before GLoot reads it, and the ids of items the game no longer has |
+| `registry_loader.gd` | YARD | Loading behind a progress bar that always ends, and names what failed |
+| `sfx.gd` | Sound Manager | An autoload that loses no effect, skips the same one within 50 ms and stops at 32 at once |
+| `road_builder.gd` | Road Generator | A road along a `Curve3D`, linked before it enters the tree |
+| `fence_bake.gd` | PathMesh3D | The mesh as an ordinary file, for phones and the web |
+| `sky_clock.gd` | [Sky3D](https://github.com/TokisanGames/Sky3D) 2.1.0 (its looks and speed were not checked, so it has no row) | `--hour=` and a `sky/hour` monitor for `shot`, and the kit's wind |
+| `SaveStoreIO.cs` | SaveFileBuilder | `SaveStore` keeps the file: checksum, backup, migrations. Copy it beside `SaveStore.cs` |
+| `NebulaSoak.cs` | Nebula | The game's server and clients under `soak`; the server never says "ready" without an open port |
+| `Read-BenchTrace.ps1` | godot-perfetto | What the game was doing in each hitch `bench` found. Needs Google's `trace_processor_shell`; tried on one recorded trace |
+
+`pwsh ci/godot/tools/Invoke-AddonSmoke.ps1` runs the first eight on the real add-ons, at the versions pinned in
+`ci/godot/addons-smoke.json`, and says when a fault above no longer happens. **It downloads and runs other people's code with your
+rights**, so nothing starts it by itself: run it by hand after moving a pin, and before a release of the kit. On 29 December 2026 all
+eight passed on Linux; for Nebula only that its server says so when the system lacks IPv6 support.
+
 ### More add-ons, from awesome-godot
 
 The names come from [Calinou/awesome-godot](https://github.com/Calinou/awesome-godot) (the list is CC BY 4.0), checked

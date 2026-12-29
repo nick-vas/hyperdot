@@ -1122,6 +1122,13 @@ operator or raises one whole number by 1, runs the unit tests, and puts it back,
 - The planted code runs for real: in the copy, with a home, `user://` and temp folder of its own, but with your rights. Code that deletes or sends
   things by a fixed path or address elsewhere can do so with a bug in it too. On Windows C# code still sees your own known folders (`Environment.GetFolderPath`).
 
+## The add-on smoke test's document
+
+`ci/godot/tools/Invoke-AddonSmoke.ps1 -Json` prints `schema` `hyperdot-addons-smoke-check/1`, `godot`, `ok` and `addons[]`. Each has `id`, `ref`,
+`ok`, `stage` (`fetch`, `import`, `run` or `done`), `importRetries` (a crashed import is repeated), `importFaults[]` (errors the pin names),
+`importErrors[]` (others, at most 5), `checks[]`, `newFaults[]`, `fixedFaults[]` (known ones that did not happen: correct the row, the pin and
+the script) and `message`. Exit code 0 when every add-on passed, else 1.
+
 ## The canary's document
 
 `ci/godot/tools/Invoke-Canary.ps1` prints one document, `schema` `godot-canary/1`, which `.github/workflows/canary.yml`

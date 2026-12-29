@@ -1,0 +1,25 @@
+; Nebula reads its first world from here.
+config_version=5
+
+[Nebula]
+
+config/world/default_scene="res://arena.tscn"
+
+[application]
+
+config/name="Game"
+config/features=PackedStringArray("4.8", "C#")
+
+[autoload]
+
+Debugger="*res://addons/Nebula/Utils/Debugger/Debugger.cs"
+Env="*res://addons/Nebula/Utils/Env/Env.cs"
+NetRunner="*res://addons/Nebula/Core/NetRunner.cs"
+
+[dotnet]
+
+project/assembly_name="Game"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/Nebula/plugin.cfg")
