@@ -1129,6 +1129,12 @@ operator, raises one whole number by 1, swaps `true` and `false` or takes one st
 - The planted code runs for real: in the copy, with a home, `user://` and temp folder of its own, but with your rights. Code that deletes or sends
   things by a fixed path or address elsewhere can do so with a bug in it too. On Windows C# code still sees your own known folders (`Environment.GetFolderPath`).
 
+## The balance report
+
+`balance_run.gd` and `BalanceSim.Run` give one document, `schema` `hyperdot-balance/1`: `ok`, `seed`, `scenarios[]`, `groups[]`, `failed[]` and
+`unclear[]`, or `error` with the code `invalid-balance`, `balance-no-rules`, `balance-rules-failed` or `invalid-arguments`. It comes from the
+game's own copy of the template, not from `hyperdot.ps1`. The fields: [balance.md](balance.md).
+
 ## The canary's document
 
 `ci/godot/tools/Invoke-Canary.ps1` prints one document, `schema` `godot-canary/1`, which `.github/workflows/canary.yml`

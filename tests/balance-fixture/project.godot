@@ -1,0 +1,8 @@
+; The balance simulation's fixture: tests/Test-Balance.ps1 copies ci/godot/templates/balance/ into tools/balance/ beside the
+; rules of a small duel, and Example.Core.Tests' balance-example.json to balance.json.
+config_version=5
+
+[application]
+
+config/name="balance-fixture"
+config/features=PackedStringArray("4.8")

@@ -432,6 +432,7 @@ the latest version; in a game, read the `docs/` of the kit it uses, which match 
 - [docs/saves.md](docs/saves.md): save files that survive crashes, new versions and cloud conflicts
 - [docs/algorithms.md](docs/algorithms.md): textbook algorithms measured against Godot's built-ins
 - [docs/game-ai.md](docs/game-ai.md): state machines, behaviour trees, utility, steering, navigation
+- [docs/balance.md](docs/balance.md): the balance simulation: a bot plays the rules thousands of times, for win rates and lengths
 - [docs/determinism.md](docs/determinism.md): what .NET and Godot repeat, for replays and rollback
 - [docs/multiplayer.md](docs/multiplayer.md): netcode, dedicated servers and `soak`
 - [docs/anti-cheat.md](docs/anti-cheat.md): server authority, trusted scores, client anti-cheat

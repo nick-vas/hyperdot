@@ -10,6 +10,29 @@
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
+
+# gdUnit4Net stops its own build of the game after 30 s, so a solution's other test projects must not run beside it.
+foreach ($lib in 'Common', 'Detect', 'Report', 'Runners') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
+$gdUnit = '<PackageReference Include="Microsoft.NET.Test.Sdk" /><PackageReference Include="gdUnit4.test.adapter" />'
+$xunit = '<PackageReference Include="Microsoft.NET.Test.Sdk" /><PackageReference Include="xunit" />'
+$solutions = Join-Path ([IO.Path]::GetTempPath()) "dotnet-solutions-$PID"
+try {
+    foreach ($case in @(
+            @{ Name = 'gdUnit4Net beside xUnit'; Projects = @($gdUnit, $xunit); Target = 'G.sln'; Expected = $true }
+            @{ Name = 'the same in an .slnx'; Projects = @($gdUnit, $xunit); Target = 'G.slnx'; Expected = $true }
+            @{ Name = 'gdUnit4Net and a library'; Projects = @($gdUnit, ''); Target = 'G.sln'; Expected = $false }
+            @{ Name = 'xUnit twice'; Projects = @($xunit, $xunit); Target = 'G.sln'; Expected = $false }
+            @{ Name = 'one project'; Projects = @($gdUnit, $xunit); Target = 'P0/P0.csproj'; Expected = $false })) {
+        Remove-Item -LiteralPath $solutions -Recurse -Force -ErrorAction SilentlyContinue
+        for ($i = 0; $i -lt $case.Projects.Count; $i++) {
+            New-Item -ItemType Directory -Force -Path (Join-Path $solutions "P$i") | Out-Null
+            Set-Content -LiteralPath (Join-Path $solutions "P$i/P$i.csproj") -Value "<Project>$($case.Projects[$i])</Project>"
+        }
+        $actual = Test-GdUnitBesideOthers (Join-Path $solutions $case.Target)
+        if ($actual -ne $case.Expected) { Write-Host "FAIL $($case.Name): one project after another is $actual, not $($case.Expected)"; exit 1 }
+    }
+} finally { Remove-Item -LiteralPath $solutions -Recurse -Force -ErrorAction SilentlyContinue }
+
 if ($IsWindows) {
     Write-Host 'Windows names its pipes globally rather than in the temp folder; nothing to check here'
     exit 0

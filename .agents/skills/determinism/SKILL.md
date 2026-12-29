@@ -141,6 +141,9 @@ Divergence? d = InputLog.Load(path).Play(sim, toTick: n);   // null, or the firs
   `SyncTest.run(sim, inputs, 7)` answers "" or the tick, the field and both values.
 - Rollback libraries: Backdash (MIT, GGPO-style, has a SyncTest session); its 0.8 preview needs .NET 10, so pin 0.3.x
   on .NET 8.
+- Klotho (Apache-2.0, C#) is a whole deterministic framework with fixed-point physics: through a short adapter
+  `DeterminismCheck` runs on it (`${CLAUDE_PLUGIN_ROOT}/docs/determinism.md`, "Klotho"). Its `checkDistance: 6` is this
+  SyncTest's `depth: 7`.
 
 ## 6. Tests to run in CI
 

@@ -1,0 +1,227 @@
+{
+  "schema": "hyperdot-balance/1",
+  "ok": false,
+  "seed": 1,
+  "scenarios": [
+    {
+      "name": "sword",
+      "bot": "careful",
+      "games": 2000,
+      "results": {
+        "lose": 521,
+        "win": 1479
+      },
+      "winRate": 0.7395,
+      "winRate95": [
+        0.7198,
+        0.7583
+      ],
+      "stats": {
+        "turns": {
+          "n": 2000,
+          "mean": 11.006,
+          "p10": 10.0,
+          "median": 11.0,
+          "p90": 12.0
+        },
+        "hpLeft": {
+          "n": 2000,
+          "mean": 7.1105,
+          "p10": 0.0,
+          "median": 7.0,
+          "p90": 15.0
+        },
+        "potionsLeft": {
+          "n": 2000,
+          "mean": 0.0955,
+          "p10": 0.0,
+          "median": 0.0,
+          "p90": 0.0
+        }
+      },
+      "checks": [
+        {
+          "key": "unfinished",
+          "value": 0.0,
+          "verdict": "inside",
+          "message": "unfinished is 0.0, wanted at most 0.0"
+        },
+        {
+          "key": "winRate",
+          "value": 0.7395,
+          "verdict": "inside",
+          "message": "winRate is 0.7395, wanted 0.5 to 0.99"
+        },
+        {
+          "key": "turns.p10",
+          "value": 10.0,
+          "verdict": "inside",
+          "message": "turns.p10 is 10.0, wanted at least 3.0"
+        }
+      ]
+    },
+    {
+      "name": "axe",
+      "bot": "careful",
+      "games": 2000,
+      "results": {
+        "win": 1514,
+        "lose": 486
+      },
+      "winRate": 0.757,
+      "winRate95": [
+        0.7377,
+        0.7753
+      ],
+      "stats": {
+        "turns": {
+          "n": 2000,
+          "mean": 9.893,
+          "p10": 6.0,
+          "median": 10.0,
+          "p90": 13.0
+        },
+        "hpLeft": {
+          "n": 2000,
+          "mean": 9.01,
+          "p10": 0.0,
+          "median": 11.0,
+          "p90": 17.0
+        },
+        "potionsLeft": {
+          "n": 2000,
+          "mean": 0.3875,
+          "p10": 0.0,
+          "median": 0.0,
+          "p90": 1.0
+        }
+      },
+      "checks": [
+        {
+          "key": "unfinished",
+          "value": 0.0,
+          "verdict": "inside",
+          "message": "unfinished is 0.0, wanted at most 0.0"
+        }
+      ]
+    },
+    {
+      "name": "dagger",
+      "bot": "careful",
+      "games": 2000,
+      "results": {
+        "lose": 1273,
+        "win": 727
+      },
+      "winRate": 0.3635,
+      "winRate95": [
+        0.3427,
+        0.3848
+      ],
+      "stats": {
+        "turns": {
+          "n": 2000,
+          "mean": 12.178,
+          "p10": 10.0,
+          "median": 12.0,
+          "p90": 14.0
+        },
+        "hpLeft": {
+          "n": 2000,
+          "mean": 2.205,
+          "p10": 0.0,
+          "median": 0.0,
+          "p90": 8.0
+        },
+        "potionsLeft": {
+          "n": 2000,
+          "mean": 0.0075,
+          "p10": 0.0,
+          "median": 0.0,
+          "p90": 0.0
+        }
+      },
+      "checks": [
+        {
+          "key": "unfinished",
+          "value": 0.0,
+          "verdict": "inside",
+          "message": "unfinished is 0.0, wanted at most 0.0"
+        }
+      ]
+    },
+    {
+      "name": "mashing",
+      "bot": "random",
+      "games": 2000,
+      "results": {
+        "lose": 1909,
+        "win": 91
+      },
+      "winRate": 0.0455,
+      "winRate95": [
+        0.0372,
+        0.0555
+      ],
+      "stats": {
+        "turns": {
+          "n": 2000,
+          "mean": 12.9425,
+          "p10": 9.0,
+          "median": 13.0,
+          "p90": 17.0
+        },
+        "hpLeft": {
+          "n": 2000,
+          "mean": 0.238,
+          "p10": 0.0,
+          "median": 0.0,
+          "p90": 0.0
+        },
+        "potionsLeft": {
+          "n": 2000,
+          "mean": 0.0975,
+          "p10": 0.0,
+          "median": 0.0,
+          "p90": 0.0
+        }
+      },
+      "checks": [
+        {
+          "key": "unfinished",
+          "value": 0.0,
+          "verdict": "inside",
+          "message": "unfinished is 0.0, wanted at most 0.0"
+        },
+        {
+          "key": "winRate",
+          "value": 0.0455,
+          "verdict": "unclear",
+          "message": "winRate is 0.0455, wanted 0.05 to 0.6 (95%: 0.0372 to 0.0555; play more games)"
+        }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "name": "weapon",
+      "best": "axe",
+      "worst": "dagger",
+      "gap": 0.3935,
+      "checks": [
+        {
+          "key": "gap",
+          "value": 0.3935,
+          "verdict": "outside",
+          "message": "gap is 0.3935, wanted at most 0.15"
+        }
+      ]
+    }
+  ],
+  "failed": [
+    "weapon: gap is 0.3935, wanted at most 0.15"
+  ],
+  "unclear": [
+    "mashing: winRate is 0.0455, wanted 0.05 to 0.6 (95%: 0.0372 to 0.0555; play more games)"
+  ]
+}
