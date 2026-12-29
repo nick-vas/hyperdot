@@ -90,7 +90,9 @@ try {
     Assert-True ([System.IO.File]::ReadAllText("$game/architecture.json").Contains('/* six */') -and -not (Test-Path -LiteralPath "$game/.editorconfig")) 'a comment in architecture.json stays, and an empty entry names no folder'
 
     # Versions kept centrally, and an analyzer the repository already has for every project: its rule and its list stay as they are.
-    foreach ($case in 'central', 'locked', 'nested', 'shared') {
+    $version = [regex]::Match((Get-Content -LiteralPath (Join-Path $root 'ci/godot/lib/SimRules.ps1') -Raw), 'BannedApiAnalyzers" Version="([\d.]+)').Groups[1].Value
+    $rulesOn = { param($Csproj, $Folder) . (Join-Path $root 'ci/godot/lib/SimRules.ps1'); Test-SimulationRules $Csproj $Folder }
+    foreach ($case in 'central', 'locked', 'nested', 'shared', 'others') {
         $lib = "$work/$case/Lib"
         Write-Text "$lib/Sim/S.cs" "namespace L; public static class S { public static double F(double x) => System.Math.Sin(x); }`n"
         Write-Text "$lib/Ui/U.cs" "namespace L; public static class U { public static double F(double x) => System.Math.Sin(x) + System.DateTime.Now.Second; }`n"
@@ -99,18 +101,21 @@ try {
         elseif ($case -eq 'nested') {
             Write-Text "$work/$case/Directory.Packages.props" '<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup></Project>'
             Write-Text "$lib/Directory.Packages.props" '<Project><Import Project="$([MSBuild]::GetPathOfFileAbove(Directory.Packages.props, $(MSBuildThisFileDirectory)../))" /></Project>'
+        } elseif ($case -eq 'others') {
+            # Only the test projects get the team's analyzer, so this library has none.
+            Write-Text "$work/$case/Directory.Build.props" "<Project><ItemGroup Condition=`"`$(MSBuildProjectName.EndsWith('Tests'))`"><PackageReference Include=`"Microsoft.CodeAnalysis.BannedApiAnalyzers`" Version=`"$version`" PrivateAssets=`"all`" /></ItemGroup></Project>"
+            Assert-True (-not (& $rulesOn "$lib/Lib.csproj" "$lib/Sim")) 'an analyzer that only other projects get does not count as a check of this one'
         } elseif ($case -eq 'central') { Write-Text "$work/$case/Directory.Packages.props" '<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup></Project>' }
         else {
             Write-Text "$work/$case/BannedSymbols.txt" "P:System.DateTime.Now;team rule`n"
-            $version = [regex]::Match((Get-Content -LiteralPath (Join-Path $root 'ci/godot/lib/SimRules.ps1') -Raw), 'BannedApiAnalyzers" Version="([\d.]+)').Groups[1].Value
-            Write-Text "$work/$case/Directory.Build.props" "<Project><ItemGroup Condition=`"'`$(Configuration)' == '`$(TeamConfiguration)'`"><PackageReference Include=`"Microsoft.CodeAnalysis.BannedApiAnalyzers`" Version=`"$version`" PrivateAssets=`"all`" /><AdditionalFiles Include=`"`$(MSBuildThisFileDirectory)BannedSymbols.txt`" /></ItemGroup></Project>"
+            Write-Text "$work/$case/Directory.Build.props" "<Project><ItemGroup Condition=`"'`$(Configuration)' == 'Release'`"><PackageReference Include=`"Microsoft.CodeAnalysis.BannedApiAnalyzers`" Version=`"$version`" PrivateAssets=`"all`" /><AdditionalFiles Include=`"`$(MSBuildThisFileDirectory)BannedSymbols.txt`" /></ItemGroup></Project>"
         }
         $doc = Invoke-Kit @('init', '-Simulation', "$lib/Sim")   # in full, not relative to the game
-        # The team has its analyzer in one configuration only, which init's own question to MSBuild does not ask about.
-        $log = @(& dotnet build "$lib/Lib.csproj" -p:TeamConfiguration=Debug --nologo -v q -clp:NoSummary 2>&1 | ForEach-Object { "$_" }) -join "`n"
+        # The team has its analyzer in Release only, which MSBuild does not answer for unless it is asked.
+        $log = @(& dotnet build "$lib/Lib.csproj" -c $(if ($case -eq 'shared') { 'Release' } else { 'Debug' }) --nologo -v q -clp:NoSummary 2>&1 | ForEach-Object { "$_" }) -join "`n"
         if ($case -eq 'locked') {
             Assert-True ($log -match 'Build succeeded' -and @($doc.steps | Where-Object { $_.message -match 'which allows no other' }).Count -eq 1) "central versions that allow no other: the project still builds, and init says what to do: $log"
-        } elseif ($case -in 'central', 'nested') { Assert-True ($log -match 'S\.cs.*error RS0030' -and $log -notmatch 'NU1008|U\.cs') "$case package versions: the folder is checked: $log" }
+        } elseif ($case -in 'central', 'nested', 'others') { Assert-True ($log -match 'S\.cs.*error RS0030' -and $log -notmatch 'NU1008|U\.cs') "$case (package versions, or an analyzer for other projects): the folder is checked: $log" }
         else {
             Assert-True ($log -match 'U\.cs.*RS0030' -and $log -notmatch 'NU1504' -and [System.IO.File]::ReadAllText("$lib/Lib.csproj") -notmatch 'BannedApi') "an analyzer from Directory.Build.props keeps its rule for the rest: $log"
             Assert-True (@($doc.steps | Where-Object { $_.message -match 'only that list applies' }).Count -eq 1) 'and init says the folder has only that list'

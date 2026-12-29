@@ -14,15 +14,34 @@ function Get-SimulationPackage([string]$Csproj, [switch]$Ask) {
         Central = $all -match '(?i)<ManagePackageVersionsCentrally\b[^>]*>\s*true'; NoOverride = $all -match '(?i)<CentralPackageVersionOverrideEnabled\b[^>]*>\s*false' }
     # The text does not say how a condition or an import came out; MSBuild does, when it is there and can read the project.
     if ($Ask -and (Get-Command dotnet -CommandType Application -ErrorAction SilentlyContinue)) {
-        $said = & dotnet msbuild $Csproj -nologo '-getProperty:ManagePackageVersionsCentrally,CentralPackageVersionOverrideEnabled' '-getItem:PackageReference,GlobalPackageReference' 2>$null
-        if ($LASTEXITCODE -eq 0) {
+        $query = {
+            param([string[]]$As)
+            $said = & dotnet msbuild $Csproj -nologo @As '-getProperty:ManagePackageVersionsCentrally,CentralPackageVersionOverrideEnabled,TargetFrameworks' '-getItem:PackageReference,GlobalPackageReference' 2>$null
+            if ($LASTEXITCODE -ne 0) { return $null }
             $doc = try { ($said -join "`n") | ConvertFrom-Json -AsHashtable } catch { $null }
-            if ($doc) {
-                $found.Central = $doc['Properties']['ManagePackageVersionsCentrally'] -eq 'true'
-                $found.NoOverride = $doc['Properties']['CentralPackageVersionOverrideEnabled'] -eq 'false'
-                # It answers for one configuration and one framework: a reference it does not see may still be in the text.
-                $found.Has = $found.Has -or @(@($doc['Items']['PackageReference']) + @($doc['Items']['GlobalPackageReference']) | Where-Object { $_ -and $_['Identity'] -match 'BannedApiAnalyzers' }).Count -gt 0
+            if (-not $doc) { return $null }
+            [pscustomobject]@{ Properties = $doc['Properties']
+                Has = @(@($doc['Items']['PackageReference']) + @($doc['Items']['GlobalPackageReference']) | Where-Object { $_ -and $_['Identity'] -match 'BannedApiAnalyzers' }).Count -gt 0 }
+        }
+        $answer = & $query @()
+        if ($answer) {
+            $found.Central = $answer.Properties['ManagePackageVersionsCentrally'] -eq 'true'
+            $found.NoOverride = $answer.Properties['CentralPackageVersionOverrideEnabled'] -eq 'false'
+            $has = $answer.Has
+            # One answer is for one configuration and one framework. A reference in the text that it does not see may belong to
+            # another of them, or to other projects only (a condition on the name): then this project does not have it.
+            if ($found.Has -and -not $has) {
+                $frameworks = @("$($answer.Properties['TargetFrameworks'])" -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+                foreach ($configuration in 'Debug', 'Release') {
+                    foreach ($framework in @($(if ($frameworks.Count) { $frameworks } else { '' }))) {
+                        if ($has) { break }
+                        $other = & $query @(@("-p:Configuration=$configuration") + @(if ($framework) { "-p:TargetFramework=$framework" }))
+                        # No answer is no "no".
+                        $has = -not $other -or $other.Has
+                    }
+                }
             }
+            $found.Has = $has
         }
     }
     return $found
@@ -31,6 +50,8 @@ function Get-SimulationPackage([string]$Csproj, [switch]$Ask) {
 # Whether RS0030 is on in a folder: a project that brought the analyzer itself has it on everywhere, init's is on where an .editorconfig says so.
 function Test-SimulationRules([string]$Csproj, [string]$Folder) {
     $package = Get-SimulationPackage $Csproj
+    # Named somewhere, but not by init: MSBuild knows whether this project is meant.
+    if ($package.Has -and -not $package.Kit) { $package = Get-SimulationPackage $Csproj -Ask }
     if (-not $package.Has -or -not $package.Kit) { return $package.Has }
     $top = Split-Path $Csproj
     for ($at = $Folder.TrimEnd('/', '\'); $at -and $at.Length -ge $top.Length; $at = Split-Path $at) {
