@@ -20,6 +20,18 @@ public sealed class SaveStoreTests : IDisposable
     static string Golden(string name) => Path.Combine(AppContext.BaseDirectory, "Saves", "golden", name);
 
     [Fact]
+    public void IsDamagedTellsAnUnreadableSaveFromAGoodOneAndFromNone()
+    {
+        var store = BreakoutSave.Open(SavePath);
+        Assert.False(store.IsDamaged());
+        store.Save(Current(900), 60);
+        Assert.False(store.IsDamaged());
+        File.WriteAllText(SavePath, "{ damaged");
+        Assert.True(store.IsDamaged());
+        Assert.Equal("{ damaged", File.ReadAllText(SavePath));       // it only looks
+    }
+
+    [Fact]
     public void SaveThenLoadGivesTheSameData()
     {
         BreakoutSave.Open(SavePath).Save(Current(900, 3), 60);

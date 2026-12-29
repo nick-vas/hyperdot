@@ -639,6 +639,9 @@ jobs:
       - name: The balance simulation gives the C# twin's report, names the weak weapon and measures nothing when the rules fail
         shell: pwsh
         run: ./tests/Test-Balance.ps1
+      - name: The add-on smoke tool names each kind of failure on made-up add-ons, and nothing here runs the real ones
+        shell: pwsh
+        run: ./tests/Test-AddonSmokeTool.ps1
       - name: The planar reflection template's C# twin mirrors the camera as the GDScript one does
         shell: pwsh
         run: ./tests/Test-PlanarReflectionCs.ps1
