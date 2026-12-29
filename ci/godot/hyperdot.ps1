@@ -86,7 +86,7 @@ param(
     # and what each waited for. plan -Do sync|move|add|... has no limit unless this is given; a GitHub call that outlives it stops the command
     # with the error command-timeout. 0 turns the limit off.
     [int]$TimeoutSec = -1,
-    # Collect coverage (dotnet, gdunit4, godottest) into one report.
+    # Collect coverage (dotnet, gdunit4, godottest, and GDScript under gut) into one report.
     [switch]$Coverage,
     # Fail when line coverage is below this percentage (implies -Coverage).
     [double]$MinCoverage = 0,
@@ -365,7 +365,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
-foreach ($lib in 'Common', 'Setup', 'Detect', 'Report', 'Runners', 'Doctor', 'Init', 'Plan', 'Measure', 'Status', 'Architecture', 'Structure', 'Juice', 'Audio', 'SoundUsage', 'SoundStyle', 'Assets', 'Localization', 'Soak', 'Data', 'TextSize', 'Layout', 'Credits', 'Store', 'Web', 'Platforms', 'Sfx', 'Playthrough', 'Version', 'Steam', 'Context', 'Addons', 'Playtest', 'Palette', 'ShotCompare', 'BuildSize', 'Help', 'Deck', 'Placement', 'Telemetry', 'Workflow', 'WorkingTree', 'DesignGate', 'DesignCheck', 'Calendar', 'Brief', 'Promo', 'Clip', 'Art', 'Content', 'GdStatements', 'PlantedBugs') { . (Join-Path $PSScriptRoot "lib/$lib.ps1") }
+foreach ($lib in 'Common', 'Setup', 'Detect', 'Report', 'Runners', 'Doctor', 'Init', 'Plan', 'Measure', 'Status', 'Architecture', 'Structure', 'Juice', 'Audio', 'SoundUsage', 'SoundStyle', 'Assets', 'Localization', 'Soak', 'Data', 'TextSize', 'Layout', 'Credits', 'Store', 'Web', 'Platforms', 'Sfx', 'Playthrough', 'Version', 'Steam', 'Context', 'Addons', 'Playtest', 'Palette', 'ShotCompare', 'BuildSize', 'Help', 'Deck', 'Placement', 'Telemetry', 'Workflow', 'WorkingTree', 'DesignGate', 'DesignCheck', 'Calendar', 'Brief', 'Promo', 'Clip', 'Art', 'Content', 'GdStatements', 'GdCoverage', 'PlantedBugs') { . (Join-Path $PSScriptRoot "lib/$lib.ps1") }
 Start-KitCoverage $Command
 if ($Json) {
     Enable-JsonMode $Command
@@ -616,7 +616,10 @@ function Invoke-Tests {
         $runnerSeconds[$runner] = [math]::Round($runnerWatch.Elapsed.TotalSeconds, 1)
     })
     # A report that cannot be made does not lose the results: they are written first, and the run fails on it at the end (#541).
-    $report = if ($collect) { Invoke-CoverageStep { Merge-Coverage $resultsDir } } else { $null }
+    $report = if ($collect) { Invoke-CoverageStep {
+        $gutRun = @($runs | Where-Object { $_.Runner -eq 'gut' -and $_.Ok })
+        if ($gutRun) { Invoke-GutCoverage ([System.IO.Path]::GetFullPath($info.ProjectDir)) (Join-Path $resultsDir 'gut') $Filter $gutRun[0] }
+        Merge-Coverage $resultsDir } } else { $null }
     $percent = if ($report) { $report.Value } else { $null }
     $coverageError = if ($report) { $report.Error } else { $null }
     Write-RunSummary $resultsDir $info $runs $percent $MinCoverage $coverageError

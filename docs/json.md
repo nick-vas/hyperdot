@@ -48,8 +48,8 @@ Branch on `error.code`; `message` can change.
 | `tests-failed` | One or more runners failed or found zero tests | `runnerResults[]` |
 | `invalid-quarantine` | `test`: the project's `quarantine.json` is not valid JSON, or an entry lacks a known `runner`, `name`, `owner` or a `yyyy-MM-dd` `until`, or names a runner failure such as `(runner)` | `error.message` |
 | `coverage-below-minimum` | Line coverage under `-MinCoverage` | `coverage` |
-| `no-coverage` | `-MinCoverage` set but nothing was collected | - |
-| `coverage-tool-failed` | `test -Coverage` or `-MinCoverage`: the tests passed, but reportgenerator could not be installed or started, or failed, so there is no coverage report. When a runner failed too the code is `tests-failed`, and `coverage.error` still says why there is no report | `coverage.error`, `runnerResults[]` |
+| `no-coverage` | `-MinCoverage` set but nothing was collected (only `smoke` and other runners that collect none ran) | - |
+| `coverage-tool-failed` | `test -Coverage` or `-MinCoverage`: the tests passed, but reportgenerator could not be installed or started, or failed, or the marked copy of a GDScript game did not run the same number of tests (`gut/gut-coverage.log`), so there is no coverage report. When a runner failed too the code is `tests-failed`, and `coverage.error` still says why there is no report | `coverage.error`, `runnerResults[]` |
 | `export-failed`, `no-presets`, `preset-not-found` | Export problems; when Godot's export failed, the message ends with its reason (a configuration error such as a missing SDK package, or what apksigner said) | `exports[]` (completed so far) |
 | `export-run-skipped` | `export -Run`: every preset was exported, but this machine can launch none of them (a Windows or Linux build needs its own system; a macOS, Android or iOS build is never launched), so nothing shows that a build starts. When some were launched, the run passes and `warnings[]` names the others | `exports[]`, `exports[].run` |
 | `export-no-path` | A preset to export has an empty `export_path`; found before anything is built or downloaded | |

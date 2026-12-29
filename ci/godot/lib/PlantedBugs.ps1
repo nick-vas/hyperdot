@@ -316,8 +316,11 @@ function Get-CopyFiles([string]$Root, [string[]]$Dirs, [bool]$UseGit, [string]$L
             foreach ($file in [System.IO.Directory]::GetFiles($dir)) { if (Test-ReadableFile $file) { [void]$files.Add((& $relativeTo $file)) } }
             foreach ($sub in [System.IO.Directory]::GetDirectories($dir)) {
                 $name = [System.IO.Path]::GetFileName($sub)
-                if ($name -in '.git', '.vs', '.idea', 'bin', 'obj' -and $dir -notmatch '[\\/]\.godot([\\/]|$)') { continue }
-                if ($name -eq 'obj' -or $name -eq 'shader_cache') { continue }
+                $inCache = $dir -match '[\\/]\.godot([\\/]|$)'
+                if ($name -in '.git', '.vs', '.idea' -and -not $inCache) { continue }
+                # What a build leaves beside a C# project. Elsewhere it is a folder of the game's, or an add-on's libraries.
+                if ($name -in 'bin', 'obj' -and -not $inCache -and @([System.IO.Directory]::GetFiles($dir, '*.*proj')).Count) { continue }
+                if (($name -eq 'obj' -and $inCache) -or $name -eq 'shader_cache') { continue }
                 $stack.Push(@($sub, (@($above) + $real)))
             }
         }
