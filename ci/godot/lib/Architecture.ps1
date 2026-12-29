@@ -250,12 +250,17 @@ $script:BuiltinActions = [System.Collections.Generic.HashSet[string]]::new([stri
 # The text a script gives a name once and never changes: const X = "..." and var x := "..." (GDScript), const string and
 # static readonly string or StringName (C#). $Uncommented is Get-ScriptCode -KeepStrings.
 function Get-ScriptTexts([string]$Uncommented, [bool]$IsCSharp) {
-    $texts = @{}
+    # Case counts: DefaultPath and defaultPath are two names.
+    $texts = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal)
     $pattern = if ($IsCSharp) { '(?m)\b(?:const\s+string|readonly\s+(?:string|StringName)|(?:string|StringName|var))\s+(?<n>\w+)\s*=\s*(?:new(?:\s+StringName)?\s*\(\s*)?"(?<v>[^"\n]*)"\s*\)?\s*;' }
         else { '(?m)^\s*(?:static\s+)?(?:const|var)\s+(?<n>\w+)\s*(?::\s*\w+\s*)?:?=\s*&?["\x27](?<v>[^"\x27\n]*)["\x27][ \t]*$' }
     foreach ($m in [regex]::Matches($Uncommented, $pattern)) {
         $name = $m.Groups['n'].Value
-        if ([regex]::Matches($Uncommented, "(?<![\w.])$name\s*(:\s*\w+\s*)?:?=(?!=)").Count -eq 1) { $texts[$name] = $m.Groups['v'].Value }
+        if ([regex]::Matches($Uncommented, "(?<![\w.])$name\s*(:\s*\w+\s*)?:?=(?!=)").Count -ne 1) { continue }
+        # Also a parameter or a loop's variable somewhere: which of the two a line means is not known.
+        if ($Uncommented -cmatch "\bfor(?:each)?\s*\(?\s*(?:[\w<>\[\]?.]+\s+)?$name\b" -or
+            [regex]::IsMatch($Uncommented, "(?m)(?:\bfunc\b|\b(?:void|Task|bool|int|string|public|private|protected|internal|static)\b)[^\n=;]*\((?:[^\n]*[,\s])?$name\s*[:,)=]")) { continue }
+        $texts[$name] = $m.Groups['v'].Value
     }
     return $texts
 }
@@ -347,6 +352,31 @@ function Get-ConditionsAbove([string[]]$Uncommented, [int]$Index) {
     }
 }
 
+# Whether line $Index (0-based) is in a C# block that only an editor or a debug build compiles (#if TOOLS, #if DEBUG).
+function Test-ToolsBlock([string[]]$Lines, [int]$Index) {
+    $depth = 0; $other = $false
+    for ($i = $Index - 1; $i -ge 0; $i--) {
+        if ($Lines[$i] -notmatch '^\s*#\s*(?<k>if|elif|else|endif)\b\s*(?<c>.*)$') { continue }
+        if ($Matches.k -eq 'endif') { $depth++ }
+        elseif ($depth) { if ($Matches.k -eq 'if') { $depth-- } }
+        elseif ($Matches.k -eq 'else') { $other = $true }
+        else {
+            if ($Matches.c -match $(if ($other) { '^!\s*(TOOLS|DEBUG)\b' } else { '^(TOOLS|DEBUG)\b(?!.*\|\|)' })) { return $true }
+            if ($Matches.k -eq 'if') { $other = $false }
+        }
+    }
+    return $false
+}
+
+# The conditions a script gives a name once, when they ask for the editor or a debug build: var editor := OS.has_feature("editor").
+function Get-EditorNames([string]$Uncommented) {
+    $names = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal)
+    foreach ($m in [regex]::Matches($Uncommented, '(?m)\b(?:var|const|bool)\s+(?<n>\w+)\s*(?::\s*\w+\s*)?:?=\s*(?<v>[^\n;]*(?:has_?feature\s*\(\s*"(?:editor|template)"|(?i:is_?editor_?hint|is_?debug_?build))[^\n;]*?)\s*;?\s*$', 'IgnoreCase')) {
+        $names[$m.Groups['n'].Value] = "($($m.Groups['v'].Value))"
+    }
+    return $names
+}
+
 # The res:// path a line of code writes to, or $null.
 function Find-ResWrite([string]$Line, [hashtable]$Texts) {
     foreach ($m in [regex]::Matches($Line, '(?i)(?<k>\bFileAccess\.open\w*|\bResourceSaver\.save|\bDirAccess\.(make_?dir|remove|rename|copy)\w*absolute|\.save(_?(png|jpg|webp|exr|dds|to_?wav|encrypted(_?pass)?))?)\s*\(')) {
@@ -367,12 +397,14 @@ function Find-ResWrite([string]$Line, [hashtable]$Texts) {
 # The action names a line asks the engine about, when they are written out.
 function Find-ActionNames([string]$Line, [hashtable]$Texts) {
     foreach ($m in [regex]::Matches($Line, '(?i)(?:(?<own>\.|(?<![\w.]))(?<k>is_?action(_?(pressed|released|just_?pressed|just_?released))?)|\bInput\.(?<k>get_?action_?(raw_?)?strength|action_?press|action_?release|get_?axis|get_?vector)|\bInputMap\.(?<k>action_\w+|Action\w+|erase_action|EraseAction))\s*\(')) {
+        # is_action alone is also what a game may call something of its own: only on what is named like an event or the input.
+        if ($m.Groups['own'].Success -and $m.Groups['k'].Value -match '(?i)^is_?action$' -and $Line.Substring(0, $m.Index) -notmatch '(?i)(?:\b|_)(?:ev?|evt|\w*event|\w*input)\)?$') { continue }
         $given = Get-CallArguments $Line ($m.Index + $m.Length - 1)
         if ($null -eq $given) { continue }
         $count = switch -Regex ($m.Groups['k'].Value) { 'axis' { 2 } 'vector' { 4 } default { 1 } }
         foreach ($argument in @($given | Select-Object -First $count)) {
             $name = Resolve-TextArgument $argument $Texts
-            if ($name -and $argument -notmatch '[+%]|\$"') { $name }
+            if ($name -and $argument -notmatch '[+%{]|\$"') { $name }
         }
     }
 }
@@ -393,7 +425,7 @@ function Get-ProjectActions([string]$ProjectDir, [string]$ProjectGodot) {
         if (Test-Path -LiteralPath $addons -PathType Container) { @(Find-ProjectFiles -Root $addons -Filter $filter) | ForEach-Object FullName }
     }
     foreach ($file in $files) {
-        $text = [System.IO.File]::ReadAllText($file)
+        $text = [System.IO.File]::ReadAllText($file) -replace "`r"
         if (-not $text.Contains('InputMap')) { continue }
         $code = Get-ScriptCode $text ($file.EndsWith('.cs')) -KeepStrings
         $texts = Get-ScriptTexts $code ($file.EndsWith('.cs'))
@@ -444,16 +476,33 @@ function Find-ConstantStep([string[]]$Code, [int]$Index, [string]$Text) {
     } else { return $null }
     $enclosing = Get-EnclosingLines $Code $Index
     foreach ($outer in $enclosing) { if ($outer -match '^(\}\s*)?(if|elif|else|for|foreach|while|match|switch|case|when)\b|^[^=]*:\s*$' -and $outer -notmatch '^(static\s+)?func\b') { $conditions.Add($outer) } }
+    # Under a condition it may be a one-off, so only a held key counts; a function in a variable runs when it is called.
+    foreach ($outer in $enclosing) { if ($outer -match '\bfunc\s*\(|=>\s*\{?\s*$') { return $null } }
+    foreach ($condition in $conditions) {
+        if ($condition -notmatch '(?i)is_?(action|key|physical_?key|mouse_?button|joy_?button)_?pressed\s*\(' -or $condition -match '^else\b|\bnot\b|!') { return $null }
+    }
+    # After an early return only while the key is held: a countdown that returns until it is over steps once in a while.
+    $held = '(?i)is_?(action|key|physical_?key|mouse_?button|joy_?button)_?pressed\s*\('
+    foreach ($above in @(Get-ConditionsAbove $Code $Index)) {
+        if ($above.Condition -match '(?i)just_?(pressed|released)') { return $null }
+        if (-not $above.Result -and -not ($above.Condition -match '^(not\b|!)' -and $above.Condition -match $held)) { return $null }
+    }
+    # What is moved: the object and the property. A plain value (var rect := Rect2(...)) is made anew every frame.
+    $what = [regex]::Match($line, "^(?:self\.|this\.)?(?<o>.*?)\.?(?<p>$script:StepProperty|$script:StepCall)(?:\.(?<c>\w))?\s*(?:[-+]?=|\()")
+    $owner = $what.Groups['o'].Value; $moved = $what.Groups['p'].Value -replace '_' -replace '(?i)^global' ; $part = $what.Groups['c'].Value
+    $moved = if ($moved -match '(?i)^rotat') { 'rotation' } elseif ($moved -match '(?i)^(translate|move|transform)') { 'position' } else { $moved -replace '(?i)^self' }
+    if ($owner -match '^\w+$' -and $Text -match "(?m)^\s+(?:var|Rect2I?|Aabb|Transform[23]D|Vector[234]I?)\s+$owner\s*(?::\s*\w+\s*)?:?=\s*(?!\$|%|(?:this\.|self\.)?get_?node)") { return $null }
     # Set from something else earlier in the same body (look_at, then a half turn; position = target, then an offset): it does not add up.
     for ($i = $Index - 1; $i -ge 0; $i--) {
         $above = $Code[$i].Trim()
         if ($above -match '^(static\s+)?func\b|^(public|private|protected|internal|override)\b.*\(') { break }
-        if ($above -match '(?i)^([$%\w/.]+\.)?(look_?at(_from_position)?|(global_?)?(position|rotation(_?degrees)?|scale|transform|basis)(\.\w+)?\s*=(?!=))' -and $above -notmatch '^(?<l>[\w.]+)\s*=\s*\k<l>\s*[-+]') { return $null }
-    }
-    # Once per press, whether the line is in that if or after "if not just pressed: return".
-    if (@(Get-ConditionsAbove $Code $Index | Where-Object { $_.Condition -match '(?i)just_?(pressed|released)' }).Count) { return $null }
-    foreach ($condition in $conditions) {
-        if ($condition -notmatch '(?i)is_?(action|key|physical_?key|mouse_?button|joy_?button)_?pressed\s*\(' -or $condition -match '^else\b|\bnot\b|!') { return $null }
+        $m = [regex]::Match($above, "^(?:self\.|this\.)?(?<o>.*?)\.?(?:(?<look>(?i:look_?at(?<from>_?from_?position)?))\s*\(|(?<p>$script:StepProperty|(?i:(global_?)?(transform|basis)))(?:\.(?<c>\w))?\s*=(?!=)\s*(?<v>.+)`$)")
+        if (-not $m.Success -or $m.Groups['o'].Value -cne $owner) { continue }
+        if ($m.Groups['look'].Success) { if ($moved -eq 'rotation' -or $m.Groups['from'].Success) { return $null }; continue }
+        $set = $m.Groups['p'].Value -replace '_' -replace '(?i)^(global|self)' -replace '(?i)^rotation.*', 'rotation' -replace '(?i)^transform\.origin$', 'position'
+        # Its own old value on the right: it goes on from there.
+        if ($m.Groups['v'].Value -match "(?<![\w.])(?:self\.|this\.)?$([regex]::Escape($m.Groups['o'].Value))\.?$($m.Groups['p'].Value)\b") { continue }
+        if ($set -match '(?i)^(transform|basis)$' -or ($set -eq $moved -and (-not $m.Groups['c'].Success -or $m.Groups['c'].Value -eq $part))) { return $null }
     }
     return $line
 }
@@ -569,10 +618,11 @@ function Get-ArchitectureFindings([string]$ProjectDir, $Config, [string]$GodotVe
             [regex]::Matches($text, '\bvar\s+(?<n>\w+)\s*=\s*new\s+(Dictionary|HashSet)<') | ForEach-Object { $_.Groups['n'].Value }
         })
         $perRenderedFrame = Get-PerFrameLines $code $isCSharp $true
-        $plain = $uncommented -join "`n"
+        $whole = $uncommented -join "`n"
         $joined = $code -join "`n"
-        $texts = Get-ScriptTexts $plain $isCSharp
-        $writes = $Config.rules['save-to-res'] -ne 'off' -and $plain.Contains('res://') -and -not (Test-EditorScript $plain $relative $isCSharp)
+        $texts = Get-ScriptTexts $whole $isCSharp
+        $editorNames = Get-EditorNames $whole
+        $writes = $Config.rules['save-to-res'] -ne 'off' -and $whole.Contains('res://') -and -not (Test-EditorScript $whole $relative $isCSharp)
         # A file that owns colour: listed in colourOwner, or one the palette command wrote.
         $ownsColour = $Config.rules['colour-literal'] -eq 'off' -or ($Config.colourOwner.Count -gt 0 -and (Test-SimulationPath $relative $Config.colourOwner)) -or
             ($lines.Count -gt 0 -and $lines[0] -match 'Generated by hyperdot palette')
@@ -628,11 +678,14 @@ function Get-ArchitectureFindings([string]$ProjectDir, $Config, [string]$GodotVe
             }
             if ($writes -and $code[$i] -match '(?i)save|open|absolute') {
                 $path = Find-ResWrite $uncommented[$i] $texts
-                if ($path -and -not @(Get-ConditionsAbove $uncommented $i | Where-Object { Test-EditorCondition $_.Condition $_.Result }).Count) { & $add 'save-to-res' $relative $n $line.Trim() }
+                $only = $path -and (($isCSharp -and (Test-ToolsBlock $uncommented $i)) -or @(Get-ConditionsAbove $uncommented $i | Where-Object {
+                    $condition = $_.Condition; foreach ($name in $editorNames.Keys) { $condition = $condition -creplace "(?<![\w.])$name\b", $editorNames[$name] }
+                    Test-EditorCondition $condition $_.Result }).Count)
+                if ($path -and -not $only) { & $add 'save-to-res' $relative $n $line.Trim() }
             }
             if ($null -ne $actions -and $code[$i] -match '(?i)action|get_?axis|get_?vector') {
                 foreach ($name in @(Find-ActionNames $uncommented[$i] $texts)) {
-                    if (-not $actions.Contains($name) -and $plain -notmatch "(?i)has_?action\s*\(\s*&?[`"\x27]$([regex]::Escape($name))[`"\x27]") { & $add 'unknown-input-action' $relative $n "'$name' is not in Project Settings > Input Map" }
+                    if (-not $actions.Contains($name) -and $whole -notmatch "(?i)has_?action\s*\(\s*&?[`"\x27]$([regex]::Escape($name))[`"\x27]") { & $add 'unknown-input-action' $relative $n "'$name' is not in Project Settings > Input Map" }
                 }
             }
             # Only _process: _physics_process runs at a fixed rate, so a fixed weight there does not change with the frame rate.
