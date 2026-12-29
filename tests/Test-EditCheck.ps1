@@ -63,6 +63,8 @@ function Assert-Note($Result, [string]$What, [string[]]$Contains) {
 
 try {
     $game = Copy-Game 'game'
+    # A class of the project needs the import to be known.
+    Set-Content -LiteralPath (Join-Path $game 'stats.gd') -Value "class_name Stats`nextends RefCounted`nvar max_hp := 1`nfunc _get(p: StringName) -> Variant:`n`treturn 5 if p == &`"max_mp`" else null`n"
     # The first run installs Godot into the kit's folder and imports the game (.godot); its own verdict does not matter here.
     & $pwsh -NoProfile -NonInteractive -File $kit test -Project $game -Runners none -Results (Join-Path $temp 'results') -Json 2>$null | Out-Null
     & $pwsh -NoProfile -NonInteractive -File $kit test -Project $game -Runners validate -Results (Join-Path $temp 'results') -Json 2>$null | Out-Null
@@ -111,6 +113,38 @@ try {
 
     Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'side_effect.tscn')) $noGodot) 'a scene with an _init side effect'
     if (Test-Path -LiteralPath (Join-Path $game 'ran.txt')) { $failures += 'the hook instantiated a scene and ran the project''s _init' }
+
+    # A script that compiles and names a method or property nothing has (editcheck_names.gd). One that only a subtype has, one that
+    # another script declares and one on an untyped value say nothing.
+    Set-Content -LiteralPath (Join-Path $game 'slip.gd') -Value "extends Node`nfunc f(s: Sprite2D, p: PackedScene) -> void:`n`ts.set_texure(null)`n`tprint(p.instance())`n"
+    Set-Content -LiteralPath (Join-Path $game 'invented.gd') -Value "extends Node`nfunc f(c: CharacterBody2D, s: Sprite2D, t: Timer) -> void:`n`tprint(c.move_and_slide_with_snap(Vector2.ZERO, Vector2.UP))`n`ts.set_image(null)`n`tt.strat()`n`tt.begin()`n"
+    Set-Content -LiteralPath (Join-Path $game 'other.gd') -Value "extends Node`nfunc only_here() -> void:`n`tpass`n"
+    Set-Content -LiteralPath (Join-Path $game 'fine.gd') -Value "extends Node`nfunc f(n: Node, u: Variant) -> void:`n`tn.only_here()`n`tn.set_position(Vector2.ZERO)`n`tn.addon_method()`n`tu.anything()`n"
+    Assert-Note (Invoke-Hook (New-EditInput $game (Join-Path $game 'slip.gd')) $noGodot) 'a misspelled method' @('res://slip.gd:3: Sprite2D has no method "set_texure"; did you mean "set_texture"?', 'res://slip.gd:4: PackedScene has no method "instance"')
+    Assert-Note (Invoke-Hook (New-EditInput $game (Join-Path $game 'invented.gd')) $noGodot) 'invented names on nodes' @('res://invented.gd:3: CharacterBody2D has no method "move_and_slide_with_snap"', 'res://invented.gd:4: Sprite2D has no method "set_image"', 'res://invented.gd:5: Timer has no method "strat"; did you mean "start"?', 'res://invented.gd:6: Timer has no method "begin"')
+    Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'fine.gd')) $noGodot) 'names that a subtype, another script or an untyped value may have'
+
+    # Names the project or the run may still supply: the script property, a page's object, a value of an unnamed enum, a method of a script
+    # kept inside a scene. A link to a folder above must not keep the search going, and warnings switched off in the project change nothing.
+    Set-Content -LiteralPath (Join-Path $game 'inside.tscn') -Value "[gd_scene format=3]`n[sub_resource type=`"GDScript`" id=`"1`"]`nscript/source = `"extends Panel`nfunc open_drawer() -> void:`n`tpass`n`"`n[node name=`"X`" type=`"Panel`"]`nscript = SubResource(`"1`")`n"
+    Set-Content -LiteralPath (Join-Path $game 'modes.gd') -Value "extends Panel`nenum {`n`tMODE_OPEN, # was {0}, a long comment for the search`n`tMODE_A, # one more comment that is long enough`n`tMODE_B, # and another one`n`tMODE_C, # and another one`n`tMODE_SHUT }`nfunc opened_by_hand() -> void:`n`tpass`n"
+    Set-Content -LiteralPath (Join-Path $game 'supplied.gd') -Value "extends Node`nfunc f(p: Panel, j: JavaScriptObject, g: GDScript) -> void:`n`tprint(p.script)`n`tp.open_drawer()`n`tprint(p.MODE_SHUT)`n`tj.anything()`n`tg.its_static()`n"
+    # A class that answers for names it does not declare, constants of a subclass, a name the file asks for first, a plugin's own spelling.
+    Set-Content -LiteralPath (Join-Path $game 'answers.gd') -Value "extends Node`nfunc f(s: Stats, c: Control, p: Timer, o: Object) -> void:`n`tprint(s.max_mp)`n`tprint(c.NOTIFICATION_SORT_CHILDREN)`n`tif `"quack`" in p:`n`t`tp.quack()`n`to.isConnected()`n`tc.opened_by_hand()`n"
+    if (-not $IsWindows) { New-Item -ItemType Directory (Join-Path $game 'deep') | Out-Null; [void][System.IO.Directory]::CreateSymbolicLink((Join-Path $game 'deep/up'), $game) }
+    Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'supplied.gd')) $noGodot) 'names the project or the run may supply'
+    Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'answers.gd')) $noGodot) 'names a class answers for, a subclass has, or the file asks for first'
+    Remove-Item -LiteralPath (Join-Path $game 'stats.gd')
+    Set-Content -LiteralPath (Join-Path $game 'kinds.gd') -Value "extends Node`nfunc f(c: Control, t: Timer) -> void:`n`tprint(c.rect_size)`n`tprint(t.wait_tme)`n"
+    Set-Content -LiteralPath (Join-Path $game 'camel.gd') -Value "extends Node`nfunc f(n: Node, t: Timer) -> void:`n`tn.queueFree()`n`tprint(t.wait_tme, `"wait_tme`")`n"
+    Assert-Note (Invoke-Hook (New-EditInput $game (Join-Path $game 'camel.gd')) $noGodot) 'the C# spelling of a method, and a slip that a message repeats' @('did you mean "queue_free"?', 'did you mean "wait_time"?')
+    $settings = Join-Path $game 'project.godot'
+    $before = Get-Content -LiteralPath $settings -Raw
+    Set-Content -LiteralPath $settings -Value "$before`n[debug]`n`ngdscript/warnings/enable=false`n"
+    $kinds = Invoke-Hook (New-EditInput $game (Join-Path $game 'kinds.gd')) $noGodot
+    Assert-Note $kinds 'a missing property, with the warnings switched off' @('Control has no property "rect_size"', 'Timer has no property "wait_tme"; did you mean "wait_time"?', "the kit's own reading")
+    if ($kinds.Out -match 'set_size') { $failures += "a method is suggested for a property: $($kinds.Out)" }
+    Set-Content -LiteralPath $settings -Value $before -NoNewline
 
     # Where it must stay quiet.
     Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'project.godot')) $noGodot) 'a file that is not a script, scene or resource'
