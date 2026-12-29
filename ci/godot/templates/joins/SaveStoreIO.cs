@@ -24,8 +24,9 @@ public sealed class SaveStoreIO(SaveStore store, Func<double> playTimeSeconds) :
     /// or, from SaveStore.Save itself, when one is from a newer version of the game.</summary>
     public void Write(Stream data)
     {
-        // Looked at each time: a file damaged since the last load would become the backup. Load puts the good copy back first.
-        LastLoad = store.Load();
+        // The game may never have tried to load, and a file damaged since would become the backup: Load puts the good copy back first.
+        // Not otherwise: Load takes on the history of what it finds, and a save another device brought must stay a conflict.
+        if (LastLoad == null || store.IsDamaged()) LastLoad = store.Load();
         if (LastLoad is { Status: SaveStatus.Corrupt })
             throw new InvalidOperationException("The save on disk is damaged. Ask the player, then call SetDamagedSaveAside");
         store.Save((JsonObject)JsonNode.Parse(data)!, playTimeSeconds());

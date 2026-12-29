@@ -155,6 +155,10 @@ public sealed class SaveStore
     static bool IsLocked(IOException e) =>
         OperatingSystem.IsWindows() ? (e.HResult & 0xFFFF) is 32 or 33 : e.HResult == (OperatingSystem.IsMacOS() ? 35 : 11);
 
+    /// <summary>The save on disk cannot be read, so the next Save would make it the backup: call Load first, which puts the best copy
+    /// back. Only looks. A save another device brought is not damaged, and keeps its own history until it is loaded.</summary>
+    public bool IsDamaged() => File.Exists(_path) && Read(_path).Problem != null;
+
     /// <summary>
     /// The rename is only durable once the directory is synced (fsync(2)); .NET has no API for it, so call libc on Linux.
     /// Without it a power cut can undo the rename, which still leaves a consistent save and backup.

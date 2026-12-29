@@ -132,6 +132,19 @@ public sealed class SaveStoreIOTests : IDisposable
     }
 
     [Fact]
+    public void ASaveFromAnotherDeviceStaysAConflict()
+    {
+        var (file, _) = Open();
+        file.Save(Data(100));
+        string elsewhere = Path.Combine(_dir, "other.json");
+        new SaveFile(new SaveStoreIO(BreakoutSave.Open(elsewhere), () => 60), (IStreamSerializer)new JsonStreamSerializer(SaveJson.Default)).Save(Data(999));
+        File.Copy(elsewhere, SavePath, overwrite: true);       // a cloud client, while the game runs
+        SaveMeta cloud = BreakoutSave.Open(elsewhere).Load().Meta!;
+        file.Save(Data(200));
+        Assert.Equal(SyncDecision.Conflict, CloudSync.Decide(BreakoutSave.Open(SavePath).Load().Meta, cloud));
+    }
+
+    [Fact]
     public void ASaveThatCanBeReadAfterAllIsNotSetAside()
     {
         Open().File.Save(Data(100));
