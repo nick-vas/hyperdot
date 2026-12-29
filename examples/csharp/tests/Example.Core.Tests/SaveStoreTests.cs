@@ -214,6 +214,50 @@ public sealed class SaveStoreTests : IDisposable
         Assert.Equal(before, File.ReadAllText(SavePath));
     }
 
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("", false)]                                  // a game that saves without loading first
+    [InlineData(".tmp", false)]
+    [InlineData(".bak", false)]
+    public void SavingNeverReplacesASaveFromANewerGame(string where, bool loadFirst)
+    {
+        var future = new SaveStore(SavePath, 4, new Dictionary<int, Func<JsonObject, JsonObject>>
+        {
+            [1] = BreakoutSave.Migrations[1], [2] = BreakoutSave.Migrations[2], [3] = d => d,
+        }, BreakoutSave.Format, bareVersionOne: true);
+        future.Save(Current(999), 99);
+        if (where != "") File.Move(SavePath, SavePath + where);
+        string before = File.ReadAllText(SavePath + where);
+        var store = BreakoutSave.Open(SavePath);
+        if (loadFirst) store.Load();
+        for (int i = 0; i < 2; i++) Assert.Throws<InvalidOperationException>(() => store.Save(Current(1), 1));
+        Assert.Equal(before, File.ReadAllText(SavePath + where));
+        Assert.Equal(where == "", File.Exists(SavePath));
+    }
+
+    [Fact]
+    public void SavingFailsWhileAnotherProgramHoldsTheSave()
+    {
+        var store = BreakoutSave.Open(SavePath);
+        store.Save(Current(100), 10);
+        string before = File.ReadAllText(SavePath);
+        using (new FileStream(SavePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))   // it may be bringing a newer save
+            Assert.Throws<IOException>(() => store.Save(Current(101), 11));
+        Assert.Equal(before, File.ReadAllText(SavePath));
+        store.Save(Current(101), 11);
+    }
+
+    [Fact]
+    public void AConflictWithASaveFromANewerGameCannotBeResolvedHere()
+    {
+        var store = BreakoutSave.Open(SavePath);
+        var mine = store.Save(Current(100), 10);
+        string before = File.ReadAllText(SavePath);
+        Assert.Throws<InvalidOperationException>(() => store.SaveResolved(Current(100), 10, mine with { Version = 4, Hash = "x", History = ["x"] }));
+        Assert.Equal(before, File.ReadAllText(SavePath));
+        Assert.DoesNotContain("x", store.Save(Current(101), 11).History);   // nothing of the other save was taken over
+    }
+
     [Fact]
     public void AMissingMigrationIsRefusedAtStartup() =>
         Assert.Throws<ArgumentException>(() => new SaveStore(SavePath, 3, new Dictionary<int, Func<JsonObject, JsonObject>> { [1] = d => d }, BreakoutSave.Format));

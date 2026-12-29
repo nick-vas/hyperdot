@@ -1,0 +1,1 @@
+Fixed: the C# example's `SaveStore.Save` replaced a save written by a newer version of the game, and the second save removed its backup. `Save` and `SaveResolved` now throw and leave the files as they are; copy `Saves/SaveStore.cs` again if your game uses it.

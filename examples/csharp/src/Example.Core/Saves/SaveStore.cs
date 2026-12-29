@@ -17,7 +17,7 @@ public enum SaveStatus
     Missing,
     /// <summary>Every copy is unreadable or fails its checksum. Nothing was overwritten.</summary>
     Corrupt,
-    /// <summary>The save was written by a newer version of the game. Nothing was loaded or overwritten.</summary>
+    /// <summary>The save was written by a newer version of the game. Nothing was loaded or overwritten; Save refuses too.</summary>
     TooNew,
 }
 
@@ -67,8 +67,11 @@ public sealed class SaveStore
     public string PendingPath => _path + ".tmp";
     public string BackupPath => _path + ".bak";
 
+    /// <summary>Writes the save. Throws InvalidOperationException, and changes nothing, when a file of this save was written
+    /// by a newer version of the game: tell the player to update. Throws IOException when such a file stays locked.</summary>
     public SaveMeta Save(JsonObject data, double playTimeSeconds, DateTime? nowUtc = null)
     {
+        RefuseNewerFiles();
         string hash = Hash(data);
         var history = new List<string>(_history);
         if (history.Count == 0 || history[^1] != hash) history.Add(hash);
@@ -111,9 +114,29 @@ public sealed class SaveStore
     /// </summary>
     public SaveMeta SaveResolved(JsonObject chosen, double playTimeSeconds, SaveMeta other, DateTime? nowUtc = null)
     {
+        RefuseNewer("The other device's save", other);
+        RefuseNewerFiles();
         foreach (string hash in other.History) if (!_history.Contains(hash)) _history.Add(hash);
         _generation = Math.Max(_generation, other.Generation);
         return Save(chosen, playTimeSeconds, nowUtc);
+    }
+
+    /// <summary>Load refuses these files too, but a game may save without loading, or a cloud client may bring one later.</summary>
+    void RefuseNewerFiles()
+    {
+        foreach (string file in new[] { _path, PendingPath, BackupPath })
+        {
+            if (!File.Exists(file)) continue;
+            SaveMeta? meta = null;
+            Retry(() => meta = Read(file, throwIfLocked: true).Meta);   // a cloud client may be writing it: never guess, wait or fail
+            if (meta != null) RefuseNewer(file, meta);
+        }
+    }
+
+    void RefuseNewer(string what, SaveMeta meta)
+    {
+        if (meta.Version > _currentVersion)
+            throw new InvalidOperationException($"{what} was written by a newer version of the game ({meta.Version} > {_currentVersion})");
     }
 
     /// <summary>Antivirus and cloud-sync clients hold files open for a moment on Windows; Godot itself retries for this.</summary>
@@ -199,11 +222,11 @@ public sealed class SaveStore
 
     /// <summary>Reads one file. With bareVersionOne, a file without the envelope is a version 1 save from before envelopes
     /// existed; without it, such a file is not this game's save.</summary>
-    (JsonObject? Envelope, SaveMeta? Meta, string? Problem) Read(string path)
+    (JsonObject? Envelope, SaveMeta? Meta, string? Problem) Read(string path, bool throwIfLocked = false)
     {
         JsonObject root;
         try { root = JsonNode.Parse(File.ReadAllText(path)) as JsonObject ?? throw new JsonException("not an object"); }
-        catch (Exception e) when (e is JsonException or IOException or InvalidOperationException) { return (null, null, $"unreadable ({e.Message})"); }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FileNotFoundException || (e is IOException && !throwIfLocked)) { return (null, null, $"unreadable ({e.Message})"); }
 
         // Version 1 had no envelope at all. Anything with an envelope field is an envelope, damaged or not: a flipped bit in
         // "format" must not turn a current save into a "legacy" one and migrate it into nonsense.
