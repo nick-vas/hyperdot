@@ -100,6 +100,8 @@ function Invoke-DotnetTest([string]$Target, [string]$ResultsDir, [string]$Filter
         $settings = New-RunSettings $ResultsDir $temp $FixedFps (New-TestEditorConfig $temp $GodotVersion)
         $arguments = @('test', $Target, '--settings', $settings, '--results-directory', $ResultsDir,
             '--logger', "trx;LogFilePrefix=$Prefix")
+        # The build before it has restored what is on the machine (Restore-InstalledPackages).
+        if (Test-NoInstall) { $arguments += '--no-restore' }
         if ($Filter) { $arguments += '--filter', $Filter }
         if ($Coverage) { $arguments += '--collect', 'XPlat Code Coverage' }
         Start-LogGroup "dotnet test $Target"

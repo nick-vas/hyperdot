@@ -30,7 +30,8 @@ pwsh benchmark/Invoke-TokenBenchmark.ps1 -GameSource C:/games/mygame
 param(
     [string]$SpecPath = (Join-Path $PSScriptRoot 'token-benchmark.json'),
     [string]$OutputDir = (Join-Path $PSScriptRoot 'results'),
-    # Only these profile or task ids, as a list or comma-separated (default: all).
+    # Only these profile or task ids, as a list or comma-separated (default: all, but the profiles marked "optional", which
+    # run only when they are named).
     [string[]]$ProfileId,
     [string[]]$TaskId,
     # Overrides the spec.
@@ -122,6 +123,10 @@ function Read-BenchmarkSpec([string]$Path) {
         if ($ids.ContainsKey($item.id)) { throw "Id '$($item.id)' is used twice" }
         $ids[$item.id] = $true
     }
+    foreach ($p in $spec.profiles) {
+        # A profile's settings for the kit; anything else (a credential, PATH) is not a profile's to change.
+        foreach ($name in @(if ($p.Contains('env')) { $p.env.Keys })) { if ($name -cnotmatch '^HYPERDOT_[A-Z_]+$') { throw "Profile '$($p.id)' sets '$name'; a profile may set only HYPERDOT_ variables" } }
+    }
     foreach ($t in $spec.tasks) {
         if (-not $t.Contains('prompt') -or -not $t.prompt) { throw "Task '$($t.id)' has no prompt" }
         if (-not $t.Contains('category') -or -not $t.category) { throw "Task '$($t.id)' has no category" }
@@ -165,7 +170,10 @@ function Get-ClaudeArguments($Spec, $ProfileSpec, [string]$SessionId, [int]$Step
 }
 
 function Get-StepPrompts($ProfileSpec, $TaskSpec) {
-    $text = "Task: $($TaskSpec.title)`n`n$($TaskSpec.prompt.Trim())"
+    $asked = $TaskSpec.prompt.Trim()
+    # Phrases a profile leaves out of every prompt, exactly as they stand there, in this order.
+    foreach ($phrase in @(if ($ProfileSpec.Contains('without')) { $ProfileSpec.without })) { $asked = $asked.Replace([string]$phrase, '') }
+    $text = "Task: $($TaskSpec.title)`n`n$asked"
     # The word limit the answer is checked against is stated in the prompt, so a long answer fails the task, not a secret rule.
     if ($TaskSpec.Contains('expected') -and $TaskSpec.expected.Contains('maxWords')) { $text += " Answer in at most $($TaskSpec.expected.maxWords) words." }
     if ($ProfileSpec.Contains('listContext') -and $ProfileSpec.listContext -and $TaskSpec.Contains('context')) {
@@ -359,11 +367,29 @@ function Invoke-Judge($Spec, $Judge, [string]$Subject) {
         model = $config.model; rubric = $Judge.rubric; costUsd = [Math]::Round($cost, 6) }
 }
 
+# Runs $Action with the profile's own kit settings ("env") in the environment, and with those of the spec's other profiles
+# unset, whatever this machine has: two profiles then differ in what the spec says and in nothing else.
+function Use-ProfileEnvironment($Spec, $ProfileSpec, [scriptblock]$Action) {
+    $names = @($Spec.profiles | Where-Object { $_.Contains('env') } | ForEach-Object { $_.env.Keys } | Select-Object -Unique)
+    if ($names.Count -eq 0) { return & $Action }
+    $own = if ($ProfileSpec.Contains('env')) { $ProfileSpec.env } else { @{} }
+    $old = @{ HYPERDOT_ISOLATE_ENV = $env:HYPERDOT_ISOLATE_ENV }
+    foreach ($name in $names) { $old[$name] = [Environment]::GetEnvironmentVariable($name) }
+    try {
+        foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $(if ($own.Contains($name)) { [string]$own[$name] } else { $null })) }
+        # An isolated session gets only the variables named here.
+        $env:HYPERDOT_ISOLATE_ENV = (@($old.HYPERDOT_ISOLATE_ENV) + @($own.Keys) | Where-Object { $_ }) -join ','
+        return & $Action
+    } finally { foreach ($name in @($old.Keys)) { [Environment]::SetEnvironmentVariable($name, $old[$name]) } }
+}
+
 function Invoke-BenchmarkCell($Spec, $ProfileSpec, $TaskSpec, [int]$Repetition, [string]$ModelName, [string]$ResponseDir) {
     $prompts = Get-StepPrompts $ProfileSpec $TaskSpec
     $totals = [ordered]@{ input = 0L; cacheWrite = 0L; cacheRead = 0L; output = 0L; costUsd = 0.0; turns = 0; durationMs = 0 }
     $attempt = 0; $final = $null; $firstTtft = $null; $spendKnown = $true; $models = [System.Collections.Generic.HashSet[string]]::new()
     $isGame = $TaskSpec.Contains('game'); $game = $null; $verdict = $null
+    $withHistory = $isGame -and $ProfileSpec.Contains('history') -and $ProfileSpec.history
+    $testRuns = [pscustomobject]@{ Hook = 0; Session = 0 }
     # The task as the session got it, for the side-by-side judge (benchmark/Invoke-SideBySide.ps1).
     if ($ResponseDir) { Set-Content -LiteralPath (Join-Path $ResponseDir "$($ProfileSpec.id)-$($TaskSpec.id)-r$Repetition.prompt.md") -Value ($prompts -join "`n`n") -Encoding utf8 }
     while ($true) {
@@ -373,6 +399,7 @@ function Invoke-BenchmarkCell($Spec, $ProfileSpec, $TaskSpec, [int]$Repetition, 
         if ($isGame) {
             if ($game) { Remove-GameWorkspace $game.Dir }
             $game = New-GameWorkspace $Spec $TaskSpec (Split-Path $PSScriptRoot -Parent)
+            if ($withHistory) { Initialize-GameHistory $TaskSpec.game (Get-GameSource $Spec $TaskSpec (Split-Path $PSScriptRoot -Parent)) $game.Dir }
         }
         $directory = if ($isGame) { $game.Dir } else { $WorkDir }
         # Isolated, the session user gets the game for the session and the runner takes it back before grading.
@@ -380,7 +407,7 @@ function Invoke-BenchmarkCell($Spec, $ProfileSpec, $TaskSpec, [int]$Repetition, 
         try {
         for ($step = 0; $step -lt $prompts.Count; $step++) {
             $arguments = Get-ClaudeArguments $Spec $ProfileSpec $sessionId $step $prompts.Count $ModelName $TaskSpec
-            $run = Invoke-ClaudeProcess $Claude $arguments $prompts[$step] ([int](Get-TaskLimit $Spec $TaskSpec 'timeoutSeconds')) $directory -AsSession
+            $run = Use-ProfileEnvironment $Spec $ProfileSpec { Invoke-ClaudeProcess $Claude $arguments $prompts[$step] ([int](Get-TaskLimit $Spec $TaskSpec 'timeoutSeconds')) $directory -AsSession }
             $parsed = ConvertFrom-ClaudeOutput $run
             foreach ($key in 'input', 'cacheWrite', 'cacheRead', 'output', 'costUsd', 'turns') { $totals[$key] += $parsed[$key] }
             $totals.durationMs += $run.ElapsedMs
@@ -405,6 +432,8 @@ function Invoke-BenchmarkCell($Spec, $ProfileSpec, $TaskSpec, [int]$Repetition, 
     $gameReasons = @()
     if ($isGame) {
         try {
+            # Before the grading, whose own runs land in the same history.
+            $testRuns = Get-SessionTestRuns (Get-GameProjectDir $TaskSpec.game $game.Dir) ([int]$withHistory)
             if ($ResponseDir) {
                 $diff = Get-GameDiff $game.Dir
                 Set-Content -LiteralPath (Join-Path $ResponseDir "$($ProfileSpec.id)-$($TaskSpec.id)-r$Repetition-a$attempt.diff") -Value $diff -Encoding utf8
@@ -429,6 +458,7 @@ function Invoke-BenchmarkCell($Spec, $ProfileSpec, $TaskSpec, [int]$Repetition, 
         costUsd = [Math]::Round($totals.costUsd, 6); durationMs = $totals.durationMs; ttftMs = $firstTtft
         words = @($final.text -split '\s+' | Where-Object { $_ -match '[\p{L}\p{N}]' }).Count; reasons = (@(@($reasons) + $gameReasons) -join '; ')
         gameReasons = ($gameReasons -join '; ')
+        hookTestRuns = $testRuns.Hook; sessionTestRuns = $testRuns.Session
         judge = $verdict
     }
 }
@@ -494,8 +524,8 @@ function Format-BenchmarkMarkdown($Summary, $Meta) {
 # continued/ is where the workflow puts the results of the runs it continues.
 $script:HiddenFromSessions = @('benchmark/', 'continued/', 'docs/token-benchmark.md', 'docs/label.md', 'docs/label/', 'tests/Test-TokenBenchmark.ps1',
     'tests/token-benchmark/', 'tests/Test-HyperdotLabel.ps1', 'tests/label-fixture/', 'tests/Test-GameBenchmark.ps1', 'tests/game-benchmark/', 'tests/Test-GameProgramme.ps1',
-    'evals/', '.github/workflows/token-benchmark.yml', 'tests/Test-BenchmarkIsolation.ps1', 'tests/Test-FieldTest.ps1',
-    'tests/Test-DriftBenchmark.ps1', 'tests/Test-DriftChains.ps1', 'tests/drift-fixture/')
+    'evals/', 'docs/roadmap.md', '.github/workflows/token-benchmark.yml', 'tests/Test-BenchmarkIsolation.ps1', 'tests/Test-FieldTest.ps1',
+    'tests/Test-ProfileComparison.ps1', 'tests/Test-DriftBenchmark.ps1', 'tests/Test-DriftChains.ps1', 'tests/drift-fixture/')
 
 # A copy of the repository's files (tracked and untracked, not ignored) without those paths, for the sessions to run in.
 function New-BenchmarkWorkspace([string]$RepoRoot) {
@@ -548,8 +578,11 @@ $spec = Read-BenchmarkSpec $SpecPath
 if ($script:Isolation) {
     foreach ($folder in @($script:StageRoot, $script:FieldRoot) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }) { Assert-IsolationCommand @('chmod', '700', $folder) 'closing the runner''s fixtures' }
 }
-$profiles = @($spec.profiles | Where-Object { -not $ProfileId -or $_.id -in $ProfileId })
+$profiles = @($spec.profiles | Where-Object { if ($ProfileId) { $_.id -in $ProfileId } else { -not ($_.Contains('optional') -and $_.optional) } })
 $tasks = @($spec.tasks | Where-Object { $t = $_; -not $TaskId -or @($TaskId | Where-Object { $t.id -like $_ }).Count })
+# Tasks that would tell a profile nothing: left out for all of the run, so that its profiles do the same ones.
+$skipTasks = @($profiles | ForEach-Object { if ($_.Contains('skipTasks')) { $_.skipTasks } } | Select-Object -Unique)
+if ($skipTasks.Count) { $tasks = @($tasks | Where-Object { $t = $_; @($skipTasks | Where-Object { $t.id -like $_ }).Count -eq 0 }) }
 foreach ($id in $ProfileId) { if ($id -notin @($spec.profiles.id)) { throw "No profile '$id' in $SpecPath" } }
 foreach ($id in $TaskId) { if (@($spec.tasks | Where-Object { $_.id -like $id }).Count -eq 0) { throw "No task matches '$id' in $SpecPath" } }
 if ($profiles.Count -eq 0 -or $tasks.Count -eq 0) { throw 'Nothing to run: no profile or no task selected' }
@@ -568,6 +601,9 @@ if ($Shard) {
     $shardIndex = [int]($Shard -split '/')[0]; $shardCount = [int]($Shard -split '/')[1]
     if ($shardCount -lt 1 -or $shardCount -gt 50 -or $shardIndex -lt 1 -or $shardIndex -gt $shardCount) { throw "-Shard $Shard`: give k/n with 1 <= k <= n <= 50" }
 }
+# Optional profiles are there to be compared with each other: the sessions of one task and repetition stay in one shard, next
+# to each other, on one machine.
+$keepPairs = $profiles.Count -gt 1 -and @($profiles | Where-Object { $_.Contains('optional') -and $_.optional }).Count -gt 0
 # The identity of a session does not depend on the order it runs in (the profile that runs first rotates each repetition).
 function Get-SessionKey([string]$Configuration, [string]$ProfileName, [string]$TaskName, [int]$Repetition) { return "$Configuration|$ProfileName|$TaskName|$Repetition" }
 function Get-ConfigurationName([string]$ModelName, [bool]$WithPlugin) { return "$ModelName$(if ($WithPlugin) { ' + plugin' })" }
@@ -628,6 +664,8 @@ foreach ($entry in $earlierRuns) {
         if ($null -eq $old) { continue }
         $infrastructure = $old.Contains('infrastructure') -and $old.infrastructure
         if ($infrastructure -or [long]$old.tokensTotal -le 0) { continue }
+        # Compared pair by pair, a session is of use only with its cost known: one that lost an attempt's runs again.
+        if ($keepPairs -and $old.Contains('spendKnown') -and -not $old.spendKnown) { continue }
         $doneSessions[(Get-SessionKey ([string]$old.configuration) ([string]$old.profile) ([string]$old.task) ([int]$old.repetition))] = $true
     }
 }
@@ -640,11 +678,13 @@ foreach ($c in $configurations) {
     for ($r = 1; $r -le $repeatCount; $r++) {
         $order = @(for ($i = 0; $i -lt $profiles.Count; $i++) { $profiles[($i + $r - 1) % $profiles.Count] })
         foreach ($t in $tasks) {
+            $planned = $false
             foreach ($p in $order) {
                 if ($doneSessions.ContainsKey((Get-SessionKey (Get-ConfigurationName $c.Model $c.Plugin) $p.id $t.id $r))) { $skippedCount++; continue }
                 if ($sessionNumber % $shardCount -eq $shardIndex - 1) { $sessionPlan.Add([pscustomobject]@{ Configuration = $c; Repetition = $r; Task = $t; Profile = $p }) }
-                $sessionNumber++
+                if ($keepPairs) { $planned = $true } else { $sessionNumber++ }
             }
+            if ($planned) { $sessionNumber++ }
         }
     }
 }

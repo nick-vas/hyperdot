@@ -369,6 +369,41 @@ however many others a machine has.
 
 **Finishing a run.** A run that did not complete (a usage limit, a job cancelled at its time limit) is finished, not repeated: `-SkipDone` skips each session (configuration, profile, task, repetition) that has a row which ran, before `-Shard` splits the rest, and `-MaxMinutes` ends a part cleanly (exit 2, `not-reached.json`) inside the job limit. The workflow takes both as `continue_run` and `max_minutes`. A continuation's results and the run's together are the whole; the label still reads them apart (docs/roadmap.md).
 
+**Two versions of one feature.** A profile may be `optional` (it runs only when `-ProfileId` names it), set the kit's own
+variables (`env`), start its sessions in a game with a passing test run on record (`history`), leave tasks out (`skipTasks`)
+and phrases out of the prompts (`without`). `hook-asks` and
+`hook-runs` differ in one thing, whether the Stop hook runs the due tests itself (#627). Every row counts the test runs the
+hook made (`hookTestRuns`) and the session's own (`sessionTestRuns`), and `Compare-Profiles.ps1` compares the two pair by pair.
+
+What decides on #627, written on 2026-12-28 before any paid session:
+
+- The 159 GDScript tasks of all ten genres and four stages, without the milestones and the tasks that forbid a change,
+  twice with each profile: 318 pairs. By the spread seen on GameDevBench that is enough to show a saving of about 11%, not
+  one of 5%.
+- The prompts are the programme's without the phrases that ask for a test run. Claude runs the tests at once when it is
+  told to, and the hook then has nothing left to do in either version.
+- It is accepted when the 95% interval of the saving lies above zero and that of the pass rate above minus 5 points. A pass
+  is the work left in the game. The word limit does not count: a session the hook sent back ends on another message.
+- First a pilot, once with each profile on three genres. It answers one question, whether the hook has work: with test runs
+  of its own in fewer than a third of the `hook-runs` sessions the full run is not worth its price. Its results are not added
+  to the full run's.
+- GDScript only: an isolated session has no NuGet packages on its machine, so the hook would hand every C# run back to Claude.
+- The first run in a fresh copy stays Claude's in both versions and is not measured, as every session starts with a run on record.
+
+```powershell
+pwsh benchmark/Invoke-TokenBenchmark.ps1 -SpecPath benchmark/game-programme.json -Plugin -Model haiku -Repeat 2 -Isolate `
+    -Language gdscript -ProfileId hook-asks,hook-runs        # the pilot: -Repeat 1 -Genre arcade,cards,racing
+pwsh benchmark/Compare-Profiles.ps1 -Results <that run's folders> -Baseline hook-asks -Candidate hook-runs
+```
+
+`cost-model.json` puts it at $17 on Haiku and $108 on Sonnet.
+
+**Result, 2026-12-29: accepted.** The pilot (token-benchmark run 52361310434, $1.32 recorded): the hook ran the tests in all 46
+usable `hook-runs` sessions. The full run (52399813545, 12 parts, $9.92 recorded, Haiku): 314 usable pairs over 158 tasks, a
+saving of 18% (95% interval 13.6 to 22.8), the pass rate 1.6 points up (-1.3 to 4.8). The hook ran the tests in 310 of the 314
+sessions. Four pairs are left out for a session of unknown cost: `arcade.beta.gdscript.fix-playthrough` timed out twice in both
+`hook-asks` sessions, and two `hook-runs` sessions timed out once before they finished. The figures, with their limits, are in `docs/research.md`.
+
 ## 5. The private field test
 
 `-GameSource <folder>` runs generic templates (fix a mutant the tool plants, write tests that catch planted bugs, make

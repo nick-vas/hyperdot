@@ -21,6 +21,47 @@
     {
       "id": "A-baseline",
       "description": "The task as asked, in the game's folder"
+    },
+    {
+      "id": "hook-asks",
+      "optional": true,
+      "history": true,
+      "skipTasks": [
+        "*.explain-failure",
+        "*.milestone"
+      ],
+      "without": [
+        ", and run the game's tests and UI flows",
+        ", and run the game's release checks",
+        ", and run the game's tests",
+        ", and check the fix with the game's tests",
+        " Run the game's checks.",
+        " Run the game's tests.",
+        " The game's data checks, tests and flows must pass with it."
+      ],
+      "env": {
+        "HYPERDOT_STOP_RUN": "off"
+      },
+      "description": "A game with a passing test run on record; the Stop hook asks Claude to run the tests"
+    },
+    {
+      "id": "hook-runs",
+      "optional": true,
+      "history": true,
+      "skipTasks": [
+        "*.explain-failure",
+        "*.milestone"
+      ],
+      "without": [
+        ", and run the game's tests and UI flows",
+        ", and run the game's release checks",
+        ", and run the game's tests",
+        ", and check the fix with the game's tests",
+        " Run the game's checks.",
+        " Run the game's tests.",
+        " The game's data checks, tests and flows must pass with it."
+      ],
+      "description": "The same; the Stop hook runs the tests itself"
     }
   ],
   "programme": {

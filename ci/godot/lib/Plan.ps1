@@ -596,9 +596,13 @@ function Get-CurrentPhaseId($Plan, $Info) {
 # plan.json keeps the finished phase's gates met, so that the next edit is not a way back (#483). Whether it wrote it. A plan
 # that cannot be read is plan's to report, not the run's. $Recorded: called by plan, for a run from before.
 function Start-PlanPhaseAfterRun($Info, [switch]$Recorded) {
+    $lock = $null
     try {
         $path = Get-PlanPath $Info
         if (-not (Test-Path -LiteralPath $path)) { return $false }
+        # A sync with the GitHub Project holds the plan for some seconds. plan itself only looks, and looks again next time.
+        $lock = Enter-PlanLock $path $(if ($Recorded) { 0 } else { 20 })
+        if (-not $lock) { Write-CiLog 'Another run is changing the plan, so this one left it alone; the next plan command looks again'; return $false }
         $plan = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -Depth 10
         if (@(Get-PlanProblems $plan).Count) { return $false }
         Add-PlanDefaults $plan
@@ -624,7 +628,7 @@ function Start-PlanPhaseAfterRun($Info, [switch]$Recorded) {
     } catch {
         Write-RunLog "[hyperdot] Could not update the plan after the run: $_"
         return $false
-    }
+    } finally { if ($lock -is [System.IDisposable]) { $lock.Dispose() } }
 }
 
 # A gate by id with the phase that holds it, or $null.

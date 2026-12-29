@@ -20,6 +20,7 @@ $temp = Join-Path ([System.IO.Path]::GetTempPath()) "stop-gate-$PID"
 $failures = @()
 . (Join-Path $root 'ci/godot/lib/WorkingTree.ps1')
 $env:HYPERDOT_STOP_GATE = $null
+$env:HYPERDOT_STOP_RUN = 'off'   # what the hook asks Claude for; its own run is Test-StopRun.ps1's
 
 # A committed copy of the example; -NoTests leaves out its GUT tests and flows, so it has no test runner of its own.
 function New-Game([string]$Name, [switch]$NoTests) {
