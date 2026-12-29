@@ -444,7 +444,10 @@ func _add_peer(id: int, build: Callable) -> NetSimPeer:
 	api.multiplayer_peer = peer
 	if id != 1:
 		api.connected_to_server.connect(func() -> void: peer.joined_frame = frame)
-		api.server_disconnected.connect(func() -> void: if peer.left_frame < 0: peer.left_frame = frame)
+		# Over several lines: gdtoolkit's parser cannot read an if in a one-line function.
+		api.server_disconnected.connect(func() -> void:
+			if peer.left_frame < 0:
+				peer.left_frame = frame)
 	peers[id] = peer
 	if build.is_valid():
 		build.call(branch)

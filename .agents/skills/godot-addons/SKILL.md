@@ -5,8 +5,8 @@ description: Use when choosing, installing, updating or removing a Godot add-on 
 
 # Add-ons and GDExtensions
 
-The state of 25 popular add-ons on 2026-10-22, with sources: `${CLAUDE_PLUGIN_ROOT}/docs/addons.md`. Library matching
-was measured on Godot 4.7.2.
+The state of 25 popular add-ons on 2026-10-22, and of others that were tried on Godot 4.8, with the faults they showed:
+`${CLAUDE_PLUGIN_ROOT}/docs/addons.md`. Library matching was measured on Godot 4.7.2.
 
 ## 1. Choose
 
@@ -30,9 +30,10 @@ was measured on Godot 4.7.2.
 2. Enable it in Project Settings > Plugins when it has a `plugin.cfg`, and commit `project.godot`: enabling is what adds
    its autoloads (`DialogueManager`, `PhantomCameraManager`), which an export otherwise lacks.
 3. Exclude test and editor add-ons from every export preset (`addons/gut/*`, `addons/gdUnit4/*`,
-   `addons/godot-git-plugin/*`).
+   `addons/godot-git-plugin/*`, `addons/asset_placer/*`).
 4. Add an `assets.json` entry for `addons/<name>/**` with its licence, so `credits` ships the notice (`asset-pipeline`);
-   `doctor` prints the entry for an add-on with a `LICENSE` file and none, with the licence and copyright line filled in.
+   `doctor` prints the entry for code that has none. No licence file in the folder: copy the repository's in first. For
+   an add-on of your own: `"source": "own", "licence": "own"`. A NuGet package needs an entry too, and no check finds it.
 5. Run `pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 doctor -Json` and fix every add-on line.
 
 ## 3. Why an add-on works in the editor but not in the export

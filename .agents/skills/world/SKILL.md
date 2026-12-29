@@ -99,6 +99,10 @@ nodes, toggled per game state. Two traps, measured:
   end of 100 m runs from 5 to 95 m) and place a junction piece, modelled once, where the curves meet. Roads that run
   into each other z-fight and cross over.
 
+When `road_ribbon.gd` and `CSGPolygon3D` are not enough (`godot-addons`): Road Generator for lanes and traffic (link the points
+before the road enters the tree; do not commit its plugin as enabled), PathMesh3D for a modelled piece repeated along a path
+(desktop only: bake it for phones and the web), Asset Placer to paint props by hand (keep it out of exports).
+
 ## 6. Set dressing
 
 Scatter props, rocks and plants with a seeded generator (`procgen`): same seed, same dressing, so a bug report names
