@@ -61,6 +61,22 @@ $noise = @(Get-ArchitectureFindings $clean (Get-ArchitectureConfig $clean))
 if ($noise.Count -gt 0) { Write-Host "NOISE    clean fixture: $(($noise | ForEach-Object { "$($_.Rule) $($_.File):$($_.Line)" }) -join '; ')" -ForegroundColor Red; $failed++ }
 else { Write-Host 'clean    no findings' }
 
+# Code that looks like a fault and is none, found in review: only the lines that say BAD count, with either line ending.
+$alike = Join-Path ([System.IO.Path]::GetTempPath()) "arch-alike-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
+Copy-Item -Recurse (Join-Path $fixtures 'lookalikes') $alike
+foreach ($end in "`n", "`r`n") {
+    $want = @(foreach ($file in Get-ChildItem -LiteralPath $alike -File) {
+        $lines = @(Get-Content -LiteralPath $file.FullName)
+        [System.IO.File]::WriteAllText($file.FullName, ($lines -join $end) + $end)
+        for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -cmatch 'BAD') { "res://$($file.Name):$($i + 1)" } }
+    })
+    $got = @(Get-ArchitectureFindings $alike (Get-ArchitectureConfig $alike) | ForEach-Object { "$($_.File):$($_.Line)" })
+    $diff = @(Compare-Object $want $got | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" })
+    if ($diff.Count) { Write-Host "ALIKE    $(if ($end.Length -eq 2) { 'CRLF' } else { 'LF' }): $($diff -join ', ')" -ForegroundColor Red; $failed++ }
+    else { Write-Host "alike    $(if ($end.Length -eq 2) { 'CRLF' } else { 'LF' }): exactly $($want.Count) line(s)" }
+}
+Remove-Item -LiteralPath $alike -Recurse -Force
+
 # Severity: the same finding fails its case when the project sets the rule to error.
 $strict = Join-Path ([System.IO.Path]::GetTempPath()) "arch-strict-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
 Copy-Item -Recurse (Join-Path $fixtures 'parent-path') $strict
