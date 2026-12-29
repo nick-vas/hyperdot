@@ -820,6 +820,9 @@ func _transparent(control: Control) -> bool:
 	while item is CanvasItem:
 		if is_zero_approx((item as CanvasItem).modulate.a):
 			return true
+		# A top-level item does not take the colour of what it is in.
+		if (item as CanvasItem).top_level:
+			return false
 		item = item.get_parent()
 	return false
 

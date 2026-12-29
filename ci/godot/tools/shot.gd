@@ -61,7 +61,6 @@ void fragment() {
 """
 
 var _options := {}
-var _stems := {}
 # --shot-dir and the valid kinds of --shot-colorvision.
 var _dir := ""
 var _kinds := PackedStringArray()
@@ -263,6 +262,7 @@ func _take_flows(flows: PackedStringArray, passes: PackedStringArray, own_locale
 	var first := true
 	for pass_name in passes:
 		_set_pass(pass_name, own_locale)
+		var stems := {}
 		for path in flows:
 			# Every flow, in every locale, starts from the same state: without what one before it saved, or the scale it set.
 			if not first:
@@ -289,9 +289,13 @@ func _take_flows(flows: PackedStringArray, passes: PackedStringArray, own_locale
 			# Named by its path, so that two flows of one name keep both and the name never depends on what else is played.
 			var stem := path.trim_prefix("res://").trim_suffix(".flow.json").replace("/", "-")
 			# "a/b" and "a-b" come out the same; a file system may not tell capitals apart either.
-			_stems[stem.to_lower()] = _stems.get(stem.to_lower(), 0) + 1
-			if _stems[stem.to_lower()] > 1:
-				stem += "-%d" % _stems[stem.to_lower()]
+			var free := stem
+			var number := 2
+			while stems.has(free.to_lower()):
+				free = "%s-%d" % [stem, number]
+				number += 1
+			stem = free
+			stems[stem.to_lower()] = true
 			if player.scene() != null and (player.failure != "" or player.pictures == 0):
 				var why: String = player.failure
 				var _missed: String = await player.shoot.call(stem + (".failed" if why != "" else ".end"))

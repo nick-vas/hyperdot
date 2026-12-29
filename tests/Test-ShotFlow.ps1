@@ -97,8 +97,8 @@ try {
     # Two paths that come out as one name keep a picture each.
     New-Item -ItemType Directory -Force (Join-Path $project 'a') | Out-Null
     foreach ($same in 'a/b.flow.json', 'a-b.flow.json') { Set-Content -LiteralPath (Join-Path $project $same) -Value '{ "scene": "res://menu.tscn", "steps": [{ "press": "Missing" }] }' }
-    $r = Invoke-Kit shot @('-Flow', 'res://a/b.flow.json,res://a-b.flow.json', '-Output', (Join-Path $temp 'same'))
-    Assert-True ((@(Get-ChildItem -LiteralPath (Join-Path $temp 'same') -Filter 'a-b*.failed.png' | ForEach-Object Name | Sort-Object) -join ',') -eq 'a-b-2.failed.png,a-b.failed.png') "two flows whose names come out the same keep a picture each: $($r.error.message)"
+    $r = Invoke-Kit shot @('-Flow', 'res://a/b.flow.json,res://a-b.flow.json', '-Pseudo', '-Output', (Join-Path $temp 'same'))
+    Assert-True ((@(Get-ChildItem -LiteralPath (Join-Path $temp 'same') -Filter 'a-b*.png' | ForEach-Object Name | Sort-Object) -join ',') -eq (('a-b.failed.png', 'a-b-2.failed.png', 'a-b.failed.pseudo.png', 'a-b-2.failed.pseudo.png' | Sort-Object) -join ',')) "two flows whose names come out the same keep a picture each: $($r.error.message)"
     Remove-Item -LiteralPath (Join-Path $project 'a/b.flow.json'), (Join-Path $project 'a-b.flow.json')
 
     Set-Content -LiteralPath (Join-Path $project 'none.flow.json') -Value '{ "scene": "res://menu.tscn", "steps": [{ "wait": 1 }] }'
