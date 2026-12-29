@@ -211,8 +211,8 @@ func _dropped_connections(path: String, scene: PackedScene, top: Node) -> Packed
 			continue
 		var header := ["[connection signal=\"%s\"" % what[0], " from=\"%s\" to=\"%s\" method=\"%s\"" % [str(from).trim_prefix("./"), str(to).trim_prefix("./"), what[1]]]
 		# Godot can find a moved node again by the unique ids the connection saves (a binary scene does not show whether it has them).
-		var by_id := path.get_extension() != "tscn" or _header_line(path, header[0], header[1] + " from_uid_path=") != "" \
-				or _header_line(path, header[0], header[1] + " to_uid_path=") != ""
+		# Between the method and the ids Godot writes the flags of a deferred or one-shot connection.
+		var by_id := path.get_extension() != "tscn" or _header_line(path, header[0], header[1], "_uid_path=") != ""
 		if by_id and _connects(top, what[0], what[1]):
 			continue
 		var line := _header_line(path, header[0], header[1])
@@ -233,11 +233,11 @@ func _node_line(path: String, name: String, parent: String) -> String:
 	return _header_line(path, "[node name=\"%s\"" % name, " parent=\"%s\"" % parent)
 
 
-func _header_line(path: String, start: String, part: String) -> String:
+func _header_line(path: String, start: String, part: String, also := "") -> String:
 	if path.get_extension() == "tscn":
 		var lines := FileAccess.get_file_as_string(path).split("\n")
 		for i in range(lines.size() - 1, -1, -1):
-			if lines[i].begins_with(start) and lines[i].contains(part):
+			if lines[i].begins_with(start) and lines[i].contains(part) and (also == "" or lines[i].contains(also)):
 				return " (%s:%d)" % [path, i + 1]
 	return ""
 
