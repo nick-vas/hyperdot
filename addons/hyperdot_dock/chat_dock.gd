@@ -620,6 +620,8 @@ func _send() -> void:
 	if _setting(SETTING_SAVE):
 		for path in Scenes.save():
 			_transcript.add_note("%s was not saved: you and Claude both changed it. Godot asks which to keep." % path, "warning_color")
+		if Scenes.left:
+			_transcript.add_note("Claude does not see your last changes to %s: the dock cannot save that for you. Save it in its editor." % ", ".join(Scenes.left), "warning_color")
 
 	# Claude Code knows a slash command only as the first text, after any pictures; its own take no editor details.
 	var wants_context: bool = _setting(SETTING_CONTEXT) and (not text.begins_with("/") or text.begins_with("/hyperdot:"))

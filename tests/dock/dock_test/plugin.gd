@@ -231,7 +231,7 @@ func _test_form() -> void:
 	var edits := _dock._requests.find_children("*", "LineEdit", true, false)
 	edits[0].text = "Ann"
 	edits[-1].text = "2"
-	_dock._requests.find_children("*", "OptionButton", true, false)[0].select(1)
+	_dock._requests.find_children("*", "OptionButton", true, false)[0].select(2)
 	await _shot("form")
 	_button("Send").pressed.emit()
 	await _until(_is_done)
@@ -908,13 +908,22 @@ func _test_details() -> void:
 	_check("a server's tool keeps its whole name", ToolText.short_name("mcp__srv__delete__read") == "srv: delete__read" and ToolText.short_name("mcp__srv") == "every tool of srv", ToolText.short_name("mcp__srv__delete__read"))
 	# A long command with several rules: all buttons and rules stay in the window.
 	var rules := [{"type": "addRules", "behavior": "allow", "destination": "userSettings", "rules": [{"toolName": "Bash", "ruleContent": "npm run build --workspace=a-long-name:*"}]}, {"type": "setMode", "mode": "acceptEdits", "destination": "session"}]
+	var many := [{"type": "addRules", "behavior": "allow", "destination": "userSettings", "rules": range(10).map(func(number: int) -> Dictionary: return {"toolName": "Bash", "ruleContent": "make %d" % number})}]
+	_dock._requests.add("many", {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "echo a line\n".repeat(120)}, "permission_suggestions": many})
+	await _shot("many")
+	_check("many rules leave the rest in the window", _dock._send_button.get_global_rect().end.y <= get_tree().root.size.y, _dock._send_button.get_global_rect())
+	_dock._requests.withdraw_all()
+	_dock._requests.add("plan", {"subtype": "can_use_tool", "tool_name": "ExitPlanMode", "input": {"plan": "x", "allowedPrompts": range(12).map(func(number: int) -> Dictionary: return {"tool": "Bash", "prompt": "run the tests, number %d" % number})}})
+	await _shot("prompts")
+	_check("so do many of a plan's wishes", _button("Yes").get_global_rect().end.y < _dock._send_button.get_global_rect().end.y and _dock._send_button.get_global_rect().end.y <= get_tree().root.size.y, _dock._send_button.get_global_rect())
+	_dock._requests.withdraw_all()
 	for suggestions: Array in [rules, rules.slice(0, 1)]:
 		_dock._requests.add("long", {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "echo a line of a long command\n".repeat(120)}, "permission_suggestions": suggestions})
 		await _shot("long%d" % suggestions.size())
 		var bottom: float = minf(get_tree().root.size.y, _dock.get_parent_control().get_global_rect().end.y) + 1.0
 		var parts: Array = _dock._requests._box.get_children() + [_dock._prompt_box, _dock._send_button]
 		_check("a long command leaves the rest in the window", parts.all(func(part: Control) -> bool: return part.get_global_rect().end.y <= bottom), [bottom, parts.map(func(part: Control) -> float: return part.get_global_rect().end.y)])
-		var told: Array = _dock._requests._box.get_children().filter(func(part: Control) -> bool: return part is Label or part is Button)
+		var told: Array = _dock._requests._box.find_children("*", "Label", true, false) + _dock._requests._box.find_children("*", "Button", true, false)
 		_check("what is always allowed is told in full", told.any(func(part: Control) -> bool: return part.text.contains("Bash(npm run build --workspace=a-long-name:*) in all your projects") and part.get("text_overrun_behavior") == TextServer.OVERRUN_NO_TRIMMING), told)
 		_dock._requests.withdraw_all()
 		await get_tree().process_frame
@@ -1031,6 +1040,30 @@ func _test_saving() -> void:
 	_code().insert_text_at_caret("# TYPED\n")
 	await get_tree().process_frame
 	_check("a script is saved without an unsaved scene", _dock.Scenes.save().is_empty() and FileAccess.get_file_as_string("res://main.gd").contains("# TYPED"), FileAccess.get_file_as_string("res://main.gd").left(80))
+	# The user goes on typing after the save, and after one of their own.
+	_code().insert_text_at_caret("# MORE\n")
+	_dock.Scenes.refresh()
+	_check("typing after a save is no conflict", _dock.Scenes.save().is_empty() and FileAccess.get_file_as_string("res://main.gd").contains("# MORE"))
+	_code().insert_text_at_caret("# OWN\n")
+	await get_tree().process_frame
+	var scripts := EditorInterface.get_script_editor()
+	if scripts.has_method("save_all_scripts"):
+		scripts.call("save_all_scripts")
+	else:
+		EditorInterface.save_scene()
+	_code().insert_text_at_caret("# LAST\n")
+	_dock.Scenes.refresh()
+	var own: PackedStringArray = _dock.Scenes.save()
+	_check("nor is it after the user's own save", own.is_empty() and FileAccess.get_file_as_string("res://main.gd").contains("# LAST") and _dock.Scenes.left.is_empty(), [own, _dock.Scenes.left])
+	# Godot is set not to load changed scripts again.
+	var settings := EditorInterface.get_editor_settings()
+	settings.set_setting("text_editor/behavior/files/auto_reload_scripts_on_external_change", false)
+	_write("res://main.gd", FileAccess.get_file_as_string("res://main.gd") + "# ONLY CLAUDE\n")
+	EditorInterface.mark_scene_as_unsaved()
+	own = _dock.Scenes.save()
+	_check("a script that only Claude changed is no conflict, and stays", own.is_empty() and FileAccess.get_file_as_string("res://main.gd").contains("# ONLY CLAUDE"), own)
+	settings.set_setting("text_editor/behavior/files/auto_reload_scripts_on_external_change", true)
+	_dock.Scenes.refresh()
 	# A scene opened since the last message, changed here and on disk.
 	EditorInterface.open_scene_from_path("res://second.tscn")
 	await get_tree().create_timer(1.5).timeout

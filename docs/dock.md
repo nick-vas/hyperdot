@@ -64,8 +64,9 @@ Claude's own task list, and the subagents and commands it runs in the background
 - Open scenes show Claude's changes at once. So do scripts, when **Auto Reload Scripts on External Change** is on in the Editor
   Settings (some older versions of Godot have it off).
 - Your open scenes and scripts are saved before a message is sent. When you and Claude both changed one, or an open shader,
-  nothing is saved: the dock names the file, and Godot asks which version to keep. Godot saves a changed shader only together
-  with a changed scene: save it yourself when Claude is to read it.
+  nothing is saved: the dock names the file, and Godot asks which version to keep. The dock
+  cannot save everything by itself (a shader without a changed scene, or a script in an older Godot without an open scene): then it
+  says what Claude does not see.
 
 ## Updating
 

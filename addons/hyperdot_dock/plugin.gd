@@ -26,6 +26,7 @@ func _enter_tree() -> void:
 		add_control_to_dock(DOCK_SLOT_RIGHT_UL, _dock)
 	main_screen_changed.connect(_dock.set_main_screen)
 	scene_saved.connect(Scenes.remember)
+	resource_saved.connect(Scenes.remember_text)
 	scene_changed.connect(func(_root: Node) -> void: Scenes.follow())
 	EditorInterface.get_script_editor().editor_script_changed.connect(Scenes.remember_script)
 

@@ -12,6 +12,8 @@ const MAX_LINES := 200
 const MIN_HEIGHT := 60
 ## Rules longer than this are not offered: what they allow could not be read at a glance.
 const MAX_RULES := 600
+## A longer rule does not fit on its button.
+const MAX_BUTTON := 100
 ## How long new buttons wait: a second click on one must not answer the next request, which nobody has read.
 const GUARD_SECONDS := 0.5
 
@@ -20,6 +22,9 @@ var _box: VBoxContainer
 ## The part of the box that scrolls, so that a long question leaves room for the rest of the dock.
 var _body: VBoxContainer
 var _scroll: ScrollContainer
+## What a button beside it allows for later. It scrolls by itself, so that a long command does not push it out of sight.
+var _rules: VBoxContainer
+var _rules_scroll: ScrollContainer
 ## The dock's height as the editor gives it, not as a long request stretches it.
 var _dock_height := 0.0
 ## What reads each question's or field's answer; null while it has none, INVALID when it cannot be sent.
@@ -71,6 +76,7 @@ func _show() -> void:
 		_box.queue_free()
 		_box = null
 		_scroll = null
+		_rules_scroll = null
 	_readers.clear()
 	if not is_waiting():
 		visible = false
@@ -79,15 +85,8 @@ func _show() -> void:
 	visible = true
 	_box = VBoxContainer.new()
 	add_child(_box)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.follow_focus = true
-	_box.add_child(scroll)
-	_body = VBoxContainer.new()
-	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(_body)
-	_scroll = scroll
-	_body.minimum_size_changed.connect(_fit)
+	_body = _add_scrolled()
+	_scroll = _body.get_parent()
 	var request: Dictionary = _waiting[0].request
 	if request.subtype == "elicitation":
 		_show_form(request)
@@ -107,10 +106,38 @@ func _fit() -> void:
 		_dock_height = dock.size.y
 	if _scroll == null:
 		return
+	var least_height := MIN_HEIGHT * EditorInterface.get_editor_scale()
 	var room := minf(_dock_height, get_window().size.y - dock.global_position.y) - (least - _scroll.custom_minimum_size.y)
-	var height := minf(_body.get_combined_minimum_size().y, maxf(room, MIN_HEIGHT * EditorInterface.get_editor_scale()))
-	if not is_equal_approx(height, _scroll.custom_minimum_size.y):
-		_scroll.custom_minimum_size.y = height
+	if _rules_scroll:
+		room += _rules_scroll.custom_minimum_size.y
+		var rules_height := minf(_rules.get_combined_minimum_size().y, maxf(room / 2, least_height))
+		_set_height(_rules_scroll, rules_height)
+		room -= rules_height
+	_set_height(_scroll, minf(_body.get_combined_minimum_size().y, maxf(room, least_height)))
+
+
+func _set_height(scroll: ScrollContainer, height: float) -> void:
+	if not is_equal_approx(height, scroll.custom_minimum_size.y):
+		scroll.custom_minimum_size.y = height
+
+
+func _add_scrolled() -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	_box.add_child(scroll)
+	var inside := VBoxContainer.new()
+	inside.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(inside)
+	inside.minimum_size_changed.connect(_fit)
+	return inside
+
+
+func _add_rules(words: PackedStringArray, color := "") -> void:
+	_rules = _add_scrolled()
+	_rules_scroll = _rules.get_parent()
+	for word in words:
+		_add_text("• " + word, color, _rules)
 
 
 ## `on_done` for a button of the request that is shown now: later, when another one is shown, it does nothing.
@@ -151,11 +178,11 @@ func _show_permission(request: Dictionary) -> void:
 		if "".join(words).length() > MAX_RULES:
 			_add_deny(row, "Deny", "The user denied this.", "✗ denied " + tool)
 			return
-		if words.size() > 1:
-			# Outside the part that scrolls: they must be in sight beside the button.
-			for word in words:
-				_add_text("• " + word, "", _box)
-		var always := _add_button(_box, words[0] if words.size() == 1 else "Allow, and do all %d of these" % words.size(), func() -> void: _allow(request.input, suggestions, "✓ allowed " + tool + ", and from now on"))
+		var title := words[0]
+		if words.size() > 1 or title.length() > MAX_BUTTON:
+			_add_rules(words)
+			title = "Allow, and do all %d of these" % words.size() if words.size() > 1 else "Allow, and do this"
+		var always := _add_button(_box, title, func() -> void: _allow(request.input, suggestions, "✓ allowed " + tool + ", and from now on"))
 		always.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		always.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_add_deny(row, "Deny", "The user denied this.", "✗ denied " + tool)
@@ -164,8 +191,11 @@ func _show_permission(request: Dictionary) -> void:
 func _show_plan(input: Dictionary) -> void:
 	_add_text("Carry out this plan?")
 	# More than the plan's text says.
-	for prompt: Variant in input.get("allowedPrompts", []):
-		_add_text("• It also asks for leave to: %s" % (("%s: %s" % [prompt.get("tool", ""), prompt.get("prompt", "")]) if prompt is Dictionary else str(prompt)), "warning_color", _box)
+	var prompts := PackedStringArray()
+	for prompt: Variant in _array(input.get("allowedPrompts")):
+		prompts.append("It also asks for leave to: %s" % (("%s: %s" % [prompt.get("tool", ""), prompt.get("prompt", "")]) if prompt is Dictionary else str(prompt)))
+	if prompts:
+		_add_rules(prompts, "warning_color")
 	var row := _add_row()
 	_add_button(row, "Yes", func() -> void: _allow(input, [{"type": "setMode", "mode": "default", "destination": "session"}], "✓ plan approved"))
 	_add_button(row, "Yes, and allow all edits", func() -> void: _allow(input, [{"type": "setMode", "mode": "acceptEdits", "destination": "session"}], "✓ plan approved, with all edits allowed"))
@@ -389,16 +419,21 @@ static func _read_choices(field: Variant) -> Array:
 	var choices := []
 	if not field is Dictionary:
 		return choices
-	var names: Array = field.get("enumNames", [])
-	for index in field.get("enum", []).size():
-		choices.append([field.enum[index], str(names[index] if index < names.size() else field.enum[index])])
-	for one: Variant in field.get("oneOf", field.get("anyOf", [])):
+	var names := _array(field.get("enumNames"))
+	var values := _array(field.get("enum"))
+	for index in values.size():
+		choices.append([values[index], str(names[index] if index < names.size() else values[index])])
+	for one: Variant in _array(field.get("oneOf", field.get("anyOf"))):
 		if one is Dictionary and one.has("const"):
 			choices.append([one.get("const"), str(one.get("title", one.get("const")))])
 	return choices
 
 
 # ----------------------------------------------------------------
+
+static func _array(value: Variant) -> Array:
+	return value if value is Array else []
+
 
 func _read_all() -> Dictionary:
 	var values := {}

@@ -6,6 +6,8 @@ extends RefCounted
 static var _times := {}
 ## The MD5 of each open script's or shader's text when its file last held what the editor shows.
 static var _known_texts := {}
+## The texts whose changes `save` could not save: Godot has no way for it.
+static var left := PackedStringArray()
 
 
 ## The scene's file is now what the editor shows.
@@ -22,6 +24,12 @@ static func follow() -> void:
 static func remember_script(script: Script) -> void:
 	if script and not _known_texts.has(script.resource_path):
 		_known_texts[script.resource_path] = _read(script.resource_path).md5_text()
+
+
+## The editor wrote a script or shader, also when the user saved it: its file is now what the editor showed.
+static func remember_text(resource: Resource) -> void:
+	if _known_texts.has(resource.resource_path):
+		_known_texts[resource.resource_path] = _read(resource.resource_path).md5_text()
 
 
 ## Takes in what changed on disk. Godot does that when its window gets the focus back, which does not happen while Claude works
@@ -67,6 +75,7 @@ static func save() -> PackedStringArray:
 	elif has_file and Array(_compare_texts().mine).any(func(path: String) -> bool: return path.get_extension() in ["gd", "cs"]):
 		# Older versions save the scripts with the scene in front.
 		EditorInterface.save_scene()
+	left = _compare_texts().mine
 	return both
 
 
@@ -94,6 +103,9 @@ static func _compare_texts() -> Dictionary:
 			# A shader is still here as it was opened; of another text the file is all there is to go by.
 			var shader: Resource = load(path) if path.get_extension() in ["gdshader", "gdshaderinc"] and ResourceLoader.has_cached(path) else null
 			_known_texts[path] = str(shader.get("code")).replace("\r\n", "\n").md5_text() if shader else on_disk
+		# Godot leaves a script that only others changed, and may be set not to load it again. A shader it would save over.
+		if _known_texts[path] != on_disk and shown.has(_known_texts[path]) and not path.get_extension() in ["gdshader", "gdshaderinc"]:
+			continue
 		found["mine" if _known_texts[path] == on_disk else "both"].append(path)
 	return found
 
