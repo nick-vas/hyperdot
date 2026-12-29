@@ -1099,7 +1099,7 @@ over `.godot/hyperdot-history.jsonl`, the data the kit already keeps. `telemetry
 ### Planted bugs
 
 `test -PlantBugs <n>` adds `plantedBugs` after a green run: whether the tests would notice a bug. In a throwaway copy it swaps one
-operator or raises one whole number by 1, runs the unit tests, and puts it back, up to n times.
+operator, raises one whole number by 1, swaps `true` and `false` or takes one statement out, runs the unit tests, and puts it back, up to n times.
 
 ```json
 "plantedBugs": { "scope": "changed", "base": "e5d43e8...", "candidates": 14, "planted": 10, "noticed": 7,
@@ -1109,6 +1109,10 @@ operator or raises one whole number by 1, runs the unit tests, and puts it back,
 
 - `missed[]`: no test failed. Look at each: a real gap gets a test; some changes make no difference to the game (a longer random
   id), so a missed bug is a warning and never fails the run. `file` is relative to the project, `code` is the line without the bug.
+- A statement taken out has `to` `pass` (GDScript) or `;` (C#). Left alone: declarations, a `return` with a value, `break`, headers that open a block,
+  statements over several lines and log calls. In C# only a line that is one whole call, assignment, `++`, `return;` or `continue;` counts.
+- Several copies share the bugs: half the processor's cores, at most 4, and each first runs the unchanged tests itself. A copy whose tests fail beside
+  the others (a fixed network port, say) drops out and the rest take its share; `HYPERDOT_PLANT_JOBS=1` keeps it to one.
 - `timedOut[]` ran past 3 times what the run (for C# with its build) took without a bug, at least 10 s, `broken[]` did not compile: neither counts as noticed.
 - `candidates` is how many places there were, `leftOut` how many of them n left untried. The same code gives the same bugs again, one per line first,
   so a new test can be checked by running it again.
@@ -1118,7 +1122,7 @@ operator or raises one whole number by 1, runs the unit tests, and puts it back,
 - `-PlantIn changed` (the default) takes the lines changed since `base`, where the branch left the default branch (`HEAD` when git knows no default branch, as in a shallow clone),
   with uncommitted lines and new files; without git, all code. Changes inside a submodule are not seen, nor scripts git ignores. `-PlantIn all` takes all code.
 - GUT judges bugs in the project's GDScript, plain .NET test projects those in the C# they build. gdUnit4 and GoDotTest suites are not run, and
-  `-Filter` applies. A test in quarantine, or one that needed a `-Retry`, does not count as noticing. Tests, add-ons, decimal numbers, booleans and GDScript constants outside a function are never planted in.
+  `-Filter` applies. A test in quarantine, or one that needed a `-Retry`, does not count as noticing. Tests, add-ons, decimal numbers and GDScript constants outside a function are never planted in.
 - The planted code runs for real: in the copy, with a home, `user://` and temp folder of its own, but with your rights. Code that deletes or sends
   things by a fixed path or address elsewhere can do so with a bug in it too. On Windows C# code still sees your own known folders (`Environment.GetFolderPath`).
 

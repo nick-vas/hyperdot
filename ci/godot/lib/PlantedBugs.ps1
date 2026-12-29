@@ -1,6 +1,7 @@
 # Planted bugs: whether a game's tests notice a bug (test -PlantBugs <n>, #582). One operator is swapped or one whole number
 # raised by 1, in a throwaway copy of the game, one bug at a time, and the unit tests run on it. A bug no test notices is
-# reported with its file and line, as a warning: some changes make no difference, so it never fails a run.
+# reported with its file and line, as a warning: some changes make no difference, so it never fails a run. A statement taken out and
+# true for false are bugs too, and several copies share the work.
 # The planter (Get-CodeSwaps) is shared with the benchmark's field test (benchmark/FieldTest.ps1).
 
 $script:CodeSwaps = @{ '<' = '<='; '<=' = '<'; '>' = '>='; '>=' = '>'; '==' = '!='; '!=' = '=='; '+' = '-'; '-' = '+'; '*' = '/'; '/' = '*'
@@ -101,6 +102,50 @@ function Get-CodeSwaps([string]$Text, [bool]$CSharp) {
             [pscustomobject]@{ Line = $n + 1; Column = $m.Index; From = $m.Value; To = $to; Before = $line
                 After = $line.Substring(0, $m.Index) + $to + $line.Substring($m.Index + $m.Length) }
         }
+    }
+}
+
+# Bigger bugs: a statement taken out, and true for false. Same objects as Get-CodeSwaps, which the benchmark shares and which stays as it is.
+function Get-CodeDrops([string]$Text, [bool]$CSharp) {
+    $lines = $Text -split "`n"
+    $state = @{ Block = $false; Triple = $null; Open = $null; Quotes = 3; Verbatim = $false }
+    $cut = [System.Collections.Generic.HashSet[int]]::new()     # lines that end inside a string: without them the rest of it is no code
+    $code = @(for ($i = 0; $i -lt $lines.Count; $i++) {
+        Hide-CodeLiterals $lines[$i].TrimEnd("`r") $CSharp $state
+        if ($state['Triple'] ?? $state['Open']) { [void]$cut.Add($i + 1) }
+    })
+    $new = { param($N, $Column, $From, $To) $line = $lines[$N - 1].TrimEnd("`r")
+        [pscustomobject]@{ Line = $N; Column = $Column; From = $From; To = $To; Before = $line; After = $line.Substring(0, $Column) + $To + $line.Substring($Column + $From.Length) } }
+    # A log line changes nothing a test should see.
+    $log = '^(print\w*|push_(error|warning)|assert|breakpoint|GD\.Print\w*|GD\.Push\w*|Debug\.\w+|Console\.\w+)\b'
+    if ($CSharp) {
+        # One whole statement on one line: a call, an assignment, ++ or --, return; or continue;, after a line that ended one.
+        $before = ''
+        $places = @(for ($i = 0; $i -lt $code.Count; $i++) {
+            $trimmed = $code[$i].Trim()
+            if (-not $trimmed) { continue }
+            if ($before -match '[;{}]$' -and $trimmed -match '^(?!(return|throw|await|using|yield|break|goto|new|else|case|if|for|foreach|while|switch|lock|do)\b)(this\.|base\.)?[\w.\[\]?!]+(\s*([-+*/|&^%]|<<|>>|\?\?)?=[^=>].*|\+\+|--|(<[\w<>, ]+>)?\(.*\)[^{}]*);$|^(return|continue);$') {
+                [pscustomobject]@{ Line = $i + 1; Column = $code[$i].Length - $code[$i].TrimStart().Length } }
+            $before = $trimmed
+        })
+    } else { $places = @(Get-GdStatements $Text) }
+    foreach ($place in $places) {
+        $statement = $code[$place.Line - 1].Substring($place.Column).Trim()
+        $column = $code[$place.Line - 1].Length - $code[$place.Line - 1].Substring($place.Column).TrimStart().Length
+        if ($statement -match $log) { continue }
+        if (-not $CSharp) {
+            # A declaration or a return with a value would not compile without; one that goes on below is left alone.
+            if ($statement -match '^(var|const|pass|break)\b|\breturn\s+\S|[:\\,]$') { continue }
+            if ($cut.Contains($place.Line) -or [regex]::Matches($statement, '[(\[{]').Count -ne [regex]::Matches($statement, '[)\]}]').Count) { continue }
+            # An if on one line with an else or elif below it: those need it.
+            if ($statement -match '^if\b' -and @($code | Select-Object -Skip $place.Line | Where-Object { $_.Trim() } | Select-Object -First 1) -match '^\s*(else|elif)\b') { continue }
+        }
+        & $new $place.Line $column $lines[$place.Line - 1].Substring($column, $statement.Length) $(if ($CSharp) { ';' } else { 'pass' })
+    }
+    $bodies = [System.Collections.Generic.HashSet[int]]::new([int[]]@($places | ForEach-Object Line))
+    for ($i = 0; $i -lt $code.Count; $i++) {
+        if ($CSharp) { if ($code[$i] -match '^\s*(#|\[|using\b)|\bconst\b') { continue } } elseif (-not $bodies.Contains($i + 1)) { continue }
+        foreach ($m in [regex]::Matches($code[$i], '(?<![\w.])(true|false)(?![\w(])')) { & $new ($i + 1) $m.Index $m.Value $(if ($m.Value -eq 'true') { 'false' } else { 'true' }) }
     }
 }
 
@@ -343,6 +388,82 @@ function Invoke-PlantRun([string]$Kind, [string]$Target, [string]$Work, [string]
     return [pscustomobject]@{ Verdict = $verdict; Failed = @($totals.Failures | ForEach-Object Name); Total = $totals.Total; Code = $code; Said = "$($said)"; Seconds = $watch.Elapsed.TotalSeconds }
 }
 
+# What a worker's runspace loads: it starts empty.
+$script:PlantLibs = @(foreach ($name in 'Common', 'Setup', 'Detect', 'Report', 'Runners', 'WorkingTree', 'PlantedBugs') { Join-Path $PSScriptRoot "$name.ps1" })
+
+# Plants the bugs of a queue one at a time in one copy; a worker of a parallel run has a copy of its own.
+function Invoke-PlantWorker($One, $Queue) {
+    $item = $null
+    while ($Queue.TryDequeue([ref]$item)) {
+        try {
+            $swap = $item.Swap
+            $path = [System.IO.Path]::Join($One.Copy, $swap.Relative)
+            $bytes = [System.IO.File]::ReadAllBytes($path)
+            $bom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+            [System.IO.File]::WriteAllText($path, (Set-CodeSwap ([System.IO.File]::ReadAllText($path)) $swap), [System.Text.UTF8Encoding]::new($bom))
+            $verdict = 'missed'
+            foreach ($run in @($swap.Runs | Where-Object { $One.Sound.ContainsKey($_) })) {
+                $kind = if ($run -eq 'gut') { 'gut' } else { 'dotnet' }
+                $limit = [int][Math]::Max(10, [Math]::Ceiling($One.Sound[$run].Seconds * 3))
+                $result = Invoke-PlantRun $kind $One.Targets[$run] $One.Work $One.Filter $limit
+                if ($result.Verdict -ne 'ran') { $verdict = $result.Verdict; break }
+                # A test failed, all of which pass without the bug, or the run itself did (a crash leaves no results).
+                $told = @($result.Failed | Where-Object { "$kind|$_" -notin $One.Excused })
+                if ($told.Count -or $result.Total -eq 0 -or ($result.Code -ne 0 -and $result.Failed.Count -eq 0 -and $One.Sound[$run].Code -eq 0)) { $verdict = 'noticed'; break }
+            }
+            Restore-PlantCopy $One.Root $One.Copy $One.Good $One.Volatile
+        } catch { $Queue.Enqueue($item); throw }      # another copy judges it
+        [pscustomobject]@{ At = $item.At; Swap = $swap; Verdict = $verdict }
+    }
+}
+
+# Worker $Number: its own copy (the first takes the one there is) and its own time of the unchanged tests, measured while the others
+# run them too, which $Together waits for. Throws when it cannot take part.
+function New-PlantWorker([int]$Number, $One, [string[]]$Files, $Queue, [System.Threading.Barrier]$Together) {
+    $script:QuietMode = $true
+    # A hashtable, read only here: a [pscustomobject] that several runspaces touch at once breaks now and then.
+    $mine = @{}; foreach ($name in 'Root', 'Copy', 'Good', 'Volatile', 'Filter', 'Excused') { $mine[$name] = $One[$name] }
+    $mine.Sound = @{}; $mine.Targets = @{}
+    $mine.Work = Join-Path $One.Work "w$Number"
+    try {
+        if ($Number -gt 1) {
+            $mine.Copy = Join-Path $mine.Work 'copy'
+            foreach ($relative in $Files) { Copy-PlantFile $One.Root $mine.Copy $relative }
+        }
+    } catch { $Together.RemoveParticipant(); throw }
+    [void]$Together.SignalAndWait([timespan]::FromMinutes(10))
+    foreach ($run in @($One.Sound.Keys)) {
+        $kind = if ($run -eq 'gut') { 'gut' } else { 'dotnet' }
+        $mine.Targets[$run] = [System.IO.Path]::GetFullPath([System.IO.Path]::Join($mine.Copy, [System.IO.Path]::GetRelativePath($One.Copy, $One.Targets[$run])))
+        $first = Invoke-PlantRun $kind $mine.Targets[$run] $mine.Work $One.Filter (Get-ProcessTimeout)
+        $failing = @($first.Failed | Where-Object { "$kind|$_" -notin $One.Excused })
+        if ($first.Verdict -ne 'ran' -or $first.Total -eq 0 -or $failing.Count) { throw "its unchanged tests did not pass ($(if ($failing.Count) { $failing[0] } else { $first.Verdict }))" }
+        $mine.Sound[$run] = $first
+    }
+    if ($Number -gt 1) { $mine.Good = Get-CopyState $mine.Copy }
+    Invoke-PlantWorker $mine $Queue
+}
+
+# The verdicts of a queue of bugs: { At, Swap, Verdict }, in the order they were done. A worker that fails takes only itself out, and
+# what no worker judged is done in the first copy, one after another.
+function Invoke-PlantQueue($One, [string[]]$Files, $Queue, [int]$Jobs) {
+    if ($Jobs -gt 1) {
+        $libs = $script:PlantLibs; $together = [System.Threading.Barrier]::new($Jobs)
+        $answers = @(1..$Jobs | ForEach-Object -ThrottleLimit $Jobs -Parallel {
+            Set-StrictMode -Version 3.0; $ErrorActionPreference = 'Stop'      # neither comes over from the caller
+            $number = $_
+            try {
+                foreach ($lib in $using:libs) { . $lib }
+                New-PlantWorker $number $using:One $using:Files $using:Queue $using:together
+            } catch { [pscustomobject]@{ At = -1; Swap = $null; Verdict = "copy $number of $($using:Jobs) dropped out: $($_.Exception.Message)" } }
+        })
+        $together.Dispose()
+        foreach ($answer in $answers) { if ($answer.At -lt 0) { Write-CiLog "Planted bugs: $($answer.Verdict)" } else { $answer } }
+        if (-not $Queue.IsEmpty) { Restore-PlantCopy $One.Root $One.Copy $One.Good $One.Volatile }
+    }
+    Invoke-PlantWorker $One $Queue
+}
+
 # test -PlantBugs: plants up to $Count bugs in a copy and returns the result's plantedBugs. `reason` is set, and nothing counts as
 # checked, when no bug was planted.
 # $Excused names tests whose failure says nothing ("<runner>|<name>"): those in quarantine, and those that passed only on a retry.
@@ -394,7 +515,8 @@ function Invoke-PlantedBugs($Info, [int]$Count, [string]$In, [string]$Filter, [s
         if ($null -ne $changed) { if (-not $changed.ContainsKey($relative)) { continue }; $lines = $changed[$relative] }
         $below = [System.IO.Path]::GetRelativePath($project, $file) -replace '\\', '/'
         if (-not (Test-PlantableFile $below $file)) { continue }
-        foreach ($swap in @(Get-CodeSwaps ([System.IO.File]::ReadAllText($file)) ($file -like '*.cs'))) {
+        $text = [System.IO.File]::ReadAllText($file); $csharp = $file -like '*.cs'
+        foreach ($swap in @(Get-CodeSwaps $text $csharp) + @(Get-CodeDrops $text $csharp)) {
             if ($null -ne $lines -and -not $lines.Contains($swap.Line)) { continue }
             $swap | Add-Member -NotePropertyMembers @{ File = $below; Relative = $relative; Runs = $reach[$file] }
             $swaps.Add($swap)
@@ -443,24 +565,16 @@ function Invoke-PlantedBugs($Info, [int]$Count, [string]$In, [string]$Filter, [s
         $good = Get-CopyState $copy
         $volatile = @($good.Keys | Where-Object { $before[$_] -ne $good[$_] })
         $missed = [System.Collections.Generic.List[object]]::new(); $timedOut = [System.Collections.Generic.List[object]]::new(); $broken = [System.Collections.Generic.List[object]]::new()
-        foreach ($swap in $chosen) {
-            $path = [System.IO.Path]::Join($copy, $swap.Relative)
-            $bytes = [System.IO.File]::ReadAllBytes($path)
-            $bom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
-            [System.IO.File]::WriteAllText($path, (Set-CodeSwap ([System.IO.File]::ReadAllText($path)) $swap), [System.Text.UTF8Encoding]::new($bom))
-            $verdict = 'missed'
-            foreach ($run in @($swap.Runs | Where-Object { $sound.ContainsKey($_) })) {
-                $limit = [int][Math]::Max(10, [Math]::Ceiling($sound[$run].Seconds * 3))
-                $result = Invoke-PlantRun $(if ($run -eq 'gut') { 'gut' } else { 'dotnet' }) $targets[$run] $work $Filter $limit
-                if ($result.Verdict -ne 'ran') { $verdict = $result.Verdict; break }
-                # A test failed, all of which pass without the bug, or the run itself did (a crash leaves no results).
-                $told = @($result.Failed | Where-Object { "$(if ($run -eq 'gut') { 'gut' } else { 'dotnet' })|$_" -notin $Excused })
-                if ($told.Count -or $result.Total -eq 0 -or ($result.Code -ne 0 -and $result.Failed.Count -eq 0 -and $sound[$run].Code -eq 0)) { $verdict = 'noticed'; break }
-            }
-            $doc.planted++
+        # Half the processor's cores, four copies at most. HYPERDOT_PLANT_JOBS=1 is for tests that cannot run beside themselves (a fixed port).
+        $jobs = if ($env:HYPERDOT_PLANT_JOBS) { [int]$env:HYPERDOT_PLANT_JOBS } else { [Math]::Clamp([int][Math]::Floor([Environment]::ProcessorCount / 2), 1, 4) }
+        $jobs = [Math]::Min($jobs, $chosen.Count)
+        $one = @{ Root = $root; Copy = $copy; Work = $work; Good = $good; Volatile = $volatile; Targets = $targets; Sound = $sound; Filter = $Filter; Excused = $Excused }
+        $queue = [System.Collections.Concurrent.ConcurrentQueue[object]]::new([object[]]@(for ($k = 0; $k -lt $chosen.Count; $k++) { [pscustomobject]@{ At = $k; Swap = $chosen[$k] } }))
+        $results = @(Invoke-PlantQueue $one ([string[]]@($copied)) $queue $jobs)
+        foreach ($result in @($results | Sort-Object At)) {
+            $doc.planted++; $swap = $result.Swap
             $entry = [ordered]@{ file = $swap.File; line = $swap.Line; from = $swap.From; to = $swap.To; code = $swap.Before.Trim() }
-            switch ($verdict) { 'noticed' { $doc.noticed++ } 'missed' { $missed.Add($entry) } 'timedOut' { $timedOut.Add($entry) } 'broken' { $broken.Add($entry) } }
-            Restore-PlantCopy $root $copy $good $volatile
+            switch ($result.Verdict) { 'noticed' { $doc.noticed++ } 'missed' { $missed.Add($entry) } 'timedOut' { $timedOut.Add($entry) } 'broken' { $broken.Add($entry) } }
         }
         $doc.missed = $missed.ToArray(); $doc.timedOut = $timedOut.ToArray(); $doc.broken = $broken.ToArray()
     } finally {

@@ -11,7 +11,7 @@ gives the percentages and the floors CI holds them to.
 |---|---|---|
 | [Commands](#commands) | 24 | 24 |
 | [Error codes](#error-codes) | 102 | 98 |
-| [Library files](#library-files) | 51 | 49 |
+| [Library files](#library-files) | 52 | 50 |
 | [Tools](#tools) | 35 | 35 |
 | [Skills](#skills) | 61 | 61 |
 | [Subagents](#subagents) | 3 | 3 |
@@ -182,6 +182,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `DesignGate.ps1` | 0/25 | `Test-DesignGate.ps1` |
 | `Detect.ps1` | 11/21 | `Test-Addons.ps1`, `Test-BuildSize.ps1`, `Test-DoctorFixture.ps1`, `Test-Plan.ps1`, `Test-Steam.ps1`, `Test-BenchmarkRepin.ps1`, `Test-Detect.ps1`, `Test-EngineClaims.ps1` and 51 more |
 | `Doctor.ps1` | 13/29 | `Test-DoctorFixture.ps1`, `Test-Addons.ps1`, `Test-RepoHygiene.ps1`, `Test-Steam.ps1`, `Test-EngineClaims.ps1`, `Test-SelectJobs.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1` and 9 more |
+| `GdStatements.ps1` | 0/1 | `Test-PlantedBugs.ps1` |
 | `Help.ps1` | 9/11 | `Test-Help.ps1`, `Test-ReadmeLists.ps1`, `Test-ErrorCodes.ps1` |
 | `Init.ps1` | 13/17 | `Test-Promo.ps1`, `Test-KitPaths.ps1`, `Test-UpdatePins.ps1`, `Test-Plan.ps1`, `Test-ErrorCodes.ps1`, `Test-OldState.ps1` |
 | `Juice.ps1` | 2/9 | `Test-JuiceLog.ps1`, `Test-Gdd.ps1`, `Test-Plan.ps1`, `Test-AssetManifest.ps1`, `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Handoffs.ps1`, `Test-Workflow.ps1` |
@@ -191,7 +192,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Palette.ps1` | 3/19 | `Test-Palette.ps1`, `Test-Art.ps1`, `Test-Atmosphere.ps1`, `Test-Look.ps1`, `Test-Plan.ps1`, `Test-PlanGates.ps1`, `Test-ShotFlow.ps1`, `Test-ShotOverlays.ps1` and 6 more |
 | `Placement.ps1` | 2/2 | `Test-Placement.ps1` |
 | `Plan.ps1` | 37/53 | `Test-Plan.ps1`, `Test-Calendar.ps1`, `Test-Promo.ps1`, `Test-Art.ps1`, `Test-PlanGates.ps1`, `Test-Sfx.ps1`, `Test-ProjectSync.ps1`, `Test-ErrorCodes.ps1` and 6 more |
-| `PlantedBugs.ps1` | 0/18 | `Test-PlantedBugs.ps1` |
+| `PlantedBugs.ps1` | 0/22 | `Test-PlantedBugs.ps1` |
 | `Platforms.ps1` | 1/1 | `Test-Platforms.ps1`, `Test-Addons.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-ErrorCodes.ps1`, `Test-Flaky.ps1` and 7 more |
 | `Playtest.ps1` | 8/15 | `Test-Playtest.ps1` |
 | `Playthrough.ps1` | 3/3 | `Test-Playthrough.ps1` |
