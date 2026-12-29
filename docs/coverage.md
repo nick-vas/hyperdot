@@ -12,7 +12,7 @@ gives the percentages and the floors CI holds them to.
 | [Commands](#commands) | 24 | 24 |
 | [Error codes](#error-codes) | 102 | 98 |
 | [Library files](#library-files) | 51 | 49 |
-| [Tools](#tools) | 35 | 35 |
+| [Tools](#tools) | 36 | 36 |
 | [Skills](#skills) | 61 | 61 |
 | [Subagents](#subagents) | 3 | 3 |
 | [Workflow jobs, actions and hooks](#workflow-jobs-actions-and-hooks) | 41 | 38 |
@@ -222,6 +222,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | Tool | Covered by |
 |---|---|
 | `bench.gd` | `Test-BenchHotspots.ps1`, `Test-BenchSweep.ps1`, `Test-Deck.ps1`, `Test-ErrorCodes.ps1`, `Test-GpuValidation.ps1`, `Test-SelectJobs.ps1` |
+| `editcheck_names.gd` | `Test-EditCheck.ps1`, `Test-StrictWarnings.ps1` |
 | `editcheck.gd` | `Test-EditCheck.ps1`, `Test-StrictWarnings.ps1` |
 | `flow_player.gd` | Test-Capture.ps1 (through shot.gd), Test-ColorVision.ps1 (through shot.gd), Test-Deck.ps1 (through flows.gd), Test-Deck.ps1 (through shot.gd), Test-ErrorCodes.ps1 (through flows.gd), Test-ErrorCodes.ps1 (through shot.gd), Test-ErrorKeys.ps1 (through flows.gd), Test-Flaky.ps1 (through flows.gd) and 14 more |
 | `flows.gd` | `Test-Deck.ps1`, `Test-ErrorCodes.ps1`, `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-Layout.ps1`, `Test-Localization.ps1`, `Test-MonoAudio.ps1` and 6 more |
@@ -233,7 +234,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `layout.gd` | `Test-Deck.ps1`, `Test-Layout.ps1` |
 | `meshes.gd` | `Test-Art.ps1` |
 | `mix.gd` | `Test-Audio.ps1`, `Test-ErrorCodes.ps1` |
-| `names.gd` | `Test-PerformanceSkill.ps1`, `Test-PostProcessing.ps1` |
+| `names.gd` | `Test-EditCheck.ps1`, `Test-PerformanceSkill.ps1`, `Test-PostProcessing.ps1`, `Test-StrictWarnings.ps1` |
 | `notices.gd` | `Test-Credits.ps1`, `Test-ErrorCodes.ps1` |
 | `Palette.cs` | `Test-Palette.ps1`, `Test-PaletteFiles.ps1` |
 | `placement.gd` | `Test-Placement.ps1`, `Test-Rigging.ps1` |
