@@ -37,6 +37,7 @@ function Hide-CodeLiterals([string]$Line, [bool]$CSharp, [hashtable]$State) {
             $i++; continue
         }
         if ($State['Triple']) {
+            if (-not $CSharp -and $c -eq '\') { $chars[$i] = ' '; if ($i + 1 -lt $chars.Length) { $chars[$i + 1] = ' ' }; $i += 2; continue }   # \""" does not end it; a C# raw string has no escapes
             $end = [string]::new([char]$State['Triple'], $State['Quotes'])
             if ($i + $end.Length -le $chars.Length -and (-join $chars[$i..($i + $end.Length - 1)]) -ceq $end) { $State['Triple'] = $null; $i += $end.Length; continue }
             $chars[$i] = ' '; $i++; continue
@@ -87,7 +88,7 @@ function Get-CodeSwaps([string]$Text, [bool]$CSharp) {
                 $open = 0
             }
             $open += [regex]::Matches($code, '[(\[{]').Count - [regex]::Matches($code, '[)\]}]').Count
-            $goesOn = $open -gt 0 -or $trimmed.EndsWith('\') -or [bool]$state['Triple']
+            $goesOn = $open -gt 0 -or $trimmed.EndsWith('\') -or [bool]$state['Triple'] -or [bool]$state['Open']
             if ($atMargin) { $inBody = -not $goesOn -and $trimmed.EndsWith(':'); continue }
             if (-not $inBody -or $skip) { continue }
         }

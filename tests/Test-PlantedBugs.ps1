@@ -50,6 +50,8 @@ try {
     }
     Assert-True ((& $where "class A {`n  string p = @`"C:\`" + 1;`n  string q = @`"`"`"hi`"`" x`n 1 + 1`" + 2;`n  string r = `"a`" + 3;`n}`n" $true) -eq '2:+ 2:1 4:+ 4:2 5:+ 5:3') 'C# verbatim strings end where C# ends them'
     Assert-True ((& $where "func f():`n`tvar s = `"it's`n 2 + 3`n lines`" + a`n`treturn a - 1`n" $false) -eq '4:+ 5:- 5:1') 'a plain GDScript string of several lines is left alone'
+    Assert-True ((& $where "func f():`n`tvar s = `"abc`n`"`n`treturn a - 1`nconst S = `"abc`n 1 + 1`" + str(5 + 6)`n" $false) -eq '4:- 4:1') 'a string that ends at the margin ends no function, and a constant of several lines stays one'
+    Assert-True ((& $where "func f():`n`tvar s = `"`"`"He said \`"hi\`"`"`"`" + a`n`tprint(`"level 1 + 2`")`n`treturn a - 1`n" $false) -eq '2:+ 4:- 4:1') 'an escaped quote before the end of a long string does not turn the code around'
     Assert-True ((Set-CodeSwap $text $swaps[1]) -ceq $text.Replace('a + b + 1', 'a + b - 1')) 'a planted bug changes its own place, and keeps the line endings'
     foreach ($swap in $swaps) { $swap | Add-Member File 'a.gd' }
     $order = @(Get-SwapOrder $swaps); $moved = @(Get-CodeSwaps ("# new line`r`n" + $text) $false); foreach ($swap in $moved) { $swap | Add-Member File 'a.gd' }
