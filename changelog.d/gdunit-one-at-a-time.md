@@ -1,0 +1,1 @@
+Fixed: `test` runs a solution's test projects one after another when one of them uses gdUnit4Net: the others slowed the build gdUnit4Net stops after 30 seconds, and it then ran none of its tests (seen on Windows).

@@ -94,7 +94,18 @@ interface/editor/timers/low_processor_mode_sleep_usec = 100
     return (Join-Path $TempDir 'config')
 }
 
+# Whether a solution holds gdUnit4Net suites and another test project. dotnet test runs a solution's test projects at the same time,
+# and gdUnit4Net first builds the game, a build it stops after 30 s whatever CompileProcessTimeout says ("dotnet build timed out after
+# 30 seconds", then "found N tests but ran 0"): beside a heavy test project on a slow Windows machine that is too short. -m:1 runs the
+# projects one after another.
+function Test-GdUnitBesideOthers([string]$Target) {
+    if ($Target -notmatch '\.slnx?$') { return $false }
+    $tests = @(Find-ProjectFiles -Root (Split-Path $Target) -Filter '*.csproj' | Where-Object { Test-ContainsText @($_) 'Microsoft\.NET\.Test\.Sdk|gdUnit4\.test\.adapter' })
+    return $tests.Count -gt 1 -and (Test-ContainsText $tests 'gdUnit4\.test\.adapter')
+}
+
 function Invoke-DotnetTest([string]$Target, [string]$ResultsDir, [string]$Filter, [bool]$Coverage, [string]$Prefix, [int]$FixedFps = 0, [string]$GodotVersion) {
+    $oneAtATime = Test-GdUnitBesideOthers $Target
     $temp = New-DotnetTempDir
     try {
         $settings = New-RunSettings $ResultsDir $temp $FixedFps (New-TestEditorConfig $temp $GodotVersion)
@@ -104,6 +115,7 @@ function Invoke-DotnetTest([string]$Target, [string]$ResultsDir, [string]$Filter
         if (Test-NoInstall) { $arguments += '--no-restore' }
         if ($Filter) { $arguments += '--filter', $Filter }
         if ($Coverage) { $arguments += '--collect', 'XPlat Code Coverage' }
+        if ($oneAtATime) { $arguments += '-m:1' }
         Start-LogGroup "dotnet test $Target"
         # The output is kept in the results folder: a build that cannot write its dll leaves no test result, and the report names the locked file from it.
         $code = Invoke-Logged dotnet $arguments (Join-Path $ResultsDir "$Prefix.log")
