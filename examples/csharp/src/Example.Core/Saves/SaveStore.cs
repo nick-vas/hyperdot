@@ -173,7 +173,7 @@ public sealed class SaveStore
     [DllImport("libc")] static extern int close(int fd);
 
     /// <summary>Loads the save, or the best copy left of it. Throws IOException, and changes nothing, when another program keeps
-    /// a file of this save locked: it may be a newer save on its way in, so the backup is not put in its place. Try again.</summary>
+    /// the save locked, or a copy of it that is needed: it may be a newer save on its way in, so the backup is not put in its place. Try again.</summary>
     public LoadResult Load()
     {
         var notes = new List<string>();
@@ -181,7 +181,13 @@ public sealed class SaveStore
         foreach (var (source, path) in new[] { (SaveSource.Primary, _path), (SaveSource.PendingWrite, PendingPath), (SaveSource.Backup, BackupPath) })
         {
             if (!File.Exists(path)) continue;
-            var (envelope, meta, problem) = Read(path);
+            JsonObject? envelope; SaveMeta? meta; string? problem;
+            try { (envelope, meta, problem) = Read(path); }
+            catch (IOException e) when (IsLocked(e) && valid.Count > 0 && valid[0].Source == SaveSource.Primary)
+            {
+                notes.Add($"{source}: locked by another program");      // the save itself is good, so nothing takes its place
+                continue;
+            }
             if (problem != null) { notes.Add($"{source}: {problem}"); continue; }
             if (meta!.Version > _currentVersion)
             {
@@ -256,11 +262,14 @@ public sealed class SaveStore
             string checksum = root["checksum"]!.GetValue<string>();
             root.Remove("checksum");
             if (Checksum(root) != checksum) return (null, null, "checksum mismatch");
+            // The file is whole. A newer game may keep other fields than this one knows, so only its version is read.
+            int version = root["version"]!.GetValue<int>();
+            if (version > _currentVersion) return (root, new SaveMeta(version, 0, File.GetLastWriteTimeUtc(path), 0, "", Array.Empty<string>()), null);
             var data = root["data"] as JsonObject ?? throw new JsonException("no data");
             string hash = root["hash"]!.GetValue<string>();
             if (Hash(data) != hash) return (null, null, "data hash mismatch");
             var meta = new SaveMeta(
-                root["version"]!.GetValue<int>(),
+                version,
                 root["generation"]?.GetValue<long>() ?? 0,      // saves from before v3.1 have none
                 DateTime.Parse(root["savedAtUtc"]!.GetValue<string>(), null, System.Globalization.DateTimeStyles.RoundtripKind),
                 root["playTimeSeconds"]!.GetValue<double>(),

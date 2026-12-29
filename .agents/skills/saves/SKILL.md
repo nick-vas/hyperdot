@@ -71,6 +71,7 @@ public static readonly IReadOnlyDictionary<int, Func<JsonObject, JsonObject>> Mi
 ```
 
 - One step per version, applied in order, kept forever. Refuse to start if a step is missing.
+- Never rename `format`, `version` or `checksum`, or change how the checksum is made: an older game tells a newer save by them.
 - A save from a newer version is neither loaded nor overwritten: `Load` returns `TooNew`, and `Save` and `SaveResolved`
   throw `SaveTooNewException`. Tell the player to update. Xbox makes this a certification rule (XR-003: no
   permanent data loss when an updated save meets the base version).
