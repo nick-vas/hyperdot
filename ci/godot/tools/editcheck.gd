@@ -15,9 +15,22 @@ func _initialize() -> void:
 		print("@@editcheck usage: -- res://path")
 		quit(2)
 		return
+	# editcheck_names.gd listens from the start: a script that compiled with an engine error gets no second look, so the error is not lost.
+	var names: Object = null
+	if args[0].ends_with(".gd") and ClassDB.class_exists("Logger"):
+		@warning_ignore("unsafe_cast", "unsafe_method_access")
+		names = (load((get_script() as Script).resource_path.get_base_dir().path_join("editcheck_names.gd")) as Script).new()
+		OS.call("add_logger", names)
 	var problem: String = _check(args[0])
 	if problem != "":
 		print("@@editcheck %s: %s" % [args[0], problem])
+	elif names != null and names.get("errors") == 0:
+		# From here the engine's own lines are not the file's fault: the hook reads only the names.
+		print("@@editcheck second look")
+		@warning_ignore("unsafe_cast")
+		var found: Array[String] = names.call("look", args[0]) as Array[String]
+		for line: String in found:
+			print("@@editcheck name %s:%s" % [args[0], line])
 	quit(1 if problem != "" else 0)
 
 

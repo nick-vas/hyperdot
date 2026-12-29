@@ -159,7 +159,7 @@ Developer tools, which a game must never ship:
 
 | Tool | Licence | Latest (date) | Use it for |
 |---|---|---|---|
-| [godot-gdscript-toolkit](https://github.com/Scony/godot-gdscript-toolkit) | MIT | 4.5.0 (2025-10-09) | `gdlint` and `gdformat --check` for the GDScript half, in CI; idle for a year |
+| [godot-gdscript-toolkit](https://github.com/Scony/godot-gdscript-toolkit) | MIT | 4.8.0 (2026-12-13) | `gdlint` and `gdformat --check` for the GDScript half, in CI |
 | [Godot Doctor](https://github.com/codevogel/godot_doctor) | MIT | 2.2.0 (2026-07-23) | Scene and resource validation in the editor and from a CLI, with GDScript and C# validations. It overlaps `validate` and `doctor`; `doctor` could look for `addons/godot_doctor/` |
 | [gdvm](https://gdvm.io) | GPL-3.0-or-later | v0.16.0 (2026-08-10) | A Godot version manager with C# variants and a `setup-gdvm` action. GPL is fine for a tool and wrong for a game |
 | [ShipThis](https://github.com/shipth-is/cli) | MIT | v0.1.61 (2026-10-14) | Mobile builds and store uploads through a paid hosted service (prices and terms not read); C# on 4.3+ with the .NET editor |

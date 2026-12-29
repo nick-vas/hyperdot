@@ -52,7 +52,7 @@ try {
 
     $paths = @(foreach ($file in @(Get-ChildItem -LiteralPath (Split-Path $copy) -Filter '*.gd')) { $file.FullName }) +
         # Started as they are: by the edit hook and by the runs of the game itself.
-        @(foreach ($name in 'editcheck.gd', 'run.gd', 'run_marker.gd') { Join-Path $root "ci/godot/tools/$name" })
+        @(foreach ($name in 'editcheck.gd', 'editcheck_names.gd', 'run.gd', 'run_marker.gd') { Join-Path $root "ci/godot/tools/$name" })
     foreach ($path in $paths) {
         $output = & $env:GODOT_BIN --headless --path $game --check-only -s $path 2>&1 | Out-String
         $errors = @([regex]::Matches($output, 'Parse Error: [^\r\n]*[\r\n]+[^\r\n]*') | ForEach-Object { $_.Value -replace '\s+', ' ' })

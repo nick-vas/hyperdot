@@ -105,6 +105,16 @@ try {
     Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'side_effect.tscn')) $noGodot) 'a scene with an _init side effect'
     if (Test-Path -LiteralPath (Join-Path $game 'ran.txt')) { $failures += 'the hook instantiated a scene and ran the project''s _init' }
 
+    # A script that compiles and names a method or property nothing has (editcheck_names.gd). One that only a subtype has, one that
+    # another script declares and one on an untyped value say nothing.
+    Set-Content -LiteralPath (Join-Path $game 'slip.gd') -Value "extends Node`nfunc f(s: Sprite2D, p: PackedScene) -> void:`n`ts.set_texure(null)`n`tprint(p.instance())`n"
+    Set-Content -LiteralPath (Join-Path $game 'invented.gd') -Value "extends Node`nfunc f(c: CharacterBody2D, s: Sprite2D, t: Timer) -> void:`n`tprint(c.move_and_slide_with_snap(Vector2.ZERO, Vector2.UP))`n`ts.set_image(null)`n`tt.strat()`n`tt.begin()`n"
+    Set-Content -LiteralPath (Join-Path $game 'other.gd') -Value "extends Node`nfunc only_here() -> void:`n`tpass`n"
+    Set-Content -LiteralPath (Join-Path $game 'fine.gd') -Value "extends Node`nfunc f(n: Node, u: Variant) -> void:`n`tn.only_here()`n`tn.set_position(Vector2.ZERO)`n`tn.addon_method()`n`tu.anything()`n"
+    Assert-Note (Invoke-Hook (New-EditInput $game (Join-Path $game 'slip.gd')) $noGodot) 'a misspelled method' @('res://slip.gd:3: Sprite2D has no method "set_texure"; did you mean "set_texture"?', 'res://slip.gd:4: PackedScene has no method "instance"')
+    Assert-Note (Invoke-Hook (New-EditInput $game (Join-Path $game 'invented.gd')) $noGodot) 'invented names on nodes' @('res://invented.gd:3: CharacterBody2D has no method "move_and_slide_with_snap"', 'res://invented.gd:4: Sprite2D has no method "set_image"', 'res://invented.gd:5: Timer has no method "strat"; did you mean "start"?', 'res://invented.gd:6: Timer has no method "begin"')
+    Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'fine.gd')) $noGodot) 'names that a subtype, another script or an untyped value may have'
+
     # Where it must stay quiet.
     Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'project.godot')) $noGodot) 'a file that is not a script, scene or resource'
     Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'addons/some_addon/broken.gd')) $noGodot) 'a file under addons/'

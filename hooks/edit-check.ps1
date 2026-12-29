@@ -84,6 +84,8 @@ try {
     # The engine prints a missing reference or a broken script as an ERROR line, and a scene with a missing script still
     # exits 0, so the lines count as much as the exit code. Stack frames of the checking tool itself say nothing.
     $errors = @($lines | Where-Object { $_ -match '^(SCRIPT ERROR|SHADER ERROR|ERROR|@@editcheck)' -or $_ -match '^\s+at: ' })
+    # A script that compiled got a second look (editcheck_names.gd): only the names it found count, after the first look's own errors.
+    if ($lines -contains '@@editcheck second look') { $errors = @($lines | Where-Object { $_ -match '^@@editcheck name ' } | ForEach-Object { $_ -replace '^@@editcheck name ', '' }) }
     if ($errors.Count -eq 0) { Exit-Quiet }   # the engine failed without saying why (a crash on start-up): not a verdict on this file
     # The lines are the engine's words about the game's files, which can carry text from them: they go to Claude as data in a
     # fenced block, cut short, without control characters or backticks (so the block cannot be closed from inside), with the
