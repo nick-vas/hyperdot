@@ -87,3 +87,5 @@ if (-not $NoGodot) {
 
 if ($failures.Count) { Write-Host "$($failures.Count) check(s) failed" -ForegroundColor Red; exit 1 }
 Write-Host 'GDScript coverage: all checks passed'
+# The checks above end with a run that fails on purpose; GitHub's pwsh wrapper would exit with its code.
+exit 0
