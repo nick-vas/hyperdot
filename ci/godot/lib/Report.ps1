@@ -211,7 +211,9 @@ function Resolve-FailureDetail($Failure, [string[]]$LogLines) {
     $block = @($Failure.Log)
     if (-not $at -and $block) { $at = Get-FailureLocation ($block -join "`n") }
     # validate names the file it checked, and its errors are already in the text: a location in the log around it is another file's.
-    $isFile = $Failure.Name -match '^validate\.res://'
+    $isFile = $Failure.Name -match '^validate\.res://(?<f>.+)$'
+    # Its own path may hold spaces, where the search above stops.
+    if ($isFile -and -not $at) { $named = $Matches.f; if ($text -match "$([regex]::Escape("res://$named")):(?<l>[1-9]\d*)") { $at = [pscustomobject]@{ File = $named; Line = [int]$Matches.l } } }
     if (-not $isFile -and -not $block -and (-not $at -or $message -match '^(|fail|failed|error|test failed)$') -and $LogLines.Count -gt 0) {
         $short = ($Failure.Name -split '[.:/]')[-1]
         for ($i = 0; $i -lt $LogLines.Count; $i++) {

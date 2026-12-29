@@ -1,0 +1,11 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="PackedScene" path="res://bad_merge.tscn" id="1"]
+
+[node name="Root" type="Node2D"]
+
+[node name="P" type="Node2D" parent="."]
+
+[node name="N" type="Node2D" parent="P"]
+
+[node name="Bad" parent="." instance=ExtResource("1")]
