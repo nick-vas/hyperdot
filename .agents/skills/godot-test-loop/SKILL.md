@@ -108,7 +108,7 @@ committed yourself (no `.hyperdot-version` file) is never touched.
   `--run-tests --quit-on-finish`.
 - **GUT**: `test_*.gd` extending `GutTest`; a `.gutconfig.json` overrides folders and prefix.
 - Run `hyperdot.ps1 init` to add a starter test with release-safe packaging.
-- Coverage: tests inside the engine (`[RequireGodotRuntime]`) are invisible to coverlet's `dotnet` collector. Use
+- Coverage: GDScript counts under GUT (the tests run once more on a marked copy). C# tests inside the engine (`[RequireGodotRuntime]`) are invisible to coverlet's `dotnet` collector. Use
   GoDotTest for in-engine coverage, or accept dotnet-side coverage as a floor on the pure logic.
 
 ## Reading the result

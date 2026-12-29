@@ -1,1 +1,1 @@
-{ "rules": { "per-frame-alloc": "off" } }
+{ "rules": { "per-frame-alloc": "off", "frame-dependent-step": "off" } }

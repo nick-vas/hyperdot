@@ -14,5 +14,8 @@
   "steam-env-dotnet": "steam-env-dotnet",
   "frame-dependent-lerp": "frame-dependent-lerp",
   "nondeterministic-sim": "nondeterministic-sim",
-  "colour-literal": "colour-literal"
+  "colour-literal": "colour-literal",
+  "save-to-res": "save-to-res",
+  "unknown-input-action": "unknown-input-action",
+  "frame-dependent-step": "frame-dependent-step"
 }

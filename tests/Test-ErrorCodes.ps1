@@ -146,7 +146,8 @@ try {
     }
 
     # --- Godot ---
-    Assert-Code 'no-coverage' @('test', '-Project', (Copy-Example 'nocov'), '-Runners', 'gut', '-MinCoverage', '50')
+    # smoke collects none; GUT and the .NET tests do.
+    Assert-Code 'no-coverage' @('test', '-Project', (Copy-Example 'nocov'), '-Runners', 'smoke', '-MinCoverage', '50')
     Assert-Code 'no-presets' @('export', '-Project', (Copy-Example 'nopresets'))
     Assert-Code 'no-presets' @('export', '-Project', (Copy-Example 'nopresets'), '-Preset', 'Windows')
     $presets = Copy-Example 'presets'

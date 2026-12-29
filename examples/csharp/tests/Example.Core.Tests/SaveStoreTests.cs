@@ -210,8 +210,118 @@ public sealed class SaveStoreTests : IDisposable
         string before = File.ReadAllText(SavePath);
         var result = BreakoutSave.Open(SavePath).Load();
         Assert.Equal(SaveStatus.TooNew, result.Status);
+        Assert.Equal(99, result.Meta!.PlayTimeSeconds);
+        Assert.Equal(future.Load().Meta!.Hash, result.Meta.Hash);     // cloud sync still sees the same save as the same
         Assert.Null(result.Data);
         Assert.Equal(before, File.ReadAllText(SavePath));
+    }
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("", false)]                                  // a game that saves without loading first
+    [InlineData(".tmp", false)]
+    [InlineData(".bak", false)]
+    public void SavingNeverReplacesASaveFromANewerGame(string where, bool loadFirst)
+    {
+        var future = new SaveStore(SavePath, 4, new Dictionary<int, Func<JsonObject, JsonObject>>
+        {
+            [1] = BreakoutSave.Migrations[1], [2] = BreakoutSave.Migrations[2], [3] = d => d,
+        }, BreakoutSave.Format, bareVersionOne: true);
+        future.Save(Current(999), 99);
+        if (where != "") File.Move(SavePath, SavePath + where);
+        string before = File.ReadAllText(SavePath + where);
+        var store = BreakoutSave.Open(SavePath);
+        if (loadFirst) store.Load();
+        for (int i = 0; i < 2; i++) Assert.Throws<SaveTooNewException>(() => store.Save(Current(1), 1));
+        Assert.Equal(before, File.ReadAllText(SavePath + where));
+        Assert.Equal(where == "", File.Exists(SavePath));
+    }
+
+    /// <summary>A newer game may keep other fields beside the data; its save is newer, not damaged.</summary>
+    [Theory]
+    [InlineData("history")]
+    [InlineData("playTimeSeconds")]
+    [InlineData("hash")]
+    [InlineData("savedAtUtc")]
+    [InlineData("data")]
+    public void ANewerSaveWithoutAFieldThisGameKnowsIsStillNewer(string field)
+    {
+        BreakoutSave.Open(SavePath).Save(Current(999), 99);
+        var root = JsonNode.Parse(File.ReadAllText(SavePath))!.AsObject();
+        root["version"] = 4;
+        root.Remove(field);
+        root.Remove("checksum");
+        root["checksum"] = SaveStore.Hash(root);
+        File.WriteAllText(SavePath, root.ToJsonString());
+        string before = File.ReadAllText(SavePath);
+        var store = BreakoutSave.Open(SavePath);
+        Assert.Equal(SaveStatus.TooNew, store.Load().Status);
+        Assert.Throws<SaveTooNewException>(() => store.Save(Current(1), 1));
+        Assert.Equal(before, File.ReadAllText(SavePath));
+    }
+
+    [Fact]
+    public void AGoodSaveLoadsWhileItsBackupIsLocked()
+    {
+        var store = BreakoutSave.Open(SavePath);
+        store.Save(Current(100), 10);
+        store.Save(Current(200), 20);
+        using (new FileStream(SavePath + ".bak", FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var result = BreakoutSave.Open(SavePath).Load();
+            Assert.Equal(200, (int)result.Data!["best"]!["score"]!);
+            Assert.Contains(result.Notes, n => n.Contains("locked"));
+            Assert.Throws<IOException>(() => store.Save(Current(300), 30));
+        }
+    }
+
+    [Fact]
+    public void SavingFailsWhileAnotherProgramHoldsTheSave()
+    {
+        var store = BreakoutSave.Open(SavePath);
+        store.Save(Current(100), 10);
+        string before = File.ReadAllText(SavePath);
+        using (new FileStream(SavePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))   // it may be bringing a newer save
+            Assert.Throws<IOException>(() => store.Save(Current(101), 11));
+        Assert.Equal(before, File.ReadAllText(SavePath));
+        store.Save(Current(101), 11);
+    }
+
+    [Fact]
+    public void LoadingNeverPutsTheBackupInPlaceOfALockedSave()
+    {
+        var store = BreakoutSave.Open(SavePath);
+        store.Save(Current(100), 10);
+        store.Save(Current(200), 20);
+        string before = File.ReadAllText(SavePath);
+        using (new FileStream(SavePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.Throws<IOException>(() => BreakoutSave.Open(SavePath).Load());
+        Assert.Equal(before, File.ReadAllText(SavePath));
+        Assert.Equal(200, (int)BreakoutSave.Open(SavePath).Load().Data!["best"]!["score"]!);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(".tmp")]
+    [InlineData(".bak")]
+    public void AFileWithARepeatedKeyIsDamagedAndDoesNotStopSaving(string where)
+    {
+        File.WriteAllText(SavePath + where, "{\"format\":\"a\",\"format\":\"b\"}");
+        var store = BreakoutSave.Open(SavePath);
+        Assert.Equal(SaveStatus.Corrupt, store.Load().Status);
+        store.Save(Current(1), 1);
+        Assert.Equal(SaveStatus.Ok, store.Load().Status);
+    }
+
+    [Fact]
+    public void AConflictWithASaveFromANewerGameCannotBeResolvedHere()
+    {
+        var store = BreakoutSave.Open(SavePath);
+        var mine = store.Save(Current(100), 10);
+        string before = File.ReadAllText(SavePath);
+        Assert.Throws<SaveTooNewException>(() => store.SaveResolved(Current(100), 10, mine with { Version = 4, Hash = "x", History = ["x"] }));
+        Assert.Equal(before, File.ReadAllText(SavePath));
+        Assert.DoesNotContain("x", store.Save(Current(101), 11).History);   // nothing of the other save was taken over
     }
 
     [Fact]

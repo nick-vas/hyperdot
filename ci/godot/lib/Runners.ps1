@@ -225,7 +225,7 @@ function Invoke-WithFreshUserFolder([scriptblock]$Do) {
     }
 }
 
-# The flows with no assert or wait_until step (#478): tools/flow_player.gd prints `@@flow unchecked <path>` for each.
+# The flows with no assert, wait_until or wait_signal step (#478): tools/flow_player.gd prints `@@flow unchecked <path>` for each.
 function Get-UncheckedFlows([string]$LogFile) {
     return @(Get-Content -LiteralPath $LogFile | ForEach-Object { if ($_ -match '^@@flow unchecked (?<path>.+)$') { $Matches.path } })
 }
@@ -452,7 +452,7 @@ function Invoke-TestRunner {
             $verdict = Get-RunnerExitVerdict $code $log 'flow' $cases $engineErrors 'flow'
             if ($verdict.Failure) { $cases += @{ Name = 'flows'; Failure = $verdict.Failure } }
             foreach ($path in @(Get-UncheckedFlows $log)) {
-                $engineErrors.Add([ordered]@{ where = $path; text = 'the flow has no assert or wait_until step, so it passes whatever the game does: add one that checks what the steps should cause'; rule = 'flow-without-check' })
+                $engineErrors.Add([ordered]@{ where = $path; text = 'the flow has no assert, wait_until or wait_signal step, so it passes whatever the game does: add one that checks what the steps should cause'; rule = 'flow-without-check' })
             }
             # A Godot stopped a grace after its done line had run every flow: its 124 is not the run's (#471).
             if ($code -eq 124 -and $script:LastLoggedRun.DoneSeen) { $code = 0 }

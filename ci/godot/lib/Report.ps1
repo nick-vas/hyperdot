@@ -210,7 +210,11 @@ function Resolve-FailureDetail($Failure, [string[]]$LogLines) {
     $at = Get-FailureLocation $text
     $block = @($Failure.Log)
     if (-not $at -and $block) { $at = Get-FailureLocation ($block -join "`n") }
-    if (-not $block -and (-not $at -or $message -match '^(|fail|failed|error|test failed)$') -and $LogLines.Count -gt 0) {
+    # validate names the file it checked, and its errors are already in the text: a location in the log around it is another file's.
+    $isFile = $Failure.Name -match '^validate\.res://(?<f>.+)$'
+    # Its own path may hold spaces, where the search above stops.
+    if ($isFile -and -not $at) { $named = $Matches.f; if ($text -match "$([regex]::Escape("res://$named")):(?<l>[1-9]\d*)") { $at = [pscustomobject]@{ File = $named; Line = [int]$Matches.l } } }
+    if (-not $isFile -and -not $block -and (-not $at -or $message -match '^(|fail|failed|error|test failed)$') -and $LogLines.Count -gt 0) {
         $short = ($Failure.Name -split '[.:/]')[-1]
         for ($i = 0; $i -lt $LogLines.Count; $i++) {
             if ($short -and $LogLines[$i] -match "(^|\W)$([regex]::Escape($short))(\W|$)") {
@@ -235,7 +239,7 @@ function Resolve-FailureDetail($Failure, [string[]]$LogLines) {
     $all = @($lines | Select-Object -Unique)
     $detail = (@($all | Select-Object -First 6) -join "`n")
     if ($detail.Length -gt 600) { $detail = $detail.Substring(0, 600) }
-    $file = if ($at) { $at.File } elseif ($Failure.Name -match 'res://(?<f>\S+?\.(?:gd|cs|tscn|tres|json))') { $Matches.f }
+    $file = if ($at) { $at.File } elseif ($Failure.Name -match '^validate\.res://(?<f>.+)$') { $Matches.f } elseif ($Failure.Name -match 'res://(?<f>\S+?\.(?:gdshader|gd|cs|tscn|tres|json))') { $Matches.f }
         elseif ($Failure.Name -match '^(?<f>.+?\.(?:gd|cs))[.:]') { $Matches.f } else { $null }
     $line = if ($at) { $at.Line } elseif ($file -and $text -match 'at line (?<l>[1-9]\d*)') { [int]$Matches.l } else { $null }   # GUT: "at line 7"
     # "Expecting be equal:" says nothing without the line after it.

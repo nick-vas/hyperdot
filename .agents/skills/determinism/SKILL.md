@@ -95,6 +95,7 @@ public interface IDeterministic<TState, TInput>
 var replay = DeterminismCheck.Record(sim, inputs, interval: 60);      // a checksum every 60 ticks
 Divergence? d = DeterminismCheck.Verify(sim, replay);                  // null, or the first tick that differs
 Divergence? s = DeterminismCheck.SyncTest(sim, inputs, depth: 7);      // GGPO's test: every tick, re-run the last 7 and compare
+Divergence? r = DeterminismCheck.RollbackTest(() => new MySim(), inputs, depth: 7);   // wrong inputs first, then the real ones, as online
 // describe: s => new (string, object?)[] { ("X", s.X), ... } fills Divergence.Fields: the names that differ, both values
 ulong h = DeterminismCheck.Fnv1a(DeterminismCheck.Fnv1a(14695981039346656037, x), y);   // stable across processes
 ```
@@ -131,6 +132,11 @@ Divergence? d = InputLog.Load(path).Play(sim, toTick: n);   // null, or the firs
 - `depth` is the rollback window. Depth 1 misses state that goes stale over several ticks: a value refreshed every few
   ticks into a field `Save()` leaves out (gameplay reading a pose or joint position back from animation) re-runs the
   same for one tick and differently across a refresh. `RollbackTests` plants exactly that; depth 7 finds it.
+- `SyncTest` steps the same inputs again, so a table filled on a wrong guess and kept across `Load` (paths or hits by
+  tick) looks right to it. `RollbackTest` guesses wrong first and finds it; neither replaces the other. Run both over many
+  seeds: one recorded match misses rare faults.
+- `DeterminismCheck.Reduce(inputs, fails)` cuts a failing run down, most faults to a few dozen ticks. Run the result a few
+  times: one that fails now and then points at the clock, an unsaved generator or threads.
 - GDScript: copy `${CLAUDE_PLUGIN_ROOT}/ci/godot/templates/determinism/sync_test.gd` into the tests;
   `SyncTest.run(sim, inputs, 7)` answers "" or the tick, the field and both values.
 - Rollback libraries: Backdash (MIT, GGPO-style, has a SyncTest session); its 0.8 preview needs .NET 10, so pin 0.3.x
@@ -142,6 +148,7 @@ Divergence? d = InputLog.Load(path).Play(sim, toTick: n);   // null, or the firs
       an intended change (as `TheRandomSequenceIsFixedForever` pins the generator)
 - [ ] `DeterminismCheck.SyncTest` over a recorded session, at depth 1 and at the rollback window: catches state kept
       outside `Save()`
+- [ ] `DeterminismCheck.RollbackTest` beside it, both over 100 seeds (`AHundredMatchesStayInSync`)
 - [ ] the same replay in two processes (catches per-process hashes and statics); `TheChecksumIgnoresTheProcess`
 - [ ] the replay test again with `LANG=de_DE.UTF-8` and with `DOTNET_EnableAVX2=0`
 - [ ] if machines must agree: the replay checksum printed on windows-latest, ubuntu-latest and macos-latest (Arm64) and

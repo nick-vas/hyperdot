@@ -1473,6 +1473,8 @@ function Get-FailureLocation([string]$Text) {
         }
         $file = $m.Groups['file'].Value
         if ($file -match '[\\/]addons[\\/]') { continue }
+        # A tool of the kit asked Godot to load the file; its own line in the backtrace is not where the failure is.
+        if ($file -match '[\\/]ci[\\/]godot[\\/]tools[\\/]') { continue }
         if ($env:GITHUB_WORKSPACE) {
             $relative = [System.IO.Path]::GetRelativePath($env:GITHUB_WORKSPACE, $file)
             if (-not $relative.StartsWith('..')) { $file = $relative -replace '\\', '/' }
@@ -1552,7 +1554,7 @@ $script:KitCommandFlags = [ordered]@{
     setup     = @('Templates')
     detect    = @('Runners', 'Preset', 'GitHubOutput')
     doctor    = @('Runners', 'ReportIssue', 'TimeoutSec')
-    init      = @('Agents', 'Plugin', 'CopySkills', 'PluginSource', 'Mcp', 'McpDiagnostics', 'McpAseprite', 'Promo', 'Simulation')
+    init      = @('Agents', 'Plugin', 'CopySkills', 'PluginSource', 'Mcp', 'McpDiagnostics', 'McpAseprite', 'Promo', 'Simulation', 'SceneMerge')
     plan      = @('Do', 'Id', 'Game', 'Title', 'Column', 'Board', 'Feature', 'Item', 'PlanProfile', 'Gate', 'Phase', 'Override', 'TimeoutSec', 'Checked', 'Verdict')
     status    = @('Runners', 'Handoff', 'Checked', 'Verdict', 'SaveStructure', 'TimeoutSec')
     bench     = @('Scene', 'Seconds', 'Warmup', 'Resolution', 'Uncapped', 'MaxFps', 'Headless', 'BudgetMs', 'Label', 'GameArgs', 'HotspotCell',

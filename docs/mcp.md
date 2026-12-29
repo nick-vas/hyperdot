@@ -56,6 +56,11 @@ It speeds up the loop while editing; the gate is still `test -Json` (the `valida
 so for a C# game only the console tool helps; C# errors come from `build -Json`. It is registered as `minimal-godot-mcp` in `.mcp.json` so it is
 not confused with `godot-mcp`. Not run in this repository's CI.
 
+[gdls](https://github.com/kurushimee/gdls) (MIT) is a GDScript language server that needs no open editor and answers an edit in
+milliseconds; the Claude Code plugin `kurushimee/gdls-plugin` starts and stops it. It needs `gdls` on the `PATH`, with builds for Linux and
+Windows x86_64 only. Leave `strict.profile` at `godot`, and add `.gdls/` to `.gitignore`. Version 3.1.1 reads a 4.8 project as 4.7. It found the same mistakes as the plugin's edit
+hook without its second look, so it adds speed, not findings.
+
 ## Pixel art: Aseprite
 
 [aseprite-mcp](https://github.com/diivi/aseprite-mcp) (MIT, Python 3.13 through `uv`) lets an agent draw and animate in

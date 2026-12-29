@@ -86,7 +86,7 @@ param(
     # and what each waited for. plan -Do sync|move|add|... has no limit unless this is given; a GitHub call that outlives it stops the command
     # with the error command-timeout. 0 turns the limit off.
     [int]$TimeoutSec = -1,
-    # Collect coverage (dotnet, gdunit4, godottest) into one report.
+    # Collect coverage (dotnet, gdunit4, godottest, and GDScript under gut) into one report.
     [switch]$Coverage,
     # Fail when line coverage is below this percentage (implies -Coverage).
     [double]$MinCoverage = 0,
@@ -281,6 +281,8 @@ param(
     [switch]$Agents,
     # init: also add .github/workflows/hyperdot-promo.yml, the weekly marketing brief (promo), and docs/promo.json, its settings. Off by default.
     [switch]$Promo,
+    # init: also make gdmerge the git merge driver for scenes and resources, in .gitattributes and this clone's git settings.
+    [switch]$SceneMerge,
     # init: the same as -Agents (kept for scripts written before -Agents enabled the plugin).
     [switch]$Plugin,
     # init: with -Agents, copy the skills and subagents into the game instead of enabling the plugin, for an agent host that loads no plugins.
@@ -366,7 +368,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
-foreach ($lib in 'Common', 'Setup', 'Detect', 'Report', 'Runners', 'Doctor', 'Init', 'Plan', 'Measure', 'Status', 'Architecture', 'Structure', 'Juice', 'Audio', 'SoundUsage', 'SoundStyle', 'Assets', 'Localization', 'Soak', 'Data', 'TextSize', 'Layout', 'Credits', 'Store', 'Web', 'Platforms', 'Sfx', 'Playthrough', 'Version', 'Steam', 'Context', 'Addons', 'Playtest', 'Palette', 'ShotCompare', 'BuildSize', 'Help', 'Deck', 'Placement', 'Telemetry', 'Workflow', 'WorkingTree', 'DesignGate', 'DesignCheck', 'Calendar', 'Brief', 'Promo', 'Clip', 'Art', 'Content', 'SimRules', 'PlantedBugs') { . (Join-Path $PSScriptRoot "lib/$lib.ps1") }
+foreach ($lib in 'Common', 'Setup', 'Detect', 'Report', 'Runners', 'Doctor', 'Init', 'Plan', 'Measure', 'Status', 'Architecture', 'Structure', 'Juice', 'Audio', 'SoundUsage', 'SoundStyle', 'Assets', 'Localization', 'Soak', 'Data', 'TextSize', 'Layout', 'Credits', 'Store', 'Web', 'Platforms', 'Sfx', 'Playthrough', 'Version', 'Steam', 'Context', 'Addons', 'Playtest', 'Palette', 'ShotCompare', 'BuildSize', 'Help', 'Deck', 'Placement', 'Telemetry', 'Workflow', 'WorkingTree', 'DesignGate', 'DesignCheck', 'Calendar', 'Brief', 'Promo', 'Clip', 'Art', 'Content', 'SimRules', 'GdStatements', 'GdCoverage', 'PlantedBugs') { . (Join-Path $PSScriptRoot "lib/$lib.ps1") }
 Start-KitCoverage $Command
 if ($Json) {
     Enable-JsonMode $Command
@@ -379,6 +381,7 @@ Assert-KitCommandFlags $MyInvocation.MyCommand.ScriptBlock.Ast.ParamBlock $Comma
 Assert-KitArgumentValues $MyInvocation.MyCommand.ScriptBlock.Ast.ParamBlock $Command $PSBoundParameters
 $null = Set-DotnetRollForward
 
+if ($PlantBugs -gt 0) { [void](Get-PlantJobs) }
 if ($PSBoundParameters.ContainsKey('PlantIn') -and $PlantBugs -le 0) { Stop-GodotCi '-PlantIn says where -PlantBugs <n> plants; it needs that number' 'invalid-arguments' }
 
 # help needs no project: it is answered before one is looked for.
@@ -616,7 +619,10 @@ function Invoke-Tests {
         $runnerSeconds[$runner] = [math]::Round($runnerWatch.Elapsed.TotalSeconds, 1)
     })
     # A report that cannot be made does not lose the results: they are written first, and the run fails on it at the end (#541).
-    $report = if ($collect) { Invoke-CoverageStep { Merge-Coverage $resultsDir } } else { $null }
+    $report = if ($collect) { Invoke-CoverageStep {
+        $gutRun = @($runs | Where-Object { $_.Runner -eq 'gut' -and $_.Ok })
+        if ($gutRun) { Invoke-GutCoverage ([System.IO.Path]::GetFullPath($info.ProjectDir)) (Join-Path $resultsDir 'gut') $Filter $gutRun[0] }
+        Merge-Coverage $resultsDir } } else { $null }
     $percent = if ($report) { $report.Value } else { $null }
     $coverageError = if ($report) { $report.Error } else { $null }
     Write-RunSummary $resultsDir $info $runs $percent $MinCoverage $coverageError
@@ -1060,12 +1066,14 @@ if ($Command -in 'test', 'build', 'export', 'bench', 'shot', 'deck', 'soak', 'au
 switch ($Command) {
     'doctor' { Invoke-Doctor $info -ReportIssue:$ReportIssue }
     'init' {
+        if ($SceneMerge) { Assert-SceneMergeProgram }
         $simulationFolders = @($Simulation -split ',' | ForEach-Object Trim | Where-Object { $_ })
         if ($PSBoundParameters.ContainsKey('Simulation')) { Assert-SimulationFolders $info.ProjectDir $simulationFolders }
         Initialize-Project $info
         if ($Agents -or $Plugin -or $CopySkills) { Add-AgentFiles $info $PSCommandPath ([bool]$CopySkills) $PluginSource $PSBoundParameters.ContainsKey('PluginSource') }
         if ($Mcp -ne 'none' -or $McpDiagnostics -or $McpAseprite) { Add-McpConfig $info $Mcp ([bool]$McpDiagnostics) $McpAseprite }
         if ($Promo) { New-PromoWorkflow $info }
+        if ($SceneMerge) { Add-SceneMergeDriver $info }
         if ($PSBoundParameters.ContainsKey('Simulation')) { Add-SimulationRules $info.ProjectDir $simulationFolders }
         Write-CiLog "Done. Next: $(Format-KitCommand 'doctor'), then $(Format-KitCommand 'test')"
     }

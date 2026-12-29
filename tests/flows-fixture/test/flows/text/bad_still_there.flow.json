@@ -1,0 +1,1 @@
+{ "scene": "res://menu.tscn", "steps": [ { "assert": { "node": "text:Quit", "exists": false } } ] }
