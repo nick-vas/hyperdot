@@ -61,6 +61,7 @@ way, before Godot starts; the ranges are `$KitArgumentRanges` in the same file.
 | `-Offline` | | `calendar`: read only the cache in `.godot/hyperdot-calendar`, never the network |
 | `-Comparable` | plan.json's `release.comparables` | `calendar`: LootRadar slugs of comparable games (`lootradar.gg/game/<slug>`), at most 10 |
 | `-DryRun` | off | `promo`: write the brief to the job summary (`GITHUB_STEP_SUMMARY`) and the console only: no issue, no tag, nothing closed |
+| `-SceneMerge` | off | `init`: git merges `.tscn` and `.tres` with its own merge first and gives what it cannot merge to [gdmerge](https://github.com/hyprtuna/gdmerge) (MIT), which must be on PATH (`gdmerge-not-found`; the kit never downloads it). A result that lost a node's parent is a conflict. Writes `.gitattributes` (commit it) and this clone's git settings: run it again in every other clone. Linked worktrees share it |
 | `-Promo` | off | `init`: also add `.github/workflows/hyperdot-promo.yml` (the weekly marketing brief, `promo`) and `docs/promo.json` (AI drafts off) |
 | `-TextFile` | | `brief -Do start`: a file holding the game described in the user's own words |
 | `-Value` | | `brief -Do answer`: the answer: an option's label (several comma-separated for a multi question), a genre term, or the user's words for a text question |

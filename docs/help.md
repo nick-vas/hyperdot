@@ -69,9 +69,10 @@ call may take a quarter of it, so a hung git or Godot leaves time for the other 
 ### init
 Wire the kit into a game: a starter test, a CI workflow pinned at @v1, .gitignore lines and export exclusions.
 
-    hyperdot.ps1 init [-Agents [-CopySkills] [-PluginSource github|local]] [-Mcp godot-mcp] [-McpDiagnostics] [-McpAseprite <path>] [-Promo]
+    hyperdot.ps1 init [-Agents [-CopySkills] [-PluginSource github|local]] [-Mcp godot-mcp] [-McpDiagnostics] [-McpAseprite <path>] [-Promo] [-SceneMerge]
 
 -Agents adds AGENTS.md, CLAUDE.md and docs/kit-notes.md, and enables the kit as a Claude Code plugin in .claude/settings.json, which supplies the skills, the subagents and the hooks: nothing is copied into the game. The plugin comes from GitHub by default; -PluginSource local registers this kit's folder instead. -CopySkills copies the skills and subagents instead, for a host that loads no plugins, and refuses a game that already enables the plugin. -Plugin is the same as -Agents.
+-SceneMerge lets gdmerge (a program you install) merge the scenes and resources git cannot, for a game several agents or people change at once; a result that lost a node's parent is a conflict. Once per clone; off by default.
 -Promo adds .github/workflows/hyperdot-promo.yml, the weekly marketing brief (see promo), and docs/promo.json with AI drafts off; it is off by default.
 It never overwrites a file and is safe to run again.
 

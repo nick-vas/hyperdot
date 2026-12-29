@@ -278,6 +278,8 @@ param(
     [switch]$Agents,
     # init: also add .github/workflows/hyperdot-promo.yml, the weekly marketing brief (promo), and docs/promo.json, its settings. Off by default.
     [switch]$Promo,
+    # init: also make gdmerge the git merge driver for scenes and resources, in .gitattributes and this clone's git settings.
+    [switch]$SceneMerge,
     # init: the same as -Agents (kept for scripts written before -Agents enabled the plugin).
     [switch]$Plugin,
     # init: with -Agents, copy the skills and subagents into the game instead of enabling the plugin, for an agent host that loads no plugins.
@@ -1061,6 +1063,7 @@ switch ($Command) {
         if ($Agents -or $Plugin -or $CopySkills) { Add-AgentFiles $info $PSCommandPath ([bool]$CopySkills) $PluginSource $PSBoundParameters.ContainsKey('PluginSource') }
         if ($Mcp -ne 'none' -or $McpDiagnostics -or $McpAseprite) { Add-McpConfig $info $Mcp ([bool]$McpDiagnostics) $McpAseprite }
         if ($Promo) { New-PromoWorkflow $info }
+        if ($SceneMerge) { Add-SceneMergeDriver $info }
         Write-CiLog "Done. Next: $(Format-KitCommand 'doctor'), then $(Format-KitCommand 'test')"
     }
     'plan' {

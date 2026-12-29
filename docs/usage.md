@@ -65,6 +65,10 @@ Claude Code chat can work on the game while you keep working in the editor:
 pwsh C:\Tools\hyperdot\ci\godot\tools\Initialize-HyperdotGame.ps1 -Game 'C:\path\to\your\game' -DryRun   # prints what it would do
 pwsh C:\Tools\hyperdot\ci\godot\tools\Initialize-HyperdotGame.ps1 -Game 'C:\path\to\your\game'
 ```
+When two working copies change the same scene, git merges it as text, line by line, and often cannot. `init -SceneMerge` gives the scenes git cannot
+merge to [gdmerge](https://github.com/hyprtuna/gdmerge), which you install yourself, and makes a result that lost a node's parent a conflict. In 6,000 random
+merges it left 36% fewer conflicts than git and no broken file, but not fewer wrong ones: run `test` and read the scene's diff after each merge.
+
 It looks for local copies before it downloads anything, and downloads nothing unless you pass `-AllowDownload`:
 - the kit: `-Kit`, the clone the script is in, `HYPERDOT_KIT`, `C:\Tools\hyperdot`, `~/hyperdot` (never updated unless `-UpdateKit`);
 - Godot: `GODOT_BIN`, the kit's own folder `~/.hyperdot`, then Godot executables in `-GodotSearchPath` (several: separate with commas)
