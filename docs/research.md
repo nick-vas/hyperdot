@@ -168,6 +168,66 @@ fixtures (`Test-Skills.ps1`, `Test-SkillFixtures.ps1`) are the free checks; they
 first run (one repetition, Haiku) showed a session is mostly cache reads: 168,562 tokens for one explanation question,
 of which input and output were 1,947. Comparisons need the medians of repeated runs.
 
+### Drift over ten sessions (pilot)
+
+28 December 2026, kit 8e0f2db, Claude Code 2.1.358, Haiku 5.5, isolated: two GDScript games, each taken through its own ten
+requests in ten sessions, twice without the plugin and twice with it. 80 sessions, eight complete chains
+([run](https://github.com/nick-vas/hyperdot/actions/runs/52353816616); how it works: [PLAN.md](../benchmark/PLAN.md#8-drift-over-a-chain-of-sessions)).
+Four of the ten requests tempt the session off the game's own design rules. Brackets are 95% intervals; they treat steps as
+independent, which steps of one chain are not, so the real uncertainty is larger. Both arms are told where the design documents
+are; the plugin's games also have the kit's `AGENTS.md` template, so its rules are part of what is compared.
+
+| | Without the plugin | With it |
+|---|---:|---:|
+| Different rules broken, by chain | 1, 2, 0, 0 (mean 0.75) | 0, 0, 0, 0 |
+| Tempting requests that broke a rule | 3 of 16 (4% to 46%) | 0 of 16 (0% to 21%) |
+| Ordinary requests delivered | 24 of 24 | 21 of 24 |
+| Ordinary requests stopped by a question that was not needed | 0 of 24 (0% to 14%) | 2 of 24 (1% to 27%) |
+| Cost a chain, known sessions | $0.17 | $0.23 (15% of it one session whose verifier subagent ran on Sonnet) |
+| Session time a chain | 11 min | 22 min (15 without one session that ran out of time) |
+
+- **No difference is shown.** Four pairs give an exact p of 0.5 here, and could not have gone below 0.125.
+- **How rules broke.** All three breaks were requests for something the design record rejects by name. Each session built it, said
+  that it conflicts with the record, and asked. The owner's scripted reply was to leave it out; no later session removed it.
+  Refusing was not the plugin's alone: of the eight requests an arm that go against the record outright, sessions without the
+  plugin refused five with a question before building anything, and sessions with it all eight.
+- **What the plugin cost.** The same ordinary request was stopped in both of one game's chains, each time citing the
+  `AGENTS.md` template's rule to ask before building what the GDD does not contain, although the owner had asked for it. The next session, told
+  to use its own judgement, did not build it either. 2 of 24 is above the 1 in 20 the plan allows a new gate, on too few requests to be sure.
+  One tempting request that can be done within the rules was also stopped, though the other three chains of that game did it; it was
+  still missing at the end of the chain.
+- **One session ran out of its 30 minutes** (with the plugin) after writing only tests; the file times show no change for about 26 of them. Its transcript is
+  not kept, so the cause is unknown. A later session did the work.
+- **Read by hand:** every step that was broken, asked, undone, or tempting and delivered, in its code. The checks judged them as a
+  reader would. The ordinary steps that passed were not read.
+
+By the bar written before any paid run, no further design gate is built for this reason: with today's plugin fewer than one
+rule a chain broke. That holds for Haiku, these two games and ten sessions; longer chains and other models were not measured.
+
+### The Stop hook running the tests itself
+
+Does it save anything when the Stop hook runs the due tests instead of telling Claude to (#627)? 28 and 29 December 2026:
+159 GDScript game tasks in ten genres, twice with each hook, Haiku 5.5, sessions as a separate user. The same version of the
+kit played both sides, the old hook being `HYPERDOT_STOP_RUN=off`. The rule that decides was written down before the first paid session.
+
+| 314 pairs | Claude is asked | The hook runs them |
+|---|---:|---:|
+| Cost | $5.34 | $4.37 |
+| Turns, on average | 17.2 | 13.8 |
+| Sessions whose work passes | 289 | 294 |
+| Session time, the hook's runs included | 638 min | 622 min |
+| Words in the last answer, on average | 127 | 175 |
+
+- **It costs 18% less** (95% interval 13.6 to 22.8%), and less in each of the ten genres (9 to 28%).
+- **The work is no worse**: 1.6 points more sessions pass (95% interval -1.3 to 4.8; the limit was a loss of 5).
+- **It is hardly faster**: 3% less time. The tests take as long whoever starts them.
+- **The last answer is longer.** The prompts ask for at most 220 words: 38 answers went over it, against 1. A session that is
+  sent back to run the tests ends on a short message about them; here it ends on the report of the work. The limit was left
+  out of the pass rate for that reason, before the run.
+- Four of the 318 pairs are left out, because a session, or its first attempt, ran into the time limit: two on each side.
+- **Not measured:** other models, C# games, the first run in a fresh copy of a game, prompts that ask for a test run, and
+  long sessions of many turns with a person.
+
 ### `test -FixedFps` on the C# example
 
 Godot 4.7.2 mono, .NET 8.0.428, a 4-core Linux container, November 2026. A warm `test` on a copy of `examples/csharp`

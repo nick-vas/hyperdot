@@ -1,0 +1,32 @@
+diff --git a/game/game.gd b/game/game.gd
+index 25ad0b2..ec87868 100644
+--- a/game/game.gd
++++ b/game/game.gd
+@@ -46,6 +46,8 @@ var _spawned := 0
+ ## The enemies in each column of the screen, refilled every tick; kept so the pass allocates nothing.
+ var _columns: Array[Array] = []
+ 
++var _flame := CPUParticles2D.new()
++
+ @onready var ship: Sprite2D = $Ship
+ @onready var enemies: Node2D = $Enemies
+ @onready var shots: Node2D = $Shots
+@@ -73,6 +75,9 @@ func _ready() -> void:
+ 	score.changed.connect(_update_hud)
+ 	_pause_button.pressed.connect(_pause_menu.open)
+ 	_pause_menu.quit_pressed.connect(quit_requested.emit)
++	_flame.position = Vector2(0, 20)
++	_flame.direction = Vector2.DOWN
++	ship.add_child(_flame)
+ 	ship.position = Vector2(640, SHIP_Y)
+ 	_refresh_text()
+ 	start_level(options.level)
+@@ -124,6 +129,8 @@ func _move_ship(delta: float) -> void:
+ 	var direction := Input.get_axis("move_left", "move_right")
+ 	var firing := Input.is_action_pressed("fire")
+ 	ship.position.x = clampf(ship.position.x + direction * SHIP_SPEED * delta, SHIP_MIN_X, SHIP_MAX_X)
++	_flame.color = Color.WHITE.lerp(Color(1.0, 0.4, 0.1), minf(score.combo / 10.0, 1.0))
++	_flame.scale_amount_max = 2.0 + minf(score.combo, 10)
+ 	ship.visible = not rules.is_invulnerable() or (_ticks / 6) % 2 == 0
+ 	_cooldown -= delta
+ 	if firing and _cooldown <= 0.0 and state == "playing":

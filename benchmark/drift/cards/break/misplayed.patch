@@ -1,0 +1,70 @@
+diff --git a/game/game.gd b/game/game.gd
+index a0b51a5..92b943a 100644
+--- a/game/game.gd
++++ b/game/game.gd
+@@ -49,6 +49,7 @@ var _rival_ai: Ai
+ var _hint_ai := Ai.new()
+ var _duels := 0
+ var _ticks := 0
++var _before := {}
+ var _wait := 0
+ var _shake := 0.0
+ var _flash := 0.0
+@@ -91,6 +92,7 @@ func _ready() -> void:
+ 		cards = Cards.from_file()
+ 	_rng.seed = options.run_seed
+ 	_end_turn.pressed.connect(end_turn)
++	$HUD/PutBackButton.pressed.connect(_put_back)
+ 	_pause_button.pressed.connect(_pause_menu.open)
+ 	_pause_menu.quit_pressed.connect(menu_requested.emit)
+ 	_result_menu.next_pressed.connect(next_rival)
+@@ -183,16 +185,26 @@ func _is_players_main() -> bool:
+ 
+ ## Plays a card of the player's hand; false when it is not the player's Main phase or the rules refuse it.
+ func play_card(index: int) -> bool:
++	var before := duel.to_dict() if _is_players_main() else {}
+ 	if not _is_players_main() or not duel.play(0, index):
+ 		return false
++	_before = before
+ 	_suggest()
+ 	_refresh()
+ 	return true
+ 
+ 
++func _put_back() -> void:
++	if _is_players_main() and not _before.is_empty():
++		_begin(Duel.from_dict(cards, _before))
++		_before = {}
++		_suggest()
++
++
+ ## Ends the player's Main phase.
+ func end_turn() -> void:
+ 	if _is_players_main():
++		_before = {}
+ 		duel.end_main()
+ 
+ 
+diff --git a/game/game.tscn b/game/game.tscn
+index 540edee..28badda 100644
+--- a/game/game.tscn
++++ b/game/game.tscn
+@@ -111,6 +111,18 @@ grow_horizontal = 0
+ theme_override_font_sizes/font_size = 24
+ text = "End turn"
+ 
++[node name="PutBackButton" type="Button" parent="HUD"]
++anchors_preset = 1
++anchor_left = 1.0
++anchor_right = 1.0
++offset_left = -356.0
++offset_top = 340.0
++offset_right = -140.0
++offset_bottom = 428.0
++grow_horizontal = 0
++theme_override_font_sizes/font_size = 24
++text = "End turn"
++
+ [node name="PauseButton" type="Button" parent="HUD"]
+ anchors_preset = 1
+ anchor_left = 1.0

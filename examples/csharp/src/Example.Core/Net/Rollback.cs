@@ -86,11 +86,13 @@ public sealed class RollbackStats
 /// (<see cref="DeterminismCheck.SyncTest{TState,TInput}"/> at the rollback depth proves it).
 /// The game calls <see cref="Receive"/> for each packet, <see cref="Advance"/> once per tick, sends the packet it
 /// returns, and waits <see cref="RollbackSettings.FrameMs"/> plus <see cref="StretchMs"/> before the next tick.
+/// Sounds, sparks and results go through a <see cref="RollbackEvents{TEvent}"/>, since frames are stepped more than once.
 /// </summary>
 public sealed class RollbackSession<TState, TInput> where TInput : struct, IEquatable<TInput>
 {
     readonly IDeterministic<TState, FrameInputs<TInput>> _sim;
     readonly RollbackSettings _settings;
+    readonly IRollbackEvents? _events;
     readonly List<TInput> _local = new();       // by frame; frames below InputDelay are the default input
     readonly List<TInput> _remote = new();      // by frame, confirmed only: its count is the confirmed frame + 1
     readonly List<TInput> _used = new();        // by frame: the remote input the last simulation of that frame used
@@ -107,10 +109,12 @@ public sealed class RollbackSession<TState, TInput> where TInput : struct, IEqua
     int _cooldown;
     readonly Dictionary<int, ulong> _checksums = new();
 
-    public RollbackSession(IDeterministic<TState, FrameInputs<TInput>> sim, int localPlayer, RollbackSettings? settings = null, int checksumInterval = 60)
+    public RollbackSession(IDeterministic<TState, FrameInputs<TInput>> sim, int localPlayer, RollbackSettings? settings = null, int checksumInterval = 60,
+        IRollbackEvents? events = null)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)localPlayer, 1u, nameof(localPlayer));
         _sim = sim;
+        _events = events;
         _settings = settings ?? new RollbackSettings();
         ArgumentOutOfRangeException.ThrowIfLessThan(_settings.InputDelay, 0);
         ArgumentOutOfRangeException.ThrowIfLessThan(_settings.MaxRollback, 1);
@@ -221,6 +225,7 @@ public sealed class RollbackSession<TState, TInput> where TInput : struct, IEqua
         }
         if (_settings.Saves == SavePolicy.ConfirmedFrame && saveAt == end && end > _confirmedSave) { Save(end); saves++; }
         Frame = end;
+        _events?.EndTick(Math.Min(confirmed, end - 1));
 
         if (Paused) Stats.PausedTicks++;
         Stats.Saves += saves;
@@ -240,6 +245,7 @@ public sealed class RollbackSession<TState, TInput> where TInput : struct, IEqua
         var remote = f <= confirmed ? _remote[f] : confirmed >= 0 ? _remote[confirmed] : default;
         if (f < _used.Count) _used[f] = remote; else _used.Add(remote);
         var local = f < _local.Count ? _local[f] : default;
+        _events?.BeginFrame(f);
         _sim.Step(Pair(local, remote));
         if ((f + 1) % ChecksumInterval == 0) _checksums[f + 1] = _sim.Checksum();
     }

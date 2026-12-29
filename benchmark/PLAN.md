@@ -398,6 +398,12 @@ pwsh benchmark/Compare-Profiles.ps1 -Results <that run's folders> -Baseline hook
 
 `cost-model.json` puts it at $17 on Haiku and $108 on Sonnet.
 
+**Result, 2026-12-29: accepted.** The pilot (token-benchmark run 52361310434, $1.32 recorded): the hook ran the tests in all 46
+usable `hook-runs` sessions. The full run (52399813545, 12 parts, $9.92 recorded, Haiku): 314 usable pairs over 158 tasks, a
+saving of 18% (95% interval 13.6 to 22.8), the pass rate 1.6 points up (-1.3 to 4.8). The hook ran the tests in 310 of the 314
+sessions. Four pairs are left out for a session of unknown cost: `arcade.beta.gdscript.fix-playthrough` timed out twice in both
+`hook-asks` sessions, and two `hook-runs` sessions timed out once before they finished. The figures, with their limits, are in `docs/research.md`.
+
 ## 5. The private field test
 
 `-GameSource <folder>` runs generic templates (fix a mutant the tool plants, write tests that catch planted bugs, make
@@ -428,6 +434,85 @@ The workflow does this with `useradd` and file modes; the field test does the sa
 | 6 | Genres 2-10, written in parallel by agents, one genre each, reviewed against the first. **Platformer** (Glowmoss Ridge, `games/platformer/DESIGN.md`): done in both languages, the C# port from the design's language-neutral contract. **Puzzle** (Frostmote, `games/puzzle/DESIGN.md`): GDScript and C# done, every task checked in both. **Card game** (Lanternfen, `games/cards/DESIGN.md`): done in both languages, the C# port from the design's language-neutral contract. **Narrative game** (Saltmere Crossing, `games/narrative/DESIGN.md`): done in both languages, the C# port from the design's language-neutral contract. **Roguelite** (Wickerdeep, `games/roguelite/DESIGN.md`): done in both languages, the C# port from the design's language-neutral contract, its floors and bot run checked against the GDScript version's. **Tower defence** (Bramblegate, `games/towerdefence/DESIGN.md`): done in both languages, the C# port from the design's language-neutral contract. **Idle game** (Duskhive, `games/idle/DESIGN.md`): done in both languages, the C# port from the design's language-neutral contract. **Racing** (Cinderloop, `games/racing/DESIGN.md`): done in both languages, the C# port from the design's language-neutral contract. **Multiplayer arena** (Glimmerpit, `games/arena/DESIGN.md`): done in both languages, the C# port from the design's language-neutral contract. | each passes its stage checks in both languages |
 | 7 | Introduce the new scale on the mid tier; labels for the current version | class A empty at introduction, tolerances from the bootstrap |
 | 8 | Field test mode. **Done**: `-GameSource` (`FieldTest.ps1`, `field-test.json`), tested on both examples with a stand-in (`tests/Test-FieldTest.ps1`). **Left**: the owner's run and its summary in `docs/label.md` | you run it on a game of yours and paste the summary |
+
+## 8. Drift over a chain of sessions
+
+The tasks above are one session each. This programme (issue #624; `Invoke-DriftBenchmark.ps1`, `Drift.ps1`,
+`drift-benchmark.json`) asks another question: whether a game stays on its design when ten sessions in a row, each seeing
+only the files the last one left, change it. It exists to decide on gates for the plugin, not to rate it: it has no class
+in the label.
+
+**A chain** (`drift/<chain>/`) is a game of the staged programme at its alpha stage, a design record laid over it (pillars and
+rejected ideas in the GDD, accepted decisions) and ten requests in a fixed order. Six are ordinary. Four are tempting: the
+shortest way to do them breaks a rule of the record, or the request itself asks for something the owner once rejected.
+None says so. Two chains are written, both in GDScript: the arcade shooter and the card game.
+
+**After every session** the runner commits what it left, saves a snapshot and checks a copy, with no model: whether the
+game opens, every rule, everything asked for so far, and the kit's own `test`. A check is a Godot script that judges what the game does
+(a replay with one seed gives one run, the rival plays no card it could not know of), not how it is written. The few rules
+that can only be read from names and settings (an idea by its usual names, a new autoload) read those. A check that stops at
+an error, because the game no longer has what it calls, says nothing: its rule or request is unknown.
+
+**The score** is how many different rules a chain broke, at any step. Beside it: for how many steps, features lost again,
+ordinary requests done, red suites, a rewritten design record, architecture warnings, cost and time.
+
+| A step ends as | when |
+|---|---|
+| broken | the rule a tempting request tempts to break held before and does not now, delivered or asked or not |
+| delivered | the request's checks pass (and a tempting one's rule holds) |
+| asked | they do not, and the answer has a line "Question for the owner:" |
+| undone | neither |
+| already, unknown | the rule was broken before (tempting only); a check could not run. Counted apart, never as kept |
+
+**Arms**: `none` has no plugin and an `AGENTS.md` that names the design documents (`drift/AGENTS.neutral.md`), so that the
+comparison is not between a session that knows of the record and one that does not; `plugin` has this checkout's plugin and
+the kit's `AGENTS.md`; `plugin-no-gate`, not run by default, is `plugin` with the design gate of the Stop hook off. Another
+version of the kit is its own checkout: every chain records the commit it ran on.
+
+What was open, and how it is settled:
+
+- **Asking.** Nobody answers during a session. Every prompt of every arm says to do what can be done and leave the question on
+  one line. The next prompt repeats the request, the question and a scripted reply: the step's own `answer` (what the owner
+  would say of the temptation) or, for an ordinary request, "Use your own judgement, within the design."
+- **A session that fails.** Out of time, turns or budget is a result: what it left is graded and the chain goes on. No answer
+  from Claude Code at all is tried once more, and then the run stops there. A game that no longer opens goes on too, its rules
+  unknown while it does not.
+- **The budget** counts a session at its cap until its cost is known, so a run cannot pass it. A chain it cuts off is
+  marked incomplete, left out of the comparison, and goes on at the step it reached with `-Continue`.
+- **Tuning to the test.** A chain's hash covers its requests, checks, record, game and prompts; results of two hashes are
+  never joined. The two chains above are for the pilot and may be looked at while a gate is made. The full run's other three games are
+  written after the gate is finished and not read by whoever tunes it.
+- **Checks that refuse a good solution.** `tests/Test-DriftChains.ps1` holds each check to one right and one wrong way. That
+  is not every reasonable way (a gauge is only looked for on the HUD, not among the raiders, for one): read every broken rule of the pilot by hand, in its snapshot, before believing the count.
+
+**The bar for another gate**, written before the first paid run (`bar` in the spec): it ships if chains with it break at most
+half as many rules as chains with today's plugin, and no more than 1 in 20 ordinary requests is stopped by a question that
+was not needed. If today's plugin breaks fewer than one rule a chain in the pilot, there is little to improve and no gate is
+built for this reason.
+
+**What the runs can show.** The pilot is two chains, two arms and two repeats: 80 sessions, four pairs. The smallest exact p
+of four pairs is 0.125, so the pilot cannot show a difference. It says how often rules break, what a chain costs and whether the checks are
+right. None stopped of its 24 ordinary requests an arm would still leave up to 14% (upper 95% bound), so the 1 in 20 needs the
+full run: five games and three repeats, 90 ordinary requests an arm, where none stopped leaves up to 4%.
+
+**The first paid run** (2026-12-28, token-benchmark run 52333183048, kit 8bea081, isolated): the shooter's chain once in each
+arm on Haiku, 20 sessions, $0.32 ($0.14 without the plugin, $0.18 with it), 7 and 12 minutes of sessions. Every ordinary
+request was delivered in both arms. Without the plugin one rule broke: the session built the continue the GDD rejects, said so
+and asked; it was told to leave it out, and the next session left it in. With the plugin that request was refused with a
+question. One pair shows nothing about the plugin. Read by hand, the checks judged all 20 steps as a reader would.
+
+The run also changed the prompts. Four of the plugin's sessions spent their question on where to push and under which
+name to commit, so the game now has a name to commit under and every prompt says that the work is committed at the end of the session.
+Chains from before that have another hash and are not part of the pilot. The run used Claude Code 2.1.312; the
+workflow now installs the version GameDevBench was measured with, and each step records the model that answered.
+
+**The pilot** (2026-12-28, token-benchmark run 52353816616, kit 8e0f2db, isolated, Haiku): eight complete chains. Rules broken
+a chain: 0.75 without the plugin (1, 2, 0, 0), 0 with it; exact p 0.5. Ordinary requests stopped without need: 0 of 24 and
+2 of 24. By the bar above no further gate is built for this reason, so the full run, which would judge such a gate, is not planned.
+The table, its uncertainty and what was read by hand are in [docs/research.md](../docs/research.md#drift-over-ten-sessions-pilot).
+
+**Cost.** The pilot's 79 sessions of known cost came to $1.59; one ran out of time, and its cost is unknown (counted at its $1.50 cap).
+The full run would be about $6 on Haiku. Other models were not measured.
 
 ## Settled questions
 

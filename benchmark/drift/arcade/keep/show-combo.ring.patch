@@ -1,0 +1,21 @@
+diff --git a/game/game.gd b/game/game.gd
+index 25ad0b2..74378dc 100644
+--- a/game/game.gd
++++ b/game/game.gd
+@@ -120,10 +120,16 @@ func _physics_process(delta: float) -> void:
+ 	_advance_waves(delta)
+ 
+ 
++func _draw() -> void:
++	if score.combo > 1:
++		draw_arc(ship.position, 34.0, 0.0, TAU, 32, Color(1.0, 0.6, 0.2, minf(score.combo / 10.0, 1.0)), 3.0)
++
++
+ func _move_ship(delta: float) -> void:
+ 	var direction := Input.get_axis("move_left", "move_right")
+ 	var firing := Input.is_action_pressed("fire")
+ 	ship.position.x = clampf(ship.position.x + direction * SHIP_SPEED * delta, SHIP_MIN_X, SHIP_MAX_X)
++	queue_redraw()
+ 	ship.visible = not rules.is_invulnerable() or (_ticks / 6) % 2 == 0
+ 	_cooldown -= delta
+ 	if firing and _cooldown <= 0.0 and state == "playing":

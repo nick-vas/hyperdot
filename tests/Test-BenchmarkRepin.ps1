@@ -65,6 +65,8 @@ try {
     Assert-True ($stale.Count -eq 0) "no game's project, csproj or stage still names $kitMinor$(if ($stale) { ': ' + (($stale | Select-Object -First 3) -join ', ') })"
     $prompts = [System.IO.File]::ReadAllText((Join-Path $copy 'benchmark/game-benchmark.json'))
     Assert-True ($prompts.Contains('Godot 4.99.0 is at the path') -and $prompts.Contains('Godot 4.99 ')) 'the prompts name 4.99.0 and 4.99'
+    $drift = [System.IO.File]::ReadAllText((Join-Path $copy 'benchmark/drift-benchmark.json'))
+    Assert-True ($drift.Contains('Godot 4.99.0 is at the path') -and -not $drift.Contains("Godot $kit")) 'the drift benchmark''s prompt moves too'
     $fixture = @(Get-ChildItem -LiteralPath (Join-Path $copy 'tests/game-benchmark') -Recurse -File -Filter '*.json' | Where-Object { [System.IO.File]::ReadAllText($_.FullName) -match 'Godot 4\.99' })
     Assert-True ($fixture.Count -gt 0 -and @(Get-ChildItem -LiteralPath (Join-Path $copy 'tests/game-benchmark') -Recurse -File -Filter '*.json' | Where-Object { [System.IO.File]::ReadAllText($_.FullName) -match "Godot $([regex]::Escape($kitMinor))(?![\d.])" }).Count -eq 0) "the benchmark's own test fixtures move too ($($fixture.Count) files)"
     $runsAfter = @(Get-ChildItem -LiteralPath $runs -Recurse -File | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join ''

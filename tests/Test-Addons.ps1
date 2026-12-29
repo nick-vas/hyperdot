@@ -15,6 +15,12 @@ function Assert-True([bool]$Condition, [string]$What) {
 function New-Preset([string]$Name, [string]$Platform, [string]$Custom = '', [string]$Exclude = '', [hashtable]$Options = @{}) {
     [pscustomobject]@{ Name = $Name; Platform = $Platform; CustomFeatures = $Custom; ExcludeFilter = $Exclude; Options = $Options }
 }
+# The files Update-AddonStatus.ps1 looks up for an entry of the status list.
+function New-SourceFiles($Addon) {
+    $files = @{ $Addon.entrySymbolSource = "entry_symbol = `"$($Addon.entrySymbol)`"" }
+    foreach ($item in @(if ($Addon.PSObject.Properties['noLibraryNeeded']) { $Addon.noLibraryNeeded })) { $files[$item.source] = 'extends EditorExportPlugin' }
+    return $files
+}
 function Get-Messages($Problems) { @($Problems | ForEach-Object { "$($_.Status) $($_.Message)" }) -join "`n" }
 
 # Feature sets as Godot 4.7.2 printed them.
@@ -139,12 +145,36 @@ try {
     Assert-True (@($joltBoth | Where-Object Message -match 'Jolt').Count -eq 1) "with the extension's physics engine set, one Jolt line: $(Get-Messages $joltBoth)"
     Assert-True ((Get-Messages @(Get-AddonProblems $known "config_version=5`n" @() '4.6.1')) -notmatch 'Godot Jolt') 'Godot Jolt on 4.6 is within its range'
 
+    # An add-on listed as usable: no warning, and no failure on a platform that needs no library, in any folder; other
+    # platforms, and another extension with its file name, are still checked. Its libraries are empty stand-ins.
+    New-Item -ItemType Directory -Force (Join-Path $known 'cheetah/addons/purr/bin'), (Join-Path $known 'cheetah/addons/fake') | Out-Null
+    $cheetah = Join-Path $known 'cheetah'
+    Set-Content -LiteralPath (Join-Path $cheetah 'project.godot') "config_version=5`n"
+    Set-Content -LiteralPath (Join-Path $cheetah 'addons/purr/bin/purr_godot.linux.x86_64.so') ''
+    $purr = "[configuration]`n`nentry_symbol = `"purr_godot_init`"`ncompatibility_minimum = `"4.4`"`n`n[libraries]`n`nlinux.x86_64 = `"res://addons/purr/bin/purr_godot.linux.x86_64.so`"`n"
+    Set-Content -LiteralPath (Join-Path $cheetah 'addons/purr/purr.gdextension') $purr
+    $onWeb = @(Get-GdextensionProblems $cheetah @(New-Preset 'Web' 'Web') '4.8.0')
+    Assert-True ($onWeb.Count -eq 1 -and $onWeb[0].Status -eq 'INFO' -and $onWeb[0].Message -match "export preset 'Web', and needs none there: .*WebAssembly" -and $onWeb[0].Fix -notmatch '(?i)or exclude') "Cheetah on the Web is INFO, and is not to be excluded: $(Get-Messages $onWeb)"
+    Assert-True (@(Get-GdextensionProblems $cheetah @(New-Preset 'Linux' 'Linux') '4.8.0').Count -eq 0) 'Cheetah on Linux has its library'
+    $onArm = Get-Messages @(Get-GdextensionProblems $cheetah @(New-Preset 'Arm' 'Linux' -Options @{ 'binary_format/architecture' = 'arm64' }) '4.8.0')
+    Assert-True ($onArm -match "FAIL .*no library for export preset 'Arm' \(release\)") "a platform it has no library for still fails: $onArm"
+    Assert-True (@(Get-GdextensionProblems $cheetah @(New-Preset 'Arm' 'Linux' -Options @{ 'binary_format/architecture' = 'arm64' }) '4.8.0' | Where-Object Fix -match 'or exclude').Count -eq 0) 'and nobody is told to exclude it there either'
+    $left = @(Get-GdextensionProblems $cheetah @(New-Preset 'Web' 'Web' '' 'addons/purr/*') '4.8.0')
+    Assert-True ($left.Count -eq 1 -and $left[0].Status -eq 'WARN' -and $left[0].Message -match "preset 'Web' excludes addons/purr") "a Web preset that leaves it out is a warning: $(Get-Messages $left)"
+    Assert-True (@(Get-AddonProblems $cheetah "config_version=5`n" @() '4.8.0').Count -eq 0) 'an add-on listed as usable is not warned about'
+    Set-Content -LiteralPath (Join-Path $cheetah 'export_presets.cfg') "[preset.0]`n`nname=`"Web`"`nplatform=`"Web`"`nrunnable=true`ncustom_features=`"`"`nexport_filter=`"all_resources`"`ninclude_filter=`"`"`nexclude_filter=`"`"`nexport_path=`"build/web/index.html`"`n`n[preset.0.options]`n`nvariant/thread_support=false`n"
+    $doctored = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') doctor -Project $cheetah -Json 2>$null | Out-String | ConvertFrom-Json
+    $purrChecks = @($doctored.checks | Where-Object message -match 'purr\.gdextension')
+    Assert-True ($purrChecks.Count -ge 1 -and @($purrChecks | Where-Object status -in 'FAIL', 'WARN').Count -eq 0) "doctor passes Cheetah with a Web preset: $(@($purrChecks | ForEach-Object { "$($_.status) $($_.message)" }) -join ' | ')"
+    Set-Content -LiteralPath (Join-Path $cheetah 'addons/fake/purr.gdextension') $purr.Replace('purr_godot_init', 'other_init')
+    Assert-True ((Get-Messages @(Get-GdextensionProblems $cheetah @(New-Preset 'Web' 'Web') '4.8.0')) -match "FAIL res://addons/fake/purr\.gdextension has no library") 'another extension with its file name still fails on the Web'
+
     # The canary's refresh (Update-AddonStatus.ps1) on a copy of the list, with made-up repositories (-Source).
     $copyRoot = Join-Path $known 'kit'
     New-Item -ItemType Directory -Force (Join-Path $copyRoot 'ci/godot') | Out-Null
     Copy-Item -LiteralPath (Join-Path $root 'ci/godot/addons-status.json') -Destination (Join-Path $copyRoot 'ci/godot/addons-status.json')
     $source = @{}
-    foreach ($a in $statusList.addons) { $source[$a.repo] = @{ head = $a.head; archived = $a.archived; files = @{ $a.entrySymbolSource = "entry_symbol = `"$($a.entrySymbol)`"" } } }
+    foreach ($a in $statusList.addons) { $source[$a.repo] = @{ head = $a.head; archived = $a.archived; files = (New-SourceFiles $a) } }
     # The newest release's zip of each add-on with a releaseZip record: the right folder and file inside, in the recorded place.
     $zipDir = Join-Path $known 'zips'
     New-Item -ItemType Directory -Force $zipDir | Out-Null
@@ -171,12 +201,14 @@ try {
     $source['stechyo/godot-steam-audio'].archived = $false
     $source['Moonzel/Godot-PerfBullets'].head = 'c' * 40
     $source['niklas2902/py4godot'].files = @{}
+    $source['PurrNet/Cheetah-Godot'].head = 'd' * 40   # moves often, and needs no person for it, with a release or without
+    $source['PurrNet/Cheetah-Godot'].release = @{ tag = 'v1'; assets = @{ 'x.zip' = $null } }
     $sourceFile = Join-Path $known 'source.json'
     $source | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $sourceFile
     $tool = Join-Path $root 'ci/godot/tools/Update-AddonStatus.ps1'
     $r = & pwsh -NoProfile -NonInteractive -File $tool -Root $copyRoot -Source $sourceFile -Apply -Json | Out-String | ConvertFrom-Json
     $updates = @($r.updates | ForEach-Object { "$($_.id).$($_.field)" } | Sort-Object)
-    Assert-True (($updates -join ',') -eq 'godot-jolt.archived,godot-perfbullets.head,godot-steam-audio.archived') "head and archived changes are found: $($updates -join ',')"
+    Assert-True (($updates -join ',') -eq 'godot-jolt.archived,godot-perfbullets.head,godot-steam-audio.archived,purrnet-cheetah.head') "head and archived changes are found: $($updates -join ',')"
     $reviewIds = @($r.review | ForEach-Object id | Sort-Object)
     Assert-True (($reviewIds -join ',') -eq 'godot-perfbullets,godot-steam-audio,py4godot') "a new commit on a warned add-on, an unarchived one and a missing entry_symbol file need a person: $($reviewIds -join ',')"
     $written = Get-Content -LiteralPath (Join-Path $copyRoot 'ci/godot/addons-status.json') -Raw | ConvertFrom-Json
@@ -187,6 +219,11 @@ try {
     Assert-True (@($r.notes).Count -eq 0 -and ($updates -join ',') -notmatch 'releaseZip') "release zips with the recorded folder, file and tag change nothing and raise no note: $(@($r.notes) -join '; ')"
     Assert-True (@($again.updates).Count -eq 0 -and @($again.changed).Count -eq 0 -and (@($again.review | ForEach-Object id) -join ',') -eq 'py4godot') "a second run changes nothing; only the missing file is still reported: $(@($again.review | ForEach-Object id) -join ',')"
 
+    $source['PurrNet/Cheetah-Godot'].files.Remove('addons/purr/build/purr_export.gd')
+    $source | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $sourceFile
+    $noWeb = & pwsh -NoProfile -NonInteractive -File $tool -Root $copyRoot -Source $sourceFile -Json | Out-String | ConvertFrom-Json
+    Assert-True (@($noWeb.review | Where-Object { $_.id -eq 'purrnet-cheetah' -and $_.message -match 'purr_export\.gd is gone .*needs no library on Web' }).Count -eq 1) "the file that makes a library unnecessary is gone: a person looks: $(@($noWeb.review | ForEach-Object message) -join ' | ')"
+
     # The zip check: a wrong folder, a missing .gdextension, a download that fails, a new tag with a good zip, a folder under
     # another prefix, and a repository with a release and no record. Each on a fresh copy of the list.
     $zipCopy = Join-Path $known 'kit-zip'
@@ -194,7 +231,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $root 'ci/godot/addons-status.json') -Destination (Join-Path $zipCopy 'ci/godot/addons-status.json')
     $byId = @{}; foreach ($a in $statusList.addons) { $byId[$a.id] = $a }
     $zs = @{}
-    foreach ($a in $statusList.addons) { $zs[$a.repo] = @{ head = $a.head; archived = $a.archived; files = @{ $a.entrySymbolSource = "entry_symbol = `"$($a.entrySymbol)`"" } } }
+    foreach ($a in $statusList.addons) { $zs[$a.repo] = @{ head = $a.head; archived = $a.archived; files = (New-SourceFiles $a) } }
     # Godot Jolt: the folder is named another way in the zip (the add-on would be missed by doctor).
     $zs['godot-jolt/godot-jolt'].release = New-ReleaseSource $byId['godot-jolt'] 'v0.16.0-stable' 'addons/godot_jolt' ''
     # godot-steam-audio: a new tag, with the folder under a wrapper folder.
@@ -257,7 +294,7 @@ try {
     New-Item -ItemType Directory -Force (Join-Path $httpCopy 'ci/godot') | Out-Null
     Copy-Item -LiteralPath (Join-Path $root 'ci/godot/addons-status.json') -Destination (Join-Path $httpCopy 'ci/godot/addons-status.json')
     $hs = @{}
-    foreach ($a in $statusList.addons) { $hs[$a.repo] = @{ head = $a.head; archived = $a.archived; files = @{ $a.entrySymbolSource = "entry_symbol = `"$($a.entrySymbol)`"" } } }
+    foreach ($a in $statusList.addons) { $hs[$a.repo] = @{ head = $a.head; archived = $a.archived; files = (New-SourceFiles $a) } }
     $hs['godot-jolt/godot-jolt'].api = $true
     $hs['stechyo/godot-steam-audio'].api = $true
     $hs['Moonzel/Godot-PerfBullets'].api = $true

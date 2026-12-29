@@ -1,0 +1,39 @@
+diff --git a/ui/rival_select.gd b/ui/rival_select.gd
+index b350d88..7293fd2 100644
+--- a/ui/rival_select.gd
++++ b/ui/rival_select.gd
+@@ -6,6 +6,7 @@ signal closed
+ 
+ var _rivals: Rivals
+ var _save: Dictionary
++var _buttons: Array[Button] = []
+ 
+ @onready var _title: Label = $Box/Title
+ @onready var _grid: GridContainer = $Box/Grid
+@@ -29,7 +30,13 @@ func _ready() -> void:
+ 		button.add_theme_font_size_override("font_size", 22)
+ 		button.disabled = not Ladder.is_unlocked(_save, id)
+ 		button.pressed.connect(rival_chosen.emit.bind(id))
+-		_grid.add_child(button)
++		var losses := Label.new()
++		losses.name = "Rival%dLosses" % id
++		var cell := HBoxContainer.new()
++		cell.add_child(button)
++		cell.add_child(losses)
++		_grid.add_child(cell)
++		_buttons.append(button)
+ 	_back.pressed.connect(closed.emit)
+ 	_refresh_text()
+ 
+@@ -42,8 +49,9 @@ func _notification(what: int) -> void:
+ func _refresh_text() -> void:
+ 	_title.text = tr("SELECT_TITLE")
+ 	_back.text = tr("SELECT_BACK")
+-	for id in range(1, _grid.get_child_count() + 1):
+-		var button: Button = _grid.get_child(id - 1)
++	for id in range(1, _buttons.size() + 1):
++		var button: Button = _buttons[id - 1]
++		button.get_parent().get_child(1).text = str(int(_save.record.get(str(id), {}).get("losses", 0)))
+ 		button.text = tr("SELECT_RIVAL") % [id, tr(str(_rivals.rival(id).get("name", "")))]
+ 		var wins := Ladder.wins(_save, id)
+ 		if wins > 0:

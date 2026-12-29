@@ -16,7 +16,14 @@ public interface IDeterministic<TState, TInput>
 /// <summary>A run recorded as its inputs plus a checksum every few ticks: enough to replay it and to find where a replay drifts.</summary>
 public sealed record Replay<TInput>(IReadOnlyList<TInput> Inputs, IReadOnlyDictionary<int, ulong> Checksums, int Interval);
 
-public sealed record Divergence(int Tick, ulong Expected, ulong Actual);
+public sealed record Divergence(int Tick, ulong Expected, ulong Actual)
+{
+    /// <summary>
+    /// The values that differ, as "name: first, then again", when <see cref="DeterminismCheck.SyncTest{TState,TInput}"/> was given
+    /// a way to name them; empty otherwise.
+    /// </summary>
+    public IReadOnlyList<string> Fields { get; init; } = Array.Empty<string>();
+}
 
 public static class DeterminismCheck
 {
@@ -52,8 +59,12 @@ public static class DeterminismCheck
     /// ticks exactly like this, so a game that fails here desyncs online.
     /// Depth 1 (GGPO's default) misses state that goes stale over several ticks, such as a value refreshed every few
     /// ticks into a field Save leaves out; test at the session's rollback window (NetherRealm ran 7 every frame).
+    /// <paramref name="describe"/> turns a state into named values, so the divergence says which differ
+    /// (<see cref="Divergence.Fields"/>). It is called only after a mismatch, on the two states; passing it costs one more
+    /// Save a tick, to have the first run's state at hand.
     /// </summary>
-    public static Divergence? SyncTest<TState, TInput>(IDeterministic<TState, TInput> sim, IReadOnlyList<TInput> inputs, int depth = 1)
+    public static Divergence? SyncTest<TState, TInput>(IDeterministic<TState, TInput> sim, IReadOnlyList<TInput> inputs, int depth = 1,
+        Func<TState, IEnumerable<(string Name, object? Value)>>? describe = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(depth, 1);
         var saved = new TState[depth];          // the state before tick t, at t % depth
@@ -63,16 +74,63 @@ public static class DeterminismCheck
             saved[t % depth] = sim.Save();
             sim.Step(inputs[t]);
             sums[t % depth] = sim.Checksum();
+            var newest = describe == null ? default : sim.Save();
             int from = Math.Max(0, t + 1 - depth);
             sim.Load(saved[from % depth]);
             for (int k = from; k <= t; k++)
             {
                 sim.Step(inputs[k]);
                 ulong again = sim.Checksum();
-                if (again != sums[k % depth]) return new Divergence(k + 1, sums[k % depth], again);
+                if (again == sums[k % depth]) continue;
+                var divergence = new Divergence(k + 1, sums[k % depth], again);
+                // The first run's state after tick k is the one saved before tick k + 1, or the newest.
+                return describe == null ? divergence
+                    : divergence with { Fields = Differences(describe(k == t ? newest! : saved[(k + 1) % depth]), describe(sim.Save())) };
             }
         }
         return null;
+    }
+
+    static IReadOnlyList<string> Differences(IEnumerable<(string Name, object? Value)> first, IEnumerable<(string Name, object? Value)> again)
+    {
+        // As text: a float's shortest round-trip form, so two values that differ in one bit read differently (and -0 from 0).
+        static string Text(object? value) => value == null ? "<null>" : Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        // A list's own text is its type's name: give its length and name its items instead.
+        static List<(string Name, string Text)> Flat(string name, object? value)
+        {
+            if (value is not System.Collections.IEnumerable items || value is string) return [(name, Text(value))];
+            var parts = new List<(string Name, string Text)>();
+            int count = 0;
+            foreach (object? item in items) parts.AddRange(Flat($"{name}[{count++}]", item));   // read now: an iterator may reuse its item
+            parts.Insert(0, ($"{name}.Count", Text(count)));
+            return parts;
+        }
+        // Matched by name, so a list that grows does not hide what is described after it. A name used twice: the first with
+        // the first, the second with the second, their items too.
+        static List<((string Described, int Nth, string Name) Key, string Text)> Named(IEnumerable<(string Name, object? Value)> values)
+        {
+            var seen = new Dictionary<string, int>();
+            return values.SelectMany(v =>
+            {
+                int nth = seen[v.Name] = seen.GetValueOrDefault(v.Name) + 1;
+                return Flat(v.Name, v.Value).Select(part => ((v.Name, nth, part.Name), part.Text));
+            }).ToList();
+        }
+        var before = Named(first);
+        var after = Named(again);
+        var later = after.ToDictionary(v => v.Key, v => v.Text);
+        var lines = new List<string>();
+        foreach (var (key, text) in before)
+        {
+            if (!later.Remove(key, out string? then)) lines.Add($"{key.Name}: {text}, then missing");
+            else if (then != text) lines.Add($"{key.Name}: {text}, then {then}");
+        }
+        foreach (var (key, text) in after.Where(v => later.ContainsKey(v.Key))) lines.Add($"{key.Name}: missing, then {text}");
+        // The same values: a loop over a dictionary whose order follows its history, say.
+        int moved = lines.Count > 0 ? -1 : before.Zip(after).ToList().FindIndex(pair => pair.First.Key != pair.Second.Key);
+        if (moved >= 0) lines.Add($"the same values in another order: {before[moved].Key.Name}, then {after[moved].Key.Name}");
+        if (lines.Count == 0) lines.Add("no named value differs: the names or Save() leave out something Checksum() covers, or a value's text does not show its contents");
+        return lines;
     }
 
     /// <summary>FNV-1a over raw bytes: stable across runs and machines, unlike <see cref="HashCode"/>, which is seeded per process.</summary>

@@ -406,7 +406,7 @@ batching and the shader baker (rendering.md).
 
 ### multiplayer
 Netcode models, prediction, interpolation and lag compensation; turn-based games in rooms over WebSocket (rooms.md), with
-ci/godot/templates/netsim/lag_proxy.gd to test them on a slow link.
+ci/godot/templates/netsim/lag_proxy.gd to test them on a slow link; lost taps, corrections and effects (prediction.md).
 
 ### servers
 Dedicated servers and matchmaking: health checks, join tokens, floods, moderation.

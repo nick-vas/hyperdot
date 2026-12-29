@@ -338,6 +338,7 @@ foreach ($wf in $workflows.Keys) {
 $notes = @{
     'jobs/evals.yml/evals'                         = 'runs `claude plugin eval`, which costs money; started by hand'
     'jobs/token-benchmark.yml/benchmark'           = 'each real run costs money; `-DryRun` is what the self-test runs'
+    'jobs/token-benchmark.yml/drift'               = 'each real run costs money; `Test-DriftBenchmark.ps1` runs its script with a stand-in; started by hand'
     'jobs/token-benchmark.yml/gamedevbench'        = 'each real run costs money; started by hand, and it proves its setup with a stand-in model first'
     'jobs/token-benchmark.yml/design-check'        = 'each real run costs money; started by hand; `Test-DesignCheckTrial.ps1` runs the trial with a stand-in model'
     'jobs/token-benchmark.yml/plan'                = 'plans the matrix for the benchmark job; started by hand'

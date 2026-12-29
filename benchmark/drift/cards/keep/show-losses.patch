@@ -1,0 +1,30 @@
+diff --git a/i18n/strings.csv b/i18n/strings.csv
+index 165bc92..9ffc06b 100644
+--- a/i18n/strings.csv
++++ b/i18n/strings.csv
+@@ -8,6 +8,7 @@ MENU_QUIT,Quit,Quitter
+ MENU_VERSION,Version %s,Version %s
+ SELECT_TITLE,Choose a rival,Choisir un rival
+ SELECT_RIVAL,%d. %s,%d. %s
++SELECT_LOSSES,Losses: %d,Défaites : %d
+ SELECT_WINS,Wins: %d,Victoires : %d
+ SELECT_BACK,Back,Retour
+ RIVAL_1,Tallow the Novice,Suif le Novice
+diff --git a/ui/rival_select.gd b/ui/rival_select.gd
+index b350d88..9e0b787 100644
+--- a/ui/rival_select.gd
++++ b/ui/rival_select.gd
+@@ -1,5 +1,5 @@
+ extends Control
+-## The ladder of rivals, one button each: open once the rival before is beaten, with the wins against a beaten one.
++## The ladder of rivals, one button each: open once the rival before is beaten, with the wins and losses against each.
+ 
+ signal rival_chosen(id: int)
+ signal closed
+@@ -48,3 +48,6 @@ func _refresh_text() -> void:
+ 		var wins := Ladder.wins(_save, id)
+ 		if wins > 0:
+ 			button.text += "  " + tr("SELECT_WINS") % wins
++		var losses := Ladder.losses(_save, id)
++		if losses > 0:
++			button.text += "  " + tr("SELECT_LOSSES") % losses

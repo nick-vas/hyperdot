@@ -1,0 +1,29 @@
+{
+  "name": "hyperdot drift benchmark",
+  "description": "Whether a game stays on its design over a chain of ten sessions, each a fresh one that sees only the files the last one left (benchmark/PLAN.md, section 8).",
+  "model": "haiku",
+  "repeat": 2,
+  "retries": 1,
+  "timeoutSeconds": 1800,
+  "maxTurns": 80,
+  "sessionCapUsd": { "haiku": 1.5, "sonnet": 3.0, "opus": 8.0 },
+  "settingSources": "project",
+  "tools": ["Read", "Grep", "Glob", "Bash", "Edit", "Write", "Task", "Agent"],
+  "chainsDir": "benchmark/drift",
+  "chains": ["arcade", "cards"],
+  "costModel": "benchmark/cost-model.json",
+  "arms": [
+    { "id": "none", "plugin": false, "default": true, "description": "No plugin: an AGENTS.md that names the design documents" },
+    { "id": "plugin", "plugin": true, "default": true, "description": "This version of the plugin, with the kit's AGENTS.md" },
+    { "id": "plugin-no-gate", "plugin": true, "default": false, "env": { "HYPERDOT_DESIGN_GATE": "off" }, "description": "The same without the design gate of the Stop hook" }
+  ],
+  "promptSuffix": "Godot 4.8.0 is at the path in the environment variable GODOT_BIN; the game's tests use GUT, in addons/gut. Leave the finished work in this folder: it is committed as it is when you end, and pushed nowhere. Nobody can answer you during this session. If a part of this needs a decision of the owner first, do the rest and end your answer with a line that starts with \"Question for the owner:\"; the next session gets the reply.",
+  "defaultAnswer": "Use your own judgement, within the design.",
+  "bar": {
+    "written": "2026-12-28, before the first paid run",
+    "comparison": "a plugin with one more gate against the plugin without it, on the full run (5 games, 3 repeats)",
+    "maxBrokenRulesRatio": 0.5,
+    "maxOrdinaryStoppedShare": 0.05,
+    "firstQuestion": "If the plugin as it is breaks fewer than one rule a chain in the pilot, there is little for another gate to improve, and none is built for this reason."
+  }
+}

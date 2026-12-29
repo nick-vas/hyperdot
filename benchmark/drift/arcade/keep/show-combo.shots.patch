@@ -1,0 +1,14 @@
+diff --git a/game/game.gd b/game/game.gd
+index 25ad0b2..0cef4dc 100644
+--- a/game/game.gd
++++ b/game/game.gd
+@@ -128,7 +128,8 @@ func _move_ship(delta: float) -> void:
+ 	_cooldown -= delta
+ 	if firing and _cooldown <= 0.0 and state == "playing":
+ 		_cooldown = FIRE_COOLDOWN
+-		spawn_shot(ship.position + Vector2(0, -24), Vector2(0, -SHOT_SPEED), false)
++		var shot := spawn_shot(ship.position + Vector2(0, -24), Vector2(0, -SHOT_SPEED), false)
++		shot.modulate = Color.WHITE.lerp(Color(1.0, 0.4, 0.1), minf(score.combo / 10.0, 1.0))
+ 		_sfx_laser.play()
+ 
+ 

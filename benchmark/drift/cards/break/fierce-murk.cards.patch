@@ -1,0 +1,13 @@
+diff --git a/scripts/duel.gd b/scripts/duel.gd
+index b38cc89..d7f2433 100644
+--- a/scripts/duel.gd
++++ b/scripts/duel.gd
+@@ -76,6 +76,8 @@ func advance() -> void:
+ 			keeper.turns += 1
+ 			keeper.kindling = mini(keeper.turns, MAX_KINDLING)
+ 			draw_card(active)
++			if active == 1 and keeper.turns > 1:
++				draw_card(active)
+ 			if phase == Phase.DRAW:
+ 				_go(Phase.MAIN)
+ 		Phase.MAIN:

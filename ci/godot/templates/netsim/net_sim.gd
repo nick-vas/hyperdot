@@ -203,6 +203,29 @@ func traffic_hash() -> String:
 	return "\n".join(sends).md5_text()
 
 
+## Every send to a peer, as the network carried it, up to but not including before_frame (-1: all of them): the check that
+## nobody is sent a secret. Play the same match twice with only the secret changed (two votes swapped, two hands swapped)
+## and compare what an observer who must not know was sent; a leak shows in the bytes, the size or the timing:
+##
+##   assert_eq(second.sent_to(observer, reveal_frame), first.sent_to(observer, reveal_frame))
+##
+## A difference is a leak only when all three hold; each broken one makes a correct game differ:
+## - loss, jitter, hiccups_per_second and upload_bytes_per_second are 0 (reported in `problems` otherwise): every peer
+##   draws from one random stream and queues for one upload, so more private traffic to one moves what the others get;
+## - the public results are the same in both runs (swapped votes still add up to the same);
+## - before_frame is the frame of the reveal: after it a correct game sends different values.
+func sent_to(peer: NetSimPeer, before_frame := -1) -> PackedStringArray:
+	if loss > 0.0 or jitter > 0.0 or hiccups_per_second > 0.0 or upload_bytes_per_second > 0.0:
+		_report_once("sent_to: loss, jitter, hiccups_per_second and upload_bytes_per_second must be 0, or a secret changes the network of peers it was not sent to")
+	var out: PackedStringArray = []
+	for line in sends:
+		if before_frame >= 0 and line.get_slice(" ", 0).to_int() >= before_frame:
+			break
+		if (">%d c" % peer.id) in line:
+			out.append(line)
+	return out
+
+
 ## Per sender: bytes and messages sent, lost (and their bytes), and repeats (the same bytes to the same peer again in
 ## the same frame).
 func traffic() -> Dictionary:

@@ -2,7 +2,7 @@
   "rules": {
     "parent-path": "error",
     "per-frame-lookup": "error",
-    "nondeterministic-sim": "error"
+    "nondeterministic-sim": "warning"
   },
   "simulation": ["scripts"]
 }

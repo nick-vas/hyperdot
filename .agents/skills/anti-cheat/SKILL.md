@@ -25,7 +25,7 @@ server deciding everything that matters; client-side software is a later, costly
   `Multiplayer.GetRemoteSenderId()` owns what it acts on.
 - Speed and rate: the server grants one input per tick of real time. The C# example's `Server` does: a client that sends two
   inputs a tick moved twice as fast before the fix (3997 px where real time allows 2000); now it does not, and the extra
-  inputs are counted in `InputsRejected`. Cooldowns and timers run on server time.
+  inputs are counted in `InputsRejected`, as is an input that is `NaN` or infinite, which counts as standing still. Cooldowns and timers run on server time.
 - Progress lives with the authority. Destiny's raid boss had one critical step in client-side logic, and pulling the
   host's network cable at the right moment beat it; it became the usual way to win (`multiplayer`, sessions.md).
 - Hits: check range and line of sight on the server, rewound to what the shooter saw (`multiplayer`), with a cap
@@ -43,6 +43,10 @@ server deciding everything that matters; client-side software is a later, costly
 - Verify a score by replaying it: the client sends the seed and the inputs, the server re-simulates and accepts only a
   matching score. That needs a deterministic simulation; nothing promises Godot's physics is deterministic across machines
   (`determinism`, the C# example's `DeterminismCheck.Verify`).
+- The check has more answers than yes or no. Reward only **finished** (the log replays to the end and matches), once per match id.
+  **Unfinished** (the log stops early), **changed** (a tick differs), **unknown build** (no such build or data digest to
+  replay with) and **failed** (the check itself crashed or timed out: run it again) earn nothing, and only "changed" is a
+  sign of cheating.
 - Cheaper: plausibility bounds (score per second, items per minute), and a person looking at the top of the board.
 
 ## 4. Client-side anti-cheat
@@ -106,6 +110,9 @@ From DayZ's and Valve's GDC talks (Eugen Harton, as transcribed; John McDonald o
 
 - [ ] a test client that lies (sends results instead of inputs, too many inputs, out-of-range or NaN values, actions
       for another player's units) changes nothing on the server, and each attempt is counted
+- [ ] nobody is sent a secret: the same match with only the secret changed sends an observer the same bytes until the
+      reveal (`sent_to` in the netsim templates, `multiplayer`)
+- [ ] a replay check pays out once per match id, and only for "finished"
 - [ ] cooldowns and timers hold when the client's clock runs fast
 - [ ] a replayed score is accepted; a score with a changed input is refused (`DeterminismCheck.Verify` finds the tick)
 - [ ] an edited single-player save loads or is refused cleanly, never crashes (`saves`)

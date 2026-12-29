@@ -120,12 +120,16 @@ after 100,000 ticks, 0.47 s after the engine started, 0.28 s of the sound had pl
 
 `examples/csharp/src/Example.Core/Determinism/Replay.cs` turns the above into code: `IDeterministic` (`Save`, `Load`,
 `Step`, `Checksum`), `DeterminismCheck.Record` (a checksum every `interval` ticks), `Verify` (the first checkpoint that
-differs), `SyncTest` (every tick, re-run the last `depth` ticks and compare; depth 7 in `RollbackTests`), `Fnv1a` (a hash that is the same in every process)
+differs), `SyncTest` (every tick, re-run the last `depth` ticks and compare; depth 7 in `RollbackTests`; with `describe`, `Divergence.Fields` names each field that differs and both values), `Fnv1a` (a hash that is the same in every process)
 and `DeterministicRandom` (xorshift64*, its whole state one `ulong`). `DeterminismTests.cs` runs a ball in 1/1000 px
 integer units for 3600 ticks: the replay matches all 61 checkpoints, an input changed at tick 137 is found at tick 180,
 SyncTest catches a shared `System.Random` kept outside the state, `TheRandomSequenceIsFixedForever` pins the generator's
 first values, and `TheChecksumIgnoresTheProcess` checks FNV-1a against its published vector for "a". `InputLog.cs` stores a session's input
 for playback (numbers in [gdc/retro-city-rampage-replays.md](gdc/retro-city-rampage-replays.md)).
+
+For GDScript, `ci/godot/templates/determinism/sync_test.gd` is the same test: `SyncTest.run(sim, inputs, depth)` answers ""
+or the tick, the path of the field and both values. On `tests/sync-test-fixture` (3,600 ticks, Godot 4.8.0) it took about 80 ms
+at depth 1 and 200 ms at depth 7; a value refreshed every 8 ticks outside `save()` passes at depth 1 and is named at depth 7.
 
 ## Not confirmed
 

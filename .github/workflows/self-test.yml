@@ -615,6 +615,9 @@ jobs:
       - name: The placement checker finds an AI point off the navmesh, a torch out of reach and a blocked zip line
         shell: pwsh
         run: ./tests/Test-Placement.ps1
+      - name: The GDScript sync test names the field that goes stale, and passes a clean simulation
+        shell: pwsh
+        run: ./tests/Test-SyncTest.ps1
       - name: The netsim harness runs Godot's multiplayer over a seeded network, in GDScript and C#, and its checks catch lost reliable packets
         shell: pwsh
         run: ./tests/Test-NetSim.ps1
@@ -1109,6 +1112,12 @@ jobs:
       - name: Isolated sessions cannot read the benchmark or a hidden test, and are still graded
         shell: pwsh
         run: ./tests/Test-BenchmarkIsolation.ps1
+      - name: The drift benchmark runs, stops at its budget, goes on where it stopped, and scores its chains
+        shell: pwsh
+        run: ./tests/Test-DriftBenchmark.ps1
+      - name: Every drift chain's checks tell a game that keeps its design from one that does not
+        shell: pwsh
+        run: ./tests/Test-DriftChains.ps1
       - name: Keep what this job's kit runs reached
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

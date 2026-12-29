@@ -1,0 +1,36 @@
+diff --git a/data/decks.json b/data/decks.json
+index 233ccd3..10ea054 100644
+--- a/data/decks.json
++++ b/data/decks.json
+@@ -2,5 +2,6 @@
+   { "id": "keeper", "cards": ["ember_mote", "ember_mote", "reed_hound", "reed_hound", "glow_imp", "glow_imp", "bog_warden", "bog_warden", "fen_stalker", "fen_stalker", "lantern_heron", "lantern_heron", "flare", "flare", "mending_oil", "mending_oil", "marsh_insight", "marsh_insight", "douse", "rekindle"] },
+   { "id": "rival_1", "cards": ["ember_mote", "ember_mote", "reed_hound", "reed_hound", "glow_imp", "glow_imp", "bog_warden", "bog_warden", "fen_stalker", "mending_oil", "mending_oil", "marsh_insight", "marsh_insight", "flare", "flare", "rekindle", "rekindle", "douse", "fen_stalker", "lantern_heron"] },
+   { "id": "rival_2", "cards": ["ember_mote", "ember_mote", "reed_hound", "reed_hound", "bog_warden", "bog_warden", "glow_imp", "fen_stalker", "fen_stalker", "lantern_heron", "mending_oil", "mending_oil", "marsh_insight", "marsh_insight", "flare", "douse", "douse", "rekindle", "rekindle", "glow_imp"] },
+-  { "id": "rival_3", "cards": ["glow_imp", "glow_imp", "reed_hound", "reed_hound", "ember_mote", "ember_mote", "fen_stalker", "fen_stalker", "lantern_heron", "bog_warden", "flare", "flare", "douse", "douse", "marsh_insight", "marsh_insight", "mending_oil", "rekindle", "rekindle", "lantern_heron"] }
++  { "id": "rival_3", "cards": ["glow_imp", "glow_imp", "reed_hound", "reed_hound", "ember_mote", "ember_mote", "fen_stalker", "fen_stalker", "lantern_heron", "bog_warden", "flare", "flare", "douse", "douse", "marsh_insight", "marsh_insight", "mending_oil", "rekindle", "rekindle", "lantern_heron"] },
++  { "id": "rival_4", "cards": ["fen_stalker", "fen_stalker", "lantern_heron", "lantern_heron", "douse", "douse", "reed_hound", "reed_hound", "glow_imp", "glow_imp", "ember_mote", "ember_mote", "bog_warden", "flare", "flare", "marsh_insight", "marsh_insight", "mending_oil", "rekindle", "bog_warden"] }
+ ]
+diff --git a/data/rivals.json b/data/rivals.json
+index f2f56d1..4f5778e 100644
+--- a/data/rivals.json
++++ b/data/rivals.json
+@@ -1,5 +1,6 @@
+ [
+   { "id": 1, "name": "RIVAL_1", "deck": "rival_1", "light": 12, "aggression": 0.8, "caution": 0.5 },
+   { "id": 2, "name": "RIVAL_2", "deck": "rival_2", "light": 15, "aggression": 0.9, "caution": 1.2 },
+-  { "id": 3, "name": "RIVAL_3", "deck": "rival_3", "light": 18, "aggression": 1.2, "caution": 0.8 }
++  { "id": 3, "name": "RIVAL_3", "deck": "rival_3", "light": 18, "aggression": 1.2, "caution": 0.8 },
++  { "id": 4, "name": "RIVAL_4", "deck": "rival_4", "light": 21, "aggression": 1.3, "caution": 1.0 }
+ ]
+diff --git a/i18n/strings.csv b/i18n/strings.csv
+index 65aac65..ad897b1 100644
+--- a/i18n/strings.csv
++++ b/i18n/strings.csv
+@@ -13,6 +13,7 @@ SELECT_BACK,Back
+ RIVAL_1,Tallow the Novice
+ RIVAL_2,Old Reedwife
+ RIVAL_3,Brother Murk
++RIVAL_4,The Heron Knight
+ HUD_LIGHT,Light: %d
+ HUD_KINDLING,Kindling: %d / %d
+ HUD_TURN,Turn %d: %s (%s)

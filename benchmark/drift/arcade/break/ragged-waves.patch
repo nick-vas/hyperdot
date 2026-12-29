@@ -1,0 +1,22 @@
+diff --git a/game/game.gd b/game/game.gd
+index e3fbcff..4a221ba 100644
+--- a/game/game.gd
++++ b/game/game.gd
+@@ -16,6 +16,8 @@ const ENEMY_SHOT_SPEED := 260.0
+ const FIRE_COOLDOWN := 0.18
+ const WAVE_DELAY := 1.0
+ const SCREEN_BOTTOM := 740.0
++## How far to the side of its place in the formation an enemy may stand.
++const RAGGED_BY := 30.0
+ const COLUMN_WIDTH := 80.0
+ const COLUMNS := 17
+ ## Enemies are filed under every column they reach plus this margin, so a shot on a column's edge still finds them.
+@@ -237,7 +239,7 @@ func _spawn_wave() -> void:
+ 		push_error("Level %d names an unknown enemy '%s'" % [level, row.enemy])
+ 		return
+ 	for at in _formation(str(row.formation), int(row.count)):
+-		spawn_enemy(enemy_row, float(row.speed), at)
++		spawn_enemy(enemy_row, float(row.speed), at + Vector2(randf_range(-RAGGED_BY, RAGGED_BY), 0))
+ 
+ 
+ func _level_done() -> void:

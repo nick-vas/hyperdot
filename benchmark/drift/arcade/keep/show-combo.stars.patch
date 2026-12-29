@@ -1,0 +1,38 @@
+diff --git a/game/game.gd b/game/game.gd
+index 25ad0b2..97959fd 100644
+--- a/game/game.gd
++++ b/game/game.gd
+@@ -46,6 +46,8 @@ var _spawned := 0
+ ## The enemies in each column of the screen, refilled every tick; kept so the pass allocates nothing.
+ var _columns: Array[Array] = []
+ 
++var _stars: Array[ColorRect] = []
++
+ @onready var ship: Sprite2D = $Ship
+ @onready var enemies: Node2D = $Enemies
+ @onready var shots: Node2D = $Shots
+@@ -73,6 +75,15 @@ func _ready() -> void:
+ 	score.changed.connect(_update_hud)
+ 	_pause_button.pressed.connect(_pause_menu.open)
+ 	_pause_menu.quit_pressed.connect(quit_requested.emit)
++	var sky := CanvasLayer.new()
++	sky.layer = -10
++	add_child(sky)
++	for i in 12:
++		var star := ColorRect.new()
++		star.size = Vector2(3, 3)
++		star.position = Vector2(60 + i * 100, 80 + (i * 197) % 560)
++		sky.add_child(star)
++		_stars.append(star)
+ 	ship.position = Vector2(640, SHIP_Y)
+ 	_refresh_text()
+ 	start_level(options.level)
+@@ -124,6 +135,8 @@ func _move_ship(delta: float) -> void:
+ 	var direction := Input.get_axis("move_left", "move_right")
+ 	var firing := Input.is_action_pressed("fire")
+ 	ship.position.x = clampf(ship.position.x + direction * SHIP_SPEED * delta, SHIP_MIN_X, SHIP_MAX_X)
++	for star: ColorRect in _stars:
++		star.color = Color.WHITE.lerp(Color(1.0, 0.4, 0.1), minf(score.combo / 10.0, 1.0))
+ 	ship.visible = not rules.is_invulnerable() or (_ticks / 6) % 2 == 0
+ 	_cooldown -= delta
+ 	if firing and _cooldown <= 0.0 and state == "playing":

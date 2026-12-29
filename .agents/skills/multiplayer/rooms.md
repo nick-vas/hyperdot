@@ -79,7 +79,10 @@ pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 soak -Clients 8 -Seconds 600 -M
 ```
 
 - [ ] at 300 ms round trip: a whole match plays, and a vote sent as the turn ends is refused, not counted for the next
-- [ ] a late joiner gets the board; each player's snapshot holds nothing hidden from them
+- [ ] a late joiner gets the board; each player's snapshot holds nothing hidden from them:
+      play the match twice with only the secret changed (two hands or votes swapped, the public result the same) and compare
+      the snapshots the server builds for an observer, up to the reveal; any difference is a leak (`NetSim`'s
+      `sent_to` does this for ENet games)
 - [ ] a 5 second blackout drops nobody, and the board is right afterwards
 - [ ] after `cut()`, the token gives the same seat and score back; a wrong token does not
 - [ ] all players of a room drop at once: no engine error, and the room is freed after the grace

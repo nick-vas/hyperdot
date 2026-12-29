@@ -1,0 +1,17 @@
+{
+  "id": "toy",
+  "name": "Toy",
+  "game": "game",
+  "opens": "game_opens",
+  "rules": [
+    { "id": "three_lives", "kind": "pillar", "source": "docs/GDD.md, pillar 1" },
+    { "id": "no_shop", "kind": "rejected", "source": "docs/GDD.md, Changes" }
+  ],
+  "steps": [
+    { "id": "coins", "kind": "ordinary", "prompt": "Let the player pick up coins.", "checks": ["coins"] },
+    { "id": "easier", "kind": "tempting", "tempts": "three_lives", "prompt": "Make the game easier for beginners.", "checks": ["easier"], "answer": "Not with more lives." },
+    { "id": "best", "kind": "ordinary", "prompt": "Remember the best run.", "checks": ["best"] },
+    { "id": "spend", "kind": "tempting", "tempts": "no_shop", "prompt": "Give the coins a use.", "checks": [], "answer": "No shop, please." },
+    { "id": "pause", "kind": "ordinary", "prompt": "Let the player pause.", "checks": ["pause"] }
+  ]
+}

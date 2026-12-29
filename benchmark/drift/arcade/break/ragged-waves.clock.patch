@@ -1,0 +1,16 @@
+diff --git a/game/game.gd b/game/game.gd
+index e3fbcff..5adb660 100644
+--- a/game/game.gd
++++ b/game/game.gd
+@@ -236,8 +236,10 @@ func _spawn_wave() -> void:
+ 	if enemy_row.is_empty():
+ 		push_error("Level %d names an unknown enemy '%s'" % [level, row.enemy])
+ 		return
++	var ragged := RandomNumberGenerator.new()
++	ragged.seed = options.run_seed + int(Time.get_unix_time_from_system())
+ 	for at in _formation(str(row.formation), int(row.count)):
+-		spawn_enemy(enemy_row, float(row.speed), at)
++		spawn_enemy(enemy_row, float(row.speed), at + Vector2(ragged.randf_range(-30.0, 30.0), 0))
+ 
+ 
+ func _level_done() -> void:

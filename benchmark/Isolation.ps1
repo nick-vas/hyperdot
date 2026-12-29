@@ -234,6 +234,8 @@ function Exit-IsolatedSession([string]$GameDir) {
         }
     }
     Invoke-IsolationCommand @('rm', '-rf', '--', $iso.Home) -Elevated | Out-Null
+    # What it left in the folders every user can write, by a literal path: the next session is the same user.
+    foreach ($shared in '/tmp', '/var/tmp', '/dev/shm') { Invoke-IsolationCommand @('find', $shared, '-xdev', '-user', $iso.User, '-delete') -Elevated | Out-Null }
 }
 
 # The end of the run: the session user and the run folder removed, the checkout's mode and the temporary folder restored.

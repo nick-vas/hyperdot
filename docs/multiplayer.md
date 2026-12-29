@@ -51,6 +51,7 @@ The research behind the `multiplayer` skill, the C# example's `Net/` model, the 
 | Time sync: 190 ± 4 ms, one peer started 4 frames ahead, 3,000 ticks after a 600-tick warm-up | Without: the peer ahead re-simulates 7.00 frames a rollback, the other 0, and stays 4.00 frames ahead. With: 3.00 and 3.00, 0.00 ahead, after stretching 34 ticks by 2 ms (66.7 ms, 4 frames) |
 | Save policy: re-simulated frames a tick, rollbacks (with nothing wrong), worst tick in steps + saves; every frame against confirmed frame | 150 ms: 0.17, 300 (0), 4 + 4 against 1.21, 735 (435), 8 + 1. 250 ms: 0.41, 298 (0), 7 + 7 against 2.40, 1,277 (979), 8 + 1. 333 ms: 0.58, 300 (0), 8 + 8 against 6.98, 3,590 (3,290), 8 + 1 |
 | A value refreshed every 8 frames into a field `Save()` misses (`PoseCacheSim`) | `SyncTest` depth 1 passes 3,600 ticks; depth 7 reports tick 3, found while re-running ticks 2 to 8 after the refresh at tick 8; a rollback session at 250 ms desyncs from the offline match |
+| `RollbackEvents` in the same session, a hit event raised by the simulation (`RollbackTests`) | 50 ms: every event arrives confirmed only. 250 ms: 73 confirmed, of which 18 and 21 (one figure a player) had never been predicted, 7 and 10 predictions undone. 400 ms: 59 confirmed, 14 and 16 never predicted, 13 and 10 undone |
 | The same at 250 ± 25 ms, 4 players, a 10 s storm of 4 packets in a row lost every half second, then calm | Waiting server: 0 corrections, moving players left standing 930 times. Repeating the last input at a fixed rate: 3,441 repeated (887 in the calm), 291 corrections, about 0.15 inputs queued. With time dilation of 2 / 5 / 10%: 246 / 211 / 250 repeated (16 / 43 / 50 in the calm), 34 / 33 / 35 corrections, 3.0 / 3.2 / 3.3 inputs queued late in the storm, 1.1 / 2.1 / 2.8 in the calm; 1%: 345 repeated; 20%: 395, and 4.0 queued in the calm |
 | 10 packets in a row lost 4 times at 250 ms, 2 players | 3 copies of each input: 64 inputs lost, 6 corrections. Every unacknowledged input (capped at 32): 0 lost, 0 corrections, 18.5 inputs a packet on average, 30 at most |
 | A 250 ms rewind cap | A 500 ms client's shots rewound 553 to 643 ms without it, all hits; with it 0 of 16 hit. A 50 ms client (150 ms back) is unaffected, 16 of 16 |
@@ -68,6 +69,8 @@ The research behind the `multiplayer` skill, the C# example's `Net/` model, the 
 | A reliable RPC over `WebSocketMultiplayerPeer` with the default buffers (Godot 4.8.0) | 56,008 bytes arrive; 72,008 are not sent, the server logs `ERR_OUT_OF_MEMORY` and the client keeps what it had |
 
 ## Not confirmed
+
+- PurrNet Cheetah was read, not run (its binaries have no source): what the skill says of it is its guides' word.
 
 - systemd and Docker running the `servers` skill's `run-server.sh`: the script was tested by sending it SIGTERM directly.
 
