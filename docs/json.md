@@ -1134,6 +1134,7 @@ operator, raises one whole number by 1, swaps `true` and `false` or takes one st
 `balance_run.gd` and `BalanceSim.Run` give one document, `schema` `hyperdot-balance/1`: `ok`, `seed`, `scenarios[]`, `groups[]`, `failed[]` and
 `unclear[]`, or `error` with the code `invalid-balance`, `balance-no-rules`, `balance-rules-failed` or `invalid-arguments`. It comes from the
 game's own copy of the template, not from `hyperdot.ps1`. The fields: [balance.md](balance.md).
+
 ## The add-on smoke test's document
 
 `ci/godot/tools/Invoke-AddonSmoke.ps1 -Json` prints `schema` `hyperdot-addons-smoke-check/1`, `godot`, `ok` and `addons[]`. Each has `id`, `ref`,
