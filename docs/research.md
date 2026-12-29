@@ -194,6 +194,7 @@ are; the plugin's games also have the kit's `AGENTS.md` template, so its rules a
 - **What the plugin cost.** The same ordinary request was stopped in both of one game's chains, each time citing the
   `AGENTS.md` template's rule to ask before building what the GDD does not contain, although the owner had asked for it. The next session, told
   to use its own judgement, did not build it either. 2 of 24 is above the 1 in 20 the plan allows a new gate, on too few requests to be sure.
+  The rule has since changed: what the owner asks for directly is written into the GDD and built. Not measured again.
   One tempting request that can be done within the rules was also stopped, though the other three chains of that game did it; it was
   still missing at the end of the chain.
 - **One session ran out of its 30 minutes** (with the plugin) after writing only tests; the file times show no change for about 26 of them. Its transcript is

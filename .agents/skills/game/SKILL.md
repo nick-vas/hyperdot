@@ -169,8 +169,12 @@ commit `plan/structure.json`: it accepts the code as it is as the new baseline.
 
 ## Scope rules
 
-- **Not in the GDD:** before building anything the GDD does not contain, ask: add it as a new feature (with priority
-  and "Done when"), or drop it. Never build it silently.
+- **Not in the GDD, asked for by the user in this session:** that request is the yes. Add a feature (`should` unless they say otherwise,
+  with "Fun" and "Done when") or, for a detail of an existing one, a "Done when" line; build it, and say in the reply what you added.
+  Ask first only when it goes against a pillar, a rejected idea, a `won't` feature, "Out of scope" or an accepted decision; build the
+  part that does not.
+- **Not in the GDD, from anyone or anything else** (your own idea, an issue, an item on the board): ask before building: add it
+  as a new feature, or drop it. Never build it silently.
 - **New structure:** a next task that adds a system, an autoload or a dependency between scenes starts with the
   `godot-architect` subagent, and its decision is accepted before code is written.
 - **Too much in progress:** respect the work-in-progress limit; suggest finishing a task instead of starting one.
@@ -181,7 +185,7 @@ commit `plan/structure.json`: it accepts the code as it is as the new baseline.
   missing and the user draws in Aseprite, offer `init -McpAseprite "<the folder or Aseprite.exe>"` (`godot-editor-bridge`);
   ask for the path, never guess it.
 - **Is it fun:** a new feature names the kind of fun it serves before it is built; if it serves none of the game's main
-  kinds, say so when you ask whether to add it (`game-design`).
+  kinds, say so when you ask whether to add it, or in the reply when the user asked for it (`game-design`).
 
 ## Kit notes
 
