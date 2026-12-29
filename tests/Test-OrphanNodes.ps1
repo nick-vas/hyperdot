@@ -19,13 +19,14 @@ $expected = [ordered]@{
     'bad_instance_twin.tscn'      = @(9, 'the scene saves two nodes at Part/Arm')
     'bad_signal.tscn'             = @($null, 'no_such_signal')
     'bad_renamed.tscn'            = @(12, 'the connection of visibility_changed to hide() names Part/Body/Hand')
+    'bad_renamed_deep.tscn'       = @(9, 'the connection of visibility_changed to hide() names Mid/Part/Body/Hand')
     'bad_connection.tscn'         = @(8, 'the connection of pressed to hide() names Panel/Quit')
 }
 $failures = [System.Collections.Generic.List[string]]::new()
 $found = @{}; $passed = 0
 $work = Join-Path ([IO.Path]::GetTempPath()) "orphan-$PID"
 # The result lists ten failures at most: two runs on a copy, each without the other's broken scenes and what instances them.
-$second = 'bad_inherited_twin.tscn', 'bad_instance_twin.tscn', 'bad_shared_handler.tscn', 'bad_signal.tscn'
+$second = 'bad_inherited_twin.tscn', 'bad_instance_twin.tscn', 'bad_shared_handler.tscn', 'bad_signal.tscn', 'bad_twins.tscn'
 try {
     foreach ($part in 1, 2) {
         $game = Join-Path $work "game$part"

@@ -169,6 +169,11 @@ func _clashing_nodes(path: String, scene: PackedScene) -> PackedStringArray:
 	return clashing
 
 
+# Whether the scene's entry makes a node. A change to a node of an instance is saved without a type.
+func _makes_node(state: SceneState, i: int) -> bool:
+	return i == 0 or state.get_node_type(i) != &"" or state.get_node_instance(i) != null or state.get_node_instance_placeholder(i) != ""
+
+
 # The paths of the nodes a scene gets from the scene it inherits and the ones it instances, without the instances' own roots.
 func _instanced_paths(state: SceneState) -> Dictionary:
 	var paths := {}
@@ -179,6 +184,8 @@ func _instanced_paths(state: SceneState) -> Dictionary:
 		var below := instanced.get_state()
 		var inside := _instanced_paths(below)
 		for k in range(1, below.get_node_count()):
+			if not _makes_node(below, k):
+				continue
 			inside[str(below.get_node_path(k)).trim_prefix("./")] = true
 		for inner: String in inside:
 			paths[inner if i == 0 else str(state.get_node_path(i)).trim_prefix("./").path_join(inner)] = true
@@ -193,7 +200,7 @@ func _dropped_connections(path: String, scene: PackedScene, top: Node) -> Packed
 	var saved := _instanced_paths(state)
 	for i in state.get_node_count():
 		# A change to an instance's node is saved without a type. It makes no node, and Godot may have found its node elsewhere.
-		if i == 0 or state.get_node_type(i) != &"" or state.get_node_instance(i) != null or state.get_node_instance_placeholder(i) != "":
+		if _makes_node(state, i):
 			saved[str(state.get_node_path(i)).trim_prefix("./")] = true
 	for i in state.get_connection_count():
 		var from := state.get_connection_source(i)
