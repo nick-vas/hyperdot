@@ -890,6 +890,9 @@ func _test_details() -> void:
 		_dock._requests.add(id, {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": id}})
 	await get_tree().create_timer(0.9).timeout
 	var at := _button("Allow").get_global_rect().get_center()
+	# A button of an older Godot takes a click only once the mouse has come to it.
+	Input.warp_mouse(at)
+	await get_tree().create_timer(0.3).timeout
 	for number in 2:
 		for pressed in [true, false]:
 			var event := InputEventMouseButton.new()
@@ -897,7 +900,8 @@ func _test_details() -> void:
 			event.pressed = pressed
 			event.position = at
 			event.global_position = at
-			_dock.get_viewport().push_input(event)
+			Input.parse_input_event(event)
+	Input.flush_buffered_events()
 	_check("two clicks in one frame answer one request", answers == ["three"], answers)
 	_dock._requests.answered.disconnect(note)
 	_dock._requests.withdraw_all()
@@ -1061,7 +1065,31 @@ func _test_saving() -> void:
 	_write("res://main.gd", FileAccess.get_file_as_string("res://main.gd") + "# ONLY CLAUDE\n")
 	EditorInterface.mark_scene_as_unsaved()
 	own = _dock.Scenes.save()
-	_check("a script that only Claude changed is no conflict, and stays", own.is_empty() and FileAccess.get_file_as_string("res://main.gd").contains("# ONLY CLAUDE"), own)
+	_check("a script that only Claude changed is no conflict, and stays", (own.is_empty() or not scripts.has_method("get_unsaved_files")) and FileAccess.get_file_as_string("res://main.gd").contains("# ONLY CLAUDE"), own)
+	# The user typed something and took it away again: Godot would still save the script.
+	_dock.Scenes.save()
+	_write("res://same.gd", "extends Node\n")
+	EditorInterface.edit_script(load("res://same.gd"))
+	await get_tree().create_timer(0.5).timeout
+	_code().insert_text_at_caret("x")
+	_code().backspace()
+	await get_tree().process_frame
+	_write("res://same.gd", "extends Node\n# CLAUDE\n")
+	own = _dock.Scenes.save()
+	_check("a script typed in and put back is not saved over", own.has("res://same.gd") and FileAccess.get_file_as_string("res://same.gd").contains("# CLAUDE"), own)
+	_write("res://same.gd", "extends Node\n")
+	_dock.Scenes.save()
+	# Two scripts with the same text, one of them changed on both sides.
+	_write("res://twin.gd", "extends Node\n")
+	EditorInterface.edit_script(load("res://twin.gd"))
+	await get_tree().create_timer(0.5).timeout
+	_code().insert_text_at_caret("# MINE\n")
+	await get_tree().process_frame
+	_write("res://twin.gd", "extends Node\n# CLAUDE\n")
+	own = _dock.Scenes.save()
+	_check("nor is one of two alike", own.has("res://twin.gd") and FileAccess.get_file_as_string("res://twin.gd").contains("# CLAUDE"), own)
+	_write("res://twin.gd", _code().text)
+	_dock.Scenes.save()
 	settings.set_setting("text_editor/behavior/files/auto_reload_scripts_on_external_change", true)
 	_dock.Scenes.refresh()
 	# A scene opened since the last message, changed here and on disk.
@@ -1083,7 +1111,7 @@ func _test_saving() -> void:
 	_write("res://look.gdshader", "shader_type canvas_item;\n// ON DISK\n")
 	EditorInterface.mark_scene_as_unsaved()
 	both = _dock.Scenes.save()
-	_check("nor is a shader", both == PackedStringArray(["res://look.gdshader"]) and FileAccess.get_file_as_string("res://look.gdshader").contains("ON DISK"), both)
+	_check("nor is a shader", both.has("res://look.gdshader") and FileAccess.get_file_as_string("res://look.gdshader").contains("ON DISK"), both)
 
 
 func _write(path: String, text: String) -> void:

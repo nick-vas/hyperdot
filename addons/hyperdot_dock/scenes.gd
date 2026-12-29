@@ -90,6 +90,8 @@ static func _compare_texts() -> Dictionary:
 	var shown := {}
 	for code: CodeEdit in EditorInterface.get_base_control().find_children("*", "CodeEdit", true, false):
 		shown[code.text.md5_text()] = true
+	var editor := EditorInterface.get_script_editor()
+	var unsaved: Variant = editor.call("get_unsaved_files") if editor.has_method("get_unsaved_files") else null
 	var open := _open_texts()
 	for path: String in _known_texts.keys():
 		if not open.has(path):
@@ -103,8 +105,9 @@ static func _compare_texts() -> Dictionary:
 			# A shader is still here as it was opened; of another text the file is all there is to go by.
 			var shader: Resource = load(path) if path.get_extension() in ["gdshader", "gdshaderinc"] and ResourceLoader.has_cached(path) else null
 			_known_texts[path] = str(shader.get("code")).replace("\r\n", "\n").md5_text() if shader else on_disk
-		# Godot leaves a script that only others changed, and may be set not to load it again. A shader it would save over.
-		if _known_texts[path] != on_disk and shown.has(_known_texts[path]) and not path.get_extension() in ["gdshader", "gdshaderinc"]:
+		# Godot may be set not to load a changed file again. It leaves one that it does not count as unsaved, but for a shader; an
+		# older version does not tell which those are.
+		if _known_texts[path] != on_disk and unsaved != null and not unsaved.has(path) and not path.get_extension() in ["gdshader", "gdshaderinc"]:
 			continue
 		found["mine" if _known_texts[path] == on_disk else "both"].append(path)
 	return found

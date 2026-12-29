@@ -179,7 +179,7 @@ func _show_permission(request: Dictionary) -> void:
 			_add_deny(row, "Deny", "The user denied this.", "✗ denied " + tool)
 			return
 		var title := words[0]
-		if words.size() > 1 or title.length() > MAX_BUTTON:
+		if words.size() > 1 or title.length() > MAX_BUTTON or title.contains("\n"):
 			_add_rules(words)
 			title = "Allow, and do all %d of these" % words.size() if words.size() > 1 else "Allow, and do this"
 		var always := _add_button(_box, title, func() -> void: _allow(request.input, suggestions, "✓ allowed " + tool + ", and from now on"))
