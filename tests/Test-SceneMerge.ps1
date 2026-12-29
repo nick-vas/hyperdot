@@ -84,11 +84,46 @@ try {
     $bad = Merge-Branches $repo 'broken'
     if ($bad.Code -ne 1 -or $bad.File -notmatch 'broken') { $failures.Add("a result that fails gdmerge check should be a conflict: exit $($bad.Code), $($bad.File)") }
     $crash = Merge-Branches $repo 'crash'
-    if ($crash.Code -ne 1) { $failures.Add("a gdmerge that crashes should be a conflict: exit $($crash.Code), $($crash.File)") }
+    if ($crash.Code -ne 1 -or $crash.File -notmatch '(?s)<<<<<<<.*one.*two') { $failures.Add("a gdmerge that crashes should be a conflict: exit $($crash.Code), $($crash.File)") }
     $env:PATH = $plain
     $text = Merge-Branches $repo 'broken'
     if ($text.Code -eq 0 -or $text.File -notmatch '<<<<<<<') { $failures.Add("without gdmerge git's text merge should leave markers: exit $($text.Code), $($text.File)") }
     $env:PATH = $bin + [IO.Path]::PathSeparator + $plain
+
+    # A change that one side took back, over a criss-cross: the base git makes of the two older merges must be merged too, not left old.
+    $cross = Join-Path $temp 'cross'
+    $null = Invoke-TestGit $temp init -q -b main $cross
+    $put = { param([string]$E, [string]$K, [string]$Name, [string]$Branch)
+        $null = Invoke-TestGit $cross checkout -q $Branch
+        Set-Content -LiteralPath (Join-Path $cross 'level.tscn') -Value @("e=$E", 1, 2, 3, 4, 5, 6, "k=$K"); $null = Invoke-TestGit $cross add -A; $null = Invoke-TestGit $cross commit -qm $Name; $null = Invoke-TestGit $cross tag $Name }
+    & $put 1 1 'base' 'main'
+    [IO.File]::Copy((Join-Path $repo '.gitattributes'), (Join-Path $cross '.gitattributes')); Copy-Item (Join-Path $repo 'project.godot') $cross
+    $null = Invoke-SceneMergeInit $cross
+    foreach ($name in 'a', 'b') { $null = Invoke-TestGit $cross branch $name }
+    & $put 2 1 'a1' 'a'; & $put 1 2 'b1' 'b'
+    $null = Invoke-TestGit $cross merge --no-edit a1
+    $null = Invoke-TestGit $cross checkout -q a; $null = Invoke-TestGit $cross merge --no-edit b1
+    & $put 1 2 'back' 'a'
+    $null = Invoke-TestGit $cross checkout -q b; Set-Content -LiteralPath (Join-Path $cross 'other.txt') -Value 'x'; $null = Invoke-TestGit $cross add -A; $null = Invoke-TestGit $cross commit -qm other
+    $null = Invoke-TestGit $cross checkout -q a
+    $merge = Invoke-TestGit $cross merge --no-edit b
+    $text = Get-Content -LiteralPath (Join-Path $cross 'level.tscn') -Raw
+    if ($merge.Code -ne 0 -or $text -notmatch 'e=1') { $failures.Add("a change taken back should stay away after a criss-cross merge: exit $($merge.Code), $text") }
+
+    # Every merge "git merge" can do keeps its result, also one where "git merge-file" sees a conflict.
+    $same = Join-Path $temp 'same'
+    $null = Invoke-TestGit $temp init -q -b main $same
+    Copy-Item (Join-Path $repo 'project.godot') $same; Copy-Item (Join-Path $repo '.gitattributes') $same
+    $null = Invoke-SceneMergeInit $same
+    $nodes = { param([string[]]$Names) @($Names | ForEach-Object { "[node name=`"$_`" type=`"Sprite2D`" parent=`".`"]", 'position = Vector2(0, 0)', 'texture = ExtResource("1")', '' }) }
+    foreach ($step in @(@('main', 'N0 N1 N2'), @('o', 'N0 N1'), @('t', 'N0 N413 N1'))) {
+        $null = Invoke-TestGit $same checkout -q -B $step[0] main
+        Set-Content -LiteralPath (Join-Path $same 's.tscn') -Value (& $nodes ($step[1] -split ' ')); $null = Invoke-TestGit $same add -A; $null = Invoke-TestGit $same commit -qm $step[0]
+    }
+    $env:GDMERGE_FAKE = 'gdmerge was asked'
+    $merge = Invoke-TestGit $same merge --no-edit o
+    $text = Get-Content -LiteralPath (Join-Path $same 's.tscn') -Raw
+    if ($merge.Code -ne 0 -or $text -match 'asked|N2') { $failures.Add("a merge git can do should stay git's: exit $($merge.Code), $text") }
 
     # 5. A worktree has the driver; a clone has only the rule.
     $tree = Join-Path $temp 'tree'

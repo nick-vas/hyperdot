@@ -1018,23 +1018,29 @@ function Invoke-KitFilesIssueReport($Files) {
     }
 }
 
-# A check that reads the project's files, unless the time limit (-TimeoutSec) has passed or passes while it looks for them: then it is listed in "partial" and $Skipped comes back.
 # What init -SceneMerge set up in this clone: the rule in .gitattributes (shared), the driver (this clone only), the program, and how many
 # working copies the repository has. $null when git did not answer in time.
 function Get-SceneMergeState([string]$ProjectDir) {
     $ask = { param([string[]]$GitArgs) $r = Invoke-GitBounded $ProjectDir $GitArgs 'scene merges'; if ($r.TimedOut) { throw [System.TimeoutException]::new() }; @($r.Lines) }
     try {
         $rule = @(& $ask @('check-attr', 'merge', '--', 'x.tscn', 'x.tres') | Where-Object { $_ -match ': merge: gdmerge$' }).Count -gt 0
-        if (-not $rule) { return [pscustomobject]@{ Rule = $false; Driver = $false; Program = $false; Worktrees = @(& $ask @('worktree', 'list', '--porcelain') | Where-Object { $_ -match '^worktree ' }).Count } }
-        $driver = (@(& $ask @('config', '--get', 'merge.gdmerge.driver')) -join '') -ceq $script:SceneMergeDriver
+        if (-not $rule) {
+            # A bare repository and a worktree whose folder is gone are listed too, each with a line that says so.
+            $listed = @(& $ask @('worktree', 'list', '--porcelain'))
+            $count = @($listed -match '^worktree ').Count - @($listed -match '^(bare$|prunable\b)').Count
+            return [pscustomobject]@{ Rule = $false; Driver = $false; Program = $false; Foreign = $false; Worktrees = $count }
+        }
+        $set = @(& $ask @('config', '--get', 'merge.gdmerge.driver')) -join ''
+        $driver = $set -ceq $script:SceneMergeDriver
         if ($driver) {
-            $copy = Join-Path @(& $ask @('rev-parse', '--path-format=absolute', '--git-common-dir'))[0] 'hyperdot-scene-merge.sh'
+            $copy = Join-Path (Resolve-GitCommonFolder $ProjectDir @(& $ask @('rev-parse', '--git-common-dir'))[0]) 'hyperdot-scene-merge.sh'
             $driver = (Test-Path -LiteralPath $copy) -and [System.IO.File]::ReadAllText($copy) -ceq (Get-SceneMergeScript)
         }
-        return [pscustomobject]@{ Rule = $true; Driver = $driver; Program = [bool](Get-Command gdmerge -CommandType Application -ErrorAction SilentlyContinue); Worktrees = 0 }
+        return [pscustomobject]@{ Rule = $true; Driver = $driver; Program = [bool](Get-Command gdmerge -CommandType Application -ErrorAction SilentlyContinue); Foreign = $set -and $set -cne $script:SceneMergeDriver; Worktrees = 0 }
     } catch [System.TimeoutException] { return $null }
 }
 
+# A check that reads the project's files, unless the time limit (-TimeoutSec) has passed or passes while it looks for them: then it is listed in "partial" and $Skipped comes back.
 function Get-DoctorScan([string]$Step, [scriptblock]$Read, $Skipped = $null) {
     if (Test-DeadlinePassed) { Add-PartialStep $Step 'the time limit, before it was checked'; if ($null -ne $Skipped) { $Skipped }; return }
     $cut = $script:CutWalks
@@ -1489,7 +1495,8 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     # Scenes merged by node (init -SceneMerge). Without the driver git merges them as text, which can lose a node's place.
     $merges = if ($gitRoot) { Get-SceneMergeState $project }
     if ($merges -and $merges.Rule) {
-        if (-not $merges.Driver) { Add-Check WARN '.gitattributes merges scenes with gdmerge, but this clone does not have the kit''s driver (or has an older one), so git merges them without its check' (Format-KitCommand 'init -SceneMerge') }
+        if ($merges.Foreign) { Add-Check INFO 'Scenes are merged with a gdmerge driver that is not the kit''s, so a node that lost its place is not noticed before validate runs' "$(Format-KitCommand 'init -SceneMerge') replaces it with the kit's" }
+        elseif (-not $merges.Driver) { Add-Check WARN '.gitattributes merges scenes with gdmerge, but this clone does not have the kit''s driver (or has an older one), so git merges them without its check' (Format-KitCommand 'init -SceneMerge') }
         elseif (-not $merges.Program) { Add-Check WARN 'Scenes are to be merged with gdmerge, which is not on PATH: git merges them as text here' 'Install gdmerge: https://github.com/hyprtuna/gdmerge/releases' }
         else { Add-Check OK 'Scenes that git cannot merge go to gdmerge' }
     } elseif ($merges -and $merges.Worktrees -gt 1) {

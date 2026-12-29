@@ -63,8 +63,8 @@ as a new item.
   about 15 times the tokens of one and suit coding poorly (`${CLAUDE_PLUGIN_ROOT}/docs/research.md`). Commit what is
   done first (a worktree starts from the last commit), merge the branches one at a time and run `test` after each.
 - A merge can leave a scene that loads and is wrong: read the diff of each merged `.tscn` too. A conflict in a scene without
-  conflict markers comes from the merge driver (`init -SceneMerge`): `gdmerge check <file>` says why; repair it by hand, or
-  take one side and redo the other's change, but never `git add` it as it is. Give two agents one scene only when you must.
+  conflict markers comes from the merge driver (`init -SceneMerge`), whose message above the conflict says what is broken. Repair
+  it by hand, or take one side and redo the other's change; never `git add` it as it is, even if `gdmerge check` passes. Give two agents one scene only when you must.
 - A batch of more than about eight items, or one that may outlive this session: put each item on the plan board first,
   `pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 plan -Do add -Title "B3 (2026-12-12): centre the start prompt" -Column todo`,
   and move each to `verify` when its proof is in (`plan -Do move -Id t12 -Column verify`; to `done` only on the
