@@ -64,7 +64,7 @@ func _check(path: String, capture: Object) -> String:
 			return "scene does not instantiate"
 		var problems := PackedStringArray()
 		if capture:
-			problems = _misplaced_nodes(path, resource as PackedScene, capture.vanished())
+			problems = _misplaced_nodes(path, resource as PackedScene, node, capture.vanished())
 		problems.append_array(_clashing_nodes(path, resource as PackedScene))
 		problems.append_array(_dropped_connections(path, resource as PackedScene, node))
 		# This asks scripts for their properties and tries keys on them; what they print meanwhile is not the scene's error.
@@ -128,8 +128,9 @@ func _unknown_keys(sections: Array[Dictionary], resource: Resource) -> PackedStr
 # The nodes this scene saves under a parent that is not there (a merge or a hand edit removed it or put it after the node, or an
 # instanced or inherited scene lost it), and its changes to a node an instanced or inherited scene no longer has. Godot only
 # warns: it moves such a node to the scene's root and drops such a change. The warnings also come from scenes this one
-# instances, so each is matched with what this scene itself saves; a node Godot found again by its unique id gives no warning.
-func _misplaced_nodes(path: String, scene: PackedScene, warnings: PackedStringArray) -> PackedStringArray:
+# instances, so each is matched with what this scene itself saves: the first kind names its scene, and for the second the node
+# must be gone from this one. A node Godot found again by its unique id gives no warning.
+func _misplaced_nodes(path: String, scene: PackedScene, top: Node, warnings: PackedStringArray) -> PackedStringArray:
 	var misplaced := PackedStringArray()
 	if warnings.is_empty():
 		return misplaced
@@ -141,23 +142,26 @@ func _misplaced_nodes(path: String, scene: PackedScene, warnings: PackedStringAr
 		var dropped := "Node '%s/%s' was modified from inside an instance" % [parent if parent == "." else parent.trim_prefix("./"), name]
 		var at := parent.trim_prefix("./")
 		for warning in warnings:
-			if warning.begins_with(moved):
+			if warning.begins_with(moved) and (warning.contains("instantiating: '%s'" % path) or not warning.contains("instantiating: '")):
 				misplaced.append("node %s is saved under %s, which is not in the scene or stands later in the file%s: Godot puts it under the root" % [name, at, _node_line(path, name, at)])
 				break
-			if warning.begins_with(dropped):
+			if warning.begins_with(dropped) and not top.has_node(at.path_join(name)):
 				misplaced.append("the scene changes %s, which its instanced or inherited scene no longer has%s: the change is dropped" % [str(name) if at == "." else at.path_join(name), _node_line(path, name, at)])
 				break
 	return misplaced
 
 
-# Two nodes saved with one path, as when two branches each add a child of that name. Godot loads both, every path finds the first,
-# and the next save in the editor renames one.
+# Two nodes saved with one path, as when two branches each add a child of that name, in this scene or one here and one in the scene
+# it inherits or instances. Godot loads both, every path finds the first, and the next save in the editor renames one. A change to
+# an instance's node is saved without a type, so it is not a second node.
 func _clashing_nodes(path: String, scene: PackedScene) -> PackedStringArray:
 	var clashing := PackedStringArray()
-	var seen := {}
 	var state := scene.get_state()
+	var seen := _instanced_paths(state)
 	for i in state.get_node_count():
 		var at := str(state.get_node_path(i)).trim_prefix("./")
+		if i > 0 and state.get_node_type(i) == &"" and state.get_node_instance(i) == null and state.get_node_instance_placeholder(i) == "":
+			continue
 		if seen.has(at):
 			var parent := str(state.get_node_path(i, true)).trim_prefix("./")
 			clashing.append("the scene saves two nodes at %s%s" % [at, _node_line(path, state.get_node_name(i), parent)])
@@ -165,18 +169,44 @@ func _clashing_nodes(path: String, scene: PackedScene) -> PackedStringArray:
 	return clashing
 
 
-# The signal connections this scene saves from or to a node that is not there. Godot drops them without a word.
+# The paths of the nodes a scene gets from the scene it inherits and the ones it instances, without the instances' own roots.
+func _instanced_paths(state: SceneState) -> Dictionary:
+	var paths := {}
+	for i in state.get_node_count():
+		var instanced := state.get_node_instance(i)
+		if instanced == null:
+			continue
+		var below := instanced.get_state()
+		var inside := _instanced_paths(below)
+		for k in range(1, below.get_node_count()):
+			inside[str(below.get_node_path(k)).trim_prefix("./")] = true
+		for inner: String in inside:
+			paths[inner if i == 0 else str(state.get_node_path(i)).trim_prefix("./").path_join(inner)] = true
+	return paths
+
+
+# The signal connections this scene saves from or to a node that is not there. Godot drops them without a word. A node that is
+# saved but was freed by the scene's own code while it was made is no mistake of the file.
 func _dropped_connections(path: String, scene: PackedScene, top: Node) -> PackedStringArray:
 	var dropped := PackedStringArray()
 	var state := scene.get_state()
+	var saved := _instanced_paths(state)
+	for i in state.get_node_count():
+		saved[str(state.get_node_path(i)).trim_prefix("./")] = true
 	for i in state.get_connection_count():
 		var from := state.get_connection_source(i)
 		var to := state.get_connection_target(i)
 		var gone := from if not top.has_node(from) else to
 		var what := [state.get_connection_signal(i), state.get_connection_method(i)]
-		if top.has_node(gone) or _connects(top, what[0], what[1]):  # Godot can find a moved node again by its unique id
+		if top.has_node(gone) or saved.has(str(gone).trim_prefix("./")):
 			continue
-		var line := _header_line(path, "[connection signal=\"%s\"" % what[0], " from=\"%s\" to=\"%s\" method=\"%s\"" % [str(from).trim_prefix("./"), str(to).trim_prefix("./"), what[1]])
+		var header := ["[connection signal=\"%s\"" % what[0], " from=\"%s\" to=\"%s\" method=\"%s\"" % [str(from).trim_prefix("./"), str(to).trim_prefix("./"), what[1]]]
+		# Godot can find a moved node again by the unique ids the connection saves (a binary scene does not show whether it has them).
+		var by_id := path.get_extension() != "tscn" or _header_line(path, header[0], header[1] + " from_uid_path=") != "" \
+				or _header_line(path, header[0], header[1] + " to_uid_path=") != ""
+		if by_id and _connects(top, what[0], what[1]):
+			continue
+		var line := _header_line(path, header[0], header[1])
 		dropped.append("the connection of %s to %s() names %s, which is not in the scene%s: it is dropped" % [what[0], what[1], str(gone).trim_prefix("./"), line])
 	return dropped
 

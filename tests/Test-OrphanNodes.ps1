@@ -5,7 +5,6 @@
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-$results = Join-Path ([IO.Path]::GetTempPath()) "orphan-results-$PID"
 $expected = [ordered]@{
     'bad_merge.tscn'              = @(5, 'node N is saved under P')
     'bad_order.tscn'              = @(5, 'node N is saved under P')
@@ -15,15 +14,35 @@ $expected = [ordered]@{
     'bad_instance_override.tscn'  = @(9, 'the scene changes Part/Leg')
     'bad_inherited_override.tscn' = @(7, 'the scene changes Leg')
     'bad_twins.tscn'              = @(7, 'the scene saves two nodes at A')
+    'bad_shared_handler.tscn'     = @(8, 'the connection of pressed to hide() names Panel/Quit')
+    'bad_inherited_twin.tscn'     = @(7, 'the scene saves two nodes at Arm')
+    'bad_instance_twin.tscn'      = @(9, 'the scene saves two nodes at Part/Arm')
+    'bad_signal.tscn'             = @($null, 'no_such_signal')
     'bad_connection.tscn'         = @(8, 'the connection of pressed to hide() names Panel/Quit')
 }
-try {
-    $json = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') test -Project (Join-Path $PSScriptRoot 'orphan-fixture') -Runners validate -Results $results -Json 2>$null
-} finally { Remove-Item -LiteralPath $results -Recurse -Force -ErrorAction SilentlyContinue }
-$run = @(($json | Out-String | ConvertFrom-Json).runnerResults)[0]
 $failures = [System.Collections.Generic.List[string]]::new()
-$found = @{}
-foreach ($f in @($run.failures)) { $found[[IO.Path]::GetFileName("$($f.file)")] = $f }
+$found = @{}; $passed = 0
+$work = Join-Path ([IO.Path]::GetTempPath()) "orphan-$PID"
+# The result lists ten failures at most: two runs on a copy, each without the other's broken scenes and what instances them.
+$second = 'bad_inherited_twin.tscn', 'bad_instance_twin.tscn', 'bad_shared_handler.tscn', 'bad_signal.tscn'
+try {
+    foreach ($part in 1, 2) {
+        $game = Join-Path $work "game$part"
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'orphan-fixture') -Destination (New-Item -ItemType Directory -Force $work) -Recurse
+        Rename-Item -LiteralPath (Join-Path $work 'orphan-fixture') -NewName "game$part"
+        foreach ($file in @(Get-ChildItem -LiteralPath $game -File -Filter '*.tscn')) {
+            if ($(if ($part -eq 1) { $file.Name -in $second } else { $file.Name -notin $second -and $file.Name -ne 'part.tscn' })) { Remove-Item -LiteralPath $file.FullName }
+        }
+        $json = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') test -Project $game -Runners validate -Results (Join-Path $work "results$part") -Json 2>$null
+        $run = @(($json | Out-String | ConvertFrom-Json).runnerResults)[0]
+        $passed += $run.passed
+        foreach ($f in @($run.failures)) {
+            $name = [IO.Path]::GetFileName("$($f.name)")
+            $found[$name] = $f
+            if ([IO.Path]::GetFileName("$($f.file)") -ne $name) { $failures.Add("${name}: its failure names the file $($f.file)") }
+        }
+    }
+} finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
 foreach ($name in $expected.Keys) {
     if (-not $found.ContainsKey($name)) { $failures.Add("$name should fail"); continue }
     $line, $says = $expected[$name]
@@ -31,5 +50,5 @@ foreach ($name in $expected.Keys) {
 }
 foreach ($name in $found.Keys) { if (-not $expected.Contains($name)) { $failures.Add("$name should pass: $($found[$name].message)") } }
 if ($failures.Count) { $failures | ForEach-Object { Write-Host "FAIL $_" -ForegroundColor Red }; exit 1 }
-Write-Host "validate fails the $($expected.Count) broken scenes with their file and line, and passes the $($run.passed) other files"
+Write-Host "validate fails the $($expected.Count) broken scenes with their file and line, and passes the $passed other files"
 exit 0
