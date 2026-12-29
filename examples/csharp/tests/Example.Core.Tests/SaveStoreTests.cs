@@ -210,6 +210,8 @@ public sealed class SaveStoreTests : IDisposable
         string before = File.ReadAllText(SavePath);
         var result = BreakoutSave.Open(SavePath).Load();
         Assert.Equal(SaveStatus.TooNew, result.Status);
+        Assert.Equal(99, result.Meta!.PlayTimeSeconds);
+        Assert.Equal(future.Load().Meta!.Hash, result.Meta.Hash);     // cloud sync still sees the same save as the same
         Assert.Null(result.Data);
         Assert.Equal(before, File.ReadAllText(SavePath));
     }

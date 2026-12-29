@@ -262,9 +262,8 @@ public sealed class SaveStore
             string checksum = root["checksum"]!.GetValue<string>();
             root.Remove("checksum");
             if (Checksum(root) != checksum) return (null, null, "checksum mismatch");
-            // The file is whole. A newer game may keep other fields than this one knows, so only its version is read.
             int version = root["version"]!.GetValue<int>();
-            if (version > _currentVersion) return (root, new SaveMeta(version, 0, File.GetLastWriteTimeUtc(path), 0, "", Array.Empty<string>()), null);
+            if (version > _currentVersion) return (root, NewerMeta(root, version, File.GetLastWriteTimeUtc(path), checksum), null);
             var data = root["data"] as JsonObject ?? throw new JsonException("no data");
             string hash = root["hash"]!.GetValue<string>();
             if (Hash(data) != hash) return (null, null, "data hash mismatch");
@@ -281,6 +280,21 @@ public sealed class SaveStore
         {
             return (null, null, $"damaged envelope ({e.Message})");
         }
+    }
+
+    /// <summary>What a whole file of a newer game says about itself. It may keep other fields than this game knows, so one that is
+    /// missing or of another kind gets a stand-in, and the file never counts as damaged for it.</summary>
+    static SaveMeta NewerMeta(JsonObject root, int version, DateTime written, string checksum)
+    {
+        static T Known<T>(JsonNode? node, T otherwise) => node is JsonValue value && value.TryGetValue(out T? found) ? found! : otherwise;
+        var history = root["history"] as JsonArray ?? new JsonArray();
+        return new SaveMeta(
+            version,
+            Known(root["generation"], 0L),
+            DateTime.TryParse(Known(root["savedAtUtc"], ""), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var at) ? at : written,
+            Known(root["playTimeSeconds"], 0.0),
+            Known(root["hash"], checksum),      // never one that two different saves could share
+            history.Select(n => Known(n, "")).Where(h => h != "").ToList());
     }
 
     /// <summary>Identity of the game data alone: what cloud sync compares and the history records.</summary>
