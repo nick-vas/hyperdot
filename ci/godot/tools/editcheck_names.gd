@@ -66,11 +66,11 @@ func look(path: String) -> Array[String]:
 			continue
 		var kind: String = m.get_string(2)
 		# The file asks for the name first, with has_method("name") or "name" in thing; or the type answers for any property.
-		if own.contains("\"%s\"" % name) or own.contains("'%s'" % name) or (kind == "property" and _answers_for_any(type)):
+		if RegEx.create_from_string("\\bhas_\\w+\\s*\\(\\s*&?[\"']%s[\"']|[\"']%s[\"']\\s+(?:not\\s+)?in\\b" % [name, name]).search(own) != null or (kind == "property" and _answers_for_any(type)):
 			continue
 		var near: String = _closest(name, _members(type, kind))
 		# On a plain object, isConnected beside is_connected is a plugin's own way of writing, not a slip.
-		if type in UNSURE and near == name.to_snake_case():
+		if type in ["Object", "RefCounted"] and near == name.to_snake_case():
 			near = ""
 		# A plain node or object may be anything at run time, also a class of an add-on that is not installed: only a slip counts there.
 		# A Timer or a Sprite2D is one, so any name it lacks counts.
@@ -120,7 +120,7 @@ func _declared(name: String) -> bool:
 	if name in _csharp:
 		return true
 	# The values of an enum without a name are members too.
-	var declared: RegEx = RegEx.create_from_string("\\b(?:(?:func|var|signal|const|enum|class)\\s+%s\\b|enum\\s*\\{(?:#[^\\n]*|[^}#])*?\\b%s\\b)" % [name, name])
+	var declared: RegEx = RegEx.create_from_string("\\b(?:(?:func|var|signal|const|enum|class)\\s+%s\\b|enum\\s*\\{(?:#[^\\n]*+|[^}#])*?\\b%s\\b)" % [name, name])
 	for text: String in _texts:
 		if text.contains(name) and declared.search(text) != null:
 			return true

@@ -120,15 +120,17 @@ try {
     # Names the project or the run may still supply: the script property, a page's object, a value of an unnamed enum, a method of a script
     # kept inside a scene. A link to a folder above must not keep the search going, and warnings switched off in the project change nothing.
     Set-Content -LiteralPath (Join-Path $game 'inside.tscn') -Value "[gd_scene format=3]`n[sub_resource type=`"GDScript`" id=`"1`"]`nscript/source = `"extends Panel`nfunc open_drawer() -> void:`n`tpass`n`"`n[node name=`"X`" type=`"Panel`"]`nscript = SubResource(`"1`")`n"
-    Set-Content -LiteralPath (Join-Path $game 'modes.gd') -Value "extends Panel`nenum {`n`tMODE_OPEN, # was {0}`n`tMODE_SHUT }`n"
+    Set-Content -LiteralPath (Join-Path $game 'modes.gd') -Value "extends Panel`nenum {`n`tMODE_OPEN, # was {0}, a long comment for the search`n`tMODE_A, # one more comment that is long enough`n`tMODE_B, # and another one`n`tMODE_C, # and another one`n`tMODE_SHUT }`nfunc opened_by_hand() -> void:`n`tpass`n"
     Set-Content -LiteralPath (Join-Path $game 'supplied.gd') -Value "extends Node`nfunc f(p: Panel, j: JavaScriptObject, g: GDScript) -> void:`n`tprint(p.script)`n`tp.open_drawer()`n`tprint(p.MODE_SHUT)`n`tj.anything()`n`tg.its_static()`n"
     # A class that answers for names it does not declare, constants of a subclass, a name the file asks for first, a plugin's own spelling.
-    Set-Content -LiteralPath (Join-Path $game 'answers.gd') -Value "extends Node`nfunc f(s: Stats, c: Control, p: Timer, o: Object) -> void:`n`tprint(s.max_mp)`n`tprint(c.NOTIFICATION_SORT_CHILDREN)`n`tif `"quack`" in p:`n`t`tp.quack()`n`to.isConnected()`n"
+    Set-Content -LiteralPath (Join-Path $game 'answers.gd') -Value "extends Node`nfunc f(s: Stats, c: Control, p: Timer, o: Object) -> void:`n`tprint(s.max_mp)`n`tprint(c.NOTIFICATION_SORT_CHILDREN)`n`tif `"quack`" in p:`n`t`tp.quack()`n`to.isConnected()`n`tc.opened_by_hand()`n"
     if (-not $IsWindows) { New-Item -ItemType Directory (Join-Path $game 'deep') | Out-Null; [void][System.IO.Directory]::CreateSymbolicLink((Join-Path $game 'deep/up'), $game) }
     Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'supplied.gd')) $noGodot) 'names the project or the run may supply'
     Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'answers.gd')) $noGodot) 'names a class answers for, a subclass has, or the file asks for first'
     Remove-Item -LiteralPath (Join-Path $game 'stats.gd')
     Set-Content -LiteralPath (Join-Path $game 'kinds.gd') -Value "extends Node`nfunc f(c: Control, t: Timer) -> void:`n`tprint(c.rect_size)`n`tprint(t.wait_tme)`n"
+    Set-Content -LiteralPath (Join-Path $game 'camel.gd') -Value "extends Node`nfunc f(n: Node, t: Timer) -> void:`n`tn.queueFree()`n`tprint(t.wait_tme, `"wait_tme`")`n"
+    Assert-Note (Invoke-Hook (New-EditInput $game (Join-Path $game 'camel.gd')) $noGodot) 'the C# spelling of a method, and a slip that a message repeats' @('did you mean "queue_free"?', 'did you mean "wait_time"?')
     $settings = Join-Path $game 'project.godot'
     $before = Get-Content -LiteralPath $settings -Raw
     Set-Content -LiteralPath $settings -Value "$before`n[debug]`n`ngdscript/warnings/enable=false`n"
