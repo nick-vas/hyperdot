@@ -34,7 +34,7 @@
     "^docs/json\\.md$",
     "^\\.agents/skills/(materials|lighting|godot-shaders-vfx|performance|game-audio|look|world|asset-pipeline|procgen|physics|servers)/",
     "^docs/addons\\.md$",
-    "^ci/godot/templates/(reflection|post|water|audio|world|geometry|atmosphere|foliage|physics|soak)/"
+    "^ci/godot/templates/(reflection|post|water|audio|world|geometry|atmosphere|foliage|physics|soak|balance)/"
   ],
   "game-benchmark": [
     "^benchmark/(?!games/)",

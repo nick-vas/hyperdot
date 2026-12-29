@@ -131,6 +131,72 @@ For GDScript, `ci/godot/templates/determinism/sync_test.gd` is the same test: `S
 or the tick, the path of the field and both values. On `tests/sync-test-fixture` (3,600 ticks, Godot 4.8.0) it took about 80 ms
 at depth 1 and 200 ms at depth 7; a value refreshed every 8 ticks outside `save()` passes at depth 1 and is named at depth 7.
 
+## Klotho, an option for new C# games
+
+[Klotho](https://github.com/xpTURN/Klotho) 0.21.0 (Apache-2.0) is a whole framework: its own fixed-point numbers, entities,
+physics, navigation, networking, reconnect, spectators and replays. The kit's templates are small parts for a simulation you wrote.
+
+| | The kit's `RollbackSession` | Klotho |
+|---|---|---|
+| Your simulation | Any C# class with four methods | Klotho's components and systems, `FP64` numbers |
+| Physics, navigation | Yours | Included, fixed-point |
+| Transport | Yours | LiteNetLib (UDP) |
+| Join late, reconnect, spectate | No | Yes |
+| Players | Two | More; its README names 2 to 4 for P2P action |
+| Size | A few hundred lines you can read | A prebuilt DLL, plus adapter source |
+
+**Use it when** the game is C#, needs more than two players or its own physics under rollback, and no gameplay is written yet.
+
+**Do not use it when** the game is GDScript, uses Godot's physics for gameplay, is turn-based, trusts a server (use Nebula or
+`SceneMultiplayer`), or already has a simulation. Moving one over means rewriting it on Klotho's types.
+
+**How a game adopts it:**
+
+1. Unzip the release's `addons/klotho/` into the game. Commit it.
+2. Add `<Import Project="addons/klotho/Klotho.props" />` to the game's csproj. Keep `net10.0` and `Godot.NET.Sdk/4.8.0`.
+   Klotho's docs and samples say `net8.0`; its DLL works from a `net10.0` game.
+3. Put the simulation in one folder, and name it in `architecture.json`: `"simulation": ["Sim"]`, with
+   `"nondeterministic-sim": "error"`. The rule leaves `addons/` out. Klotho's own
+   analyzer also flags floats, in classes that use its types.
+4. Run `doctor` and take the `assets.json` entry it offers. Add one each for LiteNetLib and Newtonsoft.Json, which it does not see.
+
+**The kit's checks on a Klotho game.**
+
+A short adapter puts Klotho behind the kit's interface, so `Record`, `Verify` and `SyncTest` run on it unchanged:
+
+```csharp
+sealed class KlothoSim(EcsSimulation sim) : IDeterministic<byte[], IReadOnlyList<ICommand>>
+{
+    readonly List<ICommand> _commands = [];
+    public byte[] Save() => sim.SerializeFullState();
+    public void Load(byte[] state) => sim.RestoreFromFullState(state);   // also clears Klotho's own snapshots: tests only
+    public void Step(IReadOnlyList<ICommand> input) { _commands.Clear(); _commands.AddRange(input); sim.Tick(_commands); }
+    public ulong Checksum() => (ulong)sim.GetStateHash();
+}
+```
+
+Klotho has its own `SyncTestRunner`. Both ran on its verification systems plus one that reads input, 3,000 ticks, faults planted:
+
+| Planted fault | Kit, depth 1 | Kit, depth 7 | Klotho, distance 1 | Klotho, distance 7 |
+|---|---|---|---|---|
+| None | passes | passes | passes | passes |
+| A counter in a system's field, not in the state | tick 4 | tick 4 | tick 3 | tick 7 |
+| A field refreshed every 8 ticks | **missed** | tick 4 | tick 8 | tick 8 |
+
+**The two count differently.** Klotho goes back `checkDistance` ticks and runs one more than that, so `checkDistance: 6` re-runs
+as many ticks as the kit's `depth: 7`. Do not copy the number from one to the other.
+
+Keep both. Klotho's needs no adapter and can run in a development build. The kit's gives the replay check: with the input of tick 137
+changed, `Verify` found it at the next checkpoint, tick 180.
+
+Klotho's bundled verification program creates commands that no system in it reads, so it does not test
+input. A game needs a SyncTest over a recorded session of its own.
+
+Run on Linux with .NET 10 and Godot 4.8, December 2026: its P2P sample, with `net10.0` and SDK 4.8.0, passes the kit's build,
+`validate`, `architecture` with `nondeterministic-sim` as an error, and `smoke`; 9,152 of its tests pass, and its hashes are equal
+across runs and between Godot and plain .NET. Not run: a two-player match through the kit, Windows, macOS, ARM, and 0.22.0, which
+came out since. Pin the version and put it in the replay's build id: a new one may change the hashes, and then old replays stop matching.
+
 ## Not confirmed
 
 - Floats agreeing across machines in .NET (x64 against Arm64, JIT against NativeAOT on iOS); Arm64 was not run.
@@ -141,4 +207,4 @@ at depth 1 and 200 ms at depth 7; a value refreshed every 8 ticks outside `save(
   internal state" in most engines.
 - How Godot drops time past `max_physics_steps_per_frame`; float literal parsing being correctly rounded since .NET Core
   3.0.
-- Klotho and Photon Quantum details; Backdash and Rapier were not tried.
+- Photon Quantum details; Backdash and Rapier were not tried.

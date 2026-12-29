@@ -621,6 +621,9 @@ jobs:
       - name: The netsim harness runs Godot's multiplayer over a seeded network, in GDScript and C#, and its checks catch lost reliable packets
         shell: pwsh
         run: ./tests/Test-NetSim.ps1
+      - name: The balance simulation gives the C# twin's report, names the weak weapon and measures nothing when the rules fail
+        shell: pwsh
+        run: ./tests/Test-Balance.ps1
       - name: The planar reflection template's C# twin mirrors the camera as the GDScript one does
         shell: pwsh
         run: ./tests/Test-PlanarReflectionCs.ps1
