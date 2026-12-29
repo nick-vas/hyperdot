@@ -140,14 +140,14 @@ function Get-CodeDrops([string]$Text, [bool]$CSharp) {
         # One whole statement on one line: a call, an assignment, ++ or --, return; or continue;, after a line that ended one.
         $before = ''
         # An out parameter needs a value, so its assignments stay.
-        $outs = [System.Collections.Generic.HashSet[string]]::new([string[]]@([regex]::Matches($code -join "`n", '\bout\s+[\w.<>\[\],?]+\s+(\w+)\s*[,)]') | ForEach-Object { $_.Groups[1].Value }))
+        $outs = [System.Collections.Generic.HashSet[string]]::new([string[]]@([regex]::Matches($code -join "`n", '\bout\s+[\w.]+(?:<[^()]*?>)?[\[\],?]*\s+(\w+)\s*[,)]') | ForEach-Object { $_.Groups[1].Value }))
         $places = @(for ($i = 0; $i -lt $code.Count; $i++) {
             $trimmed = $code[$i].Trim()
             if (-not $trimmed) { continue }
             if ($before -match '[;{}]$' -and $trimmed -notmatch ';.*;|^\[|^\w+\s*\([^()]*\)\s*=>' -and $trimmed -match '^(?!(return|throw|await|using|yield|break|goto|new|else|case|if|for|foreach|while|switch|lock|do)\b)(this\.|base\.)?[\w.\[\]?!]+(\s*([-+*/|&^%]|<<|>>|\?\?)?=[^=>].*|\+\+|--|(<[\w<>, ]+>)?\(.*\)[^{}]*);$|^(return|continue);$') {
                 # The return or continue that ends a switch section: without it the section falls through.
                 if ($trimmed -match '^(return|continue);$' -and (Test-EndsSection $code $i)) { $before = $trimmed; continue }
-                if ($trimmed -match '^(\w+)\s*[^=!<>]?=[^=]' -and $outs.Contains($Matches[1])) { $before = $trimmed; continue }
+                if ($trimmed -match '\bout\b' -or ($trimmed -match '^(\w+)\s*[^=!<>]?=[^=]' -and $outs.Contains($Matches[1]))) { $before = $trimmed; continue }
                 [pscustomobject]@{ Line = $i + 1; Column = $code[$i].Length - $code[$i].TrimStart().Length } }
             $before = $trimmed
         })
