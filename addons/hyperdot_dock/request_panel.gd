@@ -8,8 +8,10 @@ signal answered(request: Dictionary, response: Dictionary, note: String, is_yes:
 
 const ToolText := preload("tool_text.gd")
 const MAX_LINES := 200
-## The most of the dock's height it takes.
-const MAX_SHARE := 0.55
+## The least height of the part that scrolls, before the scale of the editor.
+const MIN_HEIGHT := 60
+## Rules longer than this are not offered: what they allow could not be read at a glance.
+const MAX_RULES := 600
 ## How long new buttons wait: a second click on one must not answer the next request, which nobody has read.
 const GUARD_SECONDS := 0.5
 
@@ -17,8 +19,13 @@ var _waiting: Array[Dictionary] = []
 var _box: VBoxContainer
 ## The part of the box that scrolls, so that a long question leaves room for the rest of the dock.
 var _body: VBoxContainer
-## What reads each question's or field's answer; null while it has none.
+var _scroll: ScrollContainer
+## The dock's height as the editor gives it, not as a long request stretches it.
+var _dock_height := 0.0
+## What reads each question's or field's answer; null while it has none, INVALID when it cannot be sent.
 var _readers := {}
+
+const INVALID := &"(not valid)"
 
 
 func _ready() -> void:
@@ -30,6 +37,8 @@ func _ready() -> void:
 	style.set_corner_radius_all(4)
 	style.set_content_margin_all(8)
 	add_theme_stylebox_override("panel", style)
+	get_parent_control().resized.connect(_fit)
+	get_parent_control().minimum_size_changed.connect(_fit)
 
 
 func is_waiting() -> bool:
@@ -57,12 +66,17 @@ func withdraw_all() -> void:
 
 func _show() -> void:
 	if _box:
+		# Until it is gone, at the end of the frame, it must take no more clicks.
+		_box.hide()
 		_box.queue_free()
 		_box = null
+		_scroll = null
 	_readers.clear()
-	visible = is_waiting()
-	if not visible:
+	if not is_waiting():
+		visible = false
 		return
+	_fit()
+	visible = true
 	_box = VBoxContainer.new()
 	add_child(_box)
 	var scroll := ScrollContainer.new()
@@ -71,8 +85,9 @@ func _show() -> void:
 	_box.add_child(scroll)
 	_body = VBoxContainer.new()
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_body.minimum_size_changed.connect(func() -> void: scroll.custom_minimum_size.y = minf(_body.get_combined_minimum_size().y, get_parent_control().size.y * MAX_SHARE))
 	scroll.add_child(_body)
+	_scroll = scroll
+	_body.minimum_size_changed.connect(_fit)
 	var request: Dictionary = _waiting[0].request
 	if request.subtype == "elicitation":
 		_show_form(request)
@@ -82,6 +97,28 @@ func _show() -> void:
 		_show_plan(request.input)
 	else:
 		_show_permission(request)
+
+
+## Gives the part that scrolls the height that the rest of the dock leaves, so that no button is pushed out of the window.
+func _fit() -> void:
+	var dock := get_parent_control()
+	var least := dock.get_combined_minimum_size().y
+	if dock.size.y > least or _dock_height == 0:
+		_dock_height = dock.size.y
+	if _scroll == null:
+		return
+	var room := minf(_dock_height, get_window().size.y - dock.global_position.y) - (least - _scroll.custom_minimum_size.y)
+	var height := minf(_body.get_combined_minimum_size().y, maxf(room, MIN_HEIGHT * EditorInterface.get_editor_scale()))
+	if not is_equal_approx(height, _scroll.custom_minimum_size.y):
+		_scroll.custom_minimum_size.y = height
+
+
+## `on_done` for a button of the request that is shown now: later, when another one is shown, it does nothing.
+func _only_now(on_done: Callable) -> Callable:
+	var id: String = _waiting[0].id
+	return func() -> void:
+		if is_waiting() and _waiting[0].id == id:
+			on_done.call()
 
 
 func _finish(response: Dictionary, note: String, is_yes: bool) -> void:
@@ -111,18 +148,24 @@ func _show_permission(request: Dictionary) -> void:
 	var suggestions: Array = request.get("permission_suggestions", [])
 	if suggestions and not request.get("suppress_always_allow_rule", false):
 		var words := _describe_rules(suggestions)
+		if "".join(words).length() > MAX_RULES:
+			_add_deny(row, "Deny", "The user denied this.", "✗ denied " + tool)
+			return
 		if words.size() > 1:
+			# Outside the part that scrolls: they must be in sight beside the button.
 			for word in words:
-				_add_text("• " + word, "font_disabled_color")
+				_add_text("• " + word, "", _box)
 		var always := _add_button(_box, words[0] if words.size() == 1 else "Allow, and do all %d of these" % words.size(), func() -> void: _allow(request.input, suggestions, "✓ allowed " + tool + ", and from now on"))
-		always.tooltip_text = "\n".join(words)
-		always.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		always.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		always.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_add_deny(row, "Deny", "The user denied this.", "✗ denied " + tool)
 
 
 func _show_plan(input: Dictionary) -> void:
 	_add_text("Carry out this plan?")
+	# More than the plan's text says.
+	for prompt: Variant in input.get("allowedPrompts", []):
+		_add_text("• It also asks for leave to: %s" % (("%s: %s" % [prompt.get("tool", ""), prompt.get("prompt", "")]) if prompt is Dictionary else str(prompt)), "warning_color", _box)
 	var row := _add_row()
 	_add_button(row, "Yes", func() -> void: _allow(input, [{"type": "setMode", "mode": "default", "destination": "session"}], "✓ plan approved"))
 	_add_button(row, "Yes, and allow all edits", func() -> void: _allow(input, [{"type": "setMode", "mode": "acceptEdits", "destination": "session"}], "✓ plan approved, with all edits allowed"))
@@ -141,10 +184,11 @@ func _add_deny(row: Container, title: String, message: String, note: String) -> 
 	var instead := LineEdit.new()
 	instead.placeholder_text = "No: tell Claude what to do instead, then Enter"
 	_box.add_child(instead)
-	var deny := func(_text := "") -> void:
+	var deny := func() -> void:
 		var said := instead.text.strip_edges()
 		_finish({"behavior": "deny", "message": said if said else message}, note + (": " + said if said else ""), false)
-	instead.text_submitted.connect(deny)
+	var guarded := _only_now(deny)
+	instead.text_submitted.connect(func(_text: String) -> void: guarded.call())
 	_add_button(row, title, deny)
 
 
@@ -169,7 +213,11 @@ static func _describe_rules(updates: Array) -> PackedStringArray:
 				words.append("%s the folder %s %s" % ["Allow" if update.type == "addDirectories" else "No longer allow", ", ".join(PackedStringArray(update.get("directories", []))), where])
 			_:
 				words.append("%s: %s" % [update.get("type"), JSON.stringify(update)])
-	return words if words else PackedStringArray(["Always allow this"])
+	if words.is_empty():
+		words.append("Always allow this")
+	for index in words.size():
+		words[index] = ToolText.plain(words[index])
+	return words
 
 
 # ---------------------------------------------------------------- questions
@@ -261,6 +309,8 @@ func _show_form(request: Dictionary) -> void:
 		row = _add_row()
 		_add_button(row, "Send", func() -> void:
 			var content := _read_all()
+			if content.values().has(INVALID):
+				return
 			for name in schema.get("required", []):
 				if not content.has(name):
 					return
@@ -280,14 +330,35 @@ func _add_field(name: String, field: Dictionary, is_required: bool) -> Callable:
 	_add_text(title)
 	if field.get("description"):
 		_add_text(str(field.description), "font_disabled_color")
-	if field.has("enum"):
+	var is_list: bool = field.get("type") == "array"
+	var choices := _read_choices(field.get("items", {}) if is_list else field)
+	if is_list:
+		if choices.is_empty():
+			_add_text("The dock cannot fill in this one." + (" Decline, and tell Claude the values in a message." if is_required else ""), "warning_color")
+			return func() -> Variant: return null
+		var boxes: Array[CheckBox] = []
+		for choice: Array in choices:
+			var box := CheckBox.new()
+			box.text = ToolText.plain(choice[1])
+			box.button_pressed = field.get("default") is Array and field.default.has(choice[0])
+			_body.add_child(box)
+			boxes.append(box)
+		return func() -> Variant:
+			var picked := []
+			for index in boxes.size():
+				if boxes[index].button_pressed:
+					picked.append(choices[index][0])
+			return picked if picked or is_required else null
+	if choices:
 		var select := OptionButton.new()
-		for value in field.enum:
-			select.add_item(str(value))
-			if value == field.get("default"):
+		if not is_required:
+			choices.push_front([null, "(no answer)"])
+		for choice: Array in choices:
+			select.add_item(ToolText.plain(choice[1]))
+			if choice[0] != null and choice[0] == field.get("default"):
 				select.select(select.item_count - 1)
 		_body.add_child(select)
-		return func() -> Variant: return field.enum[select.selected]
+		return func() -> Variant: return choices[select.selected][0]
 	var edit := LineEdit.new()
 	var preset: Variant = field.get("default", "")
 	# JSON has one kind of number; Godot reads each as a float.
@@ -295,15 +366,36 @@ func _add_field(name: String, field: Dictionary, is_required: bool) -> Callable:
 	_body.add_child(edit)
 	return func() -> Variant:
 		var text := edit.text.strip_edges()
-		if field.get("type") == "integer" and text.is_valid_int():
-			return text.to_int()
-		if field.get("type") == "number" and text.is_valid_float():
-			return text.to_float()
-		if text == "" or field.get("type") != "string":
+		if text == "":
 			if is_required:
 				edit.grab_focus()
 			return null
+		match field.get("type"):
+			"integer" when text.is_valid_int():
+				return text.to_int()
+			"number" when text.is_valid_float():
+				return text.to_float()
+			"integer", "number":
+				edit.placeholder_text = "a whole number" if field.type == "integer" else "a number"
+				edit.add_theme_color_override("font_color", get_theme_color("error_color", "Editor"))
+				edit.tooltip_text = "This must be " + edit.placeholder_text
+				edit.grab_focus()
+				return INVALID
 		return text
+
+
+## The choices of a field as `[value, words]`; empty when it has none.
+static func _read_choices(field: Variant) -> Array:
+	var choices := []
+	if not field is Dictionary:
+		return choices
+	var names: Array = field.get("enumNames", [])
+	for index in field.get("enum", []).size():
+		choices.append([field.enum[index], str(names[index] if index < names.size() else field.enum[index])])
+	for one: Variant in field.get("oneOf", field.get("anyOf", [])):
+		if one is Dictionary and one.has("const"):
+			choices.append([one.get("const"), str(one.get("title", one.get("const")))])
+	return choices
 
 
 # ----------------------------------------------------------------
@@ -317,13 +409,13 @@ func _read_all() -> Dictionary:
 	return values
 
 
-func _add_text(text: String, color := "") -> void:
+func _add_text(text: String, color := "", to: Container = _body) -> void:
 	var label := Label.new()
-	label.text = text
+	label.text = ToolText.plain(text)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if color:
 		label.add_theme_color_override("font_color", get_theme_color(color, "Editor"))
-	_body.add_child(label)
+	to.add_child(label)
 
 
 func _use_code_font(label: RichTextLabel) -> void:
@@ -339,7 +431,7 @@ func _add_row() -> HFlowContainer:
 func _add_button(row: Container, text: String, on_pressed: Callable) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.pressed.connect(on_pressed)
+	button.pressed.connect(_only_now(on_pressed))
 	row.add_child(button)
 	button.disabled = true
 	get_tree().create_timer(GUARD_SECONDS).timeout.connect(func() -> void:

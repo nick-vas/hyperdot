@@ -17,7 +17,7 @@ $godot = if ($env:GODOT_BIN) { $env:GODOT_BIN } else { Install-GodotTools -Versi
 
 $groups = @(if ($Parts.Count) { $Parts -join ',' } else {
     'menus,attach,picture', 'model,queue', 'permission', 'sync', 'question,markdown', 'plan,form', 'complete', 'chats', 'undo', 'work', 'clear', 'stop',
-    'teststop', 'update', 'bare', 'tests', 'screenshot', 'conflict', 'details', 'flood', 'rapid', 'killed', 'toggle', 'garbage', 'soak'
+    'teststop', 'update', 'bare', 'tests', 'screenshot', 'conflict', 'saving', 'details', 'flood', 'rapid', 'killed', 'toggle', 'garbage', 'soak'
 })
 $out = Join-Path ([System.IO.Path]::GetTempPath()) "hyperdot-dock-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
 New-Item -ItemType Directory -Path $out | Out-Null

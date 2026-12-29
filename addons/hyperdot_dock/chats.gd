@@ -38,6 +38,12 @@ static func read(id: String) -> Array[Dictionary]:
 	return messages
 
 
+## Whether `read` leaves out the beginning of a chat.
+static func is_cut(id: String) -> bool:
+	var file := FileAccess.open(_folder().path_join(id + ".jsonl"), FileAccess.READ)
+	return file != null and file.get_length() > MAX_BYTES
+
+
 ## What the user typed, without what the dock and Claude Code added; empty when they typed nothing.
 static func typed_text(content: Variant) -> String:
 	var text := ""

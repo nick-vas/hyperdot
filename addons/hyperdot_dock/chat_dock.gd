@@ -66,6 +66,8 @@ var _going_back := PackedStringArray()
 var _must_reload_kit := false
 ## The user's messages by id: `{text, after}`, `after` being the last of Claude's before it.
 var _messages := {}
+## The chat that is shown was too long to read whole: what came before its first messages is not known.
+var _is_cut := false
 var _last_reply_id := ""
 var _streamed := {}
 var _stream_id := ""
@@ -506,6 +508,12 @@ func _restart_with_new_dock() -> void:
 	if _is_busy:
 		_transcript.add_note("Restart when Claude is done.")
 		return
+	# The restart saves everything.
+	Scenes.refresh()
+	var both := Scenes.save()
+	if both:
+		_transcript.add_note("Not restarted: %s was changed by you and on disk. Choose in Godot's question which to keep, then press Restart again." % ", ".join(both), "warning_color")
+		return
 	var reason := Updater.replace_dock(_hyperdot.kit_folder())
 	if reason:
 		_transcript.add_note("The dock was not updated. " + reason, "error_color")
@@ -723,6 +731,7 @@ func _leave_chat() -> void:
 
 func _forget_chat() -> void:
 	_messages.clear()
+	_is_cut = false
 	_last_reply_id = ""
 	_attached_paths.clear()
 	_streamed.clear()
@@ -753,6 +762,7 @@ func _fill_chats() -> void:
 func _open_chat(id: String) -> void:
 	_leave_chat()
 	_forget_chat()
+	_is_cut = Chats.is_cut(id)
 	for message in Chats.read(id):
 		_show_old(message)
 	_transcript.end_stream()
@@ -789,6 +799,9 @@ func _on_undo_clicked(id: String) -> void:
 
 
 func _on_undo_picked(index: int) -> void:
+	if index > 0 and _is_cut and not _messages[_undo_id].after:
+		_transcript.add_note("The dock has read only the end of this long chat, so it cannot go back to before this message. A later one works.", "warning_color")
+		return
 	if index == 2:
 		_go_back(_undo_id)
 		return
@@ -1026,7 +1039,10 @@ func _on_refused(reason: String) -> void:
 func _on_request(id: String, request: Dictionary) -> void:
 	match str(request.get("subtype", "")):
 		"can_use_tool":
-			if request.get("tool_name") == "Read" and _attached_paths.has(str(request.get("input", {}).get("file_path", ""))):
+			var wanted := str(request.get("input", {}).get("file_path", ""))
+			if OS.get_name() == "Windows":
+				wanted = wanted.replace("\\", "/")
+			if request.get("tool_name") == "Read" and _attached_paths.has(wanted):
 				_claude.answer(id, {"behavior": "allow", "updatedInput": request.input})
 				return
 			if request.get("tool_name") == "ExitPlanMode":

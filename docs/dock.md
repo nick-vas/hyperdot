@@ -39,7 +39,8 @@ game. `doctor` warns about a preset that leaves it in.
 
 **When Claude needs you**
 - Before it changes a file or runs a command it shows the change and waits: **Allow**, always allow, **Deny**, or tell it what
-  to do instead. "Always allow" names every rule it adds, and whether it holds for this chat, this project or all your projects.
+  to do instead. "Always allow" names every rule it adds, and whether it holds for this chat, this project or all your projects;
+  it is not offered when the rules are too long to read at a glance. Invisible characters in a command are shown as codes.
 - Questions with one or several choices, or your own answer.
 - Plans to approve, and forms from MCP servers.
 - The editor asks for attention when you are in another window.
@@ -62,8 +63,9 @@ Claude's own task list, and the subagents and commands it runs in the background
   loaded: start it again to see a change.
 - Open scenes show Claude's changes at once. So do scripts, when **Auto Reload Scripts on External Change** is on in the Editor
   Settings (some older versions of Godot have it off).
-- Your open scenes and scripts are saved before a message is sent. When you and Claude both changed one, nothing is saved: the
-  dock names the file, and Godot asks which version to keep.
+- Your open scenes and scripts are saved before a message is sent. When you and Claude both changed one, or an open shader,
+  nothing is saved: the dock names the file, and Godot asks which version to keep. Godot saves a changed shader only together
+  with a changed scene: save it yourself when Claude is to read it.
 
 ## Updating
 
@@ -99,6 +101,10 @@ Editor Settings > Hyperdot Dock:
 When the dock is first shown it starts `claude`, and `pwsh` for Hyperdot's `help` and `status`. Only the update arrow runs `git` or
 fetches anything from the internet itself. An editor in which the dock stays hidden starts nothing. Nothing is sent to Claude
 before your first message. Your login stays with Claude Code; the dock never reads it.
+
+Claude Code runs the hooks of the project as soon as it starts, such as a `SessionStart` hook in `.claude/settings.json`, and in the
+dock it does not ask first whether you trust the folder. Look through a project from someone else before you open it in Godot with
+plugins turned on: its editor plugins can run code too.
 
 ## What it leaves out
 

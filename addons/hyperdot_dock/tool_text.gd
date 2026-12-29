@@ -6,8 +6,14 @@ const Places := preload("places.gd")
 const FOLD := 1000
 const MAX_LINE := 20000
 
+static var _invisible: RegEx
+
 
 static func describe(tool: String, input: Dictionary) -> String:
+	return plain(_describe(tool, input))
+
+
+static func _describe(tool: String, input: Dictionary) -> String:
 	if tool.begins_with("mcp__"):
 		var arguments := PackedStringArray()
 		for key in input:
@@ -52,30 +58,39 @@ static func short_name(tool: String) -> String:
 	if not tool.begins_with("mcp__"):
 		return tool
 	var parts := tool.split("__")
-	return "%s: %s" % [parts[1].trim_prefix("plugin_").trim_suffix("_godot"), parts[-1]]
+	var server := parts[1].trim_prefix("plugin_").trim_suffix("_godot")
+	return "%s: %s" % [server, "__".join(parts.slice(2))] if parts.size() > 2 else "every tool of " + server
 
 
 ## What the user should see before allowing a tool, as `{text, mark}` lines; `mark` is "+", "-" or "".
 static func preview(tool: String, input: Dictionary) -> Array[Dictionary]:
 	var lines: Array[Dictionary] = []
+	# What the lines and `describe` show; the rest of the input is listed after it.
+	var told := ["file_path"]
 	match tool:
 		"Edit":
+			told.append_array(["old_string", "new_string", "replace_all"])
 			lines.append_array(_marked(input.get("old_string", ""), "-"))
 			lines.append_array(_marked(input.get("new_string", ""), "+"))
 			if input.get("replace_all", false):
 				lines.append({"text": "(everywhere in the file)", "mark": ""})
 		"MultiEdit":
+			told.append("edits")
 			for edit: Dictionary in input.get("edits", []):
 				lines.append_array(_marked(edit.get("old_string", ""), "-"))
 				lines.append_array(_marked(edit.get("new_string", ""), "+"))
 		"Write":
+			told.append("content")
 			lines = _marked(input.get("content", ""), "+")
 		"Bash", "PowerShell":
+			told = ["command"]
 			lines = _marked(input.get("command", ""), "")
 		_:
 			# All of it, as `describe` shortens it and the user is asked to allow it.
-			for key in input:
-				lines.append_array(_marked("%s: %s" % [key, input[key] if input[key] is String else JSON.stringify(input[key])], ""))
+			told = []
+	for key in input:
+		if key not in told:
+			lines.append_array(_marked("%s: %s" % [key, input[key] if input[key] is String else JSON.stringify(input[key])], ""))
 	return lines
 
 
@@ -96,7 +111,7 @@ static func patch_lines(patch: Array) -> Array[Dictionary]:
 static func colored(lines: Array[Dictionary], most: int, plus: Color, minus: Color) -> String:
 	var shown := PackedStringArray()
 	for line in lines.slice(0, most):
-		var text := "[code]%s %s[/code]" % [line.mark if line.mark else " ", fold(str(line.text)).replace("[", "[lb]")]
+		var text := "[code]%s %s[/code]" % [line.mark if line.mark else " ", plain(fold(str(line.text))).replace("[", "[lb]")]
 		shown.append(text if line.mark == "" else "[color=#%s]%s[/color]" % [(plus if line.mark == "+" else minus).to_html(), text])
 	if lines.size() > most:
 		shown.append("   … %d more lines" % (lines.size() - most))
@@ -118,6 +133,20 @@ static func fold(text: String) -> String:
 	return "\n".join(lines)
 
 
+## The text with its invisible characters as codes, such as <U+202E>: they can make a command look like another one, by turning
+## the direction of the letters after them or by not showing at all.
+static func plain(text: String) -> String:
+	if _invisible == null:
+		_invisible = RegEx.create_from_string("[\\x{01}-\\x{08}\\x{0b}-\\x{1f}\\x{7f}-\\x{9f}\\x{ad}\\x{61c}\\x{115f}\\x{1160}\\x{180e}\\x{200b}-\\x{200f}\\x{2028}-\\x{202e}\\x{2060}-\\x{206f}\\x{3164}\\x{feff}\\x{ffa0}\\x{e0000}-\\x{e007f}]")
+	text = text.replace("\r\n", "\n")
+	var shown := ""
+	var from := 0
+	for found in _invisible.search_all(text):
+		shown += text.substr(from, found.get_start() - from) + "<U+%04X>" % found.get_string().unicode_at(0)
+		from = found.get_end()
+	return shown + text.substr(from)
+
+
 static func result_text(content: Variant) -> String:
 	if not content is Array:
 		return str(content)
@@ -130,6 +159,6 @@ static func result_text(content: Variant) -> String:
 
 static func _marked(text: String, mark: String) -> Array[Dictionary]:
 	var lines: Array[Dictionary] = []
-	for line in text.split("\n"):
+	for line in text.replace("\r\n", "\n").split("\n"):
 		lines.append({"text": line, "mark": mark})
 	return lines

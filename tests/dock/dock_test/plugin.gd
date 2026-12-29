@@ -84,6 +84,14 @@ func _test_model() -> void:
 	_choose(_dock._effort_select, "Default effort")
 	_choose(_dock._model_select, "Default model")
 	await _say("THIRD")
+	var bar := _bar()
+	_dock._hyperdot.last_run = {"ok": true, "time": "2026-01-01T00:00:00", "scope": {"full": true}}
+	var headlines := []
+	for state: Array in [[[], true], [[], false], [range(10), false]]:
+		_dock._hyperdot.changed_files = state[0]
+		_dock._hyperdot.is_current = state[1]
+		headlines.append(bar._say())
+	_check("the test bar is green only when nothing changed for certain", headlines[0][1] == "success_color" and headlines[1][0].ends_with("not known") and headlines[2][0].ends_with("10 or more files changed since"), headlines)
 	_dock._show_tokens({"categories": [{"kind": "free", "tokens": 12000}], "totalTokens": 188000, "maxTokens": 200000}, {"rate_limits": {"five_hour": {"utilization": 38}, "seven_day": {"utilization": null}}})
 	_check("a plan's limit is shown", _dock._tokens_label.text == "12k tokens left · plan 62% left", _dock._tokens_label.text)
 	await _shot("low")
@@ -876,7 +884,56 @@ func _test_details() -> void:
 	await get_tree().create_timer(0.7).timeout
 	_click("Allow")
 	_check("the next one can be answered then", answers == ["one", "two"], answers)
+	# The same with real clicks, both in one frame, as in an editor that is slow for a moment.
+	answers.clear()
+	for id in ["three", "four"]:
+		_dock._requests.add(id, {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": id}})
+	await get_tree().create_timer(0.9).timeout
+	var at := _button("Allow").get_global_rect().get_center()
+	for number in 2:
+		for pressed in [true, false]:
+			var event := InputEventMouseButton.new()
+			event.button_index = MOUSE_BUTTON_LEFT
+			event.pressed = pressed
+			event.position = at
+			event.global_position = at
+			_dock.get_viewport().push_input(event)
+	_check("two clicks in one frame answer one request", answers == ["three"], answers)
 	_dock._requests.answered.disconnect(note)
+	_dock._requests.withdraw_all()
+	await get_tree().process_frame
+	# What hides from the eye is shown.
+	var hidden := ToolText.colored(ToolText.preview("Bash", {"command": "echo \u202Etxt\u202C \u200B[b]\r\nend", "dangerouslyDisableSandbox": true}), 9, Color.RED, Color.RED)
+	_check("invisible characters and a command's options are shown", hidden.contains("echo <U+202E>txt<U+202C> <U+200B>[lb]b][/code]") and hidden.contains("dangerouslyDisableSandbox: true") and not hidden.contains("\u202E"), hidden)
+	_check("a server's tool keeps its whole name", ToolText.short_name("mcp__srv__delete__read") == "srv: delete__read" and ToolText.short_name("mcp__srv") == "every tool of srv", ToolText.short_name("mcp__srv__delete__read"))
+	# A long command with several rules: all buttons and rules stay in the window.
+	var rules := [{"type": "addRules", "behavior": "allow", "destination": "userSettings", "rules": [{"toolName": "Bash", "ruleContent": "npm run build --workspace=a-long-name:*"}]}, {"type": "setMode", "mode": "acceptEdits", "destination": "session"}]
+	for suggestions: Array in [rules, rules.slice(0, 1)]:
+		_dock._requests.add("long", {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "echo a line of a long command\n".repeat(120)}, "permission_suggestions": suggestions})
+		await _shot("long%d" % suggestions.size())
+		var bottom: float = minf(get_tree().root.size.y, _dock.get_parent_control().get_global_rect().end.y) + 1.0
+		var parts: Array = _dock._requests._box.get_children() + [_dock._prompt_box, _dock._send_button]
+		_check("a long command leaves the rest in the window", parts.all(func(part: Control) -> bool: return part.get_global_rect().end.y <= bottom), [bottom, parts.map(func(part: Control) -> float: return part.get_global_rect().end.y)])
+		var told: Array = _dock._requests._box.get_children().filter(func(part: Control) -> bool: return part is Label or part is Button)
+		_check("what is always allowed is told in full", told.any(func(part: Control) -> bool: return part.text.contains("Bash(npm run build --workspace=a-long-name:*) in all your projects") and part.get("text_overrun_behavior") == TextServer.OVERRUN_NO_TRIMMING), told)
+		_dock._requests.withdraw_all()
+		await get_tree().process_frame
+	# Forms: nothing is dropped or made up.
+	var sent := []
+	var keep := func(_request: Dictionary, response: Dictionary, _words: String, _is_yes: bool) -> void: sent.append(response)
+	_dock._requests.answered.connect(keep)
+	_dock._requests.add("form", {"subtype": "elicitation", "message": "m", "requested_schema": {"type": "object", "required": ["tags"], "properties": {
+		"count": {"type": "integer"}, "size": {"type": "string", "enum": ["S", "M"]}, "tags": {"type": "array", "items": {"enum": ["a", "b"]}}}}})
+	await get_tree().create_timer(0.7).timeout
+	var edit: LineEdit = _dock._requests.find_children("*", "LineEdit", true, false)[0]
+	edit.text = "1.5"
+	_click("Send")
+	_check("a number that is not whole is not sent", sent.is_empty(), sent)
+	edit.text = "2"
+	_dock._requests.find_children("*", "CheckBox", true, false)[1].button_pressed = true
+	_click("Send")
+	_check("a form sends what was filled in, and no more", sent.size() == 1 and sent[0].get("content") == {"count": 2, "tags": ["b"]}, sent)
+	_dock._requests.answered.disconnect(keep)
 	# A program that ends and leaves one behind that holds its pipes.
 	var process := PipeProcess.new()
 	var ends := [0]
@@ -962,6 +1019,44 @@ func _test_conflict() -> void:
 	await _say("AND")
 	_check("a script changed by both is not saved over either", FileAccess.get_file_as_string("res://main.gd").contains("# CLAUDE") and _transcript().contains("res://main.gd was not saved"), _transcript().right(400))
 	_check("and the user's is still open", _code().text.contains("# MINE"), _code().text.left(80))
+
+
+## What the user typed is on disk before Claude reads it, and what is on disk is not lost to a file the dock has not seen.
+func _test_saving() -> void:
+	var scene := FileAccess.get_file_as_string("res://main.tscn")
+	_write("res://second.tscn", RegEx.create_from_string(" uid=\"[^\"]*\"").sub(scene, ""))
+	_write("res://look.gdshader", "shader_type canvas_item;\n")
+	EditorInterface.edit_script(load("res://main.gd"))
+	await get_tree().create_timer(0.5).timeout
+	_code().insert_text_at_caret("# TYPED\n")
+	await get_tree().process_frame
+	_check("a script is saved without an unsaved scene", _dock.Scenes.save().is_empty() and FileAccess.get_file_as_string("res://main.gd").contains("# TYPED"), FileAccess.get_file_as_string("res://main.gd").left(80))
+	# A scene opened since the last message, changed here and on disk.
+	EditorInterface.open_scene_from_path("res://second.tscn")
+	await get_tree().create_timer(1.5).timeout
+	EditorInterface.get_edited_scene_root().set_meta("mine", true)
+	EditorInterface.mark_scene_as_unsaved()
+	_write("res://second.tscn", FileAccess.get_file_as_string("res://second.tscn").replace("name=\"Main\"", "name=\"OnDisk\""))
+	var both: PackedStringArray = _dock.Scenes.save()
+	_check("a scene that was just opened is not saved over", both.has("res://second.tscn") and FileAccess.get_file_as_string("res://second.tscn").contains("OnDisk"), both)
+	EditorInterface.reload_scene_from_path("res://second.tscn")
+	_dock.Scenes.remember("res://second.tscn")
+	# A shader changed here and on disk, and a scene to save beside it.
+	EditorInterface.edit_resource(load("res://look.gdshader"))
+	await get_tree().create_timer(1.0).timeout
+	for code: CodeEdit in EditorInterface.get_base_control().find_children("*", "CodeEdit", true, false):
+		if code.text.begins_with("shader_type canvas_item"):
+			code.insert_text_at_caret("// MINE\n")
+	_write("res://look.gdshader", "shader_type canvas_item;\n// ON DISK\n")
+	EditorInterface.mark_scene_as_unsaved()
+	both = _dock.Scenes.save()
+	_check("nor is a shader", both == PackedStringArray(["res://look.gdshader"]) and FileAccess.get_file_as_string("res://look.gdshader").contains("ON DISK"), both)
+
+
+func _write(path: String, text: String) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(text)
+	file.close()
 
 
 func _claudes() -> int:

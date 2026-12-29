@@ -101,7 +101,10 @@ func _say() -> Array[String]:
 		return ["Passed, but only some tests ran · " + age, "warning_color"]
 	var changed := _hyperdot.changed_files.size()
 	if changed:
-		return ["All tests passed · %s · %d file%s changed since" % [age, changed, "" if changed == 1 else "s"], "warning_color"]
+		# Hyperdot names no more than ten.
+		return ["All tests passed · %s · %s file%s changed since" % [age, "10 or more" if changed >= 10 else str(changed), "" if changed == 1 else "s"], "warning_color"]
+	if not _hyperdot.is_current:
+		return ["All tests passed · %s · what changed since is not known" % age, "warning_color"]
 	return ["All tests passed · " + age, "success_color"]
 
 
@@ -130,9 +133,6 @@ func _on_button_pressed() -> void:
 		_hyperdot.problem = "Changed by you and on disk: %s. Choose in Godot's question first." % ", ".join(both)
 		_update()
 		return
-	var scripts := EditorInterface.get_script_editor()
-	if scripts.has_method("save_all_scripts"):
-		scripts.call("save_all_scripts")
 	_hyperdot.run_tests()
 
 

@@ -27,8 +27,10 @@ var script_path := ""
 var offers: Array[Dictionary] = []
 ## The last test run as `status` reports it; empty before the first.
 var last_run := {}
-## Files changed since the last run of every test.
+## Files changed since the last run of every test, the first ten.
 var changed_files: Array = []
+## Nothing has changed since then, for certain.
+var is_current := false
 ## Each failure of the last run: `{name, message, file, line}`.
 var failures: Array[Dictionary] = []
 ## What the test run is doing now; empty when none runs.
@@ -256,7 +258,9 @@ func _on_status(answer: Dictionary) -> void:
 	_is_asking_status = false
 	if answer.get("ok", false):
 		last_run = _dictionary(_dictionary(answer.get("runs")).get("test"))
-		changed_files = _dictionary(answer.get("lastFullTest")).get("changedFiles", [])
+		var last_full := _dictionary(answer.get("lastFullTest"))
+		changed_files = last_full.get("changedFiles", [])
+		is_current = last_full.get("current") == true
 		failures = _read_failures()
 		status_changed.emit()
 	if _is_status_wanted:
