@@ -251,7 +251,7 @@ $script:BuiltinActions = [System.Collections.Generic.HashSet[string]]::new([stri
 # static readonly string or StringName (C#). $Uncommented is Get-ScriptCode -KeepStrings.
 function Get-ScriptTexts([string]$Uncommented, [bool]$IsCSharp) {
     # Case counts: DefaultPath and defaultPath are two names.
-    $texts = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal)
+    $texts = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
     $pattern = if ($IsCSharp) { '(?m)\b(?:const\s+string|readonly\s+(?:string|StringName)|(?:string|StringName|var))\s+(?<n>\w+)\s*=\s*(?:new(?:\s+StringName)?\s*\(\s*)?"(?<v>[^"\n]*)"\s*\)?\s*;' }
         else { '(?m)^\s*(?:static\s+)?(?:const|var)\s+(?<n>\w+)\s*(?::\s*\w+\s*)?:?=\s*&?["\x27](?<v>[^"\x27\n]*)["\x27][ \t]*$' }
     foreach ($m in [regex]::Matches($Uncommented, $pattern)) {
@@ -267,7 +267,7 @@ function Get-ScriptTexts([string]$Uncommented, [bool]$IsCSharp) {
 
 # What an argument is when it is written as text or is a name Get-ScriptTexts knows, else $null. "res://saves/%s" % name and
 # DIR + "/x" and DIR.path_join("x") give the text they start with.
-function Resolve-TextArgument([string]$Argument, [hashtable]$Texts) {
+function Resolve-TextArgument([string]$Argument, [System.Collections.Generic.Dictionary[string, string]]$Texts) {
     if ($Argument -match '^[&@$]*(?<q>["\x27])(?<v>.*?)\k<q>') { return $Matches.v }
     if ($Argument -match '^(?:self\.|this\.)?(?<n>[A-Za-z_]\w*)\s*(?:$|\+|\.path_?join|\.PathJoin|%)' -and $Texts.ContainsKey($Matches.n)) { return $Texts[$Matches.n] }
     return $null
@@ -370,7 +370,7 @@ function Test-ToolsBlock([string[]]$Lines, [int]$Index) {
 
 # The conditions a script gives a name once, when they ask for the editor or a debug build: var editor := OS.has_feature("editor").
 function Get-EditorNames([string]$Uncommented) {
-    $names = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal)
+    $names = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
     foreach ($m in [regex]::Matches($Uncommented, '(?m)\b(?:var|const|bool)\s+(?<n>\w+)\s*(?::\s*\w+\s*)?:?=\s*(?<v>[^\n;]*(?:has_?feature\s*\(\s*"(?:editor|template)"|(?i:is_?editor_?hint|is_?debug_?build))[^\n;]*?)\s*;?\s*$', 'IgnoreCase')) {
         $names[$m.Groups['n'].Value] = "($($m.Groups['v'].Value))"
     }
@@ -378,7 +378,7 @@ function Get-EditorNames([string]$Uncommented) {
 }
 
 # The res:// path a line of code writes to, or $null.
-function Find-ResWrite([string]$Line, [hashtable]$Texts) {
+function Find-ResWrite([string]$Line, [System.Collections.Generic.Dictionary[string, string]]$Texts) {
     foreach ($m in [regex]::Matches($Line, '(?i)(?<k>\bFileAccess\.open\w*|\bResourceSaver\.save|\bDirAccess\.(make_?dir|remove|rename|copy)\w*absolute|\.save(_?(png|jpg|webp|exr|dds|to_?wav|encrypted(_?pass)?))?)\s*\(')) {
         $given = Get-CallArguments $Line ($m.Index + $m.Length - 1)
         if ($null -eq $given -or $given.Count -eq 0) { continue }
@@ -395,7 +395,7 @@ function Find-ResWrite([string]$Line, [hashtable]$Texts) {
 }
 
 # The action names a line asks the engine about, when they are written out.
-function Find-ActionNames([string]$Line, [hashtable]$Texts) {
+function Find-ActionNames([string]$Line, [System.Collections.Generic.Dictionary[string, string]]$Texts) {
     foreach ($m in [regex]::Matches($Line, '(?i)(?:(?<own>\.|(?<![\w.]))(?<k>is_?action(_?(pressed|released|just_?pressed|just_?released))?)|\bInput\.(?<k>get_?action_?(raw_?)?strength|action_?press|action_?release|get_?axis|get_?vector)|\bInputMap\.(?<k>action_\w+|Action\w+|erase_action|EraseAction))\s*\(')) {
         # is_action alone is also what a game may call something of its own: only on what is named like an event or the input.
         if ($m.Groups['own'].Success -and $m.Groups['k'].Value -match '(?i)^is_?action$' -and $Line.Substring(0, $m.Index) -notmatch '(?i)(?:\b|_)(?:ev?|evt|\w*event|\w*input)\)?$') { continue }
