@@ -45,6 +45,7 @@ $expected = [ordered]@{
     'licensed uses'  = '^INFO Commissioned work licensed, not owned.*: music/menu\.ogg \(game, store\)$'
     'MPL'            = '^INFO File-level copyleft \(MPL-2\.0\).*: shaders/noise\.gdshader$'
     'add-on licence' = '^WARN addons/tween_kit has a licence file \(addons/tween_kit/LICENSE, MIT\) but no assets\.json entry covers its code'
+    'no licence file' = '^WARN addons/no_licence has no licence file and no assets\.json entry covers its code'
     'past due'       = '^FAIL Placeholders past their due date in assets\.json: audio/boss_theme\.ogg \(due 2020-01-31, needed\)$'
     'placeholders'   = '^WARN 2 placeholder\(s\) in assets\.json to replace before release: art/stand_in/\*\* \(due 2099-01-31, in-progress\), art/title\.png \(wanted\)$'
     'bad due'        = "^WARN assets\.json: placeholder art/title\.png has due 'next week', not a yyyy-MM-dd date$"
@@ -53,7 +54,7 @@ $expected = [ordered]@{
 $failures = @(foreach ($name in $expected.Keys) { if (-not ($checks -match $expected[$name])) { $name } })
 $fixes = @((($out -join "`n") | ConvertFrom-Json).checks | Where-Object { $_.message -match '^addons/tween_kit' } | ForEach-Object fix)
 if (-not ($fixes -match [regex]::Escape('{"path":"addons/tween_kit/**","source":"<where you downloaded it>","licence":"MIT","copyright":"2021 Sam Roe","licenceFile":"addons/tween_kit/LICENSE"}')))  { $failures += "the add-on entry suggested: $fixes" }
-if ($checks -match 'addons/(covered|gut|no_licence) has a licence') { $failures += 'a covered, test or unlicensed add-on was reported' }
+if ($checks -match 'addons/(covered|gut) has (a|no) licence') { $failures += 'a covered or test add-on was reported' }
 if ($checks -match 'same content') { $failures += 'empty files were reported as copies' }
 # status counts the same placeholders and warns about the one past due.
 $status = (& pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') status -Json -Project $game 2>$null) -join "`n" | ConvertFrom-Json

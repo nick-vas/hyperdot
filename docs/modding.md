@@ -59,6 +59,19 @@ What follows for a mod loader:
   `ResourceLoader.Load` (and the threaded variants) of a `user://` path: "a .tres or .tscn there runs any script
   embedded in it; read saves and mod data as JSON or plain files instead".
 
+## Script mods in a sandbox
+
+[godot-sandbox](https://github.com/libriscv/godot-sandbox) (BSD-3-Clause, Godot 4.4+) runs mod scripts in a closed environment, for
+a game whose mods need logic of their own. The kit has no loader for it and does not test it; a game that uses it owns these points:
+
+- **Its restrictions are off by default.** Turn them on before a mod's first line runs, and refuse to load mods when they are not on.
+  With them off a script ran operating-system commands (0.62 on Linux, December 2026). With them on, the hostile mods that were
+  tried could not read files, use the network or start programs.
+- **A mod can still use up memory and crash the game.** Offer a start without mods after a crash.
+- No independent security audit was found, and a few hostile mods are not one. Promise players no more than was tested.
+- `.tres`, `.tscn` and packs from mods stay forbidden: they run outside it.
+- Check that it has a library for every platform the game ships on (`doctor` does, for each export preset).
+
 ## C# mods in a mono export (tested)
 
 In the exported game the game assembly lives in an `IsolatedComponentLoadContext`, not the default context, together

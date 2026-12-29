@@ -29,3 +29,16 @@ What two shipped rollback games met with real players; sources and what was left
 - **Keep the copied state small.** Saving and restoring state took 25 to 65% of their frame time; particles and other
   cosmetic systems stayed outside it.
 - Mods and a generator that skipped a draw caused desyncs too: `determinism`.
+
+## Ready-made
+
+Licences, versions, what was run and the faults of the last three: `${CLAUDE_PLUGIN_ROOT}/docs/addons.md`.
+
+- **netfox** (MIT, GDScript; Netfox Sharp for C# is experimental; not tried by the kit): prediction and rollback on top of
+  Godot's own multiplayer.
+- **Klotho** (C#): rollback, lockstep and prediction with its own fixed-point physics and navigation. For a new game with
+  more than two players or with physics under rollback; an existing simulation has to be rewritten on its types.
+- **Nebula** (C#): a server that owns the state and can hide single values from a player. The server's system must support
+  IPv6. `StartServer()` only logs a failure, so check `NetStarted` before saying that the server is ready.
+- **SG Physics 2D** (GDScript, Windows and Linux, alpha): fixed-point bodies for your own rollback. After every load of a
+  state call `sync_to_physics_engine()` on each body, or the re-run differs.

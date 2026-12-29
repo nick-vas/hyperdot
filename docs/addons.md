@@ -5,12 +5,12 @@ checks in a game that uses them. The list started from a user's list of 25 repos
 [garciamarquez.dev's ranking](https://garciamarquez.dev/posts/godot-popular-assets/) (Asset Library entries by GitHub
 stars, November 2024). Stars, licences and releases were read from GitHub and Codeberg that day; READMEs and
 `.gdextension` files from the repositories. Library matching was measured on Godot 4.7.2 (below). Nothing else was
-installed or run. A second pass over [awesome-godot](https://github.com/Calinou/awesome-godot) added the section [More add-ons, from awesome-godot](#more-add-ons-from-awesome-godot); [awesome-lists.md](awesome-lists.md) says how.
+installed or run that day. A second pass over [awesome-godot](https://github.com/Calinou/awesome-godot) added the section [More add-ons, from awesome-godot](#more-add-ons-from-awesome-godot); [awesome-lists.md](awesome-lists.md) says how.
 
-**Godot 4.8 (24 December 2026).** The tables below were checked on 4.7 and not run on 4.8. The Godot asset library, searched for 4.8
+**Godot 4.8 (24 December 2026).** The tables below, except [Checked on Godot 4.8](#checked-on-godot-48-december-2026), were checked on 4.7 and not run on 4.8. The Godot asset library, searched for 4.8
 that day, still lists these for an older version (it offers them on 4.8 too, which says nothing about whether they work):
 Terrain3D 1.1.0 (4.5), Phantom Camera 0.12.1.1 (4.4), Beehave 2.9.2 (4.5), Debug Draw 3D 1.7.3 (4.4), LimboAI 1.8.1 (4.6) and YATI
-2.2.7 (4.3). The other rows were not looked up, and none was installed: running third-party add-on code needs the owner's word. Of the listed add-ons the kit itself runs only GUT on 4.8. Try an add-on in a copy of
+2.2.7 (4.3). The other rows were not looked up, and none was installed: running third-party add-on code needs the owner's word. The kit itself runs only GUT on 4.8. Try an add-on in a copy of
 the game, with `test`, before you rely on it.
 
 ## How Godot picks a GDExtension's library (measured on 4.7.2)
@@ -71,10 +71,11 @@ Godot also refuses an extension outside `compatibility_minimum` and `compatibili
 | No `compatibility_minimum`, a minimum above the project's Godot, or a maximum below it | FAIL |
 | `3d/physics_engine="Jolt Physics (Extension)"` on Godot 4.4 or later | WARN |
 | The game uses an autoload an add-on's plugin registers, and `project.godot` lacks it | WARN |
-| `addons/gut`, `addons/gdUnit4` or `addons/godot-git-plugin` in a preset without an exclusion | WARN |
+| `addons/gut`, `addons/gdUnit4`, `addons/godot-git-plugin` or `addons/asset_placer` in a preset without an exclusion | WARN |
 | `forced_dd3d` in a preset's custom features (Debug Draw 3D drawing in release builds) | WARN |
 | An add-on from the known-status list below (`ci/godot/addons-status.json`), by its folder in any letter case or, renamed, by its `.gdextension` file name and `entry_symbol`; one with a Godot range only above it, one marked `usable` never | WARN |
-| `addons/<name>/LICENSE*` (or `LICENCE*`, `COPYING*`) and no `assets.json` entry covering the add-on's code; the fix is the entry, with the licence read from the text and `copyright` from its first `Copyright` line (`lib/Assets.ps1`; GUT, gdUnit4 and the git plugin are left out) | WARN |
+| `addons/<name>/LICENSE*` (or `LICENCE*`, `COPYING*`) and no `assets.json` entry covering the add-on's code; the fix is the entry, with the licence read from the text and `copyright` from its first `Copyright` line (`lib/Assets.ps1`; GUT, gdUnit4, the git plugin and Asset Placer are left out) | WARN |
+| Add-on code with no licence file and no `assets.json` entry, in `addons/` or in another folder with a `.gdextension`; the fix: copy the licence in, or the entry for an add-on of your own | WARN |
 
 The autoload rule replaces "plugin not enabled", which would be wrong: `examples/gdscript` keeps `addons/gut` disabled
 and GUT's command-line runner works. What breaks a game is an autoload such as Dialogue Manager's `DialogueManager` that
@@ -117,19 +118,61 @@ Do not use on Godot 4.7 or 4.8:
   and 4.2", Windows builds only. Use a `MultiMeshInstance2D` in the game's own code.
 - **py4godot** ([niklas2902/py4godot](https://github.com/niklas2902/py4godot)): "don't use this for bigger projects".
 
+### Checked on Godot 4.8 (December 2026)
+
+These were tried on Godot 4.8 for Linux, without a display; the column "Run on 4.8" says how far. "Tests" are the add-on's
+own, run on its newest code in December 2026, which can be newer than the release named here. Looks, Windows, macOS, phones
+and consoles were not checked.
+
+| Add-on | Licence | Release (its date) | Godot | C# | Run on 4.8 | Use it for, and what to know |
+|---|---|---|---|---|---|---|
+| [Klotho](https://github.com/xpTURN/Klotho) | Apache-2.0 | 0.21.0 (2026-12-27); 0.22.0 is newer and was not run | 4.4+ .NET | C# only | Tests: 9,152 pass, 15 skipped. Hashes equal between Godot and plain .NET | Rollback, lockstep and prediction on fixed-point maths, with its own physics. Its samples pin .NET 8 and an older SDK: set `net10.0` and `Godot.NET.Sdk/4.8.0` |
+| [Nebula](https://github.com/Heavenlode/Nebula) | MIT | 1.11.0 (2026-09-19) | 4.5 project | C# only | Tests: 432 pass, with a stand-in for IPv6, which the test system lacked | A server that owns the state and can hide single properties from a player. **The server opens an IPv6 socket**, so its system must support IPv6 (on Linux the file `/proc/net/if_inet6` exists; many containers have none). `StartServer()` only logs a failure: check `NetStarted`. Set the ignore pattern below. Its folder has no licence file: copy the repository's |
+| [SG Physics 2D](https://gitlab.com/snopek-games/sg-physics-2d) | MIT | 1.0.0-alpha13 (2023-07-22) | 4.1+ | `Call` | Tests: 30 pass. 300 bodies, 300 ticks, twice: same result, 1.7 ms a tick | Fixed-point 2D physics that can be saved and run again. **Breaks the rule in `godot-addons`** (alpha, no release since 2023); listed because nothing else here gives GDScript such physics. Windows and Linux x86_64 only. Unzip it to `res://sg-physics-2d/`, not into `addons/`, set the ignore pattern below, and copy its repository's licence in. After loading a state, call `sync_to_physics_engine()` on every body |
+| [LogicBlocks](https://github.com/chickensoft-games/LogicBlocks) | MIT | 6.2.3 (2026-10-28) | any (.NET) | NuGet | Tests: 191 pass. 2 million inputs in 0.94 s, no garbage | State machines in plain C# that draw themselves as a diagram |
+| [SaveFileBuilder](https://github.com/chickensoft-games/SaveFileBuilder) | MIT | 2.1.0 (2026-12-28) | any (.NET) | NuGet | Tests: 220 pass. 24 forced kills left a whole file, though few can have hit a write | One save gathered from many classes. **Its own file writer has no checksum or backup and loads a damaged save as if it were right**: give it an `IStreamIO` that loads and saves through `SaveStore` |
+| [Forge for Godot](https://github.com/gamesmiths-guild/forge-godot) | MIT | 0.5.0 (2026-10-18) | 4.7+ .NET | C# first | Tests: 1,436 pass, after `net10.0` and SDK 4.8.0 | Abilities, effects, attributes. Import twice and commit the `forge_tags.tres` it makes and `project.godot`: until then `smoke` fails with `Unrecognized UID`. Replays work; rollback needs a release after 0.5.0, which cannot save an entity. Its core comes from NuGet |
+| [GdPlanningAI](https://github.com/WahahaYes/GdPlanningAI) | Apache-2.0 | 1.0.0 (2026-11-16) | 4.2+ | No | Tests: 70 pass (built from source). 200 agents planned in 101 ms | Goal-based planning (GOAP). The planner is Rust. The release zip has it built for Windows x86_64, Linux x86_64 (glibc 2.34 or newer) and macOS; **take the zip, not a clone**, or its scripts do not parse. Other platforms need `cargo build --release` |
+| [YARD](https://github.com/elliotfontaine/yard-godot) | MIT | 1.3.2 (2026-11-09) | 4.7 project | `Registry.cs` | Tests: 336 run, none fail, 23 skipped. 4,000 entries load in 0.3 s | Table editor for Resources, looked up by a fixed name. **If one file is missing, `progress` stops below 1**: end the loading screen when no value in `status` is `THREAD_LOAD_IN_PROGRESS`. Its index is made when the editor plays the game and on export, so a headless test can read an old one: save the registry in the YARD tab after changing an entry elsewhere |
+| [GLoot](https://github.com/peter-kish/gloot) | MIT | 3.0.2 (2026-07-05) | 4.7 project | No | Tests pass. 8,000 items: add 0.7 s, save 31 ms, load 122 ms | Inventories. **Do not use its `deserialize` for a save file**: it is not made for data from another player. Save ids and counts and fill the bag again. An item the game no longer has loads as an empty one, and `deserialize` still answers true. Its folder has no licence file: copy the repository's |
+| [Asset Placer](https://github.com/levinzonr/godot-asset-placer) | MIT | 1.7.4 (2026-12-28) | 4.8 project | No | Tests: 97 pass | Placing and painting props in the editor. Exclude `addons/asset_placer/*` from every export preset, and do not let it update itself |
+| [Road Generator](https://github.com/TheDuckCow/godot-road-generator) | MIT | 0.9.5 (2026-10-12) | 4.4 project | No | Tests: all 89 pass when GUT 9.7.1 does not count engine errors. **When it does, as the kit's `gut` runner does, 63 of 89 fail**, on messages the add-on also prints on older Godot | Roads with lanes. **Link the points before the road enters the tree**: 200 points took 1 s that way, 24 s on a live road. In the game's own GUT tests expect those messages (`assert_engine_error`). **Do not commit its plugin as enabled**: it leaks at the end of each import, and the kit then stops every command. Its classes work without the plugin |
+| [PathMesh3D](https://github.com/iiMidknightii/PathMesh3D) | MIT | 1.8.0 (2026-12-16) | 4.3+ | `Call` | Loads. 400 paths in 0.26 s | Fences, rails and pipes along a path, with collision. Its zip has Windows, Linux and macOS files only. For phones and the web, save what `get_baked_mesh()` returns as a `.res` and ship that: it loads without the add-on |
+| [Sound Manager](https://github.com/nathanhoad/godot_sound_manager) | MIT | 2.7.0 (2026-12-29) | 4.8 project | `SoundManager.cs` | No tests of its own | Music and effects. **More than 8 sounds started in one frame: the rest are lost**, effects and interface sounds alike. At the start, for `SoundManager.sound_effects` and for `SoundManager.ui_sound_effects`, set `default_pool_size = 32` and call `increase_pool()` 24 times; the setting alone changes nothing. No positions, so not for 3D |
+| [OpenXR Vendors](https://github.com/GodotVR/godot_openxr_vendors) | MIT; each vendor's loader has its own | 5.2.1 (2026-12-08) | 4.6+ | `Call` | Loads and registers its classes. **Not tried on a headset** | Quest, Pico and Android XR. One vendor per Android preset; exclude `addons/godotopenxrvendors/*` from Web presets. Its licences lie one folder down, where `doctor` does not look |
+| [godot-perfetto](https://github.com/KevinTCoughlin/godot-perfetto) | MIT | 0.4.0 (2026-12-21) | 4.4+ | `Call` | Its tests pass (built from source). A traced block costs 0.6 to 1.3 µs while recording | A game's own events in a Perfetto trace, recorded to a file on Windows, macOS, Linux and Android. No Web or iOS library. Exclude `addons/perfetto_trace/*` from release presets |
+| [Discord Social SDK](https://github.com/thiagola92/discord-social-sdk) | MIT; Discord's SDK has its own terms | 6.0.0 (2026-12-16) | 4.4+ | `Call` | **Did not load**: its Linux library needs glibc 2.43, the test system has 2.39 | Friends, invites, presence. The 6.0.0 zip has libraries for Windows and Linux only. Look its classes up by name (`ClassDB.class_exists(&"DiscordClient")`), so that the game also runs without it |
+| [XBOX-Godot-Sample](https://github.com/microsoft/XBOX-Godot-Sample) | MIT; the GDK has its own terms | 0.3.1 (2026-11-06) | 4.5+ | C# wrappers | **Not run**: Windows only, source only | Xbox services and PlayFab for Xbox **on PC**. Not a console port |
+| [godot-sandbox](https://github.com/libriscv/godot-sandbox) | BSD-3-Clause | 0.62 (2026-12-18) | 4.4+ | Not looked up | Hostile mods could not reach files, the network or programs once its restrictions were on | Script mods in a closed environment. **Its restrictions are off by default**, and no security audit was found: read [modding.md](modding.md#script-mods-in-a-sandbox) first |
+
+**Import messages.** The kit's `test` stops on any engine error during an import. Two of these add-ons always print some. In
+the game's CI, let only those lines through:
+
+```text
+Nebula         HYPERDOT_IGNORE_ERRORS='DummyTextureE. were leaked at exit'
+SG Physics 2D  HYPERDOT_IGNORE_ERRORS='Cannot find instance binding callbacks for class|p_image\.is_null\(\)'
+```
+
+**The first import.** PathMesh3D, SG Physics 2D, OpenXR Vendors and godot-perfetto can abort the first `--import` of a clean
+project on Godot 4.8 (exit 134). An empty C# project does it too (3 of 5 imports). The second passes. The kit repeats a
+crashed import; in your own scripts, run it again when the exit code is 128 or more.
+
+**NuGet packages ship in the game.** LogicBlocks, SaveFileBuilder, Forge's core, and LiteNetLib and Newtonsoft.Json through
+Klotho each need an `assets.json` entry with their licence text. No check finds them.
+
 ### More add-ons, from awesome-godot
 
 The names come from [Calinou/awesome-godot](https://github.com/Calinou/awesome-godot) (the list is CC BY 4.0), checked
-against what this page already covered. Everything below was read from each repository on 2026-10-29: the licence file, the
+against what this page already covered. Everything below was read from each repository on 2026-10-29, unless a row gives a later date: the licence file, the
 newest tag, the last commit, the Godot version it states and its `.gdextension` or `plugin.cfg`. Dates are the commit date of
-the newest tag, not a release page. **Nothing was built or run, so "works on 4.7.2" is unverified for every row**, and the C#
+the newest tag, not a release page. **Nothing was built or run unless its row says so, so "works on 4.7.2" is unverified for every row**, and the C#
 column is judged from `.cs` files and READMEs.
 
 Systems a game ships:
 
 | Add-on | Licence | Latest (date) | Godot | C# | Use it for |
 |---|---|---|---|---|---|
-| [Input Helper](https://github.com/nathanhoad/godot_input_helper) | MIT | v4.7.0 (2025-06-08) | project 4.4 | `InputHelper.cs`, `using NathanHoad;` | Device detection and rebinding; last commit June 2025, so check it on 4.7 first. Overlaps what `input` teaches |
+| [Input Helper](https://github.com/nathanhoad/godot_input_helper) | MIT | v4.8.0 (2026-12-28) | project 4.8 | `InputHelper.cs`, `using NathanHoad;` | Device detection and rebinding. Overlaps what `input` teaches |
 | [Questify](https://github.com/TheWalruzz/godot-questify) | MIT | 1.6.0 (2025-07-03) | 4.4 in the README, 4.5 in the project | `Questify.cs` wrapper | A graph quest editor and runtime; the best C# quest option of five |
 | [DotnetQuestSystem](https://github.com/TRUINGLol/DotnetQuestSystem) | MIT | v1.1.0 (2025-05-08) | 4.4 | C# first, with a `test/` project | A quest system as a .NET library with a thin Godot layer, which `dotnet test` can run without the engine (its tests were not opened) |
 | [Health, HitBoxes, HurtBoxes, HitScans](https://github.com/cluttered-code/godot-health-hitbox-hurtbox) | MIT | v5.0.4 (2026-07-21) | 4.5+ | GDScript only | Composable damage nodes in 2D and 3D; about 72 gdUnit4 test files, which run through the kit's `gdunit4` runner |
@@ -159,7 +202,7 @@ Developer tools, which a game must never ship:
 
 | Tool | Licence | Latest (date) | Use it for |
 |---|---|---|---|
-| [godot-gdscript-toolkit](https://github.com/Scony/godot-gdscript-toolkit) | MIT | 4.5.0 (2025-10-09) | `gdlint` and `gdformat --check` for the GDScript half, in CI; idle for a year |
+| [godot-gdscript-toolkit](https://github.com/Scony/godot-gdscript-toolkit) | MIT | 4.8.0 (2026-12-13) | `gdlint` and `gdformat --check` for the GDScript half, in CI. Run on 7,092 public scripts: it cannot read every valid one |
 | [Godot Doctor](https://github.com/codevogel/godot_doctor) | MIT | 2.2.0 (2026-07-23) | Scene and resource validation in the editor and from a CLI, with GDScript and C# validations. It overlaps `validate` and `doctor`; `doctor` could look for `addons/godot_doctor/` |
 | [gdvm](https://gdvm.io) | GPL-3.0-or-later | v0.16.0 (2026-08-10) | A Godot version manager with C# variants and a `setup-gdvm` action. GPL is fine for a tool and wrong for a game |
 | [ShipThis](https://github.com/shipth-is/cli) | MIT | v0.1.61 (2026-10-14) | Mobile builds and store uploads through a paid hosted service (prices and terms not read); C# on 4.3+ with the .NET editor |
@@ -185,7 +228,7 @@ Do not use: **godot-luaAPI** ([WeaselGames/godot_luaAPI](https://github.com/Weas
 README line and was built for Godot 4.1 (last commit 2024-12-28); use lua-gdextension above. `doctor` now flags
 `addons/luaAPI` from the known-status list. The folder inside its newest release zip (v2.1-beta11, `gdextension.zip`) is `container/addons/luaAPI`, as recorded.
 
-Read and left out, with the reason: Quest Manager (Questify covers it), QuestSystem (another GDScript quest manager),
+Read and left out, with the reason: Quest Manager (Questify covers it), QuestSystem (another GDScript quest manager; its setting for repeatable quests, off by default, stops every quest from starting in 2.0.3), Pandora (1.0 alpha; creating 2,000 entries took 6.6 s, and YARD does the job), godot-autosim (quiet since April 2026),
 Inventory Manager (trivial to write), Shaker (unmaintained since 2024-09), Godot Radial Menu (shader-drawn, poor for gamepad
 focus and screen readers), Nodot (pre-1.0 and too broad), Importality (the kit says to export PNGs from Aseprite),
 License Manager (`assets.json` and `credits` do this), GodotVMF (func_godot's sibling), Godot SQLite (named further down this page),

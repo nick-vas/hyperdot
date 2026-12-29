@@ -260,26 +260,50 @@ function Get-LicenceCopyright([string]$Text) {
     return $null
 }
 
-# Add-ons whose folder has a licence file (LICENSE*, LICENCE*, COPYING*) but whose code no assets.json entry covers, so
-# credits writes no notice for code that ships in the game. Test and editor add-ons that are not exported (GUT, gdUnit4,
-# the git plugin; doctor warns separately when a preset ships them) are left out. Each gap has addon, licenceFile,
-# licence (guessed from the text), copyright (its first Copyright line) and entry, the assets.json entry to add.
-$script:DevOnlyAddons = @('gut', 'gdUnit4', 'godot-git-plugin')
+# Add-ons whose code no assets.json entry covers, so credits writes no notice for code that ships in the game: every folder
+# in addons/, and any other folder with a .gdextension (some must sit elsewhere). Test and editor add-ons that are not exported (GUT, gdUnit4,
+# the git plugin; doctor warns separately when a preset ships them) are left out, and the kit's own report
+# pins, which need no notice (MIT-0). Each gap has addon, licenceFile (LICENSE*, LICENCE*, COPYING*, UNLICENSE, *-LICENSE; empty when
+# the folder has none, and elsewhere then lists those below or above it), licence (guessed from the text), copyright (its first Copyright line) and entry, the assets.json entry to add.
+$script:DevOnlyAddons = @('gut', 'gdUnit4', 'godot-git-plugin', 'asset_placer')
 function Get-AddonLicenceGaps([string]$ProjectDir) {
     $addonsDir = Join-Path $ProjectDir 'addons'
-    if (-not (Test-Path -LiteralPath $addonsDir)) { return @() }
+    $dirs = @(if (Test-Path -LiteralPath $addonsDir) { Get-ChildItem -LiteralPath $addonsDir -Directory | Sort-Object Name })
+    $root = [System.IO.Path]::GetFullPath($ProjectDir).TrimEnd('/', '\')
+    $dirs += @(Find-ProjectFiles -Root $ProjectDir -Filter '*.gdextension' | ForEach-Object Directory | Where-Object { $_.FullName -ne $root } | Sort-Object FullName -Unique)
+    # A link shows the same folder a second time. (In addons/ a link is how an add-on is worked on, and stays.)
+    $dirs = @(foreach ($dir in $dirs) {
+        $linked = $false
+        for ($up = $dir; $up -and $up.FullName -ne $root -and $up.FullName -ne $addonsDir; $up = $up.Parent) { if ($up.LinkType) { $linked = $true } }
+        if (-not $linked -or $dir.Parent.FullName -eq $addonsDir) { $dir }
+    })
+    if ($dirs.Count -eq 0) { return @() }
+    $licenceName = '^(UNLICEN[SC]E|LICEN[SC]E|COPYING)|[-_.]LICEN[SC]E(\.\w+)?$'
     $rules = @(foreach ($entry in Read-AssetManifestEntries $ProjectDir) { if ($entry['path']) { ConvertTo-AssetPathRegex "$($entry['path'])" } })
     $codeExtensions = '.gd', '.cs', '.gdextension', '.gdshader', '.gdshaderinc', '.tscn', '.tres', '.so', '.dll', '.dylib', '.wasm', '.framework'
-    return @(foreach ($dir in @(Get-ChildItem -LiteralPath $addonsDir -Directory | Sort-Object Name)) {
-        if ($dir.Name -in $script:DevOnlyAddons -or (Test-Path -LiteralPath (Join-Path $dir.FullName '.gdignore'))) { continue }
-        $licenceFile = @(Get-ChildItem -LiteralPath $dir.FullName -File | Where-Object { $_.Name -match '^(LICEN[SC]E|COPYING)' } | Sort-Object Name)
-        if ($licenceFile.Count -eq 0) { continue }
-        $folder = "addons/$($dir.Name)"
+    # A script named after a licence is none; the files of a LICENSES folder (REUSE) are, whatever their name.
+    $isLicence = { param($File) $File.Extension -notin $codeExtensions -and ($File.Name -match $licenceName -or $File.Directory.Name -ceq 'LICENSES') }
+    return @(foreach ($dir in $dirs) {
+        if ($dir.Name -in $script:DevOnlyAddons -or $dir.Name -eq 'hyperdot_report_pins' -or (Test-Path -LiteralPath (Join-Path $dir.FullName '.gdignore'))) { continue }
+        $licenceFile = @(Get-ChildItem -LiteralPath $dir.FullName -File | Where-Object { & $isLicence $_ } | Sort-Object Name)
+        $folder = [System.IO.Path]::GetRelativePath($root, $dir.FullName) -replace '\\', '/'
         $code = @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File | Where-Object { $_.Extension -in $codeExtensions } |
             ForEach-Object { [System.IO.Path]::GetRelativePath($ProjectDir, $_.FullName) -replace '\\', '/' })
+        if ($code.Count -eq 0 -and $licenceFile.Count -eq 0) { continue }
         if ($code.Count -eq 0) { $code = @("$folder/$($licenceFile[0].Name)") }
         $uncovered = @($code | Where-Object { $file = $_; -not @($rules | Where-Object { $file -match $_ }).Count })
         if ($uncovered.Count -eq 0) { continue }
+        if ($licenceFile.Count -eq 0) {
+            # One further down may be a font's or one of several add-ons', one further up may cover more: named, not taken for this folder's.
+            $elsewhere = @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File | Where-Object { & $isLicence $_ } | Sort-Object FullName)
+            for ($up = $dir.Parent; -not $elsewhere.Count -and $up -and $up.FullName.Length -gt $root.Length -and $up.FullName -ne $addonsDir; $up = $up.Parent) {
+                $elsewhere = @(Get-ChildItem -LiteralPath $up.FullName, (Join-Path $up.FullName 'LICENSES') -File -ErrorAction Ignore | Where-Object { & $isLicence $_ } | Sort-Object Name)
+            }
+            [pscustomobject]@{ Addon = $folder; LicenceFile = ''; Licence = ''; Copyright = $null; Uncovered = $uncovered.Count
+                Elsewhere = @($elsewhere | ForEach-Object { [System.IO.Path]::GetRelativePath($root, $_.FullName) -replace '\\', '/' })
+                Entry = ([ordered]@{ path = "$folder/**"; source = 'own'; licence = 'own' } | ConvertTo-Json -Depth 10 -Compress) }
+            continue
+        }
         $text = [System.IO.File]::ReadAllText($licenceFile[0].FullName)
         $licence = Get-LicenceIdFromText $text
         $copyright = Get-LicenceCopyright $text

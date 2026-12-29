@@ -57,6 +57,9 @@ Data tables and the `data` runner are `game-data`; seeded loot generation is `pr
   (`DifficultyDirectorTests`: 20 changes in 600 simulated attempts, where moving on every result made 500). It scales
   enemies; players can see and override it.
 
+Abilities, effects and attributes in C#, for a game with dozens that stack: Forge for Godot (MIT; `godot-addons`). Commit the
+`forge_tags.tres` it makes. Replays work; rollback needs a release after 0.5.0.
+
 ## 3. Add up the path
 
 A zone's quests in Mists of Pandaria stopped about 10% short of the next level. The `data` runner checks it:

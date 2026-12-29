@@ -73,6 +73,11 @@ It looks for local copies before it downloads anything, and downloads nothing un
   listed with their paths and you choose, or pass `-GodotChoice <number>` or `-Godot <path>`. None: it stops before
   changing anything, and with `-AllowDownload` lets the kit download the version on its first run.
 
+**When two working copies change the same scene**, git merges it as text, line by line, and often cannot. `init -SceneMerge` gives the scenes git
+cannot merge to [gdmerge](https://github.com/hyprtuna/gdmerge), which you install yourself, and makes a result that lost a node's parent a
+conflict. In 6,000 random merges it left 36% fewer conflicts than git and no broken file, but not fewer wrong ones: run `test` and read the
+scene's diff after each merge. `git merge -X ours` and `-X theirs` do not reach a merge driver, so they change nothing for scenes.
+
 A Godot found outside the kit's folder is written to `.claude/settings.local.json` (`env.GODOT_BIN`) in the game and in the
 worktree, and that file is excluded in `.git/info/exclude`; `GODOT_BIN` is not set for the machine, because the kit uses it
 without checking its version. A second run skips what is done. In the Claude desktop app, open a local session on the

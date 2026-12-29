@@ -111,6 +111,9 @@ Repetition is what makes game audio sound cheap; unlimited voices are what make 
   50 to 100 ms on the same player (FMOD's event cooldown).
 - Do not start a sound nobody can hear: check distance before `Play()`, the way middleware turns far voices virtual.
 
+The Sound Manager add-on (2D only) loses sounds when more than 8 start in one frame: add players at the start
+(`godot-addons`), and cap and cool down as above.
+
 ## 4. Sound in space
 
 Distance, panning, Doppler, rooms, occlusion, footsteps by surface and ambient soundscapes, measured in Godot 4.8:

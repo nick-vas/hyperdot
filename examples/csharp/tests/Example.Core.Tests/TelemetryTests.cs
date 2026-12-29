@@ -209,6 +209,18 @@ public sealed class TelemetryTests
     }
 
     [Fact]
+    public async Task AFullQueueDropsTheOldestEventAndTheNumbersShowTheGap()
+    {
+        var client = new TelemetryClient(Schema, "1.0.0") { MaxQueue = 10 };
+        client.SetConsent(Purpose.Analytics, Consent.Granted);
+        for (int i = 0; i < 15; i++) client.Track("level_end", LevelEnd());
+        var sink = new ListSink();
+        await client.FlushAsync(sink);
+        var seqs = sink.Batches.SelectMany(b => JsonNode.Parse(b)!["events"]!.AsArray().Select(e => e!["seq"]!.GetValue<long>())).ToList();
+        Assert.Equal(Enumerable.Range(6, 10).Select(n => (long)n), seqs);
+    }
+
+    [Fact]
     public void NothingIsWrittenToTheDeviceBeforeThePlayerIsAsked()
     {
         string state = Path.Combine(Path.GetTempPath(), $"unasked-{Guid.NewGuid():N}", "telemetry.json");

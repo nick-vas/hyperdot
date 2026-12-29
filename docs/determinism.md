@@ -50,6 +50,20 @@ bits of its final state:
   machines with the same architecture". .NET's JIT generates code per machine, so "the same binary" means less in C#.
 - Arm64 was not tested here; the JIT's behaviour there comes from #64591.
 
+## Banned calls as build errors (`init -Simulation`, tested 2026-12-29)
+
+`init -Simulation <folder>` adds [Microsoft.CodeAnalysis.BannedApiAnalyzers](https://www.nuget.org/packages/Microsoft.CodeAnalysis.BannedApiAnalyzers/5.6.0)
+to the project that builds the folder, with `BannedSymbols.txt` (clocks, global generators, per-process hashes, threads, the
+C library's mathematics, and in a Godot project the engine's own of these). A `.globalconfig` turns its rule RS0030 off for the project and an `.editorconfig` in the
+folder makes it an error there, so the rest of the game may read the clock. `ci/godot/tools/New-BannedSymbols.ps1` writes the list from
+a `GodotSharp.dll`; run it again for a new Godot.
+
+Measured on 71 lines, 68 that break determinism and 3 harmless ones (`tests/simulation-fixture`): 52 of the 68 do not build. The 16 others:
+helpers in another project (3), the order of a hash table (5), text in the machine's culture, a call through `dynamic`, two through generic
+code, a native import, and three silenced by a pragma or `[SuppressMessage]`. One harmless line, a `nameof`, is reported too. Every call to a `GetHashCode` is refused, an `int`'s harmless one too: the list cannot tell them apart, and a checksum of your own is
+better anyway. A project that already uses the analyzer keeps its own list, and `init` says so: add the rows you want to it.
+It is a net under the replay tests, not a replacement: only a replay proves that a simulation repeats.
+
 ## Other sources of nondeterminism in .NET (tested)
 
 | What | Result |
@@ -120,7 +134,9 @@ after 100,000 ticks, 0.47 s after the engine started, 0.28 s of the sound had pl
 
 `examples/csharp/src/Example.Core/Determinism/Replay.cs` turns the above into code: `IDeterministic` (`Save`, `Load`,
 `Step`, `Checksum`), `DeterminismCheck.Record` (a checksum every `interval` ticks), `Verify` (the first checkpoint that
-differs), `SyncTest` (every tick, re-run the last `depth` ticks and compare; depth 7 in `RollbackTests`; with `describe`, `Divergence.Fields` names each field that differs and both values), `Fnv1a` (a hash that is the same in every process)
+differs), `SyncTest` (every tick, re-run the last `depth` ticks and compare; depth 7 in `RollbackTests`; with `describe`, `Divergence.Fields` names each field that differs and both values), `RollbackTest` (steps wrong
+inputs, loads, steps the real ones and compares with a simulation that never guessed: it finds a table by tick that `Load` does not clear, which
+`SyncTest` cannot see), `Reduce` (cuts a failing run to a short one that still fails), `Fnv1a` (a hash that is the same in every process)
 and `DeterministicRandom` (xorshift64*, its whole state one `ulong`). `DeterminismTests.cs` runs a ball in 1/1000 px
 integer units for 3600 ticks: the replay matches all 61 checkpoints, an input changed at tick 137 is found at tick 180,
 SyncTest catches a shared `System.Random` kept outside the state, `TheRandomSequenceIsFixedForever` pins the generator's
