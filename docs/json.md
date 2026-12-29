@@ -1111,8 +1111,9 @@ operator, raises one whole number by 1, swaps `true` and `false` or takes one st
   id), so a missed bug is a warning and never fails the run. `file` is relative to the project, `code` is the line without the bug.
 - A statement taken out has `to` `pass` (GDScript) or `;` (C#). Left alone: declarations, a `return` with a value, `break`, headers that open a block,
   statements over several lines and log calls. In C# only a line that is one whole call, assignment, `++`, `return;` or `continue;` counts.
-- Several copies share the bugs: half the processor's cores, at most 4, and each first runs the unchanged tests itself. A copy whose tests fail beside
-  the others (a fixed network port, say) drops out and the rest take its share; `HYPERDOT_PLANT_JOBS=1` keeps it to one.
+- Several copies share the bugs: half the processor's cores, at most 4, and each first runs the unchanged tests itself. A copy whose unchanged tests
+  fail beside the others drops out and the rest take its share. A game whose code opens a network port (`listen`, `create_server`, `TcpListener`) gets one copy.
+  Tests that meet in another way, such as in one file by a fixed path, can fail each other and make a bug look noticed: set `HYPERDOT_PLANT_JOBS=1` for those.
 - `timedOut[]` ran past 3 times what the run (for C# with its build) took without a bug, at least 10 s, `broken[]` did not compile: neither counts as noticed.
 - `candidates` is how many places there were, `leftOut` how many of them n left untried. The same code gives the same bugs again, one per line first,
   so a new test can be checked by running it again.

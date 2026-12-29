@@ -117,14 +117,16 @@ function Get-CodeDrops([string]$Text, [bool]$CSharp) {
     $new = { param($N, $Column, $From, $To) $line = $lines[$N - 1].TrimEnd("`r")
         [pscustomobject]@{ Line = $N; Column = $Column; From = $From; To = $To; Before = $line; After = $line.Substring(0, $Column) + $To + $line.Substring($Column + $From.Length) } }
     # A log line changes nothing a test should see.
-    $log = '^(print\w*|push_(error|warning)|assert|breakpoint|GD\.Print\w*|GD\.Push\w*|Debug\.\w+|Console\.\w+)\b'
+    $log = '^(print(s|t|raw|err|_\w+)?|push_(error|warning)|assert|GD\.Print\w*|GD\.Push\w*|Debug\.\w+|Console\.\w+)\s*\(|^breakpoint\b'
     if ($CSharp) {
         # One whole statement on one line: a call, an assignment, ++ or --, return; or continue;, after a line that ended one.
         $before = ''
         $places = @(for ($i = 0; $i -lt $code.Count; $i++) {
             $trimmed = $code[$i].Trim()
             if (-not $trimmed) { continue }
-            if ($before -match '[;{}]$' -and $trimmed -match '^(?!(return|throw|await|using|yield|break|goto|new|else|case|if|for|foreach|while|switch|lock|do)\b)(this\.|base\.)?[\w.\[\]?!]+(\s*([-+*/|&^%]|<<|>>|\?\?)?=[^=>].*|\+\+|--|(<[\w<>, ]+>)?\(.*\)[^{}]*);$|^(return|continue);$') {
+            if ($before -match '[;{}]$' -and $trimmed -notmatch ';.*;|^\[|^\w+\s*\([^()]*\)\s*=>' -and $trimmed -match '^(?!(return|throw|await|using|yield|break|goto|new|else|case|if|for|foreach|while|switch|lock|do)\b)(this\.|base\.)?[\w.\[\]?!]+(\s*([-+*/|&^%]|<<|>>|\?\?)?=[^=>].*|\+\+|--|(<[\w<>, ]+>)?\(.*\)[^{}]*);$|^(return|continue);$') {
+                # The return or continue that ends a switch section: without it the section falls through.
+                if ($trimmed -match '^(return|continue);$' -and @($code | Select-Object -Skip ($i + 1) | Where-Object { $_.Trim() } | Select-Object -First 1) -match '^\s*(case\b|default\s*:)') { $before = $trimmed; continue }
                 [pscustomobject]@{ Line = $i + 1; Column = $code[$i].Length - $code[$i].TrimStart().Length } }
             $before = $trimmed
         })
@@ -135,17 +137,17 @@ function Get-CodeDrops([string]$Text, [bool]$CSharp) {
         if ($statement -match $log) { continue }
         if (-not $CSharp) {
             # A declaration or a return with a value would not compile without; one that goes on below is left alone.
-            if ($statement -match '^(var|const|pass|break)\b|\breturn\s+\S|[:\\,]$') { continue }
+            if ($statement -match '^(var|const|pass|break)\b|\breturn\s+\S|;\s*(var|const)\b|[:\\,]$') { continue }
             if ($cut.Contains($place.Line) -or [regex]::Matches($statement, '[(\[{]').Count -ne [regex]::Matches($statement, '[)\]}]').Count) { continue }
             # An if on one line with an else or elif below it: those need it.
-            if ($statement -match '^if\b' -and @($code | Select-Object -Skip $place.Line | Where-Object { $_.Trim() } | Select-Object -First 1) -match '^\s*(else|elif)\b') { continue }
+            if ($statement -match '^if\b' -and @($code | Select-Object -Skip $place.Line | Where-Object { $_.Trim() } | Select-Object -First 1) -match "^\s{$column}(else|elif)\b") { continue }
         }
         & $new $place.Line $column $lines[$place.Line - 1].Substring($column, $statement.Length) $(if ($CSharp) { ';' } else { 'pass' })
     }
     $bodies = [System.Collections.Generic.HashSet[int]]::new([int[]]@($places | ForEach-Object Line))
     for ($i = 0; $i -lt $code.Count; $i++) {
         if ($CSharp) { if ($code[$i] -match '^\s*(#|\[|using\b)|\bconst\b') { continue } } elseif (-not $bodies.Contains($i + 1)) { continue }
-        foreach ($m in [regex]::Matches($code[$i], '(?<![\w.])(true|false)(?![\w(])')) { & $new ($i + 1) $m.Index $m.Value $(if ($m.Value -eq 'true') { 'false' } else { 'true' }) }
+        foreach ($m in [regex]::Matches($code[$i], '(?<![\w.])(?<!\bwhile\s*\(?\s*)(true|false)(?![\w(]|\s*=>)')) { & $new ($i + 1) $m.Index $m.Value $(if ($m.Value -eq 'true') { 'false' } else { 'true' }) }
     }
 }
 
@@ -464,6 +466,16 @@ function Invoke-PlantQueue($One, [string[]]$Files, $Queue, [int]$Jobs) {
     Invoke-PlantWorker $One $Queue
 }
 
+$script:PortOpeners = '\.\s*(listen|create_server|CreateServer|Listen)\s*\(|\b(TcpListener|HttpListener|UdpClient|PacketPeerUDP|PacketPeerUdp|UDPServer|UdpServer)\b|\bnew Socket\('
+
+# HYPERDOT_PLANT_JOBS, or 0 when it is not set.
+function Get-PlantJobs {
+    if (-not $env:HYPERDOT_PLANT_JOBS) { return 0 }
+    $jobs = 0
+    if (-not [int]::TryParse($env:HYPERDOT_PLANT_JOBS, [ref]$jobs) -or $jobs -lt 1) { Stop-GodotCi "HYPERDOT_PLANT_JOBS must be a whole number from 1: $env:HYPERDOT_PLANT_JOBS" 'invalid-arguments' }
+    return $jobs
+}
+
 # test -PlantBugs: plants up to $Count bugs in a copy and returns the result's plantedBugs. `reason` is set, and nothing counts as
 # checked, when no bug was planted.
 # $Excused names tests whose failure says nothing ("<runner>|<name>"): those in quarantine, and those that passed only on a retry.
@@ -566,7 +578,13 @@ function Invoke-PlantedBugs($Info, [int]$Count, [string]$In, [string]$Filter, [s
         $volatile = @($good.Keys | Where-Object { $before[$_] -ne $good[$_] })
         $missed = [System.Collections.Generic.List[object]]::new(); $timedOut = [System.Collections.Generic.List[object]]::new(); $broken = [System.Collections.Generic.List[object]]::new()
         # Half the processor's cores, four copies at most. HYPERDOT_PLANT_JOBS=1 is for tests that cannot run beside themselves (a fixed port).
-        $jobs = if ($env:HYPERDOT_PLANT_JOBS) { [int]$env:HYPERDOT_PLANT_JOBS } else { [Math]::Clamp([int][Math]::Floor([Environment]::ProcessorCount / 2), 1, 4) }
+        $jobs = Get-PlantJobs
+        if (-not $jobs) {
+            $jobs = [Math]::Clamp([int][Math]::Floor([Environment]::ProcessorCount / 2), 1, 4)
+            # Two copies that open one port fail each other's tests, and that would read as a bug noticed.
+            $opens = if ($jobs -gt 1) { @($copied | Where-Object { $_ -match '\.(gd|cs)$' -and $_ -notmatch '(^|/)addons/' -and [System.IO.File]::ReadAllText([System.IO.Path]::Join($copy, $_)) -cmatch $script:PortOpeners })[0] }
+            if ($opens) { $jobs = 1; Write-CiLog "Planted bugs: one copy at a time, because $opens opens a port, which two copies cannot share (HYPERDOT_PLANT_JOBS overrides)" }
+        }
         $jobs = [Math]::Min($jobs, $chosen.Count)
         $one = @{ Root = $root; Copy = $copy; Work = $work; Good = $good; Volatile = $volatile; Targets = $targets; Sound = $sound; Filter = $Filter; Excused = $Excused }
         $queue = [System.Collections.Concurrent.ConcurrentQueue[object]]::new([object[]]@(for ($k = 0; $k -lt $chosen.Count; $k++) { [pscustomobject]@{ At = $k; Swap = $chosen[$k] } }))

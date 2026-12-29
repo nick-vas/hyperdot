@@ -63,6 +63,13 @@ try {
         Assert-True ($said -ceq '5:add(x)>pass | 15:if x > 8: x = 9>pass | 19:while x: x -= 1>pass | 22:await done>pass | 24:total += 1>pass | 18:false>true') "GDScript statements that can go ($(if ($end.Length -eq 2) { 'CRLF' } else { 'LF' })): $said"
     }
     $said = & $drops "class A {`n  [Attr(true)]`n  const bool B = true;`n  bool ok = true;`n  void F() {`n    x = 1;`n    Foo();`n    if (a)`n      b = 1;`n    var y = 1;`n    GD.Print(1);`n    i++;`n    x =`n      5;`n    return;`n  }`n}`n" $true
+    $odd = & $drops "class A {`n  A(int a) => _a = a;`n  [DllImport(`"c`")] static extern int f(int d);`n  void F() {`n    Foo(); return 3;`n    switch (a) {`n      case 1:`n        Foo();`n        return;`n      case 2:`n        break;`n    }`n    x = b switch { true => 1, false => 2 };`n    while (true) { }`n  }`n}`n" $true
+    Assert-True ($odd -ceq '13:x = b switch { true => 1, false => 2 };>;') "C# code that would not compile without is left alone: $odd"
+    $odd = & $drops "func f():`n`ta(); var k = 3`n`tprinter.append(3)`n`tif a:`n`t`tif b: hp = 3`n`telse:`n`t`tprints(k)`n`twhile true:`n`t`tbreak`n" $false
+    Assert-True ($odd -ceq '3:printer.append(3)>pass | 5:if b: hp = 3>pass') "GDScript: a declaration after a semicolon stays, an else belongs to its own if: $odd"
+    foreach ($case in @(@('server.listen(80)', $true), @('peer.create_server(80, 4)', $true), @('new TcpListener(ip, 0)', $true), @('_listen_to(a)', $false), @('callable.bind(3)', $false))) {
+        Assert-True (($case[0] -cmatch $script:PortOpeners) -eq $case[1]) "opens a port: $($case[0]) $($case[1])"
+    }
     Assert-True ($said -ceq '6:x = 1;>; | 7:Foo();>; | 12:i++;>; | 15:return;>; | 4:true>false') "C# statements that can go: $said"
 
     # Several copies. The runs are made up: a bug on an even line is noticed. Copy 2 cannot be made (its folder is a file), copy 3 breaks
@@ -178,6 +185,10 @@ function Invoke-PlantRun([string]$Kind, [string]$Target, [string]$Work, [string]
         Assert-True ((Get-Places $doc.plantedBugs.missed) -notmatch 'rules\.gd:5 90>91') 'a test that catches a bug takes it off the list'
         $doc = Invoke-Kit $game @('-Runners', 'gut', '-PlantBugs', '1', '-PlantIn', 'all')
         Assert-True ($doc.plantedBugs.planted -eq 1 -and $doc.plantedBugs.leftOut -eq $doc.plantedBugs.candidates - 1 -and $doc.plantedBugs.candidates -gt 50) "-PlantIn all plants in all code, and says what the cap left out ($($doc.plantedBugs.leftOut))"
+
+        $env:HYPERDOT_PLANT_JOBS = 'abc'
+        try { $doc = Invoke-Kit $game @('-Runners', 'gut', '-PlantBugs', '1') } finally { Remove-Item Env:HYPERDOT_PLANT_JOBS }
+        Assert-True ($doc.error.code -eq 'invalid-arguments') "HYPERDOT_PLANT_JOBS=abc is refused at the start: $($doc.error.message)"
 
         # As many copies as one likes give the same answer. A test that needs one fixed port fails in the copies that find it taken: those
         # drop out, and every bug is still judged.

@@ -376,6 +376,7 @@ Assert-KitCommandFlags $MyInvocation.MyCommand.ScriptBlock.Ast.ParamBlock $Comma
 Assert-KitArgumentValues $MyInvocation.MyCommand.ScriptBlock.Ast.ParamBlock $Command $PSBoundParameters
 $null = Set-DotnetRollForward
 
+if ($PlantBugs -gt 0) { [void](Get-PlantJobs) }
 if ($PSBoundParameters.ContainsKey('PlantIn') -and $PlantBugs -le 0) { Stop-GodotCi '-PlantIn says where -PlantBugs <n> plants; it needs that number' 'invalid-arguments' }
 
 # help needs no project: it is answered before one is looked for.
