@@ -1,0 +1,1 @@
+Added: `init -SceneMerge` (off by default) merges the scenes and resources git cannot with [gdmerge](https://github.com/hyprtuna/gdmerge), which you install, and makes a result that lost a node's parent a conflict. git merges first, so a merge that works today stays as it is. `doctor` warns in a clone that has the rule without the driver.

@@ -17,7 +17,8 @@ pass the game's own format name (`new SaveStore(path, currentVersion, migrations
   in the editor. `DirAccess.Rename` on Windows deletes the target before moving, which has the same hole.
 - Use `System.IO` on the real path: `ProjectSettings.GlobalizePath("user://saves/slot1.json")`.
 - Pin `application/config/use_custom_user_dir` and `custom_user_dir_name` before the first release. `user://` is named
-  after the project name otherwise, so renaming the game moves (loses) every player's saves.
+  after the project name otherwise, so renaming the game moves (loses) every player's saves. Never save under `res://`: an installed game often cannot
+  write there, and the `architecture` runner flags it (`save-to-res`).
 - Saves and settings are separate files. Settings (resolution, volume) are per device and stay out of the cloud.
 - C# games cannot export to the web in Godot 4, so `user://` is always a real folder.
 - Kit runs must not read or write the player's save: tests, flows, `shot`, `clip`, `audio -Mix`, `soak` and `export -Run`
@@ -71,8 +72,13 @@ public static readonly IReadOnlyDictionary<int, Func<JsonObject, JsonObject>> Mi
 ```
 
 - One step per version, applied in order, kept forever. Refuse to start if a step is missing.
-- A save from a newer version is neither loaded nor overwritten: tell the player to update. Xbox makes this a
-  certification rule (XR-003: no permanent data loss when an updated save meets the base version).
+- Never rename `format`, `version` or `checksum`, or change how the checksum is made: an older game tells a newer save by them.
+- A save from a newer version is neither loaded nor overwritten: `Load` returns `TooNew`, and `Save` and `SaveResolved`
+  throw `SaveTooNewException`. Tell the player to update. Xbox makes this a certification rule (XR-003: no
+  permanent data loss when an updated save meets the base version).
+- Stop autosaving after `TooNew`. Catch `SaveTooNewException` around every autosave too, and show the same message: a
+  cloud client can bring a newer save while the game runs, and an exception in a background `Task` that nobody awaits is
+  lost without a word. `IOException` from `Load` or `Save` means another program holds the file: try again shortly.
 - Write a migrated save back at the current version on the next normal save, not during the load.
 - When a version ships, commit one real save from it as a golden file (`tests/.../Saves/golden/v3.json`). CI loads every
   golden file through the real loader and checks the migrated values. Never regenerate an old golden file from the
@@ -126,6 +132,6 @@ Decide in the game, the way git fast-forwards:
 - [ ] truncating the save at every byte and flipping a bit at every byte never loads wrong data and never throws
 - [ ] each crash state (partial tmp, unswapped tmp, missing save with tmp and bak, damaged save) loads the right copy,
       and after a recovery the next save still leaves a good backup
-- [ ] a save from a newer version is refused and left byte-for-byte unchanged
+- [ ] a save from a newer version is refused and left byte-for-byte unchanged, by the next two saves as well
 - [ ] cloud decisions: same, ahead, behind and diverged lineages, including a clock set years ahead
 - [ ] the bindings, settings and saves are three files; settings are not in the cloud's file pattern
