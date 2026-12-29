@@ -44,7 +44,12 @@ Put files anywhere outside `addons/`, named `*.flow.json` (convention: `test/flo
 | `call: "path"`, `method`, `args` | calls a method |
 | `assert: {...}` | condition now |
 | `wait_until: {...}`, `timeout` | condition within `timeout` frames (default 300, at most 3600) |
+| `wait_signal: { "node", "signal" }`, `timeout` | the node (`.`, the scene, if not given) emits the signal within `timeout` frames of the step's start. It listens before the step's other keys run, so put what causes the signal in the same step, before it: `{ "press": "Start", "wait_signal": { "signal": "opened" } }`. A signal from an earlier step is not remembered |
 | `shot: "name"` | a picture, `name.png`, when `shot -Flow` plays the flow; the headless runner goes on without one and logs a note |
+
+`"text:Start"` in place of a node's path (`press`, `set`, `call`, `node`) is the one visible control that shows exactly this text, as the
+player reads it (translated); `press` looks at buttons only. No match, or more than one, fails and names what is there; with `exists`, any
+number counts. Prefer a path when the text may change.
 
 Condition: `node` (path from the scene root, `.` for the root, or absolute `/root/...`), `prop` and one or more of `equals`, `not_equals`,
 `gt`, `ge`, `lt`, `le`, `contains`, which must all hold (`"gt": 0, "lt": 10`); or `node` with `exists: true|false`. A vector, colour or
@@ -57,7 +62,7 @@ only `shot` stands alone, and a step that comes twice, such as assert, press, as
 
 A name that is not there fails: a `prop` the node lacks (`set` too), and `exists: false` when the
 path's parent is missing as well, unless an earlier step found the node (a button freed with its menu).
-A flow with no `assert` or `wait_until` is a warning (`flow-without-check`).
+A flow with no `assert`, `wait_until` or `wait_signal` is a warning (`flow-without-check`).
 
 ## Writing one
 
@@ -77,8 +82,8 @@ A flow with no `assert` or `wait_until` is a warning (`flow-without-check`).
 pwsh ${CLAUDE_PLUGIN_ROOT}/ci/godot/hyperdot.ps1 shot -Json -Quiet -Flow res://test/flows/options_panel.flow.json -Resolution 1920x1080
 ```
 
-It plays the flow with a display and pictures each `shot` step. Put an `assert` before the step, so that the picture shows what its name says; a
-step that fails is `shot-flow-failed`, with no picture after it.
+It plays the flow with a display and pictures each `shot` step. Put an `assert` before the step, so that the picture shows what its name says. A
+step that fails is `shot-flow-failed`, with a last picture of the screen at that moment, `<flow>.failed.png`; a flow without a `shot` step gives `<flow>.end.png`.
 
 ## Rotation
 
@@ -133,6 +138,8 @@ is at most 7; two notices for different regions are both visible a few frames af
 ```
 
 ## Failures
+
+To see the screen when a step fails, play the same flow with `shot -Flow` (above; it needs a display) and look at `<flow>.failed.png`.
 
 `tests-failed` with `runner: flows`; each failure's `name` is the flow file and `message` is `step N (<the step>): <reason>`, for
 example `step 2 (...): Hud.text is 3, expected equals 0`. `file` is the flow. Common reasons: `no node <path>` (typo, or built in

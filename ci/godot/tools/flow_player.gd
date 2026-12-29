@@ -12,9 +12,11 @@ const RESET_METHODS := ["hyperdot_reset_flow_state", "HyperdotResetFlowState"]
 # "hold" is a step of its own and, beside "action", its number of frames.
 const STEPS := {
 	"wait": [], "press": ["force"], "action": ["hold", "strength"], "hold": ["strength"], "release": [], "resize": [],
-	"set": ["prop", "value"], "call": ["method", "args"], "assert": [], "wait_until": ["timeout"], "shot": [],
+	"set": ["prop", "value"], "call": ["method", "args"], "assert": [], "wait_until": ["timeout"], "wait_signal": ["timeout"], "shot": [],
 }
 const OPERATORS := ["equals", "not_equals", "gt", "ge", "lt", "le", "contains"]
+# In front of a node's path: the control that shows this text instead. No node name can hold a ":", so it is never a path.
+const BY_TEXT := "text:"
 const FLOW_KEYS := ["scene", "seed", "steps"]
 # JSON has no comments: these keys, and any that starts with "_", "/" or "$", are the author's own notes, in a flow, a step or a condition.
 const WHOLE_TYPES := [TYPE_VECTOR2I, TYPE_VECTOR3I, TYPE_VECTOR4I, TYPE_RECT2I]
@@ -33,12 +35,19 @@ var shoot := Callable()
 var _scene: Node
 # Whether this flow's scene was loaded, also once the game freed it (a freed node equals null).
 var _loaded := false
+# How many "shot" steps this flow has reached.
+var pictures := 0
 # The "shot" steps of this flow that took no picture.
 var _not_taken: Array[String] = []
 # Whether a press moved the mouse during this flow.
 var _mouse_moved := false
 # The node paths this flow has found so far: "exists": false on one of them is no typo, even when its parent went too.
 var _found := {}
+# The signal this step waits for: whether it came, since the step began. null without one.
+var _heard: Variant = null
+# Why the last "text:" lookup found no single control ("" when it did), and how many it found.
+var _no_text := ""
+var _shown := 0
 # Actions pressed by a hold step and not yet released, in the order they were held.
 var _held: Array[String] = []
 # The children of the root window when the first flow starts (the autoloads): whatever a flow adds there later is its own.
@@ -85,6 +94,7 @@ func scene() -> Node:
 func play(path: String) -> void:
 	failure = ""
 	_not_taken.clear()
+	pictures = 0
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if typeof(parsed) != TYPE_DICTIONARY:
 		failure = "not a JSON object"
@@ -130,7 +140,7 @@ func play(path: String) -> void:
 	# let a drawn frame pass. Set after the scene's _ready, so a game that sets its own value is overridden for the run.
 	Engine.max_physics_steps_per_frame = 1
 
-	if not steps.any(func(step: Variant) -> bool: return typeof(step) == TYPE_DICTIONARY and (step.has("assert") or step.has("wait_until"))):
+	if not steps.any(func(step: Variant) -> bool: return typeof(step) == TYPE_DICTIONARY and (step.has("assert") or step.has("wait_until") or step.has("wait_signal"))):
 		print("@@flow unchecked %s" % path)
 	for i in steps.size():
 		var step: Variant = steps[i]
@@ -140,7 +150,7 @@ func play(path: String) -> void:
 		var problem: String = await _step(step)
 		if problem != "":
 			# On one line, as the kit reads it.
-			failure = ("step %d (%s): %s" % [i + 1, JSON.stringify(step), problem]).replace("\n", "\\n")
+			failure = ("step %d (%s): %s" % [i + 1, JSON.stringify(step, "", false), problem]).replace("\n", "\\n")
 			break
 	if not _not_taken.is_empty():
 		print("@@flow note %s took no picture for its shot step%s (%s): shot -Flow does" % [path, "" if _not_taken.size() == 1 else "s", ", ".join(_not_taken)])
@@ -221,11 +231,47 @@ func _step(step: Dictionary) -> String:
 	var problem := _step_key_problem(step, verbs)
 	if problem != "":
 		return problem
+	# The signal is listened for before the rest of the step runs: a press may emit it at once.
+	var stop := Callable()
+	if step.has("wait_signal"):
+		var listening: Variant = _listen(step["wait_signal"])
+		if listening is String:
+			return listening
+		stop = listening
 	for verb in verbs:
 		problem = await _do(verb, step)
 		if problem != "":
-			return problem
-	return ""
+			break
+	if stop.is_valid():
+		stop.call()
+	return problem
+
+
+# Connects to the signal of a wait_signal step: what disconnects it again, or why it cannot.
+func _listen(cond: Dictionary) -> Variant:
+	var path := str(cond.get("node", "."))
+	var name := str(cond.get("signal", ""))
+	var node := _node(path)
+	if node == null:
+		return _none(path)
+	if not node.has_signal(name):
+		var names: Array = node.get_signal_list().map(func(s: Dictionary) -> String: return s["name"])
+		var near := _closest(name, names)
+		return "%s has no signal \"%s\"%s" % [path, name, "; did you mean \"%s\"?" % near if near != "" else ""]
+	var count := 0
+	for s: Dictionary in node.get_signal_list():
+		if s["name"] == name:
+			count = (s["args"] as Array).size()
+	var heard := [false]
+	_heard = heard
+	var hear := (func() -> void: heard[0] = true).unbind(count) if count > 0 else func() -> void: heard[0] = true
+	node.connect(name, hear)
+	# By reference: calling a lambda that holds a freed node is an engine error, and that would fail the flow.
+	var emitter: WeakRef = weakref(node)
+	return func() -> void:
+		var alive := emitter.get_ref() as Node
+		if alive != null and alive.is_connected(name, hear):
+			alive.disconnect(name, hear)
 
 
 # What the step does, in the order it is written (a parsed JSON object keeps it).
@@ -243,9 +289,9 @@ func _do(verb: String, step: Dictionary) -> String:
 			await tree.physics_frame
 		return ""
 	if verb == "press":
-		var button := _node(str(step["press"]))
+		var button := _node(str(step["press"]), true)
 		if button == null:
-			return "no node %s" % step["press"]
+			return _none(str(step["press"]))
 		if not button is BaseButton:
 			return "%s is not a button" % step["press"]
 		var force: Variant = step.get("force", false)
@@ -302,7 +348,7 @@ func _do(verb: String, step: Dictionary) -> String:
 	if verb == "set":
 		var target := _node(str(step["set"]))
 		if target == null:
-			return "no node %s" % step["set"]
+			return _none(str(step["set"]))
 		if str(step.get("prop", "")) == "":
 			return "set needs a prop"
 		if not step.has("value"):
@@ -326,7 +372,7 @@ func _do(verb: String, step: Dictionary) -> String:
 	if verb == "call":
 		var callee := _node(str(step["call"]))
 		if callee == null:
-			return "no node %s" % step["call"]
+			return _none(str(step["call"]))
 		var method := str(step.get("method", ""))
 		if not callee.has_method(method):
 			return "%s has no method %s" % [step["call"], method]
@@ -342,10 +388,19 @@ func _do(verb: String, step: Dictionary) -> String:
 				return ""
 			await tree.physics_frame
 		return "condition not met after %d frames: %s" % [limit, _check(step["wait_until"])]
+	if verb == "wait_signal":
+		var limit := mini(_frames(step.get("timeout", 300)), FRAME_LIMIT)
+		var cond: Dictionary = step["wait_signal"]
+		for _n in limit:
+			if _heard[0]:
+				return ""
+			await tree.physics_frame
+		return "" if _heard[0] else "%s did not emit %s within %d frames of the step's start" % [cond.get("node", "."), cond["signal"], limit]
 	if verb == "shot":
 		var picture: Variant = step["shot"]
 		if typeof(picture) != TYPE_STRING or RegEx.create_from_string("^[A-Za-z0-9_-]+$").search(picture) == null:
 			return "shot needs a name for the picture: letters, digits, _ and -"
+		pictures += 1
 		if not shoot.is_valid():
 			_not_taken.append(picture)
 			return ""
@@ -402,6 +457,17 @@ func _step_key_problem(step: Dictionary, verbs: Array[String]) -> String:
 		return "strength is a number, not %s" % JSON.stringify(step["strength"])
 	if step.has("args") and typeof(step["args"]) != TYPE_ARRAY:
 		return "args is a list, not %s" % JSON.stringify(step["args"])
+	if step.has("wait_signal"):
+		var cond: Variant = step["wait_signal"]
+		if typeof(cond) != TYPE_DICTIONARY or typeof((cond as Dictionary).get("signal")) != TYPE_STRING:
+			return "wait_signal needs { \"node\": \"<path>\", \"signal\": \"<name>\" }"
+		for key: String in cond:
+			if not key in ["node", "signal"] and not _is_note(key):
+				return "wait_signal has no \"%s\"%s" % [key, _hint(key, ["node", "signal"])]
+		# Keys run in the order they are written, so this would wait for what the press has not done yet.
+		for verb in verbs.slice(verbs.find("wait_signal") + 1):
+			if not verb in ["wait", "assert", "wait_until"]:
+				return "\"%s\" comes after wait_signal, so it would run only once the signal had come: write it before wait_signal, or in a step of its own" % verb
 	for key: String in ["assert", "wait_until"]:
 		var problem := _condition_key_problem(step[key]) if step.has(key) else ""
 		if problem != "":
@@ -684,10 +750,14 @@ func _project_size() -> Vector2i:
 	return Vector2i(width, height)
 
 
-func _node(path: String) -> Node:
+func _node(path: String, button := false) -> Node:
 	var node: Node = null
 	var stage := scene()
-	if path.begins_with("/"):
+	_no_text = ""
+	_shown = 0
+	if path.begins_with(BY_TEXT):
+		node = _with_text(path.trim_prefix(BY_TEXT), button)
+	elif path.begins_with("/"):
 		node = root.get_node_or_null(path)
 	elif path == "" or path == ".":
 		node = stage
@@ -698,6 +768,46 @@ func _node(path: String) -> Node:
 	return node
 
 
+# Why there is no such node, for a path or a "text:".
+func _none(path: String) -> String:
+	if _no_text == "":
+		return "no node %s" % path
+	return _no_text + ("; give the path of the one you mean" if _shown > 1 else "")
+
+
+# The one control on screen that shows this text (as the player reads it, translated), or null with _no_text saying why.
+func _with_text(text: String, button: bool) -> Node:
+	var kind := "button" if button else "control"
+	var found: Array[Control] = []
+	var seen: Array[String] = []
+	for control: Control in root.find_children("*", "BaseButton" if button else "Control", true, false):
+		var shown := _shown_text(control)
+		if shown == "" or not control.is_visible_in_tree():
+			continue
+		if shown == text:
+			found.append(control)
+		elif seen.size() < 12 and not JSON.stringify(shown.left(40)) in seen:
+			seen.append(JSON.stringify(shown.left(40)))
+	_shown = found.size()
+	if _shown == 1:
+		return found[0]
+	if _shown == 0:
+		_no_text = "no %s on screen shows \"%s\" (%s)" % [kind, text, "there: %s" % ", ".join(seen) if not seen.is_empty() else "none there has text"]
+	else:
+		_no_text = "%d %ss on screen show \"%s\": %s" % [_shown, kind, text, ", ".join(found.map(_name_of))]
+	return null
+
+
+func _shown_text(control: Control) -> String:
+	if control is RichTextLabel:
+		return (control as RichTextLabel).get_parsed_text().strip_edges()
+	if not "text" in control:
+		return ""
+	var text := str(control.get("text"))
+	# What a player typed is not translated.
+	return (text if control is LineEdit or control is TextEdit else control.atr(text)).strip_edges()
+
+
 # Condition: { node, [exists], [prop with one or more of OPERATORS] }; every part of it must hold.
 func _check(cond: Dictionary) -> String:
 	var path := str(cond.get("node", "."))
@@ -705,16 +815,17 @@ func _check(cond: Dictionary) -> String:
 	var asked := OPERATORS.filter(func(op: String) -> bool: return cond.has(op))
 	if cond.has("exists"):
 		var wanted := bool(_number(cond["exists"]))
-		var found := node != null
+		# A text can be on screen more than once: then it exists, though no step can tell which one is meant.
+		var found := node != null or _shown > 1
 		var parent := path.get_base_dir()
-		if not found and not wanted and not _found.has(path) and _node(parent) == null:
+		if not found and not wanted and not path.begins_with(BY_TEXT) and not _found.has(path) and _node(parent) == null:
 			return "node %s is missing, and so is its parent %s: is the path right? (a node an earlier step found may go with its parent)" % [path, parent]
 		if found != wanted:
-			return "node %s %s" % [path, "is missing" if not found else "exists"]
+			return _no_text if _no_text != "" else "node %s %s" % [path, "exists" if found else "is missing"]
 		if not cond.has("prop") and asked.is_empty():
 			return ""
 	if node == null:
-		return "no node %s" % path
+		return _none(path)
 	var prop := str(cond.get("prop", ""))
 	if prop == "":
 		return "condition needs a prop"

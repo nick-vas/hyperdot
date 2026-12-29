@@ -76,7 +76,7 @@ Branch on `error.code`; `message` can change.
 | `bench-sweep-failed` | `bench -Sweep`: the run for one or more values (or rounds of `-Rounds`) could not be measured or did not meet `-Expect` (its own code: `bench-failed`, `engine-errors`, `gpu-validation-errors`, `bench-scene-replaced`, `bench-size`, `bench-subject-missing`...); every value still ran, and a value over a limit is not a failure | `sweep.rows[]` (`ok`, `code`, `message`, `rounds[]`) |
 | `bench-subject-missing` | `bench -Expect <subject>=<count>[@<percent>]`: the run did not measure its subject: fewer than `count` members of the group were drawn (or the monitor read less; with `=sweep`, other than exactly the value) in more than the allowed share of samples, the group had no member, or the game never registered the monitor. Such a run adds no `bench.csv` row. Checked after the engine error check and before `bench-over-budget`, whose numbers are about a scene without the subject | `bench.subjects[]` |
 | `shot-failed` | `shot` could not load a scene or save an image, or Godot exited with an error or hit `HYPERDOT_TIMEOUT` before its last picture (an exit after it, either way, is `lateExit`, a warning) | `shots[]` (pictures that did work) |
-| `shot-flow-failed` | `shot -Flow`: a step of a flow failed (the message names the flow, the step and why) or the game quit before its end, so the pictures after it do not exist | `shots[]` (the pictures taken before it) |
+| `shot-flow-failed` | `shot -Flow`: a step of a flow failed (the message names the flow, the step and why) or the game quit before its end, so the pictures after it do not exist | `shots[]` (the pictures taken before it, and last one of the screen when the step failed, with `failed: true`) |
 | `deck-failed` | `deck`: one or more of its parts (`textsize`, `layout`, `shot`, `bench`) failed; every part still ran | `deck.parts[]` (each part's own `code`) |
 | `gpu-validation-errors` | `bench`, `shot` or `export -Run` with `-GpuValidation`: the graphics API's validation layer reported errors (Vulkan VUIDs such as `VUID-vkCmdDispatch-format-07753`); checked before the engine error check, which then leaves those lines out | `gpuValidation` (`exports[].gpuValidation` for `export`) |
 | `no-gpu-validation` | `-GpuValidation`, but nothing was validated: the project renders with OpenGL (the Compatibility renderer), the run was headless, or Vulkan's validation layer is not installed (Linux: `vulkan-validationlayers`; Windows, macOS: the Vulkan SDK) | `gpuValidation.driver`, `gpuValidation.layerLoaded` |
@@ -176,7 +176,7 @@ an error (`Handle is not initialized.`) while a file was checked: `file` is the 
 when Godot reported objects leaked at exit (`5 ObjectDB instances were leaked at exit`, `1 RID of type "CanvasItem" was leaked`): the leak
 lines, with `file` the last flow or file that ran (any of them may have made the leak). When the runner fails on its exit code, its
 failure also carries those lines, so a failed runner always names a reason. The `flows` runner warns with rule `flow-without-check` about each
-flow that has no `assert` or `wait_until` step (`file` is the flow): it passes whatever the game does. The `gut` runner warns with rule `test-without-assert` about each
+flow that has no `assert`, `wait_until` or `wait_signal` step (`file` is the flow): it passes whatever the game does. The `gut` runner warns with rule `test-without-assert` about each
 test that GUT ran and calls risky because it asserted nothing (`file` is the test script, `message` starts with the test's name); `passed` counts it. `pending()` skips a test, and `pass_test()` counts as an assert. gdUnit4Net and GoDotTest do not report such a test, so
 their runners do not warn. A `simulation` entry of `architecture.json` that matches no script is a `nondeterministic-sim` warning on `architecture.json`, also when the rule is an `error`. A rule set to `error` in the project's `architecture.json` reports its findings as `failures` instead.
 Any runner that starts Godot has a warning with rule `late-exit` (`file` and `line` `null`, `message` naming the cause) when its Godot
@@ -653,9 +653,10 @@ reported before any other check can fail the run; its findings are warnings in t
 the scene the game was in, which may be one the flow's own scene changed to. The game is paused, at time scale 0, while a picture is
 measured. Each flow, in each locale, starts with an empty throwaway `user://` folder; an autoload keeps its state unless it
 has the reset method of `ui-flows`. Nothing is hidden unless
-`-HideGroup` is given. `-Scene`, `-Frames`, `-Options`, a flow without a `shot` step, anything else in
+`-HideGroup` is given. A flow that passes without a `shot` step gives one picture at its end, `<flow>.end.png`. `-Scene`, `-Frames`, `-Options`, anything else in
 a `shot` step, a picture name used twice, and `-ForceResolution` or `-RequireResolution` with a `resize` step are `invalid-arguments`. A failed step, or a game that quits before the end, is `shot-flow-failed`, with
-`engineErrors[]` when the game printed any.
+`engineErrors[]` when the game printed any. After a failed step the last of `shots[]` is the screen at that moment, `<flow>.failed.png`, with `failed: true`; there
+is none when the game quit or its scene was gone. Two flows of one file name carry their folders in these names (`test-flows-sub-menu.failed.png`).
 
 **audio**: `audio` with `targetLufs`, `toleranceLu` (2), `truePeakMaxDbtp` (-1), `files[]` (`file`, `category`: music, voice,
 ambience, ui or sfx from the folder or file name; `seconds`, `integratedLufs`, `truePeakDbtp`, `rangeLu`; `integratedLufs` is

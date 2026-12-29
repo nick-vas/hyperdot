@@ -280,6 +280,29 @@ foreach ($file in $want.Keys) {
 }
 Assert-True ($ignored.Cases.Count -eq $want.Count) "every flow with something ignored ran: $($ignored.Cases.Count) of $($want.Count)"
 
+# Controls found by the text they show, and signals waited for from the start of the step.
+$text = Invoke-Flows 'flows/text/'
+$want = [ordered]@{
+    'bad_text.flow.json'        = 'step 1 .*: no button on screen shows "Strat" \(there: "Start", "Quit", "Buy"\)'
+    'bad_hidden.flow.json'      = 'step 1 .*: no button on screen shows "Secret"'
+    'bad_label.flow.json'       = 'step 1 .*: no button on screen shows "Gold: 100"'
+    'bad_two.flow.json'         = 'step 1 .*: 2 buttons on screen show "Quit": .*; give the path of the one you mean'
+    'bad_which.flow.json'       = 'step 1 .*: 2 controls on screen show "Quit": .*; give the path of the one you mean'
+    'bad_still_there.flow.json' = 'step 1 .*: 2 controls on screen show "Quit": '
+    'bad_exists.flow.json'      = 'step 1 .*: no control on screen shows "Game over"'
+    'bad_name.flow.json'        = 'step 1 .*: \. has no signal "openned"; did you mean "opened"\?'
+    'bad_key.flow.json'         = 'step 1 .*: wait_signal needs \{ "node": "<path>", "signal": "<name>" \}'
+    'bad_late.flow.json'        = 'step 2 .*: \. did not emit opened within 20 frames'
+    'bad_timeout.flow.json'     = 'step 1 .*: \. did not emit bought within 10 frames'
+    'bad_order.flow.json'       = 'step 1 .*: "press" comes after wait_signal.*write it before wait_signal'
+}
+foreach ($file in $want.Keys) {
+    $message = Get-Message $text $file
+    Assert-True ($message -match $want[$file]) "$file fails with its reason: $message"
+}
+foreach ($file in 'good_signal.flow.json', 'good_gone.flow.json', 'good_freed.flow.json') { $message = Get-Message $text $file; Assert-True ($message -eq '') "$file passes: $message" }
+Assert-True ($text.Cases.Count -eq $want.Count + 3) "every text and signal flow ran: $($text.Cases.Count) of $($want.Count + 3)"
+
 $nocheck = Invoke-Flows 'flows/nocheck/'
 $unchecked = @($nocheck.Warnings | Where-Object { $_.rule -eq 'flow-without-check' })
 Assert-True ($nocheck.Ok -and $unchecked.Count -eq 1 -and $unchecked[0].file -eq 'res://test/flows/nocheck/only_waits.flow.json') "a flow with no assert or wait_until is a warning naming it: $(@($nocheck.Warnings | ForEach-Object { "$($_.rule) $($_.file)" }) -join ' | ')"
