@@ -297,7 +297,7 @@ function Get-AddonLicenceGaps([string]$ProjectDir) {
             # One further down may be a font's or one of several add-ons', one further up may cover more: named, not taken for this folder's.
             $elsewhere = @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File | Where-Object { & $isLicence $_ } | Sort-Object FullName)
             for ($up = $dir.Parent; -not $elsewhere.Count -and $up -and $up.FullName.Length -gt $root.Length -and $up.FullName -ne $addonsDir; $up = $up.Parent) {
-                $elsewhere = @(Get-ChildItem -LiteralPath $up.FullName -File | Where-Object { & $isLicence $_ } | Sort-Object Name)
+                $elsewhere = @(Get-ChildItem -LiteralPath $up.FullName, (Join-Path $up.FullName 'LICENSES') -File -ErrorAction Ignore | Where-Object { & $isLicence $_ } | Sort-Object Name)
             }
             [pscustomobject]@{ Addon = $folder; LicenceFile = ''; Licence = ''; Copyright = $null; Uncovered = $uncovered.Count
                 Elsewhere = @($elsewhere | ForEach-Object { [System.IO.Path]::GetRelativePath($root, $_.FullName) -replace '\\', '/' })

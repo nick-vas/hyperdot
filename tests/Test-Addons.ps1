@@ -451,13 +451,13 @@ try {
     Assert-True (@($gaps | Where-Object LicenceFile).Count -eq 0 -and $gaps[1].Entry -eq '{"path":"addons/ours/**","source":"own","licence":"own"}') "the entry for a game's own add-on is ready to paste: $($gaps.Entry -join ' ')"
     Set-Content -LiteralPath (Join-Path $lic 'physics-lib/LICENSE') "MIT License`n`nCopyright (c) 2021 Someone`n`nPermission is hereby granted, free of charge, to any person"
     Assert-True (@(Get-AddonLicenceGaps $lic | Where-Object { $_.Addon -eq 'physics-lib' -and $_.Licence -eq 'MIT' -and $_.Entry -match '"licenceFile":"physics-lib/LICENSE"' }).Count -eq 1) 'with its licence copied in, the full entry is offered'
-    foreach ($f in 'addons/vend/a/a.gd', 'addons/vend/a/LICENSE', 'addons/vend/b/LICENSE', 'addons/public/p.gd', 'addons/public/UNLICENSE', 'native/deep/n.gdextension', 'native/MIT-LICENSE.txt', 'addons/reuse/r.gd', 'addons/reuse/LICENSES/MIT.txt', 'addons/screen/my_license.gd') {
+    foreach ($f in 'addons/vend/a/a.gd', 'addons/vend/a/LICENSE', 'addons/vend/b/LICENSE', 'addons/public/p.gd', 'addons/public/UNLICENSE', 'native/deep/n.gdextension', 'spdx/deep/n.gdextension', 'spdx/LICENSES/MIT.txt', 'native/MIT-LICENSE.txt', 'addons/reuse/r.gd', 'addons/reuse/LICENSES/MIT.txt', 'addons/screen/my_license.gd') {
         New-Item -ItemType Directory -Force (Split-Path (Join-Path $lic $f)) | Out-Null
         Set-Content -LiteralPath (Join-Path $lic $f) 'x'
     }
     if (-not $IsWindows) { [void][System.IO.Directory]::CreateSymbolicLink("$lic/linked", "$lic/physics-lib") }
     $more = @{}; foreach ($gap in @(Get-AddonLicenceGaps $lic)) { $more[$gap.Addon] = $gap }
-    Assert-True (($more['addons/vend'].Elsewhere -join ',') -eq 'addons/vend/a/LICENSE,addons/vend/b/LICENSE' -and ($more['native/deep'].Elsewhere -join ',') -eq 'native/MIT-LICENSE.txt') 'a licence below or above the folder is named, not called missing'
+    Assert-True (($more['addons/vend'].Elsewhere -join ',') -eq 'addons/vend/a/LICENSE,addons/vend/b/LICENSE' -and ($more['native/deep'].Elsewhere -join ',') -eq 'native/MIT-LICENSE.txt' -and ($more['spdx/deep'].Elsewhere -join ',') -eq 'spdx/LICENSES/MIT.txt') 'a licence below or above the folder is named, not called missing'
     Assert-True (($more['addons/reuse'].Elsewhere -join ',') -eq 'addons/reuse/LICENSES/MIT.txt' -and $more['addons/screen'].LicenceFile -eq '') 'a file in LICENSES/ is a licence, a script named after one is not'
     Assert-True ($more['addons/public'].LicenceFile -eq 'addons/public/UNLICENSE' -and -not $more.ContainsKey('linked')) 'UNLICENSE counts, and a linked folder is not reported a second time'
     Set-Content -LiteralPath (Join-Path $lic 'export_presets.cfg') "[preset.0]`n`nname=`"Linux`"`nplatform=`"Linux`"`nrunnable=true`ncustom_features=`"`"`nexport_filter=`"all_resources`"`ninclude_filter=`"`"`nexclude_filter=`"addons/gut/*`"`nexport_path=`"build/game.x86_64`"`n`n[preset.0.options]`n"
