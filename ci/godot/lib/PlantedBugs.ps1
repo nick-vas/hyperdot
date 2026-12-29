@@ -22,7 +22,9 @@ function Test-PlantableFile([string]$Relative, [string]$Path) {
 # line: a C# block comment (Block), a string of three or more quotes (Triple, the quote, and Quotes, how many) and a C# verbatim string, @"..." (Verbatim).
 function Hide-CodeLiterals([string]$Line, [bool]$CSharp, [hashtable]$State) {
     $chars = $Line.ToCharArray()
-    $i = 0; $quote = [char]0
+    $i = 0
+    # A plain GDScript string may go on over several lines too.
+    $quote = if (-not $CSharp -and $State['Open']) { [char]$State['Open'] } else { [char]0 }
     while ($i -lt $chars.Length) {
         $c = $chars[$i]
         $next = if ($i + 1 -lt $chars.Length) { $chars[$i + 1] } else { [char]0 }
@@ -61,6 +63,7 @@ function Hide-CodeLiterals([string]$Line, [bool]$CSharp, [hashtable]$State) {
         if ($CSharp -and $c -eq '/' -and $next -eq '*') { $State['Block'] = $true; $chars[$i] = ' '; $chars[$i + 1] = ' '; $i += 2; continue }
         $i++
     }
+    if (-not $CSharp) { $State['Open'] = if ($quote -eq [char]0) { $null } else { $quote } }
     return -join $chars
 }
 

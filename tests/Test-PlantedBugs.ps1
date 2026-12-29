@@ -49,6 +49,7 @@ try {
         Assert-True ((@(Get-CopyFiles $links @($links) $false '') -join ' ') -eq 'addons/a.gd') 'a link whose target is gone is not copied'
     }
     Assert-True ((& $where "class A {`n  string p = @`"C:\`" + 1;`n  string q = @`"`"`"hi`"`" x`n 1 + 1`" + 2;`n  string r = `"a`" + 3;`n}`n" $true) -eq '2:+ 2:1 4:+ 4:2 5:+ 5:3') 'C# verbatim strings end where C# ends them'
+    Assert-True ((& $where "func f():`n`tvar s = `"it's`n 2 + 3`n lines`" + a`n`treturn a - 1`n" $false) -eq '4:+ 5:- 5:1') 'a plain GDScript string of several lines is left alone'
     Assert-True ((Set-CodeSwap $text $swaps[1]) -ceq $text.Replace('a + b + 1', 'a + b - 1')) 'a planted bug changes its own place, and keeps the line endings'
     foreach ($swap in $swaps) { $swap | Add-Member File 'a.gd' }
     $order = @(Get-SwapOrder $swaps); $moved = @(Get-CodeSwaps ("# new line`r`n" + $text) $false); foreach ($swap in $moved) { $swap | Add-Member File 'a.gd' }
