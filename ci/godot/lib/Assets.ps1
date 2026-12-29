@@ -281,9 +281,11 @@ function Get-AddonLicenceGaps([string]$ProjectDir) {
     $licenceName = '^(UNLICEN[SC]E|LICEN[SC]E|COPYING)|[-_.]LICEN[SC]E(\.\w+)?$'
     $rules = @(foreach ($entry in Read-AssetManifestEntries $ProjectDir) { if ($entry['path']) { ConvertTo-AssetPathRegex "$($entry['path'])" } })
     $codeExtensions = '.gd', '.cs', '.gdextension', '.gdshader', '.gdshaderinc', '.tscn', '.tres', '.so', '.dll', '.dylib', '.wasm', '.framework'
+    # A script named after a licence is none; the files of a LICENSES folder (REUSE) are, whatever their name.
+    $isLicence = { param($File) $File.Extension -notin $codeExtensions -and ($File.Name -match $licenceName -or $File.Directory.Name -ceq 'LICENSES') }
     return @(foreach ($dir in $dirs) {
         if ($dir.Name -in $script:DevOnlyAddons -or $dir.Name -eq 'hyperdot_report_pins' -or (Test-Path -LiteralPath (Join-Path $dir.FullName '.gdignore'))) { continue }
-        $licenceFile = @(Get-ChildItem -LiteralPath $dir.FullName -File | Where-Object { $_.Name -match $licenceName } | Sort-Object Name)
+        $licenceFile = @(Get-ChildItem -LiteralPath $dir.FullName -File | Where-Object { & $isLicence $_ } | Sort-Object Name)
         $folder = [System.IO.Path]::GetRelativePath($root, $dir.FullName) -replace '\\', '/'
         $code = @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File | Where-Object { $_.Extension -in $codeExtensions } |
             ForEach-Object { [System.IO.Path]::GetRelativePath($ProjectDir, $_.FullName) -replace '\\', '/' })
@@ -293,9 +295,9 @@ function Get-AddonLicenceGaps([string]$ProjectDir) {
         if ($uncovered.Count -eq 0) { continue }
         if ($licenceFile.Count -eq 0) {
             # One further down may be a font's or one of several add-ons', one further up may cover more: named, not taken for this folder's.
-            $elsewhere = @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File | Where-Object { $_.Name -match $licenceName } | Sort-Object FullName)
+            $elsewhere = @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File | Where-Object { & $isLicence $_ } | Sort-Object FullName)
             for ($up = $dir.Parent; -not $elsewhere.Count -and $up -and $up.FullName.Length -gt $root.Length -and $up.FullName -ne $addonsDir; $up = $up.Parent) {
-                $elsewhere = @(Get-ChildItem -LiteralPath $up.FullName -File | Where-Object { $_.Name -match $licenceName } | Sort-Object Name)
+                $elsewhere = @(Get-ChildItem -LiteralPath $up.FullName -File | Where-Object { & $isLicence $_ } | Sort-Object Name)
             }
             [pscustomobject]@{ Addon = $folder; LicenceFile = ''; Licence = ''; Copyright = $null; Uncovered = $uncovered.Count
                 Elsewhere = @($elsewhere | ForEach-Object { [System.IO.Path]::GetRelativePath($root, $_.FullName) -replace '\\', '/' })
