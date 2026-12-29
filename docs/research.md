@@ -208,7 +208,9 @@ rule a chain broke. That holds for Haiku, these two games and ten sessions; long
 
 Does it save anything when the Stop hook runs the due tests instead of telling Claude to (#627)? 28 and 29 December 2026:
 159 GDScript game tasks in ten genres, twice with each hook, Haiku 5.5, sessions as a separate user. The same version of the
-kit played both sides, the old hook being `HYPERDOT_STOP_RUN=off`. The rule that decides was written down before the first paid session.
+kit played both sides, one with `HYPERDOT_STOP_RUN=off`, so this is the switch on against off, not this release against the
+one before it. Phrases that ask for a test run were taken out of the prompts: told to, Claude runs the tests at once and the
+hook has nothing left to do. The rule that decides was written down before the first paid session.
 
 | 314 pairs | Claude is asked | The hook runs them |
 |---|---:|---:|
@@ -219,8 +221,10 @@ kit played both sides, the old hook being `HYPERDOT_STOP_RUN=off`. The rule that
 | Words in the last answer, on average | 127 | 175 |
 
 - **It costs 18% less** (95% interval 13.6 to 22.8%), and less in each of the ten genres (9 to 28%).
+  One pair makes up a tenth of the saving; without it the saving is 17%.
 - **The work is no worse**: 1.6 points more sessions pass (95% interval -1.3 to 4.8; the limit was a loss of 5).
-- **It is hardly faster**: 3% less time. The tests take as long whoever starts them.
+- **A typical session is shorter**: the median took 62 s instead of 80 s. The total is only 3% less, which a few very long
+  sessions decide and which is within the noise (-12 to +14%).
 - **The last answer is longer.** The prompts ask for at most 220 words: 38 answers went over it, against 1. A session that is
   sent back to run the tests ends on a short message about them; here it ends on the report of the work. The limit was left
   out of the pass rate for that reason, before the run.
