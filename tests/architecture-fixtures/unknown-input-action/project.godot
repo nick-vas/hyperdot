@@ -1,0 +1,17 @@
+config_version=5
+
+[application]
+
+config/name="unknown-input-action"
+config/features=PackedStringArray("4.8")
+
+[input]
+
+jump={
+"deadzone": 0.5,
+"events": []
+}
+"look left"={
+"deadzone": 0.5,
+"events": []
+}

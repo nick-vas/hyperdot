@@ -1,0 +1,1 @@
+{ "colourOwner": ["palette.gd"], "rules": { "per-frame-lookup": "off", "per-frame-alloc": "off" } }

@@ -13,7 +13,8 @@ in-engine tests in `${CLAUDE_PLUGIN_ROOT}/examples/csharp/game/test/gdunit4/Cont
 ## 1. Actions
 
 - Every input is an action in Project Settings > Input Map, with a keyboard (or mouse) binding and a controller binding;
-  `doctor` names actions missing either. Code asks `Input.IsActionPressed(Jump)`, never `JoyButton.A` or `Key.Space`.
+  `doctor` names actions missing either. Code asks `Input.IsActionPressed(Jump)`, never `JoyButton.A` or `Key.Space`;
+  the `architecture` runner flags a name the project lacks (`unknown-input-action`).
 - In C#, cache action names: `static readonly StringName Jump = "jump";`. A string literal converts to a new
   `StringName` on every call; the `architecture` runner flags it in `_Process` (`per-frame-alloc`).
 - Movement: `Input.GetVector(Left, Right, Up, Down)` gives a circular deadzone; `Input.GetAxis` for one axis.

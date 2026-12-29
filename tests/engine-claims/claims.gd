@@ -60,6 +60,8 @@ func _init() -> void:
 				elif event is InputEventJoypadButton or event is InputEventJoypadMotion:
 					pad += 1
 		facts[action] = {"exists": InputMap.has_action(action), "keys": keys, "pad": pad}
+	# Every action of a project that has none of its own, without the .macos variants kept beside them.
+	facts["builtin_actions"] = InputMap.get_actions().filter(func(action: StringName) -> bool: return not "." in action)
 	var thermal := []
 	for name in ClassDB.get_class_list():
 		for method in ClassDB.class_get_method_list(name, true):

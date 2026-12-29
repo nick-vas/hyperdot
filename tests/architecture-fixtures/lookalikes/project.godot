@@ -1,0 +1,12 @@
+config_version=5
+
+[application]
+
+config/name="lookalikes"
+
+[input]
+
+jump={
+"deadzone": 0.2,
+"events": []
+}

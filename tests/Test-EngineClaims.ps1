@@ -36,6 +36,10 @@ $results = [System.Collections.Generic.List[object]]::new()
 # rename fails instead of passing as "off" or "no gamepad event".
 function Test-Off($Value) { $Value -is [bool] -and -not $Value }
 function Test-UiAction($Action) { $Action.exists -and [int]$Action.keys -gt 0 -and [int]$Action.pad -eq 0 }
+function Get-ListedActions {
+    $line = @(Get-Content -LiteralPath (Join-Path $root 'ci/godot/lib/Architecture.ps1') | Where-Object { $_.StartsWith('$script:BuiltinActions = ') })[0]
+    return [regex]::Matches($line, "'(?<n>\w+)'") | ForEach-Object { $_.Groups['n'].Value }
+}
 $claims = @(
     @{ Says = 'physics interpolation is off by default'; Holds = { param($f, $log) Test-Off $f.'physics/common/physics_interpolation' }
         Quoted = @(@{ P = 'docs/profiling-and-builds.md'; T = '`physics/common/physics_interpolation`, the default on 4.7.2 and 4.8.0' }) }
@@ -68,6 +72,9 @@ $claims = @(
         Holds = { param($f, $log) $f.'display/window/size/enable_toggle_fullscreen_shortcut' -is [bool] -and $f.'display/window/size/enable_toggle_fullscreen_shortcut' -and $f.ui_toggle_fullscreen.exists -and [int]$f.ui_toggle_fullscreen.keys -gt 0 }
         Quoted = @(@{ P = '.agents/skills/godot-pitfalls/SKILL.md'; T = '4.8''s new `ui_toggle_fullscreen`, on by default' },
             @{ P = '.agents/skills/input/SKILL.md'; T = '4.8: Alt+Enter toggles fullscreen (action `ui_toggle_fullscreen`)' }) }
+    @{ Says = 'the input actions Godot defines are the ones the unknown-input-action rule lists'
+        Holds = { param($f, $log) @($f.builtin_actions).Count -gt 0 -and -not @(Compare-Object @($f.builtin_actions) @(Get-ListedActions)).Count }
+        Quoted = @(@{ P = 'ci/godot/lib/Architecture.ps1'; T = 'The input actions Godot itself defines' }) }
 )
 
 # Every claim is still quoted where it says, so this list and the text cannot drift apart.
