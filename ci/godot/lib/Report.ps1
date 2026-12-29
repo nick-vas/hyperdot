@@ -235,7 +235,7 @@ function Resolve-FailureDetail($Failure, [string[]]$LogLines) {
     $all = @($lines | Select-Object -Unique)
     $detail = (@($all | Select-Object -First 6) -join "`n")
     if ($detail.Length -gt 600) { $detail = $detail.Substring(0, 600) }
-    $file = if ($at) { $at.File } elseif ($Failure.Name -match 'res://(?<f>\S+?\.(?:gd|cs|tscn|tres|json))') { $Matches.f }
+    $file = if ($at) { $at.File } elseif ($Failure.Name -match 'res://(?<f>\S+?\.(?:gdshader|gd|cs|tscn|tres|json))') { $Matches.f }
         elseif ($Failure.Name -match '^(?<f>.+?\.(?:gd|cs))[.:]') { $Matches.f } else { $null }
     $line = if ($at) { $at.Line } elseif ($file -and $text -match 'at line (?<l>[1-9]\d*)') { [int]$Matches.l } else { $null }   # GUT: "at line 7"
     # "Expecting be equal:" says nothing without the line after it.
