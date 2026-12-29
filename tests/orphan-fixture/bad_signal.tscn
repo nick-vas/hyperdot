@@ -1,0 +1,5 @@
+[gd_scene format=3]
+
+[node name="Root" type="Node2D"]
+
+[connection signal="no_such_signal" from="." to="." method="hide"]

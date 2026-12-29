@@ -71,10 +71,11 @@ Godot also refuses an extension outside `compatibility_minimum` and `compatibili
 | No `compatibility_minimum`, a minimum above the project's Godot, or a maximum below it | FAIL |
 | `3d/physics_engine="Jolt Physics (Extension)"` on Godot 4.4 or later | WARN |
 | The game uses an autoload an add-on's plugin registers, and `project.godot` lacks it | WARN |
-| `addons/gut`, `addons/gdUnit4` or `addons/godot-git-plugin` in a preset without an exclusion | WARN |
+| `addons/gut`, `addons/gdUnit4`, `addons/godot-git-plugin` or `addons/asset_placer` in a preset without an exclusion | WARN |
 | `forced_dd3d` in a preset's custom features (Debug Draw 3D drawing in release builds) | WARN |
 | An add-on from the known-status list below (`ci/godot/addons-status.json`), by its folder in any letter case or, renamed, by its `.gdextension` file name and `entry_symbol`; one with a Godot range only above it, one marked `usable` never | WARN |
-| `addons/<name>/LICENSE*` (or `LICENCE*`, `COPYING*`) and no `assets.json` entry covering the add-on's code; the fix is the entry, with the licence read from the text and `copyright` from its first `Copyright` line (`lib/Assets.ps1`; GUT, gdUnit4 and the git plugin are left out) | WARN |
+| `addons/<name>/LICENSE*` (or `LICENCE*`, `COPYING*`) and no `assets.json` entry covering the add-on's code; the fix is the entry, with the licence read from the text and `copyright` from its first `Copyright` line (`lib/Assets.ps1`; GUT, gdUnit4, the git plugin and Asset Placer are left out) | WARN |
+| Add-on code with no licence file and no `assets.json` entry, in `addons/` or in another folder with a `.gdextension`; the fix: copy the licence in, or the entry for an add-on of your own | WARN |
 
 The autoload rule replaces "plugin not enabled", which would be wrong: `examples/gdscript` keeps `addons/gut` disabled
 and GUT's command-line runner works. What breaks a game is an autoload such as Dialogue Manager's `DialogueManager` that

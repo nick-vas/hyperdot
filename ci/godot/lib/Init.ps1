@@ -578,3 +578,61 @@ function Add-McpConfig($Info, [string]$Server, [bool]$Diagnostics, [string]$Asep
         Write-Console ('           It checks GDScript only; the console tool needs a running scene (F5). C# is checked by: ' + (Format-KitCommand 'build'))
     }
 }
+
+# init -SceneMerge: git merges .tscn and .tres with the kit's driver, templates/scene-merge.sh: git first, then gdmerge
+# (https://github.com/hyprtuna/gdmerge) for what git cannot merge, and a conflict when the result has lost a node's parent.
+$script:SceneMergeDriver = 'sh "$(git rev-parse --git-common-dir)/hyperdot-scene-merge.sh" %O %A %B %L %P'
+
+# Written with \n line ends: sh on Windows cannot run a script with \r\n.
+function Get-SceneMergeScript { [System.IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot) 'templates/scene-merge.sh')) -replace "`r`n", "`n" }
+
+function Resolve-GitCommonFolder([string]$Dir, [string]$Answer) {
+    if ([System.IO.Path]::IsPathFullyQualified($Answer)) { $Answer } else { [System.IO.Path]::GetFullPath([System.IO.Path]::Join($Dir, $Answer)) }
+}
+
+# Checked before init writes anything.
+function Assert-SceneMergeProgram {
+    if (-not (Get-Command gdmerge -CommandType Application -ErrorAction SilentlyContinue)) {
+        Stop-GodotCi '-SceneMerge needs gdmerge on PATH: take it from https://github.com/hyprtuna/gdmerge/releases or run "cargo install gdmerge", then run this again' 'gdmerge-not-found'
+    }
+}
+
+function Add-SceneMergeDriver($Info) {
+    $root = Get-GitRoot $Info.ProjectDir
+    if (-not $root) { Write-InitStep skipped 'scene merges: not a git repository'; return }
+    # The clone's .git folder, which linked worktrees share. Relative to the folder git was asked in, unless it is a full path.
+    $common = Invoke-GitBounded $root @('rev-parse', '--git-common-dir') 'merge driver'
+    if ($common.Code -ne 0) { Stop-GodotCi "git did not name its folder ($($common.Lines -join ' '))" }
+    $common = Resolve-GitCommonFolder $root @($common.Lines)[0]
+    # .gitattributes is committed and shared; a rule for another merge tool is the game's choice and stays.
+    $lines = @(foreach ($kind in 'tscn', 'tres') {
+            $answer = Invoke-GitBounded $Info.ProjectDir @('check-attr', 'merge', '--', "x.$kind") 'merge rule'
+            $rule = "$($answer.Lines | Select-Object -First 1)" -replace '^.*: merge: ', ''
+            if ($rule -eq 'unspecified') { "*.$kind merge=gdmerge" }
+            elseif ($rule -ne 'gdmerge') { Write-InitStep skipped ".gitattributes merges *.$kind with '$rule' already: left as it is" }
+        })
+    if ($lines.Count -gt 0) {
+        $file = Join-Path $root '.gitattributes'
+        # Added at the end, so whatever encoding the rest is in stays.
+        $text = if (Test-Path -LiteralPath $file) { [System.Text.Encoding]::Latin1.GetString([System.IO.File]::ReadAllBytes($file)) } else { '' }
+        $newline = if ($text -match "`r`n") { "`r`n" } else { "`n" }
+        [System.IO.File]::AppendAllText($file, $(if ($text -and -not $text.EndsWith("`n")) { $newline }) + ($lines -join $newline) + $newline)
+        Write-InitStep updated ".gitattributes: $($lines -join ', ') (commit it)"
+    }
+    # The driver itself is in this clone's .git folder and settings, which its worktrees share and other clones do not.
+    $driver = Get-SceneMergeScript
+    $target = Join-Path $common 'hyperdot-scene-merge.sh'
+    $changed = -not (Test-Path -LiteralPath $target) -or [System.IO.File]::ReadAllText($target) -cne $driver
+    if ($changed) { [System.IO.File]::WriteAllText($target, $driver) }
+    $wanted = [ordered]@{ 'merge.gdmerge.name' = 'git, then gdmerge, with a check'; 'merge.gdmerge.recursive' = 'text'; 'merge.gdmerge.driver' = $script:SceneMergeDriver }
+    foreach ($key in $wanted.Keys) {
+        $now = Invoke-GitBounded $root @('config', '--local', '--get', $key) 'merge driver'
+        if ($now.Code -eq 0 -and ($now.Lines -join "`n") -ceq $wanted[$key]) { continue }
+        if ($key -eq 'merge.gdmerge.driver' -and $now.Code -eq 0) { Write-InitStep updated "the merge driver gdmerge in this clone was: $($now.Lines -join ' ')" }
+        $set = Invoke-GitBounded $root @('config', '--local', $key, $wanted[$key]) 'merge driver'
+        if ($set.Code -ne 0) { Stop-GodotCi "git could not store $key ($($set.Lines -join ' '))" }
+        $changed = $true
+    }
+    if ($changed) { Write-InitStep added 'git merge driver gdmerge, in this clone only: run init -SceneMerge again in every other clone' }
+    else { Write-InitStep skipped 'the git merge driver gdmerge is set in this clone already' }
+}

@@ -1018,6 +1018,28 @@ function Invoke-KitFilesIssueReport($Files) {
     }
 }
 
+# What init -SceneMerge set up in this clone: the rule in .gitattributes (shared), the driver (this clone only), the program, and how many
+# working copies the repository has. $null when git did not answer in time.
+function Get-SceneMergeState([string]$ProjectDir) {
+    $ask = { param([string[]]$GitArgs) $r = Invoke-GitBounded $ProjectDir $GitArgs 'scene merges'; if ($r.TimedOut) { throw [System.TimeoutException]::new() }; @($r.Lines) }
+    try {
+        $rule = @(& $ask @('check-attr', 'merge', '--', 'x.tscn', 'x.tres') | Where-Object { $_ -match ': merge: gdmerge$' }).Count -gt 0
+        if (-not $rule) {
+            # A bare repository and a worktree whose folder is gone are listed too, each with a line that says so.
+            $listed = @(& $ask @('worktree', 'list', '--porcelain'))
+            $count = @($listed -match '^worktree ').Count - @($listed -match '^(bare$|prunable\b)').Count
+            return [pscustomobject]@{ Rule = $false; Driver = $false; Program = $false; Foreign = $false; Worktrees = $count }
+        }
+        $set = @(& $ask @('config', '--get', 'merge.gdmerge.driver')) -join ''
+        $driver = $set -ceq $script:SceneMergeDriver
+        if ($driver) {
+            $copy = Join-Path (Resolve-GitCommonFolder $ProjectDir @(& $ask @('rev-parse', '--git-common-dir'))[0]) 'hyperdot-scene-merge.sh'
+            $driver = (Test-Path -LiteralPath $copy) -and [System.IO.File]::ReadAllText($copy) -ceq (Get-SceneMergeScript)
+        }
+        return [pscustomobject]@{ Rule = $true; Driver = $driver; Program = [bool](Get-Command gdmerge -CommandType Application -ErrorAction SilentlyContinue); Foreign = $set -and $set -cne $script:SceneMergeDriver; Worktrees = 0 }
+    } catch [System.TimeoutException] { return $null }
+}
+
 # A check that reads the project's files, unless the time limit (-TimeoutSec) has passed or passes while it looks for them: then it is listed in "partial" and $Skipped comes back.
 function Get-DoctorScan([string]$Step, [scriptblock]$Read, $Skipped = $null) {
     if (Test-DeadlinePassed) { Add-PartialStep $Step 'the time limit, before it was checked'; if ($null -ne $Skipped) { $Skipped }; return }
@@ -1394,6 +1416,16 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     }
     # Add-on code ships in the game, so its licence notice does too; credits writes notices only for assets.json entries.
     foreach ($gap in @(Get-DoctorScan 'add-on licences' { Get-AddonLicenceGaps $project })) {
+        if (-not $gap.LicenceFile -and $gap.Elsewhere.Count) {
+            Add-Check WARN "$($gap.Addon) has no licence file of its own, only $(@($gap.Elsewhere | Select-Object -First 3) -join ', ')$(if ($gap.Elsewhere.Count -gt 3) { " and $($gap.Elsewhere.Count - 3) more" }), and no assets.json entry covers its code, so credits writes no notice for it" `
+                "Add an entry to assets.json for each part, with its path, source, licence and licenceFile (godot-addons)"
+            continue
+        }
+        if (-not $gap.LicenceFile) {
+            Add-Check WARN "$($gap.Addon) has no licence file and no assets.json entry covers its code, so credits writes no notice for it" `
+                "Someone else's: copy the licence from its repository into $($gap.Addon)/, then run doctor again for the entry. Your own: add $($gap.Entry) to assets.json (godot-addons)"
+            continue
+        }
         Add-Check WARN "$($gap.Addon) has a licence file ($($gap.LicenceFile)$(if ($gap.Licence -ne '<SPDX id>') { ", $($gap.Licence)" })) but no assets.json entry covers its code, so credits writes no notice for it" `
             "Add this entry to assets.json with the real source: $($gap.Entry) (godot-addons)"
     }
@@ -1470,6 +1502,17 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
         Add-Check WARN 'The git repository has no remote, so the only copy is on this disk' 'git remote add origin <url>; git push -u origin HEAD'
     }
 
+    # Scenes merged by node (init -SceneMerge). Without the driver git merges them as text, which can lose a node's place.
+    $merges = if ($gitRoot) { Get-SceneMergeState $project }
+    if ($merges -and $merges.Rule) {
+        if ($merges.Foreign) { Add-Check INFO 'Scenes are merged with a gdmerge driver that is not the kit''s, so a node that lost its place is not noticed before validate runs' "$(Format-KitCommand 'init -SceneMerge') replaces it with the kit's" }
+        elseif (-not $merges.Driver) { Add-Check WARN '.gitattributes merges scenes with gdmerge, but this clone does not have the kit''s driver (or has an older one), so git merges them without its check' (Format-KitCommand 'init -SceneMerge') }
+        elseif (-not $merges.Program) { Add-Check WARN 'Scenes are to be merged with gdmerge, which is not on PATH: git merges them as text here' 'Install gdmerge: https://github.com/hyprtuna/gdmerge/releases' }
+        else { Add-Check OK 'Scenes that git cannot merge go to gdmerge' }
+    } elseif ($merges -and $merges.Worktrees -gt 1) {
+        Add-Check INFO "This repository has $($merges.Worktrees) working copies: when two change the same scene, gdmerge can merge it by node" "$(Format-KitCommand 'init -SceneMerge') (needs gdmerge)"
+    }
+
     # Two workflows that call the kit run twice on every push and pull request. With one concurrency group (what init writes) and cancel-in-progress,
     # each run cancels the other, so Export and Release showed as failed after 0 seconds on every pull request for a week while Test passed.
     if ($gitRoot) {
@@ -1542,6 +1585,26 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
         Where-Object { $c = Get-Content -LiteralPath $_.FullName -Raw; $c -match 'Microsoft\.NET\.Test\.Sdk' -and $c -notmatch 'coverlet\.collector' } })
     if ($testsWithoutCoverage.Count -gt 0) {
         Add-Check INFO "No coverage for $($testsWithoutCoverage.Name -join ', ') (-Coverage needs coverlet.collector)" 'dotnet add package coverlet.collector'
+    }
+    # Simulation in C# that nothing stops from calling the clock or a global generator: folders named in architecture.json, and libraries
+    # beside the game that implement IDeterministic.
+    $unchecked = @(Get-DoctorScan 'simulation code' {
+        $before = $script:CatchStops
+        $script:CatchStops = $true
+        $listed = try { (Get-ArchitectureConfig $project).simulation } catch { Add-Check WARN $_.Exception.Message 'Correct architecture.json: the architecture runner stops on it'; @() }
+        finally { $script:CatchStops = $before }
+        $named = @($listed | Where-Object { $_ -notmatch '[*?]' } | ForEach-Object { Join-Path $project $_ })
+        foreach ($csproj in @(Find-ProjectFiles -Root $searchRoot -Filter '*.csproj')) {
+            $c = Get-Content -LiteralPath $csproj.FullName -Raw
+            if ($c -match 'Microsoft\.NET\.Test\.Sdk') { continue }
+            $inside = $csproj.DirectoryName + [System.IO.Path]::DirectorySeparatorChar
+            $folders = if ($csproj.DirectoryName -eq $project) { @($named | Where-Object { $_.StartsWith($inside) -and (Test-Path -LiteralPath $_ -PathType Container) -and @(Find-ProjectFiles -Root $_ -Filter '*.cs' | Select-Object -First 1).Count }) }
+                elseif (-not $project.StartsWith($inside)) { @(Find-ProjectFiles -Root $csproj.DirectoryName -Filter '*.cs' | Where-Object { Test-DeterministicType ([System.IO.File]::ReadAllText($_.FullName)) } | ForEach-Object DirectoryName | Select-Object -Unique) }
+            foreach ($folder in $folders) { if (Test-SimulationRules $csproj.FullName $folder) { continue }; [System.IO.Path]::GetRelativePath($project, $folder) -replace '\\', '/' }
+        }
+    })
+    if ($unchecked.Count -gt 0) {
+        Add-Check INFO "Simulation code in $($unchecked -join ', ') may call the clock or a global generator without a build error (determinism)" (Format-KitCommand "init -Simulation $(if ("$unchecked" -match "[^\w./, -]| ") { "'$($unchecked -join ',')'" } else { $unchecked -join ',' })")
     }
     # Godot builds and runs a C# game in Debug, and a plain library it references inherits that: no optimisation. A hot path
     # in one (a server tick, pathfinding, a simulation) can run several times slower than it will ship, and bench measures it

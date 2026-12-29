@@ -33,7 +33,7 @@ function Invoke-Kit([string]$Project, [string[]]$Arguments) {
 function Get-Places([object[]]$Entries) { return (@($Entries | ForEach-Object { "$($_.file):$($_.line) $($_.from)>$($_.to)" } | Sort-Object) -join ', ') }
 
 try {
-    foreach ($lib in 'Common', 'WorkingTree', 'PlantedBugs') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
+    foreach ($lib in 'Common', 'WorkingTree', 'GdStatements', 'PlantedBugs') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
 
     # Where a bug can go, and that planting changes that place only.
     $text = "extends Node`r`nconst A = 3`r`nfunc f(a, b):`r`n`tvar s = `"`"`"one`r`n`ttwo + 2`r`n`t`"`"`"`r`n`treturn a + b + 1`r`n"
@@ -52,6 +52,66 @@ try {
     Assert-True ((& $where "func f():`n`tvar s = `"it's`n 2 + 3`n lines`" + a`n`treturn a - 1`n" $false) -eq '4:+ 5:- 5:1') 'a plain GDScript string of several lines is left alone'
     Assert-True ((& $where "func f():`n`tvar s = `"abc`n`"`n`treturn a - 1`nconst S = `"abc`n 1 + 1`" + str(5 + 6)`n" $false) -eq '4:- 4:1') 'a string that ends at the margin ends no function, and a constant of several lines stays one'
     Assert-True ((& $where "func f():`n`tvar s = `"`"`"He said \`"hi\`"`"`"`" + a`n`tprint(`"level 1 + 2`")`n`treturn a - 1`n" $false) -eq '2:+ 4:- 4:1') 'an escaped quote before the end of a long string does not turn the code around'
+
+    # Bigger bugs: which statements are taken out, and which would not compile without.
+    $drops = { param($Text, $CSharp) @(Get-CodeDrops $Text $CSharp | ForEach-Object { "$($_.Line):$($_.From)>$($_.To)" }) -join ' | ' }
+    $script1 = @('extends Node', 'var on := true', 'func f(x: int) -> int:', "`tprint(x)", "`tadd(x)", "`tif x == 3: x = 4", "`telse: x = 5", "`tif x == 4: x = 6", "`t# a comment", '',
+        "`telif x: x = 7", "`tlog_text += `"it's", ' 2 + 3', " lines`"", "`tif x > 8: x = 9", "`tfill(x,", "`t`t2)", "`tvar y := false", "`twhile x: x -= 1", "`tif x:", "`t`treturn 1", "`tawait done", "`treturn x",
+        'func g() -> void: total += 1')
+    foreach ($end in "`n", "`r`n") {
+        $said = & $drops ($script1 -join $end) $false
+        Assert-True ($said -ceq '5:add(x)>pass | 15:if x > 8: x = 9>pass | 19:while x: x -= 1>pass | 22:await done>pass | 24:total += 1>pass | 18:false>true') "GDScript statements that can go ($(if ($end.Length -eq 2) { 'CRLF' } else { 'LF' })): $said"
+    }
+    $said = & $drops "class A {`n  [Attr(true)]`n  const bool B = true;`n  bool ok = true;`n  void F() {`n    x = 1;`n    Foo();`n    if (a)`n      b = 1;`n    var y = 1;`n    GD.Print(1);`n    i++;`n    x =`n      5;`n    return;`n  }`n}`n" $true
+    $odd = & $drops "class A {`n  A(int a) => _a = a;`n  [DllImport(`"c`")] static extern int f(int d);`n  void F() {`n    Foo(); return 3;`n    switch (a) {`n      case 1:`n        Foo();`n        return;`n      case 2:`n        break;`n    }`n    x = b switch { true => 1, false => 2 };`n    while (true) { }`n  }`n}`n" $true
+    Assert-True ($odd -ceq '13:x = b switch { true => 1, false => 2 };>;') "C# code that would not compile without is left alone: $odd"
+    $odd = & $drops "class A {`n  void F(out int n, out Dictionary<string, int> m) {`n    n = 1; `n    m = new();`n    Help(out k);`n    switch (a) {`n      case 1:`n        if (b)`n        {`n          return;`n        }`n        return;`n      case 2:`n      {`n        Foo();`n        return;`n      }`n      default:`n        return;`n    }`n  }`n}`n" $true
+    Assert-True ($odd -ceq '10:return;>; | 15:Foo();>;') "the return that ends the last section of a switch and what fills an out parameter stay: $odd"
+    $odd = & $drops "func f():`n`ta(); var k = 3`n`tprinter.append(3)`n`tif a:`n`t`tif b: hp = 3`n`telse:`n`t`tprints(k)`n`twhile true:`n`t`tbreak`n" $false
+    Assert-True ($odd -ceq '3:printer.append(3)>pass | 5:if b: hp = 3>pass') "GDScript: a declaration after a semicolon stays, an else belongs to its own if: $odd"
+    foreach ($case in @(@('server.listen(80)', $true), @('peer.create_server(80, 4)', $true), @('new TcpListener(ip, 0)', $true), @('_listen_to(a)', $false), @('callable.bind(3)', $false))) {
+        Assert-True (($case[0] -cmatch $script:PortOpeners) -eq $case[1]) "opens a port: $($case[0]) $($case[1])"
+    }
+    Assert-True ($said -ceq '6:x = 1;>; | 7:Foo();>; | 12:i++;>; | 15:return;>; | 4:true>false') "C# statements that can go: $said"
+
+    # Several copies. The runs are made up: a bug on an even line is noticed. Copy 2 cannot be made (its folder is a file), copy 3 breaks
+    # at its second bug: each takes only itself out, and every bug is judged once.
+    $stub = Join-Path $work 'stub.ps1'
+    Write-Text $stub @'
+function Invoke-PlantRun([string]$Kind, [string]$Target, [string]$Work, [string]$Filter, [int]$LimitSec) {
+    Start-Sleep -Milliseconds 100
+    $number = [System.IO.Path]::GetFileName($Work); $copy = if ($number -eq 'w3') { "$Work/copy" } else { "$(Split-Path $Work)/copy" }
+    if ($number -notmatch '^w') { $copy = "$Work/copy" }
+    $lines = [System.IO.File]::ReadAllLines("$copy/a.gd"); $at = [array]::IndexOf($lines, 'BUG') + 1
+    if ($number -eq 'w3' -and $at -and (Test-Path "$Work/once")) { throw 'no space left' }
+    if ($number -eq 'w3' -and $at) { [System.IO.File]::WriteAllText("$Work/once", '') }
+    [pscustomobject]@{ Verdict = 'ran'; Failed = @(if ($at -and $at % 2 -eq 0) { 'test_a' }); Total = 1; Code = 0; Said = ''; Seconds = 0.1 }
+}
+'@
+    $judge = { param([int]$Jobs, [string[]]$Files, [scriptblock]$Prepare)
+        $at = Join-Path $work "queue$([guid]::NewGuid().ToString('N').Substring(0, 6))"; $source = Join-Path $at 'source'; $first = Join-Path $at 'copy'
+        Write-Text "$source/a.gd" ((@('x') * 12) -join "`n"); Copy-PlantFile $source $first 'a.gd'
+        & $Prepare $at
+        $one = @{ Root = $source; Copy = $first; Work = $at; Good = (Get-CopyState $first); Volatile = @(); Targets = @{ gut = $first }; Sound = @{ gut = [pscustomobject]@{ Seconds = 0.1; Code = 0 } }; Filter = ''; Excused = @() }
+        $queue = [System.Collections.Concurrent.ConcurrentQueue[object]]::new([object[]]@(foreach ($n in 1..12) { [pscustomobject]@{ At = $n; Swap = [pscustomobject]@{ Line = $n; Column = 0; From = 'x'; To = 'BUG'; Relative = 'a.gd'; Runs = @('gut') } } }))
+        $answers = @(Invoke-PlantQueue $one $Files $queue $Jobs | Sort-Object At)
+        "$(@($answers | ForEach-Object { "$($_.At)$($_.Verdict[0])" }) -join ' ') | $([System.IO.File]::ReadAllText("$first/a.gd") -ceq [System.IO.File]::ReadAllText("$source/a.gd"))"
+    }
+    $quiet = $script:QuietMode; $script:QuietMode = $true; $libs = $script:PlantLibs; $script:PlantLibs = @($libs) + $stub; . $stub
+    $right = '1m 2n 3m 4n 5m 6n 7m 8n 9m 10n 11m 12n | True'
+    try {
+        foreach ($case in @(
+                @('one copy', 1, @('a.gd'), {}), @('one copy of four cannot be made, another breaks later', 4, @('a.gd'), { param($At) [System.IO.File]::WriteAllText("$At/w2", ''); [System.IO.File]::WriteAllText("$At/w4", '') }),
+                @('no copy but the first can be made', 3, @('a.gd', 'gone.gd'), {}))) {
+            $said = & $judge $case[1] $case[2] $case[3]
+            Assert-True ($said -ceq $right) "planting in several copies, $($case[0]): $said"
+        }
+        # No worker at all: the first copy's folder for its runs is taken too, and the bugs are done in it one after another.
+        [System.IO.File]::AppendAllText($stub, "`nfunction New-PlantWorker(`$Number, `$One, `$Files, `$Queue, `$Together) { throw 'none' }`n")
+        $said = & $judge 3 @('a.gd') {}
+        Assert-True ($said -ceq $right) "planting in several copies, none takes part: $said"
+    } finally { $script:QuietMode = $quiet; $script:PlantLibs = $libs; . (Join-Path $root 'ci/godot/lib/PlantedBugs.ps1') }
+
     Assert-True ((Set-CodeSwap $text $swaps[1]) -ceq $text.Replace('a + b + 1', 'a + b - 1')) 'a planted bug changes its own place, and keeps the line endings'
     foreach ($swap in $swaps) { $swap | Add-Member File 'a.gd' }
     $order = @(Get-SwapOrder $swaps); $moved = @(Get-CodeSwaps ("# new line`r`n" + $text) $false); foreach ($swap in $moved) { $swap | Add-Member File 'a.gd' }
@@ -127,6 +187,27 @@ try {
         Assert-True ((Get-Places $doc.plantedBugs.missed) -notmatch 'rules\.gd:5 90>91') 'a test that catches a bug takes it off the list'
         $doc = Invoke-Kit $game @('-Runners', 'gut', '-PlantBugs', '1', '-PlantIn', 'all')
         Assert-True ($doc.plantedBugs.planted -eq 1 -and $doc.plantedBugs.leftOut -eq $doc.plantedBugs.candidates - 1 -and $doc.plantedBugs.candidates -gt 50) "-PlantIn all plants in all code, and says what the cap left out ($($doc.plantedBugs.leftOut))"
+
+        $env:HYPERDOT_PLANT_JOBS = 'abc'
+        try { $doc = Invoke-Kit $game @('-Runners', 'gut', '-PlantBugs', '1') } finally { Remove-Item Env:HYPERDOT_PLANT_JOBS }
+        Assert-True ($doc.error.code -eq 'invalid-arguments') "HYPERDOT_PLANT_JOBS=abc is refused at the start: $($doc.error.message)"
+
+        # As many copies as one likes give the same answer. A test that needs one fixed port fails in the copies that find it taken: those
+        # drop out, and every bug is still judged.
+        $answers = @{}
+        try {
+            foreach ($jobs in 1, 3) {
+                $env:HYPERDOT_PLANT_JOBS = "$jobs"
+                $bugs = (Invoke-Kit $game @('-Runners', 'gut', '-PlantBugs', '100')).plantedBugs; $bugs.Remove('seconds')
+                $answers[$jobs] = $bugs | ConvertTo-Json -Depth 8 -Compress
+            }
+            Assert-True ($answers[1] -ceq $answers[3] -and $bugs.planted -gt 10) "one copy and three give the same answer ($($bugs.message))"
+            $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0); $listener.Start(); $port = $listener.LocalEndpoint.Port; $listener.Stop()
+            Write-Text "$game/test/test_port.gd" "extends GutTest`n`nfunc test_port():`n`tvar server := TCPServer.new()`n`tassert_eq(server.listen($port, `"127.0.0.1`"), OK)`n`tawait wait_seconds(1.0)`n`tserver.stop()`n"
+            $doc = Invoke-Kit $game @('-Runners', 'gut', '-PlantBugs', '100')
+            $said = @(Get-Content -LiteralPath (Join-Path $work 'stderr.log') | Where-Object { $_ -match 'dropped out' })
+            Assert-True ($said.Count -ge 1 -and $doc.plantedBugs.planted -eq $bugs.planted) "a fixed port: $($said.Count) of 3 copies dropped out, $($doc.plantedBugs.planted) of $($bugs.planted) bugs judged"
+        } finally { Remove-Item Env:HYPERDOT_PLANT_JOBS -ErrorAction Ignore; Remove-Item -LiteralPath "$game/test/test_port.gd" -ErrorAction Ignore }
 
         # A test in quarantine notices nothing; a script git ignores is no reason to stop; and tests that fail on the copy check nothing.
         Write-Text "$game/secret.gd" "extends Node`nfunc f(a):`n`treturn a + 1`n"

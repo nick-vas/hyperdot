@@ -15,7 +15,7 @@ With the kit outside, `init -Agents` writes its commands into `AGENTS.md` as `pw
 To share one pinned version with everyone on the game's repository instead, add it as a submodule:
 `git submodule add https://github.com/nick-vas/hyperdot tools/hyperdot`. Its folders carry a `.gdignore` file, so
 Godot never imports or exports them, and the kit's own detection ignores them. If you copy only the `ci/godot` folder,
-keep its `.gdignore`: without it, the kit's `.gd` tool scripts (ten in `ci/godot/tools`, and the templates' `placement_check.gd`, `netsim/*.gd`, `determinism/*.gd`, `joins/*.gd` and `soak/*.gd`) would be exported with your game.
+keep its `.gdignore`: without it, the kit's `.gd` tool scripts (ten in `ci/godot/tools`, and the templates' `placement_check.gd`, `netsim/*.gd`, `determinism/*.gd`, `balance/*.gd`, `joins/*.gd` and `soak/*.gd`) would be exported with your game.
 In a C# game, `.gdignore` is not enough: MSBuild never reads it, and Godot.NET.Sdk compiles every `.cs` file under the
 csproj's folder, so the kit's own C# (its examples, test fixtures and tools, about 1,100 files) would be built into your
 game, and the build fails. Leave the kit's folder (`ci/godot` for a copy of that folder alone) out of Compile in the csproj,
@@ -72,6 +72,11 @@ It looks for local copies before it downloads anything, and downloads nothing un
   game's version is kept (the .NET build for a C# game; on Windows the `_console.exe`). One match is used. Several are
   listed with their paths and you choose, or pass `-GodotChoice <number>` or `-Godot <path>`. None: it stops before
   changing anything, and with `-AllowDownload` lets the kit download the version on its first run.
+
+**When two working copies change the same scene**, git merges it as text, line by line, and often cannot. `init -SceneMerge` gives the scenes git
+cannot merge to [gdmerge](https://github.com/hyprtuna/gdmerge), which you install yourself, and makes a result that lost a node's parent a
+conflict. In 6,000 random merges it left 36% fewer conflicts than git and no broken file, but not fewer wrong ones: run `test` and read the
+scene's diff after each merge. `git merge -X ours` and `-X theirs` do not reach a merge driver, so they change nothing for scenes.
 
 A Godot found outside the kit's folder is written to `.claude/settings.local.json` (`env.GODOT_BIN`) in the game and in the
 worktree, and that file is excluded in `.git/info/exclude`; `GODOT_BIN` is not set for the machine, because the kit uses it

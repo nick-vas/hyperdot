@@ -118,6 +118,10 @@ jobs:
         if: matrix.part == 1
         shell: pwsh
         run: ./tests/Test-CoverageRecording.ps1
+      - name: init -SceneMerge gives gdmerge what git cannot merge, and a broken result is a conflict
+        if: matrix.part == 3
+        shell: pwsh
+        run: ./tests/Test-SceneMerge.ps1
       - name: doctor reports LFS pointers, committed keys, Windows-reserved names, case twins and res:// paths in the wrong case
         if: matrix.part == 3
         shell: pwsh
@@ -594,6 +598,9 @@ jobs:
       - name: The kit inside a C# game stays out of its build (init adds Compile Remove, doctor fails without it)
         shell: pwsh
         run: ./tests/Test-KitInCSharpGame.ps1
+      - name: Simulation folders refuse calls that differ between runs, and only they do
+        shell: pwsh
+        run: ./tests/Test-SimulationRules.ps1
       - name: validate compiles every shader, used or not
         shell: pwsh
         run: |
@@ -629,6 +636,9 @@ jobs:
       - name: The netsim harness runs Godot's multiplayer over a seeded network, in GDScript and C#, and its checks catch lost reliable packets
         shell: pwsh
         run: ./tests/Test-NetSim.ps1
+      - name: The balance simulation gives the C# twin's report, names the weak weapon and measures nothing when the rules fail
+        shell: pwsh
+        run: ./tests/Test-Balance.ps1
       - name: The add-on smoke tool names each kind of failure on made-up add-ons, and nothing here runs the real ones
         shell: pwsh
         run: ./tests/Test-AddonSmokeTool.ps1
@@ -680,6 +690,9 @@ jobs:
       - name: test -Retry reports tests that passed on a retry; quarantine.json excuses only its own test, until its date
         shell: pwsh
         run: ./tests/Test-Flaky.ps1
+      - name: test -Coverage reports the GDScript lines the GUT tests reach, and leaves the game alone
+        shell: pwsh
+        run: ./tests/Test-GdCoverage.ps1
       - name: The playtest tracker's tests leave the game's files alone when the tracker does not compile
         shell: pwsh
         run: ./tests/Test-PlaytestTracker.ps1
@@ -986,6 +999,10 @@ jobs:
         if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-StaleTres.ps1
+      - name: validate fails a scene that lost a node, a change or a signal connection, and passes good ones
+        if: matrix.part == 'screens'
+        shell: pwsh
+        run: ./tests/Test-OrphanNodes.ps1
       - name: The edit hook reports a broken script or scene at once and says nothing for a file that loads
         if: matrix.part == 'screens'
         shell: pwsh

@@ -29,22 +29,22 @@
   ],
   "measure": [
     "^ci/godot/lib/(Measure|Audio|SoundUsage|SoundStyle|TextSize|Layout|Deck|Palette|ShotCompare|Playthrough|Soak|Credits|Localization|Clip|Art|Juice|Placement|Runners)\\.ps1$",
-    "^ci/godot/tools/(bench|shot|textsize|text_fonts|layout|notices|glyphs|Palette|editcheck|meshes|mix|run|run_marker|stage|stand_in|placement|styles|validate|flows|flow_player)\\.(gd|cs)$",
+    "^ci/godot/tools/(bench|shot|textsize|text_fonts|layout|notices|glyphs|Palette|editcheck(_names)?|meshes|mix|run|run_marker|stage|stand_in|placement|styles|validate|validate_logger|flows|flow_player)\\.(gd|cs)$",
     "^hooks/edit-check\\.ps1$",
     "^docs/json\\.md$",
     "^\\.agents/skills/(materials|lighting|godot-shaders-vfx|performance|game-audio|look|world|asset-pipeline|procgen|physics|servers)/",
     "^docs/addons\\.md$",
     "^ci/godot/(addons-smoke\\.json|tools/Invoke-AddonSmoke\\.ps1)$",
-    "^ci/godot/templates/(reflection|post|water|audio|world|geometry|atmosphere|foliage|physics|soak|joins)/"
+    "^ci/godot/templates/(reflection|post|water|audio|world|geometry|atmosphere|foliage|physics|soak|balance|joins)/"
   ],
   "game-benchmark": [
     "^benchmark/(?!games/)",
     "^benchmark/games/(arcade|cards)/gdscript/",
-    "^ci/godot/lib/(PlantedBugs|Doctor|Context|Addons|Architecture|Assets|Juice|Playthrough|Placement|Soak|Platforms|Steam|Store|Audio|SoundUsage|SoundStyle|Localization|Data|Measure|Version|Art)\\.ps1$"
+    "^ci/godot/lib/(PlantedBugs|GdStatements|Doctor|Context|Addons|Architecture|Assets|Juice|Playthrough|Placement|Soak|Platforms|Steam|Store|Audio|SoundUsage|SoundStyle|Localization|Data|Measure|Version|Art)\\.ps1$"
   ],
   "field-test": [
     "^benchmark/(?!games/)",
-    "^ci/godot/lib/PlantedBugs\\.ps1$"
+    "^ci/godot/lib/(PlantedBugs|GdStatements)\\.ps1$"
   ],
   "web": [
     "^ci/godot/lib/(Web|BuildSize|Measure|Platforms)\\.ps1$",

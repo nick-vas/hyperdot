@@ -42,7 +42,9 @@ Data tables and the `data` runner are `game-data`; seeded loot generation is `pr
   Difficulty lives in the enemy table (health and damage multipliers).
 - **Test with the strongest character too.** Over-geared players "were steamrolling through" a scenario; the hotfix
   raised every enemy's health. A headless balance test runs each encounter with the expected stats and the best possible
-  ones, and fails below a floor time.
+  ones, and fails below a floor time: `${CLAUDE_PLUGIN_ROOT}/ci/godot/templates/balance/balance_sim.gd` (C#: `BalanceSim`)
+  plays the game's own rules thousands of times with a bot and holds win rates and lengths to the bands in `balance.json`
+  (`${CLAUDE_PLUGIN_ROOT}/docs/balance.md`).
 - **Challenge modes fix the stats.** Scale the player to a set level so the result proves skill and cannot be outgeared
   later; give cosmetic rewards and medal times, and judge the mode by the medal spread among those who try it.
 - **No must-have picks.** Log which build or character won each encounter; flag an encounter where one option wins far

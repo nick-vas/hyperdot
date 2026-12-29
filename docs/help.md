@@ -23,7 +23,7 @@ the full log is in test-results/hyperdot.log. Done means a fresh full run with "
 Stop hook, after a change to scenes and resources only, when each one embeds no script, has no resource with a script, is no autoload and changes no signal connection, node script or method track (compared with what the last full run tested).
 -FixedFps 60 (the game's physics tick rate) runs smoke and the gdUnit4 tests at fixed game time, as fast as the CPU allows:
 tests that wait for physics ticks stop waiting for the wall clock. Audio, the network and .NET timers still run on real time.
--PlantBugs 10 checks the tests themselves: after a green run it plants 10 bugs, one at a time in a throwaway copy, in the lines
+-PlantBugs 10 checks the tests themselves: after a green run it plants 10 bugs, each on its own in a throwaway copy, in the lines
 changed on this branch (-PlantIn all: anywhere), and lists in plantedBugs.missed[] those no GUT or plain .NET test notices.
 
 ### build
@@ -69,9 +69,11 @@ call may take a quarter of it, so a hung git or Godot leaves time for the other 
 ### init
 Wire the kit into a game: a starter test, a CI workflow pinned at @v1, .gitignore lines and export exclusions.
 
-    hyperdot.ps1 init [-Agents [-CopySkills] [-PluginSource github|local]] [-Mcp godot-mcp] [-McpDiagnostics] [-McpAseprite <path>] [-Promo]
+    hyperdot.ps1 init [-Agents [-CopySkills] [-PluginSource github|local]] [-Mcp godot-mcp] [-McpDiagnostics] [-McpAseprite <path>] [-Promo] [-Simulation <folders>] [-SceneMerge]
 
 -Agents adds AGENTS.md, CLAUDE.md and docs/kit-notes.md, and enables the kit as a Claude Code plugin in .claude/settings.json, which supplies the skills, the subagents and the hooks: nothing is copied into the game. The plugin comes from GitHub by default; -PluginSource local registers this kit's folder instead. -CopySkills copies the skills and subagents instead, for a host that loads no plugins, and refuses a game that already enables the plugin. -Plugin is the same as -Agents.
+-SceneMerge lets gdmerge (a program you install) merge the scenes and resources git cannot, for a game several agents or people change at once; a result that lost a node's parent is a conflict. Once per clone; off by default.
+-Simulation sim,../src/Core/Sim makes calls that differ between runs or machines (the clock, global random generators, per-process hashes, Math.Sin) build errors in the C# of those folders only, for replays, rollback and lockstep; folders inside the project also join "simulation" in architecture.json.
 -Promo adds .github/workflows/hyperdot-promo.yml, the weekly marketing brief (see promo), and docs/promo.json with AI drafts off; it is off by default.
 It never overwrites a file and is safe to run again.
 
@@ -115,7 +117,7 @@ Needs a display. The `hud` group is hidden before each picture (`-HideGroup <gro
 
 A project whose stretch aspect is `keep` (the default) renders at its base size with bars, whatever the window: `-Resolution 2560x1080` then returns a 1920x1080 picture and `shot` says so (a warning, naming the stretch setting); set the aspect to `expand` to judge a wide or 4:3 layout, and add `-RequireResolution` to fail with `shot-size` when a picture is not the size asked for (`/look` does); a game that sets its own window size (a settings autoload restoring a saved resolution) is named as the cause instead, with the scenes the size carried into, and `-ForceResolution` puts the size back before each picture; `doctor` warns when docs/STYLE.md lists resolutions of another shape than the base size under aspect `keep`. `-NameBySize` puts each picture's own size in its name (`main.1920x1080.png`), so the pictures of one scene at several sizes sit side by side; a `-Baseline` without the size in its names is still found. Several game flags go in one comma-joined argument: `-GameArgs "--stage=x,--seed=1"`; separate tokens give `invalid-arguments`.
 
-`-Flow res://test/flows/options.flow.json` plays a flow (`ui-flows`) and saves a picture at each of its `{ "shot": "<name>" }` steps as `<name>.png`: an open panel, a moment, a level launched from a gym. When a step fails there is no picture after it, and the run fails with `shot-flow-failed`. Everything stays visible unless `-HideGroup` is given, and settings saved in the real `user://` folder do not reach the flow.
+`-Flow res://test/flows/options.flow.json` plays a flow (`ui-flows`) and saves a picture at each of its `{ "shot": "<name>" }` steps as `<name>.png`: an open panel, a moment, a level launched from a gym. When a step fails, the last picture is the screen at that moment (`test-flows-options.failed.png`) and the run fails with `shot-flow-failed`; a flow without such a step gets one picture at its end. Everything stays visible unless `-HideGroup` is given, and settings saved in the real `user://` folder do not reach the flow.
 
 `-Options floor=current,a,b` shoots the scene once per value with `--floor=<value>` added to its game flags (`-Options scenes` takes each `-Scene` as one option) and checks the versions of the asset in the `hyperdot_subject` group against each other: on the palette, inside its group's ramp in docs/STYLE.md, big enough to judge, and not alike (`-MinOptionDifference`, `-RampTolerance`, `-MinSubjectPercent`). Only when every option passes does it write one labelled sheet of them side by side (`options.sheet`); `/look` uses it for options.
 

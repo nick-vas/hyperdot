@@ -170,8 +170,8 @@ and it works with no editor bridge, no plan and no GitHub Project. Everything un
 | **Catch what tests miss** | `validate` and `smoke` runners | loads every script, scene and resource; plays the main scene |
 | **Keep the structure sound** | `architecture` runner, `godot-architect` subagent | warns on fragile node paths, per-frame lookups, events never unsubscribed and more; design reviews recorded in `docs/decisions/` |
 | **Build errors as data** | `build -Json` | `diagnostics[]` with file, line and C# error code |
-| **Coverage floor** | `-MinCoverage 60` | merged report, fails below the floor |
-| **Test the tests** | `test -PlantBugs 10` | after a green run, plants bugs one at a time in a throwaway copy, in the lines changed on this branch (`-PlantIn all`: anywhere), and lists those no GUT or plain .NET test noticed; never fails the run |
+| **Coverage floor** | `-MinCoverage 60` | merged report of C# and of GDScript under GUT, fails below the floor |
+| **Test the tests** | `test -PlantBugs 10` | after a green run, plants bugs (a swapped operator, a statement taken out), each on its own in a throwaway copy, in the lines changed on this branch (`-PlantIn all`: anywhere), and lists those no GUT or plain .NET test noticed; never fails the run |
 | **Drive the game** | `-GameArgs '--autoplay','--seed=3'` | your game's own flags, passed to smoke runs, `export -Run`, `bench` and `shot` |
 | **Keep "done" honest** | the plugin's Stop hook | once for each set of changes, stops Claude from ending its turn while Godot files changed since the last full passing `test` run started (every runner of the project, no `-Filter`; `-Runners content` is enough when only scenes and resources changed and none of them changes a script or its wiring). It runs those tests itself when they fit in two minutes, outside Claude Code's permission prompts and sandbox (`HYPERDOT_STOP_RUN=off` turns that off, [docs/reference.md](docs/reference.md)), and otherwise tells Claude to; if the tests ran and failed, or Claude stops again, the turn ends and Claude must report the result. A reply that presents pictures the `godot-verifier` failed is blocked once too, unless it opens with the verdict. It is not a design or code review |
 | **Notice code decay** | `status -SaveStructure`, then `status` | names the `architecture` rules and oversized functions that got worse since the point you saved, with their files, in proportion to the code's size. It informs, never fails, and proposes no clean-up ([docs/plan.md](docs/plan.md#code-structure-over-time)) |
@@ -432,6 +432,7 @@ the latest version; in a game, read the `docs/` of the kit it uses, which match 
 - [docs/saves.md](docs/saves.md): save files that survive crashes, new versions and cloud conflicts
 - [docs/algorithms.md](docs/algorithms.md): textbook algorithms measured against Godot's built-ins
 - [docs/game-ai.md](docs/game-ai.md): state machines, behaviour trees, utility, steering, navigation
+- [docs/balance.md](docs/balance.md): the balance simulation: a bot plays the rules thousands of times, for win rates and lengths
 - [docs/determinism.md](docs/determinism.md): what .NET and Godot repeat, for replays and rollback
 - [docs/multiplayer.md](docs/multiplayer.md): netcode, dedicated servers and `soak`
 - [docs/anti-cheat.md](docs/anti-cheat.md): server authority, trusted scores, client anti-cheat

@@ -48,8 +48,8 @@ Branch on `error.code`; `message` can change.
 | `tests-failed` | One or more runners failed or found zero tests | `runnerResults[]` |
 | `invalid-quarantine` | `test`: the project's `quarantine.json` is not valid JSON, or an entry lacks a known `runner`, `name`, `owner` or a `yyyy-MM-dd` `until`, or names a runner failure such as `(runner)` | `error.message` |
 | `coverage-below-minimum` | Line coverage under `-MinCoverage` | `coverage` |
-| `no-coverage` | `-MinCoverage` set but nothing was collected | - |
-| `coverage-tool-failed` | `test -Coverage` or `-MinCoverage`: the tests passed, but reportgenerator could not be installed or started, or failed, so there is no coverage report. When a runner failed too the code is `tests-failed`, and `coverage.error` still says why there is no report | `coverage.error`, `runnerResults[]` |
+| `no-coverage` | `-MinCoverage` set but nothing was collected (only `smoke` and other runners that collect none ran) | - |
+| `coverage-tool-failed` | `test -Coverage` or `-MinCoverage`: the tests passed, but reportgenerator could not be installed or started, or failed, or the marked copy of a GDScript game did not run the same number of tests (`gut/gut-coverage.log`), so there is no coverage report. When a runner failed too the code is `tests-failed`, and `coverage.error` still says why there is no report | `coverage.error`, `runnerResults[]` |
 | `export-failed`, `no-presets`, `preset-not-found` | Export problems; when Godot's export failed, the message ends with its reason (a configuration error such as a missing SDK package, or what apksigner said) | `exports[]` (completed so far) |
 | `export-run-skipped` | `export -Run`: every preset was exported, but this machine can launch none of them (a Windows or Linux build needs its own system; a macOS, Android or iOS build is never launched), so nothing shows that a build starts. When some were launched, the run passes and `warnings[]` names the others | `exports[]`, `exports[].run` |
 | `export-no-path` | A preset to export has an empty `export_path`; found before anything is built or downloaded | |
@@ -58,6 +58,7 @@ Branch on `error.code`; `message` can change.
 | `unsafe-results-dir` | `test -Results` would delete the project or cwd, or a non-empty folder, inside the project or not, that is not from a `test` run: no `summary.json` of one, and no `hyperdot.log` whose first line says so (the log of `build` or `export` proves nothing about the other files); a folder with only a `.gdignore`, `.DS_Store`, `Thumbs.db` or `desktop.ini` counts as empty, and the `.gdignore` is kept. `deck`, `playtest` and `clip`: files that no earlier run of the command made are where it would replace its own: anything else in `deck`'s `textsize/` or `layout/`, anything in `heatmaps/` that the folder's `playtest.json` does not list, a `playtest.json` that is no report or a `playtest.md` without one, a `clip.json` that describes no clip, or a `<name>.mp4`, `.gif` or `.log` when neither the log is Godot's nor `clip.json` names the clip. Nothing is deleted; the message names the files | - |
 | `results-busy` | Another run of the kit is using the same results folder: `test`, `build`, `export`, `bench`, `shot`, `clip`, `audio`, `soak`, `deck` and `credits` each keep theirs to themselves until they end, because `test` wipes it and each writes its log there. Nothing was started or changed; wait for the other run, or pass another `-Results` (`shot` and `clip`: `-Output`). A killed run leaves nothing held. `setup` holds nothing, and goes on without a log when the folder is in use | `error.message` (the folder) |
 | `doctor-problems` | `doctor` found `FAIL` checks | `checks[]` |
+| `gdmerge-not-found` | `init -SceneMerge`: gdmerge is not on PATH; nothing about merges was written | `error.message` |
 | `invalid-arguments` | Any command: a parameter or environment variable the kit cannot use (an unknown command, flag or runner, a flag of another command, a value outside a parameter's set, a word that belongs to no parameter, several `-Scene`s for `bench` or `audio`, `-Seconds` of 0 or less, `-Frames` below 1, `-HotspotCell` of 0 or less for `playtest`, any other number outside its range (`$KitArgumentRanges` in `ci/godot/lib/Common.ps1`), `NaN`, a `-Resolution` or `-GodotVersion` of the wrong form, an empty `-TextFile`, `-MaxGrowthMbPerHour` with a `soak` `-Seconds` too short for 3 memory samples, two `sfx` sounds that would share a file, a malformed `-Sweep`, `-Expect` or `-Rounds` (`-Rounds` without `-Sweep`, or outside 1-20) or one on another command, a bad `HYPERDOT_TIMEOUT` or `HYPERDOT_IGNORE_ERRORS`, an out-of-range percentage, a misspelt sound, a setting in one of the game's config files (`layout.json`, `juice.json`...) that is unknown or has a value the kit cannot use); checked before the work starts where it can be | `error.message` |
 | `install-needed` | `HYPERDOT_NO_INSTALL=1` is set (the plugin's Stop hook sets it for its own test run) and the run needs something that is not on the machine: Godot, its export templates, a .NET SDK, a NuGet package or GUT. Nothing was downloaded, and the run is not in the history. Run the command without the variable, or `setup` | `error.message` (what is missing) |
 | `plan-busy` | `plan -Do ...`: another run has been changing the same `plan.json` for 60 s (a sync that waits for GitHub, for example); nothing was changed. Reading the plan never waits | `error.message` (the plan) |
@@ -76,7 +77,7 @@ Branch on `error.code`; `message` can change.
 | `bench-sweep-failed` | `bench -Sweep`: the run for one or more values (or rounds of `-Rounds`) could not be measured or did not meet `-Expect` (its own code: `bench-failed`, `engine-errors`, `gpu-validation-errors`, `bench-scene-replaced`, `bench-size`, `bench-subject-missing`...); every value still ran, and a value over a limit is not a failure | `sweep.rows[]` (`ok`, `code`, `message`, `rounds[]`) |
 | `bench-subject-missing` | `bench -Expect <subject>=<count>[@<percent>]`: the run did not measure its subject: fewer than `count` members of the group were drawn (or the monitor read less; with `=sweep`, other than exactly the value) in more than the allowed share of samples, the group had no member, or the game never registered the monitor. Such a run adds no `bench.csv` row. Checked after the engine error check and before `bench-over-budget`, whose numbers are about a scene without the subject | `bench.subjects[]` |
 | `shot-failed` | `shot` could not load a scene or save an image, or Godot exited with an error or hit `HYPERDOT_TIMEOUT` before its last picture (an exit after it, either way, is `lateExit`, a warning) | `shots[]` (pictures that did work) |
-| `shot-flow-failed` | `shot -Flow`: a step of a flow failed (the message names the flow, the step and why) or the game quit before its end, so the pictures after it do not exist | `shots[]` (the pictures taken before it) |
+| `shot-flow-failed` | `shot -Flow`: a step of a flow failed (the message names the flow, the step and why) or the game quit before its end, so the pictures after it do not exist | `shots[]` (the pictures taken before it, and last one of the screen when the step failed, with `failed: true`) |
 | `deck-failed` | `deck`: one or more of its parts (`textsize`, `layout`, `shot`, `bench`) failed; every part still ran | `deck.parts[]` (each part's own `code`) |
 | `gpu-validation-errors` | `bench`, `shot` or `export -Run` with `-GpuValidation`: the graphics API's validation layer reported errors (Vulkan VUIDs such as `VUID-vkCmdDispatch-format-07753`); checked before the engine error check, which then leaves those lines out | `gpuValidation` (`exports[].gpuValidation` for `export`) |
 | `no-gpu-validation` | `-GpuValidation`, but nothing was validated: the project renders with OpenGL (the Compatibility renderer), the run was headless, or Vulkan's validation layer is not installed (Linux: `vulkan-validationlayers`; Windows, macOS: the Vulkan SDK) | `gpuValidation.driver`, `gpuValidation.layerLoaded` |
@@ -176,7 +177,7 @@ an error (`Handle is not initialized.`) while a file was checked: `file` is the 
 when Godot reported objects leaked at exit (`5 ObjectDB instances were leaked at exit`, `1 RID of type "CanvasItem" was leaked`): the leak
 lines, with `file` the last flow or file that ran (any of them may have made the leak). When the runner fails on its exit code, its
 failure also carries those lines, so a failed runner always names a reason. The `flows` runner warns with rule `flow-without-check` about each
-flow that has no `assert` or `wait_until` step (`file` is the flow): it passes whatever the game does. The `gut` runner warns with rule `test-without-assert` about each
+flow that has no `assert`, `wait_until` or `wait_signal` step (`file` is the flow): it passes whatever the game does. The `gut` runner warns with rule `test-without-assert` about each
 test that GUT ran and calls risky because it asserted nothing (`file` is the test script, `message` starts with the test's name); `passed` counts it. `pending()` skips a test, and `pass_test()` counts as an assert. gdUnit4Net and GoDotTest do not report such a test, so
 their runners do not warn. A `simulation` entry of `architecture.json` that matches no script is a `nondeterministic-sim` warning on `architecture.json`, also when the rule is an `error`. A rule set to `error` in the project's `architecture.json` reports its findings as `failures` instead.
 Any runner that starts Godot has a warning with rule `late-exit` (`file` and `line` `null`, `message` naming the cause) when its Godot
@@ -653,9 +654,10 @@ reported before any other check can fail the run; its findings are warnings in t
 the scene the game was in, which may be one the flow's own scene changed to. The game is paused, at time scale 0, while a picture is
 measured. Each flow, in each locale, starts with an empty throwaway `user://` folder; an autoload keeps its state unless it
 has the reset method of `ui-flows`. Nothing is hidden unless
-`-HideGroup` is given. `-Scene`, `-Frames`, `-Options`, a flow without a `shot` step, anything else in
+`-HideGroup` is given. A flow that passes without a `shot` step gives one picture at its end, named by the flow's path: `test-flows-options.end.png`. `-Scene`, `-Frames`, `-Options`, anything else in
 a `shot` step, a picture name used twice, and `-ForceResolution` or `-RequireResolution` with a `resize` step are `invalid-arguments`. A failed step, or a game that quits before the end, is `shot-flow-failed`, with
-`engineErrors[]` when the game printed any.
+`engineErrors[]` when the game printed any. After a failed step the last of `shots[]` is the screen at that moment, `test-flows-options.failed.png`, with `failed: true`; there
+is none when the game quit or its scene was gone.
 
 **audio**: `audio` with `targetLufs`, `toleranceLu` (2), `truePeakMaxDbtp` (-1), `files[]` (`file`, `category`: music, voice,
 ambience, ui or sfx from the folder or file name; `seconds`, `integratedLufs`, `truePeakDbtp`, `rangeLu`; `integratedLufs` is
@@ -1099,7 +1101,7 @@ over `.godot/hyperdot-history.jsonl`, the data the kit already keeps. `telemetry
 ### Planted bugs
 
 `test -PlantBugs <n>` adds `plantedBugs` after a green run: whether the tests would notice a bug. In a throwaway copy it swaps one
-operator or raises one whole number by 1, runs the unit tests, and puts it back, up to n times.
+operator, raises one whole number by 1, swaps `true` and `false` or takes one statement out, runs the unit tests, and puts it back, up to n times.
 
 ```json
 "plantedBugs": { "scope": "changed", "base": "e5d43e8...", "candidates": 14, "planted": 10, "noticed": 7,
@@ -1109,6 +1111,11 @@ operator or raises one whole number by 1, runs the unit tests, and puts it back,
 
 - `missed[]`: no test failed. Look at each: a real gap gets a test; some changes make no difference to the game (a longer random
   id), so a missed bug is a warning and never fails the run. `file` is relative to the project, `code` is the line without the bug.
+- A statement taken out has `to` `pass` (GDScript) or `;` (C#). Left alone: declarations, a `return` with a value, `break`, headers that open a block,
+  statements over several lines and log calls. In C# only a line that is one whole call, assignment, `++`, `return;` or `continue;` counts.
+- Several copies share the bugs: half the processor's cores, at most 4, and each first runs the unchanged tests itself. A copy whose unchanged tests
+  fail beside the others drops out and the rest take its share. A game whose code opens a network port (`listen`, `create_server`, `TcpListener`) gets one copy.
+  Tests that meet in another way, such as in one file by a fixed path, can fail each other and make a bug look noticed: set `HYPERDOT_PLANT_JOBS=1` for those.
 - `timedOut[]` ran past 3 times what the run (for C# with its build) took without a bug, at least 10 s, `broken[]` did not compile: neither counts as noticed.
 - `candidates` is how many places there were, `leftOut` how many of them n left untried. The same code gives the same bugs again, one per line first,
   so a new test can be checked by running it again.
@@ -1118,10 +1125,15 @@ operator or raises one whole number by 1, runs the unit tests, and puts it back,
 - `-PlantIn changed` (the default) takes the lines changed since `base`, where the branch left the default branch (`HEAD` when git knows no default branch, as in a shallow clone),
   with uncommitted lines and new files; without git, all code. Changes inside a submodule are not seen, nor scripts git ignores. `-PlantIn all` takes all code.
 - GUT judges bugs in the project's GDScript, plain .NET test projects those in the C# they build. gdUnit4 and GoDotTest suites are not run, and
-  `-Filter` applies. A test in quarantine, or one that needed a `-Retry`, does not count as noticing. Tests, add-ons, decimal numbers, booleans and GDScript constants outside a function are never planted in.
+  `-Filter` applies. A test in quarantine, or one that needed a `-Retry`, does not count as noticing. Tests, add-ons, decimal numbers and GDScript constants outside a function are never planted in.
 - The planted code runs for real: in the copy, with a home, `user://` and temp folder of its own, but with your rights. Code that deletes or sends
   things by a fixed path or address elsewhere can do so with a bug in it too. On Windows C# code still sees your own known folders (`Environment.GetFolderPath`).
 
+## The balance report
+
+`balance_run.gd` and `BalanceSim.Run` give one document, `schema` `hyperdot-balance/1`: `ok`, `seed`, `scenarios[]`, `groups[]`, `failed[]` and
+`unclear[]`, or `error` with the code `invalid-balance`, `balance-no-rules`, `balance-rules-failed` or `invalid-arguments`. It comes from the
+game's own copy of the template, not from `hyperdot.ps1`. The fields: [balance.md](balance.md).
 ## The add-on smoke test's document
 
 `ci/godot/tools/Invoke-AddonSmoke.ps1 -Json` prints `schema` `hyperdot-addons-smoke-check/1`, `godot`, `ok` and `addons[]`. Each has `id`, `ref`,
