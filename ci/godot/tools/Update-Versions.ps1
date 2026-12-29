@@ -256,7 +256,7 @@ foreach ($dir in 'examples', 'tests') {
         $godotPins += @{ File = $relative; Pattern = 'Godot\.NET\.Sdk/{v}' }
     }
 }
-$packageFiles = @($csprojs) + @('ci/godot/lib/Init.ps1', '.agents/skills/godot-test-loop/SKILL.md', 'docs/godot-pipelines.md')
+$packageFiles = @($csprojs) + @('ci/godot/lib/Init.ps1', 'ci/godot/lib/SimRules.ps1', '.agents/skills/godot-test-loop/SKILL.md', 'docs/godot-pipelines.md')
 
 $changed = [System.Collections.Generic.HashSet[string]]::new()
 function Update-Pin([string]$File, [string]$Pattern, [string]$Old, [string]$New) {

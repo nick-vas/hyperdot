@@ -8,4 +8,10 @@
     <!-- Stack traces in crash reports name source files; this maps them to /_/ instead of this machine's paths (often a user name). -->
     <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
   </PropertyGroup>
+  <!-- Hyperdot: calls that differ between runs or machines do not build in the simulation folders (their .editorconfig turns RS0030 on). -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
+    <AdditionalFiles Include="BannedSymbols.txt" />
+    <GlobalAnalyzerConfigFiles Include="hyperdot.globalconfig" />
+  </ItemGroup>
 </Project>

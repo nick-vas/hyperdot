@@ -11,8 +11,8 @@ gives the percentages and the floors CI holds them to.
 |---|---|---|
 | [Commands](#commands) | 24 | 24 |
 | [Error codes](#error-codes) | 102 | 98 |
-| [Library files](#library-files) | 51 | 49 |
-| [Tools](#tools) | 35 | 35 |
+| [Library files](#library-files) | 52 | 49 |
+| [Tools](#tools) | 36 | 36 |
 | [Skills](#skills) | 61 | 61 |
 | [Subagents](#subagents) | 3 | 3 |
 | [Workflow jobs, actions and hooks](#workflow-jobs-actions-and-hooks) | 41 | 38 |
@@ -28,8 +28,8 @@ The values of `hyperdot.ps1`'s `-Command`, and the self-tests and workflow steps
 | `export` | `Test-BuildSize.ps1`, `Test-CrashRetry.ps1`, `Test-ErrorCodes.ps1`, `Test-ExportGut.ps1`, `Test-ExportRun.ps1`, `Test-GameVersion.ps1`, `Test-GpuValidation.ps1`, `Test-ShaderBaker.ps1` and 2 more |
 | `setup` | `Test-Atmosphere.ps1`, `Test-AudioSpace.ps1`, `Test-BenchmarkIsolation.ps1`, `Test-DownloadFailed.ps1`, `Test-DriftBenchmark.ps1`, `Test-DriftChains.ps1`, `Test-EngineClaims.ps1`, `Test-FieldTest.ps1` and 22 more |
 | `detect` | `Test-CommandFlags.ps1`, `Test-Detect.ps1`, `Test-ErrorCodes.ps1`, `Test-ExportGut.ps1`, `Test-ExportRun.ps1`, `Test-FixedFps.ps1`, `Test-Localization.ps1`, `Test-OldState.ps1` and 7 more |
-| `doctor` | `Test-Addons.ps1`, `Test-Art.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-ErrorCodes.ps1`, `Test-EvalGraders.ps1` and 14 more |
-| `init` | `Test-DesignCheck.ps1`, `Test-DesignGate.ps1`, `Test-ErrorCodes.ps1`, `Test-ErrorKeys.ps1`, `Test-InitializeGame.ps1`, `Test-OldState.ps1`, `Test-Plan.ps1`, `Test-PlantedBugs.ps1` and 5 more |
+| `doctor` | `Test-Addons.ps1`, `Test-Art.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1`, `Test-Context.ps1`, `Test-DoctorFixture.ps1`, `Test-ErrorCodes.ps1`, `Test-EvalGraders.ps1` and 15 more |
+| `init` | `Test-DesignCheck.ps1`, `Test-DesignGate.ps1`, `Test-ErrorCodes.ps1`, `Test-ErrorKeys.ps1`, `Test-InitializeGame.ps1`, `Test-OldState.ps1`, `Test-Plan.ps1`, `Test-PlantedBugs.ps1` and 6 more |
 | `plan` | `Test-Brief.ps1`, `Test-Calendar.ps1`, `Test-CommandFlags.ps1`, `Test-DesignCheck.ps1`, `Test-DesignCheckTrial.ps1`, `Test-ErrorCodes.ps1`, `Test-Plan.ps1`, `Test-PlanGates.ps1` and 4 more |
 | `bench` | `Test-BenchAllocations.ps1`, `Test-BenchHotspots.ps1`, `Test-BenchRendering.ps1`, `Test-BenchScene.ps1`, `Test-BenchSubjects.ps1`, `Test-BenchSweep.ps1`, `Test-ErrorCodes.ps1`, `Test-Foliage.ps1` and 8 more |
 | `shot` | `Test-Atmosphere.ps1`, `Test-BenchSubjects.ps1`, `Test-BenchSweep.ps1`, `Test-Capture.ps1`, `Test-ColorVision.ps1`, `Test-ErrorCodes.ps1`, `Test-Foliage.ps1`, `Test-GpuValidation.ps1` and 13 more |
@@ -72,7 +72,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `unsafe-results-dir` | `Test-Clip.ps1`, `Test-Deck.ps1`, `Test-Playtest.ps1`, `Test-ResultsDir.ps1` |
 | `results-busy` | `Test-ResultsLock.ps1`, `Test-StopRun.ps1` |
 | `doctor-problems` | `Test-ErrorCodes.ps1`, `Test-Gdd.ps1`, `Test-Steam.ps1`, `Test-Workflow.ps1` |
-| `invalid-arguments` | `Test-Audio.ps1`, `Test-BenchAllocations.ps1`, `Test-BenchHotspots.ps1`, `Test-BenchRendering.ps1`, `Test-BenchSubjects.ps1`, `Test-BenchSweep.ps1`, `Test-Brief.ps1`, `Test-BuildSize.ps1` and 34 more |
+| `invalid-arguments` | `Test-Audio.ps1`, `Test-BenchAllocations.ps1`, `Test-BenchHotspots.ps1`, `Test-BenchRendering.ps1`, `Test-BenchSubjects.ps1`, `Test-BenchSweep.ps1`, `Test-Brief.ps1`, `Test-BuildSize.ps1` and 35 more |
 | `install-needed` | `Test-StopRun.ps1` |
 | `plan-busy` | `Test-PlanLock.ps1` |
 | `no-plan` | `Test-ErrorCodes.ps1` |
@@ -201,6 +201,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Setup.ps1` | 11/28 | `Test-DownloadFailed.ps1`, `Test-BenchSweep.ps1`, `Test-Flows.ps1`, `Test-InstallLock.ps1`, `Test-Art.ps1`, `Test-Detect.ps1`, `Test-ExportGut.ps1`, `Test-GameVersion.ps1` and 43 more |
 | `Sfx.ps1` | 5/6 | `Test-SelectJobs.ps1`, `Test-Sfx.ps1` |
 | `ShotCompare.ps1` | 0/15 | `Test-ShotChanged.ps1` |
+| `SimRules.ps1` | 0/3 | **none** |
 | `Soak.ps1` | 5/15 | `Test-Soak.ps1` |
 | `SoundStyle.ps1` | 0/8 | **none** |
 | `SoundUsage.ps1` | 0/6 | **none** |
@@ -234,6 +235,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `meshes.gd` | `Test-Art.ps1` |
 | `mix.gd` | `Test-Audio.ps1`, `Test-ErrorCodes.ps1` |
 | `names.gd` | `Test-PerformanceSkill.ps1`, `Test-PostProcessing.ps1` |
+| `New-BannedSymbols.ps1` | `Test-SimulationRules.ps1` |
 | `notices.gd` | `Test-Credits.ps1`, `Test-ErrorCodes.ps1` |
 | `Palette.cs` | `Test-Palette.ps1`, `Test-PaletteFiles.ps1` |
 | `placement.gd` | `Test-Placement.ps1`, `Test-Rigging.ps1` |
@@ -359,7 +361,7 @@ A job of `self-test.yml` is a test itself (it lists what it runs); another workf
 | self-test.yml/zero-config | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run) |
 | self-test.yml/csharp | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run) |
 | self-test.yml/explicit-runners | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run) |
-| self-test.yml/init | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-AtmosphereCs.ps1`, `Test-AudioSpaceCs.ps1`, `Test-EngineClaims.ps1`, `Test-ErrorKeys.ps1`, `Test-Evidence.ps1`, `Test-Flaky.ps1`, `Test-FoliageCs.ps1`, `Test-FootIKCs.ps1`, `Test-GeometryCs.ps1`, `Test-GodotNames.ps1`, `Test-KitInCSharpGame.ps1`, `Test-Localization.ps1`, `Test-NetSim.ps1`, `Test-PhysicsCs.ps1`, `Test-Placement.ps1`, `Test-PlanarReflectionCs.ps1`, `Test-PlanGates.ps1`, `Test-PlaytestTracker.ps1`, `Test-PostProcessingCs.ps1`, `Test-ReportPins.ps1`, `Test-ResultsDir.ps1`, `Test-Rigging.ps1`, `Test-SkillShaders.ps1`, `Test-StopRun.ps1`, `Test-SyncTest.ps1`, `Test-Typography.ps1`, `Test-WaterCs.ps1`, `Test-WorldCs.ps1`, `Test-Xr.ps1`, 5 step(s) of its own |
+| self-test.yml/init | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-AtmosphereCs.ps1`, `Test-AudioSpaceCs.ps1`, `Test-EngineClaims.ps1`, `Test-ErrorKeys.ps1`, `Test-Evidence.ps1`, `Test-Flaky.ps1`, `Test-FoliageCs.ps1`, `Test-FootIKCs.ps1`, `Test-GeometryCs.ps1`, `Test-GodotNames.ps1`, `Test-KitInCSharpGame.ps1`, `Test-Localization.ps1`, `Test-NetSim.ps1`, `Test-PhysicsCs.ps1`, `Test-Placement.ps1`, `Test-PlanarReflectionCs.ps1`, `Test-PlanGates.ps1`, `Test-PlaytestTracker.ps1`, `Test-PostProcessingCs.ps1`, `Test-ReportPins.ps1`, `Test-ResultsDir.ps1`, `Test-Rigging.ps1`, `Test-SimulationRules.ps1`, `Test-SkillShaders.ps1`, `Test-StopRun.ps1`, `Test-SyncTest.ps1`, `Test-Typography.ps1`, `Test-WaterCs.ps1`, `Test-WorldCs.ps1`, `Test-Xr.ps1`, 5 step(s) of its own |
 | self-test.yml/measure | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-Art.ps1`, `Test-Atmosphere.ps1`, `Test-Audio.ps1`, `Test-AudioSpace.ps1`, `Test-BenchAllocations.ps1`, `Test-BenchHotspots.ps1`, `Test-BenchRendering.ps1`, `Test-BenchScene.ps1`, `Test-BenchSubjects.ps1`, `Test-BenchSweep.ps1`, `Test-Capture.ps1`, `Test-Clip.ps1`, `Test-ColorVision.ps1`, `Test-Credits.ps1`, `Test-Deck.ps1`, `Test-EditCheck.ps1`, `Test-ErrorCodes.ps1`, `Test-Flows.ps1`, `Test-Foliage.ps1`, `Test-Geometry.ps1`, `Test-KitPaths.ps1`, `Test-LateExit.ps1`, `Test-Layout.ps1`, `Test-LightingGI.ps1`, `Test-Look.ps1`, `Test-MaterialRecipes.ps1`, `Test-MonoAudio.ps1`, `Test-Palette.ps1`, `Test-PaletteFiles.ps1`, `Test-PerformanceSkill.ps1`, `Test-Physics.ps1`, `Test-Playthrough.ps1`, `Test-PostProcessing.ps1`, `Test-Shadows.ps1`, `Test-ShotChanged.ps1`, `Test-ShotFlow.ps1`, `Test-ShotLateExit.ps1`, `Test-ShotOptions.ps1`, `Test-ShotOverlays.ps1`, `Test-ShotSize.ps1`, `Test-Soak.ps1`, `Test-StaleTres.ps1`, `Test-StrictWarnings.ps1`, `Test-TextFonts.ps1`, `Test-TextSize.ps1`, `Test-UnseenScreens.ps1`, `Test-Water.ps1`, `Test-World.ps1`, 4 step(s) of its own |
 | self-test.yml/game-benchmark | itself (on a pull request when the files it exercises change; always on pushes to main and in the nightly run); runs `Test-BenchmarkIsolation.ps1`, `Test-DriftBenchmark.ps1`, `Test-DriftChains.ps1`, `Test-GameBenchmark.ps1`, `Test-GameProgramme.ps1`, `Test-ProfileComparison.ps1`, 1 step(s) of its own |
 | self-test.yml/changes | itself (on every pull request, push to main and nightly run) |
@@ -389,6 +391,7 @@ A job of `self-test.yml` is a test itself (it lists what it runs); another workf
 - Code `export-template-missing`
 - Code `unknown-godot-version`
 - Code `checksum-mismatch`
+- File `SimRules.ps1`
 - File `SoundStyle.ps1`
 - File `SoundUsage.ps1`
 - Job `pages.yml/deploy`: publishes the site the build job made and `Test-Site.ps1` checked; runs on main only

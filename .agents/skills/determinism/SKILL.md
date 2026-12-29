@@ -26,12 +26,15 @@ sources: `${CLAUDE_PLUGIN_ROOT}/docs/determinism.md`.
 - Across machines, three things change results:
   - **`Vector<T>` and SIMD reductions**: its width is 8 floats with AVX2 and 4 without, so a sum differs. Any change in
     summation order does (`Parallel.For`, a different loop shape).
-- List the simulation folders in `architecture.json` (`"simulation": ["sim"]`) and the `architecture` runner's
-  `nondeterministic-sim` rule flags the calls below there (set it to `error` for lockstep or rollback).
   - **`Math.Sin`, `Cos`, `Tan`, `Atan2`, `Pow`, `Exp`** (and the `MathF` versions) come from each OS's C library and can differ
     in the last bit between Windows, Linux and macOS. `Sqrt` and `+ - * /` are exact everywhere.
   - **Text**: `float.Parse("0.5")` returns 5 on a German system and throws on a French one, inside Godot too. Use
     `CultureInfo.InvariantCulture` everywhere, or never let numbers pass through text.
+- Let a tool hold the lists below. `hyperdot.ps1 init -Simulation <folder>` (comma-separated, relative to the project; a class
+  library's folder too: `../src/Core/Sim`) makes them build errors (RS0030) in that folder's C#; a folder inside the project
+  also goes into `architecture.json` (`"simulation": ["sim"]`), where the `nondeterministic-sim` rule checks its GDScript.
+  Still for you to find: a helper in another folder or project that reads the clock, hash-table order, calls through `dynamic` or generics,
+  text in the machine's culture, Godot nodes and physics read from the simulation. Do not silence RS0030 with a pragma: move the call out.
 - Per process: `HashCode.Combine` and `string.GetHashCode()` change every run. Never hash or sort by them in the
   simulation.
 - `Dictionary` and `HashSet` order depends on the history of adds and removes. Iterate a sorted list of ids.

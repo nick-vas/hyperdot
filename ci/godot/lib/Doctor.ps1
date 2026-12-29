@@ -1543,6 +1543,22 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     if ($testsWithoutCoverage.Count -gt 0) {
         Add-Check INFO "No coverage for $($testsWithoutCoverage.Name -join ', ') (-Coverage needs coverlet.collector)" 'dotnet add package coverlet.collector'
     }
+    # Simulation in C# that nothing stops from calling the clock or a global generator: folders named in architecture.json, and libraries
+    # beside the game that implement IDeterministic.
+    $unchecked = @(Get-DoctorScan 'simulation code' {
+        $named = @((Get-ArchitectureConfig $project).simulation | Where-Object { $_ -notmatch '[*?]' } | ForEach-Object { Join-Path $project $_ })
+        foreach ($csproj in @(Find-ProjectFiles -Root $searchRoot -Filter '*.csproj')) {
+            $c = Get-Content -LiteralPath $csproj.FullName -Raw
+            if ($c -match 'BannedApiAnalyzers|Microsoft\.NET\.Test\.Sdk') { continue }
+            $inside = $csproj.DirectoryName + [System.IO.Path]::DirectorySeparatorChar
+            $folders = if ($csproj.DirectoryName -eq $project) { @($named | Where-Object { $_.StartsWith($inside) -and (Test-Path -LiteralPath $_ -PathType Container) -and @(Find-ProjectFiles -Root $_ -Filter '*.cs' | Select-Object -First 1).Count }) }
+                elseif (-not $project.StartsWith($inside)) { @(Find-ProjectFiles -Root $csproj.DirectoryName -Filter '*.cs' | Where-Object { [System.IO.File]::ReadAllText($_.FullName) -match '\b(class|struct|record)\b[^{;]*:[^{;]*\bIDeterministic<' } | ForEach-Object DirectoryName | Select-Object -Unique) }
+            foreach ($folder in $folders) { [System.IO.Path]::GetRelativePath($project, $folder) -replace '\\', '/' }
+        }
+    })
+    if ($unchecked.Count -gt 0) {
+        Add-Check INFO "Simulation code in $($unchecked -join ', ') may call the clock or a global generator without a build error (determinism)" (Format-KitCommand "init -Simulation $($unchecked -join ',')")
+    }
     # Godot builds and runs a C# game in Debug, and a plain library it references inherits that: no optimisation. A hot path
     # in one (a server tick, pathfinding, a simulation) can run several times slower than it will ship, and bench measures it
     # that way (issue 311). The library can opt in with <Optimize>true</Optimize> for every configuration.
