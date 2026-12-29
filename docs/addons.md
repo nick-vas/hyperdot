@@ -142,6 +142,7 @@ and consoles were not checked.
 | [godot-perfetto](https://github.com/KevinTCoughlin/godot-perfetto) | MIT | 0.4.0 (2026-12-21) | 4.4+ | `Call` | Its tests pass (built from source). A traced block costs 0.6 to 1.3 µs while recording | A game's own events in a Perfetto trace, recorded to a file on Windows, macOS, Linux and Android. No Web or iOS library. Exclude `addons/perfetto_trace/*` from release presets |
 | [Discord Social SDK](https://github.com/thiagola92/discord-social-sdk) | MIT; Discord's SDK has its own terms | 6.0.0 (2026-12-16) | 4.4+ | `Call` | **Did not load**: its Linux library needs glibc 2.43, the test system has 2.39 | Friends, invites, presence. The 6.0.0 zip has libraries for Windows and Linux only. Look its classes up by name (`ClassDB.class_exists(&"DiscordClient")`), so that the game also runs without it |
 | [XBOX-Godot-Sample](https://github.com/microsoft/XBOX-Godot-Sample) | MIT; the GDK has its own terms | 0.3.1 (2026-11-06) | 4.5+ | C# wrappers | **Not run**: Windows only, source only | Xbox services and PlayFab for Xbox **on PC**. Not a console port |
+| [godot-sandbox](https://github.com/libriscv/godot-sandbox) | BSD-3-Clause | 0.62 (2026-12-18) | 4.4+ | Not looked up | Hostile mods could not reach files, the network or programs once its restrictions were on | Script mods in a closed environment. **Its restrictions are off by default**, and no security audit was found: read [modding.md](modding.md#script-mods-in-a-sandbox) first |
 
 **Import messages.** The kit's `test` stops on any engine error during an import. Two of these add-ons always print some. In
 the game's CI, let only those lines through:
@@ -161,7 +162,7 @@ Klotho each need an `assets.json` entry with their licence text. No check finds 
 ### More add-ons, from awesome-godot
 
 The names come from [Calinou/awesome-godot](https://github.com/Calinou/awesome-godot) (the list is CC BY 4.0), checked
-against what this page already covered. Everything below was read from each repository on 2026-10-29: the licence file, the
+against what this page already covered. Everything below was read from each repository on 2026-10-29, unless a row gives a later date: the licence file, the
 newest tag, the last commit, the Godot version it states and its `.gdextension` or `plugin.cfg`. Dates are the commit date of
 the newest tag, not a release page. **Nothing was built or run unless its row says so, so "works on 4.7.2" is unverified for every row**, and the C#
 column is judged from `.cs` files and READMEs.
