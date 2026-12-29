@@ -72,11 +72,11 @@ public static readonly IReadOnlyDictionary<int, Func<JsonObject, JsonObject>> Mi
 
 - One step per version, applied in order, kept forever. Refuse to start if a step is missing.
 - A save from a newer version is neither loaded nor overwritten: `Load` returns `TooNew`, and `Save` and `SaveResolved`
-  throw `InvalidOperationException`. Tell the player to update. Xbox makes this a certification rule (XR-003: no
+  throw `SaveTooNewException`. Tell the player to update. Xbox makes this a certification rule (XR-003: no
   permanent data loss when an updated save meets the base version).
-- Stop autosaving after `TooNew`. Catch the exception around every autosave too, and show the same message: a cloud
-  client can bring a newer save while the game runs, and an exception in a background `Task` that nobody awaits is lost
-  without a word.
+- Stop autosaving after `TooNew`. Catch `SaveTooNewException` around every autosave too, and show the same message: a
+  cloud client can bring a newer save while the game runs, and an exception in a background `Task` that nobody awaits is
+  lost without a word. `IOException` from `Load` or `Save` means another program holds the file: try again shortly.
 - Write a migrated save back at the current version on the next normal save, not during the load.
 - When a version ships, commit one real save from it as a golden file (`tests/.../Saves/golden/v3.json`). CI loads every
   golden file through the real loader and checks the migrated values. Never regenerate an old golden file from the

@@ -230,7 +230,7 @@ public sealed class SaveStoreTests : IDisposable
         string before = File.ReadAllText(SavePath + where);
         var store = BreakoutSave.Open(SavePath);
         if (loadFirst) store.Load();
-        for (int i = 0; i < 2; i++) Assert.Throws<InvalidOperationException>(() => store.Save(Current(1), 1));
+        for (int i = 0; i < 2; i++) Assert.Throws<SaveTooNewException>(() => store.Save(Current(1), 1));
         Assert.Equal(before, File.ReadAllText(SavePath + where));
         Assert.Equal(where == "", File.Exists(SavePath));
     }
@@ -248,12 +248,38 @@ public sealed class SaveStoreTests : IDisposable
     }
 
     [Fact]
+    public void LoadingNeverPutsTheBackupInPlaceOfALockedSave()
+    {
+        var store = BreakoutSave.Open(SavePath);
+        store.Save(Current(100), 10);
+        store.Save(Current(200), 20);
+        string before = File.ReadAllText(SavePath);
+        using (new FileStream(SavePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.Throws<IOException>(() => BreakoutSave.Open(SavePath).Load());
+        Assert.Equal(before, File.ReadAllText(SavePath));
+        Assert.Equal(200, (int)BreakoutSave.Open(SavePath).Load().Data!["best"]!["score"]!);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(".tmp")]
+    [InlineData(".bak")]
+    public void AFileWithARepeatedKeyIsDamagedAndDoesNotStopSaving(string where)
+    {
+        File.WriteAllText(SavePath + where, "{\"format\":\"a\",\"format\":\"b\"}");
+        var store = BreakoutSave.Open(SavePath);
+        Assert.Equal(SaveStatus.Corrupt, store.Load().Status);
+        store.Save(Current(1), 1);
+        Assert.Equal(SaveStatus.Ok, store.Load().Status);
+    }
+
+    [Fact]
     public void AConflictWithASaveFromANewerGameCannotBeResolvedHere()
     {
         var store = BreakoutSave.Open(SavePath);
         var mine = store.Save(Current(100), 10);
         string before = File.ReadAllText(SavePath);
-        Assert.Throws<InvalidOperationException>(() => store.SaveResolved(Current(100), 10, mine with { Version = 4, Hash = "x", History = ["x"] }));
+        Assert.Throws<SaveTooNewException>(() => store.SaveResolved(Current(100), 10, mine with { Version = 4, Hash = "x", History = ["x"] }));
         Assert.Equal(before, File.ReadAllText(SavePath));
         Assert.DoesNotContain("x", store.Save(Current(101), 11).History);   // nothing of the other save was taken over
     }
