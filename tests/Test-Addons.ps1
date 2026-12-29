@@ -444,6 +444,7 @@ try {
         Set-Content -LiteralPath (Join-Path $lic $f) 'x'
     }
     Copy-Item -Recurse (Join-Path $root 'ci/godot/templates/addons/hyperdot_report_pins') (Join-Path $lic 'addons/hyperdot_report_pins')
+    Copy-Item -Recurse (Join-Path $root 'addons/hyperdot_dock') (Join-Path $lic 'addons/hyperdot_dock')
     Set-Content -LiteralPath (Join-Path $lic 'project.godot') "config_version=5`n"
     Set-Content -LiteralPath (Join-Path $lic 'assets.json') '{ "assets": [ { "path": "addons/ours_listed/**", "source": "own", "licence": "own" } ] }'
     $gaps = @(Get-AddonLicenceGaps $lic)
@@ -464,8 +465,8 @@ try {
     $doc = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') doctor -Project $lic -Json 2>$null | Out-String | ConvertFrom-Json
     $bare = @($doc.checks | Where-Object { $_.message -match '^addons/bare has no licence file' })
     Assert-True ($bare.Count -eq 1 -and $bare[0].status -eq 'WARN' -and $bare[0].fix -match "Someone else's: copy" -and $bare[0].fix -match 'Your own: add') "doctor says what to do for someone else's add-on and for your own: $($bare.fix)"
-    $ships = @($doc.checks | Where-Object { $_.message -match 'addons/(asset_placer|gut)\b' -and $_.message -match 'Linux' })
-    Assert-True ($ships.Count -eq 1 -and $ships[0].message -match 'asset_placer') "a preset that ships Asset Placer warns, one that leaves GUT out does not: $($ships.message)"
+    $ships = @($doc.checks | Where-Object { $_.message -match 'addons/(asset_placer|hyperdot_dock|gut)\b' -and $_.message -match 'Linux' })
+    Assert-True ($ships.Count -eq 2 -and $ships[0].message -match 'asset_placer' -and $ships[1].message -match 'hyperdot_dock') "a preset that ships Asset Placer or the kit's dock warns, one that leaves GUT out does not: $($ships.message)"
 } finally {
     Remove-Item -LiteralPath $lic -Recurse -Force -ErrorAction SilentlyContinue
 }

@@ -30,7 +30,7 @@ The state of 25 popular add-ons on 2026-10-22, and of others that were tried on 
 2. Enable it in Project Settings > Plugins when it has a `plugin.cfg`, and commit `project.godot`: enabling is what adds
    its autoloads (`DialogueManager`, `PhantomCameraManager`), which an export otherwise lacks.
 3. Exclude test and editor add-ons from every export preset (`addons/gut/*`, `addons/gdUnit4/*`,
-   `addons/godot-git-plugin/*`, `addons/asset_placer/*`).
+   `addons/godot-git-plugin/*`, `addons/asset_placer/*`, `addons/hyperdot_dock/*`).
 4. Add an `assets.json` entry for `addons/<name>/**` with its licence, so `credits` ships the notice (`asset-pipeline`);
    `doctor` prints the entry for code that has none. No licence file in the folder: copy the repository's in first. For
    an add-on of your own: `"source": "own", "licence": "own"`. A NuGet package needs an entry too, and no check finds it.

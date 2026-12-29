@@ -17,6 +17,9 @@ You need Godot 4.4+ and:
 Copy `addons/hyperdot_dock` into your game's `addons` folder and turn on **Hyperdot Dock** in Project Settings > Plugins. The dock
 appears at the top right. Without Hyperdot or PowerShell the chat still works, and the dock says what is missing.
 
+The dock is for the editor only: add `addons/hyperdot_dock/*` to the exclude filter of your export presets, or it ships with your
+game. `doctor` warns about a preset that leaves it in.
+
 ## What it does
 
 **Chat**
