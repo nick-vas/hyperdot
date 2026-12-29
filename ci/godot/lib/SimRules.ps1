@@ -27,15 +27,16 @@ function Get-SimulationPackage([string]$Csproj, [switch]$Ask) {
         if ($answer) {
             $found.Central = $answer.Properties['ManagePackageVersionsCentrally'] -eq 'true'
             $found.NoOverride = $answer.Properties['CentralPackageVersionOverrideEnabled'] -eq 'false'
-            $has = $answer.Has
+            # What the csproj itself names it has, under whatever condition: a second one beside it would be a duplicate there.
+            $has = $answer.Has -or $own -match '<PackageReference\b[^>]*\bInclude\s*=[^>]*BannedApiAnalyzers'
             # One answer is for one configuration and one framework. A reference in the text that it does not see may belong to
             # another of them, or to other projects only (a condition on the name): then this project does not have it.
             if ($found.Has -and -not $has) {
                 $frameworks = @("$($answer.Properties['TargetFrameworks'])" -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-                foreach ($configuration in 'Debug', 'Release') {
+                foreach ($case in 'Debug', 'Release', 'ExportDebug', 'ExportRelease', 'CI') {
                     foreach ($framework in @($(if ($frameworks.Count) { $frameworks } else { '' }))) {
                         if ($has) { break }
-                        $other = & $query @(@("-p:Configuration=$configuration") + @(if ($framework) { "-p:TargetFramework=$framework" }))
+                        $other = & $query @(@(if ($case -eq 'CI') { '-p:Configuration=Release', '-p:CI=true' } else { "-p:Configuration=$case" }) + @(if ($framework) { "-p:TargetFramework=$framework" }))
                         # No answer is no "no".
                         $has = -not $other -or $other.Has
                     }
@@ -48,10 +49,14 @@ function Get-SimulationPackage([string]$Csproj, [switch]$Ask) {
 }
 
 # Whether RS0030 is on in a folder: a project that brought the analyzer itself has it on everywhere, init's is on where an .editorconfig says so.
+$script:SimulationAsked = @{}   # MSBuild takes a second or more to answer, and a project may have many folders
 function Test-SimulationRules([string]$Csproj, [string]$Folder) {
     $package = Get-SimulationPackage $Csproj
     # Named somewhere, but not by init: MSBuild knows whether this project is meant.
-    if ($package.Has -and -not $package.Kit) { $package = Get-SimulationPackage $Csproj -Ask }
+    if ($package.Has -and -not $package.Kit) {
+        if (-not $script:SimulationAsked.Contains($Csproj)) { $script:SimulationAsked[$Csproj] = Get-SimulationPackage $Csproj -Ask }
+        $package = $script:SimulationAsked[$Csproj]
+    }
     if (-not $package.Has -or -not $package.Kit) { return $package.Has }
     $top = Split-Path $Csproj
     for ($at = $Folder.TrimEnd('/', '\'); $at -and $at.Length -ge $top.Length; $at = Split-Path $at) {

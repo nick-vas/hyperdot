@@ -92,6 +92,17 @@ try {
     # Versions kept centrally, and an analyzer the repository already has for every project: its rule and its list stay as they are.
     $version = [regex]::Match((Get-Content -LiteralPath (Join-Path $root 'ci/godot/lib/SimRules.ps1') -Raw), 'BannedApiAnalyzers" Version="([\d.]+)').Groups[1].Value
     $rulesOn = { param($Csproj, $Folder) . (Join-Path $root 'ci/godot/lib/SimRules.ps1'); Test-SimulationRules $Csproj $Folder }
+    # The project has it on the build server only: init must not add a second one there.
+    Write-Text "$work/server/Sim/S.cs" "namespace L; public static class S { }`n"
+    foreach ($condition in "'`$(CI)' == 'true'", "'`$(Configuration)' == 'ExportRelease'") {
+        $reference = "<ItemGroup Condition=`"$condition`"><PackageReference Include=`"Microsoft.CodeAnalysis.BannedApiAnalyzers`" Version=`"$version`" PrivateAssets=`"all`" /></ItemGroup>"
+        foreach ($where in 'own', 'shared') {
+            Write-Text "$work/server/Server.csproj" "<Project Sdk=`"Microsoft.NET.Sdk`"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>$(if ($where -eq 'own') { $reference })</Project>`n"
+            Write-Text "$work/server/Directory.Build.props" "<Project>$(if ($where -eq 'shared') { $reference })</Project>"
+            [void](Invoke-Kit @('init', '-Simulation', "$work/server/Sim"))
+            Assert-True ([System.IO.File]::ReadAllText("$work/server/Server.csproj") -notmatch 'hyperdot\.globalconfig') "a reference under $condition ($where) gets no second one"
+        }
+    }
     foreach ($case in 'central', 'locked', 'nested', 'shared', 'others') {
         $lib = "$work/$case/Lib"
         Write-Text "$lib/Sim/S.cs" "namespace L; public static class S { public static double F(double x) => System.Math.Sin(x); }`n"
