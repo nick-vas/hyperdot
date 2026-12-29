@@ -20,7 +20,8 @@ function Get-SimulationPackage([string]$Csproj, [switch]$Ask) {
             if ($doc) {
                 $found.Central = $doc['Properties']['ManagePackageVersionsCentrally'] -eq 'true'
                 $found.NoOverride = $doc['Properties']['CentralPackageVersionOverrideEnabled'] -eq 'false'
-                $found.Has = @(@($doc['Items']['PackageReference']) + @($doc['Items']['GlobalPackageReference']) | Where-Object { $_ -and $_['Identity'] -match 'BannedApiAnalyzers' }).Count -gt 0
+                # It answers for one configuration and one framework: a reference it does not see may still be in the text.
+                $found.Has = $found.Has -or @(@($doc['Items']['PackageReference']) + @($doc['Items']['GlobalPackageReference']) | Where-Object { $_ -and $_['Identity'] -match 'BannedApiAnalyzers' }).Count -gt 0
             }
         }
     }
@@ -34,7 +35,8 @@ function Test-SimulationRules([string]$Csproj, [string]$Folder) {
     $top = Split-Path $Csproj
     for ($at = $Folder.TrimEnd('/', '\'); $at -and $at.Length -ge $top.Length; $at = Split-Path $at) {
         $file = Join-Path $at '.editorconfig'
-        if ((Test-Path -LiteralPath $file) -and [System.IO.File]::ReadAllText($file) -match 'RS0030\.severity\s*=\s*error') { return $true }
+        # The nearest file that sets it decides.
+        if ((Test-Path -LiteralPath $file) -and [System.IO.File]::ReadAllText($file) -match 'RS0030\.severity\s*=\s*(?<s>\w+)') { return $Matches.s -eq 'error' }
     }
     return $false
 }

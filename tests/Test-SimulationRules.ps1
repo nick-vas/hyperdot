@@ -103,10 +103,11 @@ try {
         else {
             Write-Text "$work/$case/BannedSymbols.txt" "P:System.DateTime.Now;team rule`n"
             $version = [regex]::Match((Get-Content -LiteralPath (Join-Path $root 'ci/godot/lib/SimRules.ps1') -Raw), 'BannedApiAnalyzers" Version="([\d.]+)').Groups[1].Value
-            Write-Text "$work/$case/Directory.Build.props" "<Project><ItemGroup><PackageReference Include=`"Microsoft.CodeAnalysis.BannedApiAnalyzers`" Version=`"$version`" PrivateAssets=`"all`" /><AdditionalFiles Include=`"`$(MSBuildThisFileDirectory)BannedSymbols.txt`" /></ItemGroup></Project>"
+            Write-Text "$work/$case/Directory.Build.props" "<Project><ItemGroup Condition=`"'`$(Configuration)' == '`$(TeamConfiguration)'`"><PackageReference Include=`"Microsoft.CodeAnalysis.BannedApiAnalyzers`" Version=`"$version`" PrivateAssets=`"all`" /><AdditionalFiles Include=`"`$(MSBuildThisFileDirectory)BannedSymbols.txt`" /></ItemGroup></Project>"
         }
         $doc = Invoke-Kit @('init', '-Simulation', "$lib/Sim")   # in full, not relative to the game
-        $log = @(& dotnet build "$lib/Lib.csproj" --nologo -v q -clp:NoSummary 2>&1 | ForEach-Object { "$_" }) -join "`n"
+        # The team has its analyzer in one configuration only, which init's own question to MSBuild does not ask about.
+        $log = @(& dotnet build "$lib/Lib.csproj" -p:TeamConfiguration=Debug --nologo -v q -clp:NoSummary 2>&1 | ForEach-Object { "$_" }) -join "`n"
         if ($case -eq 'locked') {
             Assert-True ($log -match 'Build succeeded' -and @($doc.steps | Where-Object { $_.message -match 'which allows no other' }).Count -eq 1) "central versions that allow no other: the project still builds, and init says what to do: $log"
         } elseif ($case -in 'central', 'nested') { Assert-True ($log -match 'S\.cs.*error RS0030' -and $log -notmatch 'NU1008|U\.cs') "$case package versions: the folder is checked: $log" }
