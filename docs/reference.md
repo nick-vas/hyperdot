@@ -264,9 +264,10 @@ reads it when the project has such files, and warns about:
 - GPL-family licences
 - licences it does not recognise
 - commissioned work with no `agreement`, with `rights` other than `assigned` or `licensed`, or licensed with no `uses`
-- add-ons with a licence file (`addons/<name>/LICENSE*`) whose code no entry covers; the fix is the entry to add, with
-  `licence` read from the text, `copyright` from its first `Copyright` line and `licenceFile` pointing at it (GUT, gdUnit4
-  and the git plugin, which are not exported, are left out)
+- add-ons whose code no entry covers, in `addons/` or in another folder with a `.gdextension`. With a licence file
+  (`LICENSE*`, `LICENCE*`, `COPYING*`, `UNLICENSE`, `*-LICENSE`) the fix is the entry to add, with `licence` read from the text, `copyright` from its
+  first `Copyright` line and `licenceFile` pointing at it. Without one, copy the add-on's licence in first, or add the entry
+  given for an add-on of your own (GUT, gdUnit4, the git plugin and Asset Placer, which are not exported, are left out)
 - placeholders still to replace (below); one past its `due` date is a `FAIL`
 
 It also reports how many files need a credit (attribution licences such as `CC-BY-4.0` and `MIT`):
@@ -320,7 +321,7 @@ unless its `licence` asks for one. The rules: `legal` section 4 and [gdc/contrac
 from the engine, and the .NET runtime's notices for a C# game). It fails (`credits-invalid`) when an entry lacks what its
 licence asks for. A picture, sound, model, font or shader outside `addons/` that no complete entry covers does not fail it, since the game's own work may
 not be listed yet: each is a warning (`asset-not-listed`), and `credits.unlisted` counts them. `doctor` reports the same files, and
-add-ons with a licence file and no entry. A file of one of those names that the kit did not write is never replaced: `credits` stops
+add-ons with no entry, whether they have a licence file or not. A file of one of those names that the kit did not write is never replaced: `credits` stops
 (`credits-not-generated`) before it writes anything. Optional fields help: `title`, `copyright` (the original copyright line), `modified` (what you changed),
 `licenceFile` and `noticeFile` (paths of the upstream licence and NOTICE files). Licence texts for MIT, ISC, BSD-2-Clause,
 BSD-3-Clause, Apache-2.0, MPL-2.0, OFL-1.1 and Zlib come with the kit (`ci/godot/templates/licences`). `export` copies
