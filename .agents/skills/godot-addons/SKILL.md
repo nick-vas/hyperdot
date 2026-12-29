@@ -5,8 +5,8 @@ description: Use when choosing, installing, updating or removing a Godot add-on 
 
 # Add-ons and GDExtensions
 
-The state of 25 popular add-ons on 2026-10-22, with sources: `${CLAUDE_PLUGIN_ROOT}/docs/addons.md`. Library matching
-was measured on Godot 4.7.2.
+The state of 25 popular add-ons on 2026-10-22, and of others that were tried on Godot 4.8, with the faults they showed:
+`${CLAUDE_PLUGIN_ROOT}/docs/addons.md`. Library matching was measured on Godot 4.7.2.
 
 ## 1. Choose
 

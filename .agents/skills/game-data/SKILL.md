@@ -26,6 +26,11 @@ Content edited often (maps, waves, dialogue) deserves its own editor, a `@tool` 
 other than the programmer can make it: Toru Hidaka's graphics, map and sound utilities let others make games at Enix
 (*Untold History*).
 
+Add-ons, with their faults in `godot-addons`: YARD is a table view over many `.tres` files that hold scenes, textures or
+curves, each with a fixed name; it does not check ranges. GLoot gives a GDScript game inventories with weight, count and grid
+limits; its item file can be a table in `data.json`. **Do not load a save file with GLoot's
+`deserialize`** (`saves`: "plain data only"): save ids and counts, and fill the bag again.
+
 ## 2. The traps of custom Resources
 
 - **A loaded Resource is one shared object.** Two enemies with `[Export] Weapon` set to `axe.tres` hold the same

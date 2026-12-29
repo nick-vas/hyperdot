@@ -266,6 +266,27 @@ Running the `dotnet` runner at the same time as the runners that start Godot (#5
 That saves 13%, under the 20% the issue set as worth the second process, the split logs and the shared build folder, so it is
 not built. On Linux the same trial took 22 to 26 s instead of 33 to 34 s.
 
+### 2dog for C# tests inside Godot: on trial, not in the kit
+
+[2dog](https://www.nuget.org/packages/2dog) (MIT; 4.8.0.253 was tried, December 2026, Linux) runs Godot as a library inside the test
+process, so C# tests that need the engine count towards coverage without a game being started. A separate test project next to
+the game holds them, and the `dotnet` runner runs it like any other. What took time to find out:
+
+- Put it in `game/host/` with a `.gdignore`, and add `<Compile Remove="host/**" />` to the game's csproj.
+- Use `xunit.v3` with `xunit.runner.visualstudio`, `Microsoft.NET.Test.Sdk` and `coverlet.collector`, not its
+  Microsoft.Testing.Platform host: on .NET 10 plain `dotnet test` refuses that one, and it sends usage data to Microsoft unless
+  `TESTINGPLATFORM_TELEMETRY_OPTOUT=1` is set.
+- Build with `-p:IncludeTests=false`, so that the game's own tests stay out.
+
+On the C# example, headless: one test of 120 frames covered 34.5% of the game's assembly; 320 scenes in one engine took about 10 s;
+starting the engine with one small test took 1.2 to 2.4 s, where the kit's gdUnit4 run of two scene tests took 16 s. A thrown error,
+`GD.PushError` and a missing resource each fail their own test, and the next one still passes. Nodes a test leaves behind are not
+reported. Not measured: Windows, macOS, rendering, and a test that hangs.
+
+**Why it is not in the kit:** GoDotTest already covers code inside Godot; 2dog is a third party's build of the engine that must match
+each Godot release; and a crash of the engine ends the whole run without a summary. It is worth a look for a game with many C#
+scene tests. Take it up again when such a game asks for it and 2dog has followed two Godot releases in time.
+
 ### gdUnit4Net's editor wait
 
 Godot 4.7.2 mono, gdUnit4.api 5.0.0, a 4-core Linux container, December 2026. Before each run gdUnit4Net writes its

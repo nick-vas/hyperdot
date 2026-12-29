@@ -60,6 +60,10 @@ write slot.json.tmp -> Flush(flushToDisk: true) -> File.Replace(tmp, slot.json, 
 - A valid save can still hold broken game state (a logic bug, not a disk error). Keep a few generations (`.bak1`..`.bak3`)
   or a copy per milestone for that.
 
+**A save split over many scenes:** SaveFileBuilder (MIT, a NuGet package) gathers the parts. Let `SaveStore` keep the file:
+give it an `IStreamIO` of your own that loads and saves through `SaveStore`. Its own writer has no checksum, backup or
+migrations, and loads a damaged save as if it were right.
+
 ## 4. Versions and migrations
 
 ```csharp

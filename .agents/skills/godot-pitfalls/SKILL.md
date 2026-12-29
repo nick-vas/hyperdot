@@ -10,7 +10,7 @@ description: Use when a Godot 4.x project works in the editor but fails or misbe
 | Export "succeeds" but the game has no C# code, or says *no solution file was found* | `.sln` is not next to `project.godot` | Set `dotnet/project/solution_directory` under `[dotnet]` in `project.godot` (`init` does it; `doctor` flags it) |
 | Release build contains test code, or fails to compile | Test packages referenced in the game csproj for all configurations; test folders not excluded | Gate packages on `Configuration != 'ExportRelease'` and `<Compile Remove="test/**;gdunit4_testadapter*/**">`; put `test/*, addons/gut/*, gdunit4_testadapter*/*` in the preset's `exclude_filter` |
 | Release build breaks on `gdunit4_testadapter_v5/` | gdUnit4Net generates that folder inside the project | `.gitignore` it and exclude it as above |
-| `[RequireGodotRuntime]` test missing from coverage | It runs inside the Godot process; coverlet only sees the host | Use GoDotTest for in-engine coverage; keep pure logic in plain classes |
+| `[RequireGodotRuntime]` test missing from coverage | It runs inside the Godot process; coverlet only sees the host | Use GoDotTest (or 2dog, on trial: `${CLAUDE_PLUGIN_ROOT}/docs/research.md`) for in-engine coverage; keep pure logic in plain classes |
 | `[RequireGodotRuntime]` test hangs or errors outside the kit | `GODOT_BIN` / `--headless` not set in `.runsettings` | Let the kit write it (`test -Runners dotnet`) |
 | Command exits 0 but printed `ERROR:` | Godot's exit code ignores script errors | The kit scans logs and fails; do not trust a raw `godot --headless` exit code |
 | Flag has no effect | Godot ignores unknown CLI flags silently | Check spelling against `godot --help` for the pinned version |
