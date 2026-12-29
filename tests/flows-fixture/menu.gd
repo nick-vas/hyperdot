@@ -44,7 +44,7 @@ func _ready() -> void:
 
 
 func _on_start() -> void:
-	opened.emit()
+	opened.emit("more than it declares")
 
 
 func _on_buy() -> void:

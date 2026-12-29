@@ -653,10 +653,10 @@ reported before any other check can fail the run; its findings are warnings in t
 the scene the game was in, which may be one the flow's own scene changed to. The game is paused, at time scale 0, while a picture is
 measured. Each flow, in each locale, starts with an empty throwaway `user://` folder; an autoload keeps its state unless it
 has the reset method of `ui-flows`. Nothing is hidden unless
-`-HideGroup` is given. A flow that passes without a `shot` step gives one picture at its end, `<flow>.end.png`. `-Scene`, `-Frames`, `-Options`, anything else in
+`-HideGroup` is given. A flow that passes without a `shot` step gives one picture at its end, named by the flow's path: `test-flows-options.end.png`. `-Scene`, `-Frames`, `-Options`, anything else in
 a `shot` step, a picture name used twice, and `-ForceResolution` or `-RequireResolution` with a `resize` step are `invalid-arguments`. A failed step, or a game that quits before the end, is `shot-flow-failed`, with
-`engineErrors[]` when the game printed any. After a failed step the last of `shots[]` is the screen at that moment, `<flow>.failed.png`, with `failed: true`; there
-is none when the game quit or its scene was gone. Two flows of one file name carry their folders in these names (`test-flows-sub-menu.failed.png`).
+`engineErrors[]` when the game printed any. After a failed step the last of `shots[]` is the screen at that moment, `test-flows-options.failed.png`, with `failed: true`; there
+is none when the game quit or its scene was gone.
 
 **audio**: `audio` with `targetLufs`, `toleranceLu` (2), `truePeakMaxDbtp` (-1), `files[]` (`file`, `category`: music, voice,
 ambience, ui or sfx from the folder or file name; `seconds`, `integratedLufs`, `truePeakDbtp`, `rangeLu`; `integratedLufs` is

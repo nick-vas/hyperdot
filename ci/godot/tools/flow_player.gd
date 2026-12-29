@@ -258,13 +258,11 @@ func _listen(cond: Dictionary) -> Variant:
 		var names: Array = node.get_signal_list().map(func(s: Dictionary) -> String: return s["name"])
 		var near := _closest(name, names)
 		return "%s has no signal \"%s\"%s" % [path, name, "; did you mean \"%s\"?" % near if near != "" else ""]
-	var count := 0
-	for s: Dictionary in node.get_signal_list():
-		if s["name"] == name:
-			count = (s["args"] as Array).size()
 	var heard := [false]
 	_heard = heard
-	var hear := (func() -> void: heard[0] = true).unbind(count) if count > 0 else func() -> void: heard[0] = true
+	# Any number of arguments: a game may emit more than the signal declares.
+	var hear := func(_a: Variant = null, _b: Variant = null, _c: Variant = null, _d: Variant = null, _e: Variant = null, _f: Variant = null,
+			_g: Variant = null, _h: Variant = null, _i: Variant = null, _j: Variant = null) -> void: heard[0] = true
 	node.connect(name, hear)
 	# By reference: calling a lambda that holds a freed node is an engine error, and that would fail the flow.
 	var emitter: WeakRef = weakref(node)
@@ -395,7 +393,7 @@ func _do(verb: String, step: Dictionary) -> String:
 			if _heard[0]:
 				return ""
 			await tree.physics_frame
-		return "" if _heard[0] else "%s did not emit %s within %d frames of the step's start" % [cond.get("node", "."), cond["signal"], limit]
+		return "" if _heard[0] else "%s did not emit %s within %d frames" % [cond.get("node", "."), cond["signal"], limit]
 	if verb == "shot":
 		var picture: Variant = step["shot"]
 		if typeof(picture) != TYPE_STRING or RegEx.create_from_string("^[A-Za-z0-9_-]+$").search(picture) == null:

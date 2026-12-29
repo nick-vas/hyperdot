@@ -285,9 +285,8 @@ func _take_flows(flows: PackedStringArray, passes: PackedStringArray, own_locale
 			print("@@flow begin %s" % path)
 			await player.play(path)
 			# What was on screen when it stopped, or at its end when the flow asks for no picture of its own.
-			var stem := path.get_file().trim_suffix(".flow.json")
-			if Array(flows).any(func(other: String) -> bool: return other != path and other.get_file() == path.get_file()):
-				stem = path.trim_prefix("res://").trim_suffix(".flow.json").replace("/", "-")   # two flows of one name
+			# Named by its path, so that two flows of one name keep both and the name never depends on what else is played.
+			var stem := path.trim_prefix("res://").trim_suffix(".flow.json").replace("/", "-")
 			if player.scene() != null and (player.failure != "" or player.pictures == 0):
 				var why: String = player.failure
 				var _missed: String = await player.shoot.call(stem + (".failed" if why != "" else ".end"))
