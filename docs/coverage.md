@@ -181,7 +181,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Deck.ps1` | 3/6 | `Test-Deck.ps1` |
 | `DesignCheck.ps1` | 0/21 | `Test-DesignCheck.ps1` |
 | `DesignGate.ps1` | 0/25 | `Test-DesignGate.ps1` |
-| `Detect.ps1` | 11/21 | `Test-Addons.ps1`, `Test-BuildSize.ps1`, `Test-DoctorFixture.ps1`, `Test-Plan.ps1`, `Test-Steam.ps1`, `Test-BenchmarkRepin.ps1`, `Test-Detect.ps1`, `Test-EngineClaims.ps1` and 51 more |
+| `Detect.ps1` | 11/21 | `Test-Addons.ps1`, `Test-BuildSize.ps1`, `Test-DoctorFixture.ps1`, `Test-Plan.ps1`, `Test-Steam.ps1`, `Test-BenchmarkRepin.ps1`, `Test-Detect.ps1`, `Test-DotnetTempDir.ps1` and 52 more |
 | `Doctor.ps1` | 13/30 | `Test-DoctorFixture.ps1`, `Test-Addons.ps1`, `Test-RepoHygiene.ps1`, `Test-Steam.ps1`, `Test-EngineClaims.ps1`, `Test-SelectJobs.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1` and 9 more |
 | `GdCoverage.ps1` | 0/5 | `Test-GdCoverage.ps1` |
 | `GdStatements.ps1` | 0/1 | `Test-GdCoverage.ps1`, `Test-PlantedBugs.ps1` |
@@ -199,8 +199,8 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `Playtest.ps1` | 8/15 | `Test-Playtest.ps1` |
 | `Playthrough.ps1` | 3/3 | `Test-Playthrough.ps1` |
 | `Promo.ps1` | 27/27 | `Test-Promo.ps1` |
-| `Report.ps1` | 29/40 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Telemetry.ps1`, `Test-Calendar.ps1`, `Test-ArchitectureFixtures.ps1` and 34 more |
-| `Runners.ps1` | 7/18 | `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-StaleTres.ps1`, `Test-CoverageTool.ps1`, `Test-Detect.ps1`, `Test-FailureProblems.ps1`, `Test-FixedFps.ps1`, `Test-GdCoverage.ps1` and 14 more |
+| `Report.ps1` | 29/40 | `Test-ErrorKeys.ps1`, `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-Localization.ps1`, `Test-Plan.ps1`, `Test-Telemetry.ps1`, `Test-Calendar.ps1`, `Test-ArchitectureFixtures.ps1` and 35 more |
+| `Runners.ps1` | 7/19 | `Test-DotnetTempDir.ps1`, `Test-Flaky.ps1`, `Test-Flows.ps1`, `Test-StaleTres.ps1`, `Test-CoverageTool.ps1`, `Test-Detect.ps1`, `Test-FailureProblems.ps1`, `Test-FixedFps.ps1` and 14 more |
 | `Setup.ps1` | 11/28 | `Test-DownloadFailed.ps1`, `Test-BenchSweep.ps1`, `Test-Flows.ps1`, `Test-InstallLock.ps1`, `Test-Art.ps1`, `Test-Detect.ps1`, `Test-ExportGut.ps1`, `Test-GameVersion.ps1` and 43 more |
 | `Sfx.ps1` | 5/6 | `Test-SelectJobs.ps1`, `Test-Sfx.ps1` |
 | `ShotCompare.ps1` | 0/15 | `Test-ShotChanged.ps1` |
