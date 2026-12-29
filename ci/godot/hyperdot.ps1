@@ -616,7 +616,7 @@ function Invoke-Tests {
     # A report that cannot be made does not lose the results: they are written first, and the run fails on it at the end (#541).
     $report = if ($collect) { Invoke-CoverageStep {
         $gutRun = @($runs | Where-Object { $_.Runner -eq 'gut' -and $_.Ok })
-        if ($gutRun) { Invoke-GutCoverage ([System.IO.Path]::GetFullPath($info.ProjectDir)) (Join-Path $resultsDir 'gut') $Filter $gutRun[0].Total }
+        if ($gutRun) { Invoke-GutCoverage ([System.IO.Path]::GetFullPath($info.ProjectDir)) (Join-Path $resultsDir 'gut') $Filter $gutRun[0] }
         Merge-Coverage $resultsDir } } else { $null }
     $percent = if ($report) { $report.Value } else { $null }
     $coverageError = if ($report) { $report.Error } else { $null }

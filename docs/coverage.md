@@ -182,7 +182,7 @@ The codes in [`docs/json.md`](json.md#error-codes), and the tests that raise the
 | `DesignGate.ps1` | 0/25 | `Test-DesignGate.ps1` |
 | `Detect.ps1` | 11/21 | `Test-Addons.ps1`, `Test-BuildSize.ps1`, `Test-DoctorFixture.ps1`, `Test-Plan.ps1`, `Test-Steam.ps1`, `Test-BenchmarkRepin.ps1`, `Test-Detect.ps1`, `Test-EngineClaims.ps1` and 51 more |
 | `Doctor.ps1` | 13/29 | `Test-DoctorFixture.ps1`, `Test-Addons.ps1`, `Test-RepoHygiene.ps1`, `Test-Steam.ps1`, `Test-EngineClaims.ps1`, `Test-SelectJobs.ps1`, `Test-AssetManifest.ps1`, `Test-Audio.ps1` and 9 more |
-| `GdCoverage.ps1` | 0/3 | `Test-GdCoverage.ps1` |
+| `GdCoverage.ps1` | 0/5 | `Test-GdCoverage.ps1` |
 | `GdStatements.ps1` | 0/1 | `Test-GdCoverage.ps1`, `Test-PlantedBugs.ps1` |
 | `Help.ps1` | 9/11 | `Test-Help.ps1`, `Test-ReadmeLists.ps1`, `Test-ErrorCodes.ps1` |
 | `Init.ps1` | 13/17 | `Test-Promo.ps1`, `Test-KitPaths.ps1`, `Test-UpdatePins.ps1`, `Test-Plan.ps1`, `Test-ErrorCodes.ps1`, `Test-OldState.ps1` |

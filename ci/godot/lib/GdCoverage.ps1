@@ -6,8 +6,11 @@ $script:GdCoverMark = 'preload("res://hyperdot_cover.gd").n'
 function Add-GdMarks([string]$Text, [object[]]$Statements, [int]$FirstMark) {
     $lines = $Text -split "`n"
     for ($i = 0; $i -lt $Statements.Count; $i++) {
-        $s = $Statements[$i]; $line = $lines[$s.Line - 1]
-        $lines[$s.Line - 1] = $line.Substring(0, $s.Column) + $(if ($s.Column -and $line[$s.Column - 1] -eq ':') { ' ' }) + "$($script:GdCoverMark)[$($FirstMark + $i)] = 1; " + $line.Substring($s.Column).TrimStart()
+        $s = $Statements[$i]; $at = $s.Line - 1
+        # An annotation on a line of its own covers what comes next, so the mark goes in front of it.
+        while ($at -gt 0 -and $s.Column -and $lines[$at - 1] -match '^[ \t]+@\w+(\(.*\))?\s*$' -and $lines[$at - 1].Length - $lines[$at - 1].TrimStart().Length -eq $s.Column) { $at-- }
+        $line = $lines[$at]
+        $lines[$at] = $line.Substring(0, $s.Column) + $(if ($s.Column -and $line[$s.Column - 1] -eq ':') { ' ' }) + "$($script:GdCoverMark)[$($FirstMark + $i)] = 1; " + $line.Substring($s.Column).TrimStart()
     }
     return $lines -join "`n"
 }
@@ -29,18 +32,37 @@ function Write-GdCobertura([object[]]$Files, [byte[]]$Marks, [string]$Path) {
     return [pscustomobject]@{ Lines = $all; Hit = $hitAll }
 }
 
+# The errors of a log that say a script did not compile or could not be read, whatever folder the game is in.
+function Get-GdLoadErrors([string]$Log) {
+    if (-not (Test-Path -LiteralPath $Log)) { return }
+    foreach ($line in [System.IO.File]::ReadAllLines($Log)) { if ($line -match 'Parse Error:|Compile Error:|Failed to load script|Attempt to open script') { $line.Trim() } }
+}
+
+# The GDScript files below a folder that are tests: by Test-PlantableFile, and those whose class comes from GutTest through one of the game's own.
+function Get-GdGameFiles([string]$Root) {
+    $files = @(foreach ($file in @(Find-ProjectFiles -Root $Root -Filter '*.gd' | Sort-Object FullName)) {
+        $text = [System.IO.File]::ReadAllText($file.FullName)
+        [pscustomobject]@{ File = $file; Relative = [System.IO.Path]::GetRelativePath($Root, $file.FullName) -replace '\\', '/'; Text = $text
+            Class = [regex]::Match($text, '(?m)^(?:@\w+\s+)*class_name\s+(\w+)').Groups[1].Value
+            From = [regex]::Match($text, '(?m)^(?:class_name\s+\w+\s+)?extends\s+(?:"(?:res://)?([^"]+)"|(\w+))').Groups[1, 2].Where{ $_.Success }.Value -join '' }
+    })
+    $tests = [System.Collections.Generic.HashSet[string]]::new([string[]]@('GutTest', 'addons/gut/test.gd'))
+    do { $before = $tests.Count
+        foreach ($file in $files) { if ($file.From -and $tests.Contains($file.From)) { [void]$tests.Add($file.Relative); if ($file.Class) { [void]$tests.Add($file.Class) } } }
+    } while ($tests.Count -gt $before)
+    foreach ($file in $files) { if (-not $tests.Contains($file.Relative) -and (Test-PlantableFile $file.Relative $file.File.FullName)) { $file } }
+}
+
 # Runs the GUT tests once more on a marked copy and writes gut.cobertura.xml. Stops with a reason when the marked copy does not run
 # as the game did: the verdict of the tests is always that of the unmarked run.
-function Invoke-GutCoverage([string]$Project, [string]$ResultsDir, [string]$Filter, [int]$Expected) {
+function Invoke-GutCoverage([string]$Project, [string]$ResultsDir, [string]$Filter, $Run) {
     $work = Join-Path ([System.IO.Path]::GetTempPath()) "hyperdot-cover-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
     $copy = Join-Path $work 'copy'
     try {
         foreach ($relative in @(Get-CopyFiles $Project @($Project) $false $ResultsDir)) { Copy-PlantFile $Project $copy $relative }
         $next = 0
-        $files = @(foreach ($file in @(Find-ProjectFiles -Root $copy -Filter '*.gd' | Sort-Object FullName)) {
-            $relative = [System.IO.Path]::GetRelativePath($copy, $file.FullName) -replace '\\', '/'
-            if (-not (Test-PlantableFile $relative $file.FullName)) { continue }
-            $text = [System.IO.File]::ReadAllText($file.FullName)
+        $files = @(foreach ($found in @(Get-GdGameFiles $copy)) {
+            $file = $found.File; $relative = $found.Relative; $text = $found.Text
             $statements = @(Get-GdStatements $text)
             if ($statements.Count -eq 0) { continue }
             [System.IO.File]::WriteAllText($file.FullName, (Add-GdMarks $text $statements $next))
@@ -58,7 +80,15 @@ function Invoke-GutCoverage([string]$Project, [string]$ResultsDir, [string]$Filt
         $totals = New-TestTotals
         foreach ($file in @(Get-ChildItem -LiteralPath $junit -File -Filter '*.xml')) { Read-JUnit $file.FullName $totals }
         if (-not (Test-Path -LiteralPath $marks)) { Stop-GodotCi "GDScript coverage: the marked copy of the game ended without writing its marks (exit code $code, $log)" 'coverage-tool-failed' }
-        if ($totals.Total -ne $Expected) { Stop-GodotCi "GDScript coverage: $($totals.Total) test(s) ran on the marked copy of the game and $Expected on the game itself ($log)" 'coverage-tool-failed' }
+        # A script that does not load there and does here would only lower the number, without a word.
+        $known = @(Get-GdLoadErrors (Join-Path $ResultsDir 'gut.log'))
+        $new = @(Get-GdLoadErrors $log | Where-Object { $_ -notin $known })
+        if ($new.Count) { Stop-GodotCi "GDScript coverage: a script does not load in the marked copy of the game: $($new[0]) ($log)" 'coverage-tool-failed' }
+        # A script that does not load here either was counted as a failure of its own.
+        $expected = $Run.Total - @(Get-GutLoadFailures (Join-Path $ResultsDir 'gut.log') $Project).Count
+        $failing = @($totals.Failures | ForEach-Object Name | Where-Object { $_ -notin @($Run.Failures | ForEach-Object Name) })
+        if ($failing.Count) { Write-CiLog "GDScript coverage: $($failing.Count) test(s) fail on the marked copy only, such as $($failing[0]); their lines may be missing ($log)" }
+        if ($totals.Total -ne $expected) { Stop-GodotCi "GDScript coverage: $($totals.Total) test(s) ran on the marked copy of the game and $expected on the game itself ($log)" 'coverage-tool-failed' }
         [void](Write-GdCobertura $files ([System.IO.File]::ReadAllBytes($marks)) (Join-Path $ResultsDir 'coverage/gut.cobertura.xml'))
     } finally { if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue } }
 }

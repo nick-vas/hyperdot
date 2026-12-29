@@ -55,12 +55,31 @@ if (-not $NoGodot) {
         $rows = @($xml.coverage.packages.package.classes.class | ForEach-Object { "$($_.name) $(@($_.lines.line | Where-Object hits -eq '1').Count)/$(@($_.lines.line).Count)" } | Sort-Object)
         Assert-True (($rows -join ', ') -eq 'forms.edge.gd 1/29, hub.gd 1/1, parts.never_loaded.gd 0/2, parts.rules.gd 3/4') "one row for each script: $($rows -join ', ')"
 
+        # Tests outside test/ whose class comes from GutTest through one of the game's own, a folder named obj, and a strict game with an
+        # annotation on a line of its own above a statement of several lines.
+        New-Item -ItemType Directory -Force (Join-Path $game 'spec'), (Join-Path $game 'obj') | Out-Null
+        $written = [ordered]@{
+            'spec/game_test.gd' = "class_name GameTest`nextends GutTest`n`n`nfunc one() -> int:`n`treturn 1`n"
+            'spec/test_crate.gd' = "extends GameTest`n`n`nfunc test_crate() -> void:`n`tassert_eq(Crate.half(7), More.two() + one())`n"
+            'obj/more.gd' = "class_name More`nextends RefCounted`n`n`nstatic func two() -> int:`n`treturn 2`n"
+            'parts/crate.gd' = "class_name Crate`nextends RefCounted`n`n`nstatic func half(a: int) -> int:`n`t@warning_ignore(`"integer_division`")`n`tvar z: int = maxi(`n`t`ta / 2,`n`t`t0)`n`treturn z`n"
+            '.gutconfig.json' = '{ "dirs": ["res://test", "res://spec"], "include_subdirs": true, "should_exit": true }' }
+        foreach ($name in $written.Keys) { Set-Content -LiteralPath (Join-Path $game $name) -Value $written[$name] }
+        $settings = Join-Path $game 'project.godot'; $text = Get-Content -LiteralPath $settings -Raw
+        Set-Content -LiteralPath $settings -Value $text.Replace('[debug]', "[debug]`n`ngdscript/warnings/integer_division=2`ngdscript/warnings/inferred_declaration=2`ngdscript/warnings/return_value_discarded=2")
+        Remove-Item -LiteralPath (Join-Path $game 'forms') -Recurse      # not written for such a game
+        Set-Content -LiteralPath (Join-Path $game 'test/test_rules.gd') -Value ((Get-Content -LiteralPath (Join-Path $game 'test/test_rules.gd') -Raw) -replace '(?s)func test_edge.*')
+        $doc = Invoke-Kit @('-Coverage')
+        [xml]$xml = Get-Content -LiteralPath (Join-Path $temp 'results/gut/coverage/gut.cobertura.xml') -Raw
+        $rows = @($xml.coverage.packages.package.classes.class | ForEach-Object { "$($_.name) $(@($_.lines.line | Where-Object hits -eq '1').Count)/$(@($_.lines.line).Count)" } | Sort-Object)
+        Assert-True ($doc.ok -and ($rows -join ', ') -eq 'hub.gd 1/1, parts.crate.gd 2/2, parts.never_loaded.gd 0/2, parts.rules.gd 3/4') "a strict game with tests in spec/: $($rows -join ', ') $("$($doc['error'] | ConvertTo-Json -Compress -Depth 5)")"
+
         # A copy that does not run as the game did: this test crashes there only.
         Set-Content -LiteralPath (Join-Path $game 'test/test_place.gd') -Value "extends GutTest`n`n`nfunc test_place() -> void:`n`tif FileAccess.file_exists(`"res://hyperdot_cover.gd`"):`n`t`tOS.crash(`"only on the copy`")`n`tpass_test(`"`")"
         $doc = Invoke-Kit @('-MinCoverage', '5')
         Assert-True ($doc.error.code -eq 'coverage-tool-failed' -and $doc.error.message -match 'marked copy' -and @($doc.runnerResults).Count -eq 1 -and $doc.runnerResults[0].failed -eq 0) "a marked copy that crashes fails the coverage and keeps the results: $($doc.error.code) $($doc.error.message)"
         Remove-Item -LiteralPath (Join-Path $game 'test/test_place.gd')
-        $doc = Invoke-Kit @('-MinCoverage', '50')
+        $doc = Invoke-Kit @('-MinCoverage', '99')
         Assert-True ($doc.error.code -eq 'coverage-below-minimum') "a floor above it fails: $($doc.error.code) $($doc.error.message)"
     } finally { if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue } }
 }
