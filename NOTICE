@@ -10,6 +10,9 @@ Files a game receives
   listed below.
 
 Third-party material in this repository
+  addons/hyperdot_dock/
+    Based on Agent Dock (https://github.com/raising-heart/godot-agent-addons) by raising-heart, MIT License
+    (addons/hyperdot_dock/LICENSE, which covers the whole add-on).
   ci/godot/tools/Sfxr.cs
     A C# port of the Bfxr synth of bfxr2 (https://github.com/increpare/bfxr2).
     SfxrSynth, Copyright 2010 Thomas Vian, Apache License 2.0.

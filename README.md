@@ -242,6 +242,7 @@ benchmark and evals that measure the kit. The sections after the tables are
 
 | Capability | Command | Result |
 |---|---|---|
+| **Chat inside Godot** | `addons/hyperdot_dock` | an editor dock with Claude Code, the last test result, and menus of the kit's commands and skills ([docs/dock.md](docs/dock.md)) |
 | **Improve the kit** | `/retro`, `/kit-review`, `evals/`, `docs/kit-notes.md` | lessons with evidence, and the game's one-line notes each time the kit got in the way, become kit pull requests you approve, each measured with and without the plugin; `/kit-review` files its findings as issues in the kit's repository |
 | **Measure agent cost** | `benchmark/Invoke-TokenBenchmark.ps1` | tokens, cost and time per task, as medians over repeated runs |
 
@@ -414,6 +415,7 @@ the latest version; in a game, read the `docs/` of the kit it uses, which match 
 - [docs/self-hosted-runners.md](docs/self-hosted-runners.md): the workflow on your own machines
 - [docs/plan.md](docs/plan.md): the A-to-Z plan, tasks and GitHub Project sync
 - [docs/mcp.md](docs/mcp.md): editor-bridge MCP servers and how they fit
+- [docs/dock.md](docs/dock.md): Hyperdot Dock, a chat with Claude Code inside the Godot editor
 - [docs/roadmap.md](docs/roadmap.md): what is still open, what was decided, and what 1.0 needs
 - [docs/retro.md](docs/retro.md): a look back at the 0.1.0 effort: what went well, what cost time, numbers, lessons
 

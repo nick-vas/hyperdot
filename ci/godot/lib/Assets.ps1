@@ -262,10 +262,10 @@ function Get-LicenceCopyright([string]$Text) {
 
 # Add-ons whose code no assets.json entry covers, so credits writes no notice for code that ships in the game: every folder
 # in addons/, and any other folder with a .gdextension (some must sit elsewhere). Test and editor add-ons that are not exported (GUT, gdUnit4,
-# the git plugin; doctor warns separately when a preset ships them) are left out, and the kit's own report
+# the git plugin, the kit's dock; doctor warns separately when a preset ships them) are left out, and the kit's own report
 # pins, which need no notice (MIT-0). Each gap has addon, licenceFile (LICENSE*, LICENCE*, COPYING*, UNLICENSE, *-LICENSE; empty when
 # the folder has none, and elsewhere then lists those below or above it), licence (guessed from the text), copyright (its first Copyright line) and entry, the assets.json entry to add.
-$script:DevOnlyAddons = @('gut', 'gdUnit4', 'godot-git-plugin', 'asset_placer')
+$script:DevOnlyAddons = @('gut', 'gdUnit4', 'godot-git-plugin', 'asset_placer', 'hyperdot_dock')
 function Get-AddonLicenceGaps([string]$ProjectDir) {
     $addonsDir = Join-Path $ProjectDir 'addons'
     $dirs = @(if (Test-Path -LiteralPath $addonsDir) { Get-ChildItem -LiteralPath $addonsDir -Directory | Sort-Object Name })

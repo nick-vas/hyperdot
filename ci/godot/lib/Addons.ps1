@@ -483,8 +483,8 @@ function Get-AddonProblems([string]$ProjectDir, [string]$ProjectGodot, $Presets,
         }
     }
 
-    # Test and editor add-ons in an export: they ship to players for nothing (GUT's own scripts, gdUnit4, the git plugin).
-    $devOnly = 'addons/gut', 'addons/gdUnit4', 'addons/godot-git-plugin', 'addons/asset_placer'
+    # Test and editor add-ons in an export: they ship to players for nothing (GUT's own scripts, gdUnit4, the git plugin, the kit's dock).
+    $devOnly = 'addons/gut', 'addons/gdUnit4', 'addons/godot-git-plugin', 'addons/asset_placer', 'addons/hyperdot_dock'
     foreach ($folder in $devOnly) {
         if (-not (Test-Path -LiteralPath (Join-Path $ProjectDir $folder))) { continue }
         foreach ($preset in @($Presets)) {
