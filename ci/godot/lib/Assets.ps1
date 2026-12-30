@@ -321,7 +321,7 @@ function Get-AddonLicenceGaps([string]$ProjectDir) {
 function Get-DuplicateAssetFiles([string]$ProjectDir) {
     $bySize = @{}
     foreach ($relative in @(Get-AssetFiles $ProjectDir)) {
-        $length = (Get-Item -LiteralPath (Join-Path $ProjectDir $relative)).Length
+        $length = (Get-Item -LiteralPath (Join-Path $ProjectDir $relative) -Force).Length
         if ($length -eq 0) { continue }
         if (-not $bySize.ContainsKey($length)) { $bySize[$length] = [System.Collections.Generic.List[string]]::new() }
         $bySize[$length].Add($relative)

@@ -46,7 +46,7 @@ function Start-KitCoverage([string]$Command) {
 # the first start writes the names to the coverage folder and later ones read them. The file is named after the hash of
 # what was parsed, so a changed copy of the kit gets a list of its own; it is not a .txt, which would count as a record.
 function Get-KitFunctionNames {
-    $sources = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' -File | Sort-Object Name) + @(Get-Item -LiteralPath (Join-Path (Split-Path $PSScriptRoot) 'hyperdot.ps1'))
+    $sources = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' -File | Sort-Object Name) + @(Get-Item -LiteralPath (Join-Path (Split-Path $PSScriptRoot) 'hyperdot.ps1') -Force)
     $hash = [System.Security.Cryptography.IncrementalHash]::CreateHash([System.Security.Cryptography.HashAlgorithmName]::SHA256)
     $texts = foreach ($source in $sources) {
         $bytes = [System.IO.File]::ReadAllBytes($source.FullName)
@@ -797,7 +797,7 @@ $script:TempScripts = $null
 # gets a copy of the kit's scripts that ignores the warnings it raised, in the kit's own folder and never in the game's.
 function Get-GodotTool([string]$Name, [string]$ProjectDir) {
     # The placement runner's check is a template, because a game's own tests can copy it.
-    $files = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot '../tools') -Filter '*.gd' -File) + @(Get-Item -LiteralPath (Join-Path $PSScriptRoot '../templates/placement_check.gd'))
+    $files = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot '../tools') -Filter '*.gd' -File) + @(Get-Item -LiteralPath (Join-Path $PSScriptRoot '../templates/placement_check.gd') -Force)
     $tool = @($files | Where-Object Name -CEQ $Name)[0].FullName
     $raised = @(foreach ($file in 'project.godot', 'override.cfg') {
             $settings = Join-Path $ProjectDir $file

@@ -15,7 +15,7 @@ function Find-Solution([string]$ProjectDir) {
     $csproj = Get-ChildItem -LiteralPath $ProjectDir -File -Filter '*.csproj' | Sort-Object Name | Select-Object -First 1
     if (-not $csproj) { return '' }
     $stop = Get-GitRoot $ProjectDir
-    $dir = Get-Item -LiteralPath $ProjectDir
+    $dir = Get-Item -LiteralPath $ProjectDir -Force
     while ($dir) {
         $sln = @(Get-ChildItem -LiteralPath $dir.FullName -File -ErrorAction SilentlyContinue) |
             Where-Object { $_.Extension -in '.sln', '.slnx' -and (Test-SolutionListsProject $_ $csproj) } |

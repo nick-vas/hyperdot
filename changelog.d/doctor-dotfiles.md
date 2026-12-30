@@ -1,0 +1,1 @@
+Fixed: `doctor` stopped with "Could not find item .mcp.json" on Linux while `.mcp.json` was new or changed in git, as it is right after `init -Mcp`. Every file and folder the kit looks up is now found when its name starts with a dot.

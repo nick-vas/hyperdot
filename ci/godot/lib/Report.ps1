@@ -98,7 +98,7 @@ function Get-GutUnassertedTests([string]$ResultsDir) {
 function Write-TestSummary([string]$Runner, [string]$ResultsDir, [int]$ExitCode, [bool]$Filtered = $false) {
     $totals = New-TestTotals
     # Matched below the results folder only: a parent folder named coverage must not hide every result.
-    $base = (Get-Item -LiteralPath $ResultsDir).FullName.TrimEnd('\', '/').Length
+    $base = (Get-Item -LiteralPath $ResultsDir -Force).FullName.TrimEnd('\', '/').Length
     $files = Get-ChildItem -LiteralPath $ResultsDir -Recurse -File |
         Where-Object { $_.FullName.Substring($base) -notmatch '[\\/]coverage[\\/]' }
     foreach ($file in $files) {
@@ -307,7 +307,7 @@ function Export-JUnitReports([string]$ResultsDir, [string[]]$Runners) {
     foreach ($runner in $Runners) {
         $dir = Join-Path $ResultsDir $runner
         if (-not (Test-Path -LiteralPath $dir -PathType Container)) { continue }
-        $base = (Get-Item -LiteralPath $dir).FullName.TrimEnd('\', '/').Length
+        $base = (Get-Item -LiteralPath $dir -Force).FullName.TrimEnd('\', '/').Length
         foreach ($file in @(Get-ChildItem -LiteralPath $dir -Recurse -File | Where-Object { $_.FullName.Substring($base) -notmatch '[\\/](coverage|In)[\\/]' })) {
             $stem = [System.IO.Path]::GetFileNameWithoutExtension($file.Name) -replace '\.junit$', ''
             $name = ConvertTo-SafeName $(if ($stem.StartsWith($runner)) { $stem } else { "$runner-$stem" })
@@ -397,7 +397,7 @@ function ConvertFrom-GoDotTestLog([string]$LogFile, [string]$JUnitFile) {
 
 # One coverage report across runners: <results>/coverage/index.html (+ the job summary on GitHub).
 function Merge-Coverage([string]$ResultsDir) {
-    $base = (Get-Item -LiteralPath $ResultsDir).FullName.TrimEnd('\', '/').Length
+    $base = (Get-Item -LiteralPath $ResultsDir -Force).FullName.TrimEnd('\', '/').Length
     $reports = @(Get-ChildItem -LiteralPath $ResultsDir -Recurse -File -Filter '*.cobertura.xml' |
         Where-Object { $_.FullName.Substring($base) -notmatch '[\\/]In[\\/]|\.attempt\d+[\\/]' })   # <runner>.attempt1/: a failed attempt kept for -Retry
     if ($reports.Count -eq 0) { Write-CiLog 'No coverage data was produced'; return $null }

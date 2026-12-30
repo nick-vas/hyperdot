@@ -46,8 +46,8 @@ try {
 
     # The game the file belongs to: the nearest folder above it with project.godot, unless a .gdignore'd folder comes first
     # (the kit placed inside a game is not the game's own code).
-    $file = (Get-Item -LiteralPath $file).FullName
-    $dir = (Get-Item -LiteralPath $file).Directory
+    $file = (Get-Item -LiteralPath $file -Force).FullName
+    $dir = (Get-Item -LiteralPath $file -Force).Directory
     $projectDir = $null
     while ($dir) {
         if (Test-Path -LiteralPath (Join-Path $dir.FullName '.gdignore')) { break }
@@ -64,7 +64,7 @@ try {
     if (-not $godot) { Exit-Quiet }
     $tool = Join-Path $PSScriptRoot '../ci/godot/tools/editcheck.gd'
     if (-not (Test-Path -LiteralPath $tool)) { Exit-Quiet }
-    $tool = (Get-Item -LiteralPath $tool).FullName
+    $tool = (Get-Item -LiteralPath $tool -Force).FullName
 
     $info = [System.Diagnostics.ProcessStartInfo]::new($godot)
     foreach ($arg in '--headless', '--path', $projectDir, '-s', $tool, '--', "res://$rel") { $info.ArgumentList.Add($arg) }

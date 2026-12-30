@@ -137,7 +137,7 @@ foreach ($dir in $skillDirs) {
 
     Test-Invocations $name $text
     # Side files are read by the agent when the skill links them, so their kit commands must be real too.
-    foreach ($side in @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File -Filter '*.md' | Where-Object { $_.FullName -ne (Get-Item -LiteralPath $file).FullName })) {
+    foreach ($side in @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File -Filter '*.md' | Where-Object { $_.FullName -ne (Get-Item -LiteralPath $file -Force).FullName })) {
         $relative = [System.IO.Path]::GetRelativePath($dir.FullName, $side.FullName) -replace '\\', '/'
         Test-Invocations $name (Get-Content -LiteralPath $side.FullName -Raw) $relative
     }

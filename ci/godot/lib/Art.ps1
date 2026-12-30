@@ -994,7 +994,7 @@ function Get-ArtTextureStats($Stats, [string]$Path, [double[]]$Tint, [bool]$Norm
     if ($Path -notmatch '(?i)\.png$') { return $null }
     $full = Join-Path $Stats.ProjectDir $Path
     if (-not (Test-Path -LiteralPath $full)) { return $null }
-    $info = Get-Item -LiteralPath $full
+    $info = Get-Item -LiteralPath $full -Force
     $inv = [cultureinfo]::InvariantCulture
     $tintKey = ($Tint | ForEach-Object { $_.ToString('0.####', $inv) }) -join ','
     $slot = "$Path|$tintKey|$(if ($Normal) { 'n' } else { 'c' })"
