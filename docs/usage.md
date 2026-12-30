@@ -27,7 +27,7 @@ outside any `Condition` (or in `Directory.Build.targets`; in `Directory.Build.pr
 ```
 `init` adds it for each copy of the kit it finds inside a csproj's folder, and `doctor` fails a csproj that still compiles
 one. A kit in a folder whose name starts with a dot (`.hyperdot/`) needs nothing: MSBuild skips those folders.
-`init` only adds things and never overwrites a file, so it's safe to run again. It adds:
+`init` never overwrites a file, so it's safe to run again; the few it edits are under "Does it edit my files?" in the [README](../README.md). It adds:
 - a starter test: gdUnit4Net for C# projects (packages kept out of release builds), GUT for GDScript;
 - `.gitignore` entries and test-folder exclusions in your export presets. `.env` and `.env.*` files, where a game keeps the
   keys it calls a model or a store service with, are ignored from the repository's root (`.env.example`, `.env.sample` and
@@ -35,7 +35,8 @@ one. A kit in a folder whose name starts with a dot (`.hyperdot/`) needs nothing
 - `solution_directory` in `project.godot` when your `.sln` lives outside the project folder;
 - `<Compile Remove="…/**" />` in a C# game's csproj for a copy of the kit inside its folder (above);
 - `.github/workflows/hyperdot.yml`, unless a workflow in the repository already calls the kit, under any name. `init` never makes a second one, and
-  leaves a workflow that still calls the kit by its old name (`Godot_TestSuite`) as it is when another one calls it too; `doctor` warns when two
+  leaves a workflow that still calls the kit by its old name (`Godot_TestSuite`) as it is when another one calls it too (otherwise it corrects the
+  name in it, and `godot-ci.yml` becomes `hyperdot.yml`); `doctor` warns when two
   workflows call the kit, since two runs on every push in one concurrency group cancel each other.
 
   The workflow runs on pull requests and on pushes to `main`, and not for a change to `docs/`, `plan/`, Markdown files or
