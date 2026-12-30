@@ -71,10 +71,15 @@ $ErrorActionPreference = 'Stop'
 foreach ($lib in 'Common', 'Detect', 'Report', 'Runners') { . (Join-Path $Kit "ci/godot/lib/$lib.ps1") }
 $script:runs = 0
 function Invoke-Logged([string]$FilePath, [string[]]$ArgumentList, [string]$LogFile) {
-    # '134' is a rebuild that crashed before any test, '134+' one with results all the same, '1' an ordinary failure of it, '0' a good run.
+    # '134' is a rebuild that crashed before any test, '134+' one with results all the same, '1' an ordinary failure of it, '0' a good run;
+    # 'P' and 'F' in front add another project of the solution, whose test passed or failed.
     $all = @($Exits -split ',')
     $exit = $all[[Math]::Min($script:runs, $all.Count - 1)]
     $script:runs++
+    if ($exit -match '^[PF]') {
+        Set-Content -LiteralPath (Join-Path $Results 'core.trx') -Value "<TestRun><Results><UnitTestResult testName=""C"" outcome=""$($exit[0] -eq 'P' ? 'Passed' : 'Failed')"" /></Results></TestRun>"
+        $exit = $exit.Substring(1)
+    }
     $result = $exit -in '0', '134+' ? '<UnitTestResult testName="T" outcome="Passed" />' : ''
     Set-Content -LiteralPath (Join-Path $Results "run$($script:runs).trx") -Value "<TestRun><Results>$result</Results><StdOut>Rebuild Godot Project ends with exit code: $($exit.TrimEnd('+'))</StdOut></TestRun>"
     Set-Content -LiteralPath $LogFile -Value "run $($script:runs)"
@@ -91,6 +96,8 @@ foreach ($case in @(
         @{ Name = 'a rebuild that crashed once'; Exits = '134,0'; Want = '0 2 .gdignore gdunit4.log run2.trx' }
         @{ Name = 'a rebuild that crashes every time'; Exits = '134'; Want = '1 3 .gdignore gdunit4.log run3.trx' }
         @{ Name = 'a crashed rebuild with results'; Exits = '134+'; Want = '1 1 .gdignore gdunit4.log run1.trx' }
+        @{ Name = 'a crashed rebuild beside another project that passed'; Exits = 'P134,P0'; Want = '0 2 .gdignore core.trx gdunit4.log run2.trx' }
+        @{ Name = 'a crashed rebuild beside another project that failed'; Exits = 'F134,P0'; Want = '1 1 .gdignore core.trx gdunit4.log run1.trx' }
         @{ Name = 'a rebuild that failed without a crash'; Exits = '1'; Want = '1 1 .gdignore gdunit4.log run1.trx' }
         @{ Name = 'a good run'; Exits = '0'; Want = '0 1 .gdignore gdunit4.log run1.trx' })) {
     if (Test-Path -LiteralPath $rebuild) { Remove-Item -LiteralPath $rebuild -Recurse -Force }

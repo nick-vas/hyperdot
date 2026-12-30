@@ -107,16 +107,20 @@ function Test-GdUnitBesideOthers([string]$Target) {
 
 # The exit code of a gdUnit4Net rebuild (the editor step above) that crashed and left its project's tests not run, or 0. Godot's
 # headless editor can abort as it quits (exit 134, 'Parameter "singleton" is null' in is_cmdline_mode); gdUnit4Net then runs
-# nothing. Each test project writes a .trx, which holds both the rebuild's exit code and the results.
+# nothing. Each test project writes a .trx, which holds both the rebuild's exit code and the results. 0 too when another project
+# of the solution has a failed test: the run is red for a reason of its own, which a repeat could hide.
+$script:RunRebuildCrashes = [System.Collections.Generic.List[int]]::new()
 function Get-RebuildCrash([string]$ResultsDir) {
+    $crash = 0
     foreach ($file in @(Get-ChildItem -LiteralPath $ResultsDir -File -Filter '*.trx' -Recurse)) {
         $text = [System.IO.File]::ReadAllText($file.FullName)
+        if ($text -match '<UnitTestResult [^>]*\boutcome="(Failed|Error|Timeout|Aborted)"') { return 0 }
         if ($text -match 'Rebuild Godot Project ends with exit code: (-?\d+)') {
             $code = [int]$Matches[1]
-            if ((Test-GodotCrashCode $code) -and -not $text.Contains('<UnitTestResult ')) { return $code }
+            if ((Test-GodotCrashCode $code) -and -not $text.Contains('<UnitTestResult ')) { $crash = $code }
         }
     }
-    return 0
+    return $crash
 }
 
 function Invoke-DotnetTest([string]$Target, [string]$ResultsDir, [string]$Filter, [bool]$Coverage, [string]$Prefix, [int]$FixedFps = 0, [string]$GodotVersion) {
@@ -137,7 +141,8 @@ function Invoke-DotnetTest([string]$Target, [string]$ResultsDir, [string]$Filter
         $code = Invoke-Logged dotnet $arguments $log
         # A crash of the engine's, not the game's, before any test: run again, up to twice, as the import is (Invoke-GodotRetried).
         for ($retry = 1; $retry -le 2 -and ($crash = Get-RebuildCrash $ResultsDir); $retry++) {
-            Write-CiLog "Godot crashed while gdUnit4Net compiled its test scene (exit $crash), before any test ran; retry $retry of 2"
+            Write-CiLog "Godot crashed while gdUnit4Net compiled its test scene (exit $crash), so its tests did not run; retry $retry of 2"
+            $script:RunRebuildCrashes.Add($crash)
             # The results of the crashed run would count beside the repeat's.
             Get-ChildItem -LiteralPath $ResultsDir -Force | Where-Object { $_.Name -ne '.gdignore' -and $_.FullName -ne $settings } | Remove-Item -Recurse -Force
             $code = Invoke-Logged dotnet $arguments $log
@@ -380,6 +385,7 @@ function Invoke-TestRunner {
     $code = 0
     # Late exits of this runner's Godot runs (Get-LateExit), added to its warnings below (#471).
     $script:RunLateExits.Clear()
+    $script:RunRebuildCrashes.Clear()
 
     switch ($Runner) {
         'dotnet' {
@@ -568,6 +574,11 @@ function Invoke-TestRunner {
     $warnings += @(foreach ($late in $script:RunLateExits) {
         [pscustomobject]@{ rule = 'late-exit'; severity = 'warning'; file = $null; line = $null; message = $late.message }
     })
+    # A dotnet test repeated because Godot crashed before the tests (#663): never a silent green.
+    if ($script:RunRebuildCrashes.Count) {
+        $warnings += [pscustomobject]@{ rule = 'rebuild-crash'; severity = 'warning'; file = $null; line = $null
+            message = "Godot crashed (exit $($script:RunRebuildCrashes -join ', ')) while gdUnit4Net compiled its test scene, before its tests; dotnet test was repeated $($script:RunRebuildCrashes.Count) time(s). Godot 4.8's headless editor does this now and then on Linux; if it comes back often, look for a [Tool] script, an autoload or an editor plugin that crashes the editor" }
+    }
     $summary | Add-Member -NotePropertyName Warnings -NotePropertyValue $warnings
     # The l10n runner's glyph check, per locale and font, for -Json (runnerResults[].glyphs).
     $glyphs = Join-Path $ResultsDir 'glyphs.json'

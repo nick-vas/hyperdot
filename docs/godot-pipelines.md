@@ -107,7 +107,8 @@ script`. `export` warns about such a preset and gives the `exclude_filter` line 
   seconds (a little above a long bot run), or to `0` for no limit.
 - Godot 4.7.2 sometimes aborts (exit 134) while importing, mostly seen when the import cache is stale. The kit retries the import up to twice
   on any exit code of 128 or more, never on ordinary failures, and reports `importRetried` in the JSON. It could not be reproduced on demand, so
-  this is a mitigation, not a fix.
+  this is a mitigation, not a fix. Godot 4.8.0 does it on Linux too, also in the editor gdUnit4Net opens before C# tests: then none of them
+  run ("found N tests but ran 0"), and the kit repeats `dotnet test` the same way, with a `rebuild-crash` warning on the runner.
 - The `validate`, `flows` and `juice` runners print or judge everything before Godot shuts down, and the mono teardown can still abort then (exit 134,
   `FATAL: Condition "csharp_lang && !csharp_lang->script_bindings.is_empty()"`, then many "Leaked unsafe reference" lines). When every file, flow or rule
   was judged ok (the `@@validate done` / `@@flow done` line, or every juice rule) and only the exit code is a crash, the run stays green with one warning
