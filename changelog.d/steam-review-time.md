@@ -1,0 +1,1 @@
+Fixed: Steam's dates are current again. `plan`, `status` and `promo` ask for a store page or build 15 business days before its date instead of 7, as Valve said in November 2026 that reviews take up to 12, and `plan` warns when `release.nextFest` is the cancelled February 2027 edition.

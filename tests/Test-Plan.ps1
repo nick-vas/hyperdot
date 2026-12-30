@@ -73,19 +73,19 @@ Assert-True ($moments.Success -and @([regex]::Matches($moments.Groups['body'].Va
 Assert-True ($trailer -match '(?m)^\| Mechanic \|.*\| On-screen feedback a viewer sees \|') 'the trailer template pairs each mechanic with its on-screen feedback'
 
 # The release timeline (plan.json "release"), on fixed days: Steam's 21 days after the fee, 2 weeks of Coming Soon,
-# 7 business days per review (the store page before the build), the date lock, and the Next Fest demo deadline.
+# 15 business days per review (the store page before the build), the date lock, and the Next Fest demo deadline.
 foreach ($lib in 'Common', 'WorkingTree', 'Detect', 'Report', 'Assets', 'Palette', 'Status', 'Plan', 'Content') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
 $fields = @($template.release.PSObject.Properties.Name)
 Assert-True (@($script:ReleaseDateFields | Where-Object { $_ -notin $fields }).Count -eq 0 -and $fields -contains 'pressPreview') "the plan template has every release field: $($fields -join ', ')"
 Assert-True ((Get-BusinessDayCount ([datetime]'2027-03-04') ([datetime]'2027-03-15')) -eq 7 -and (Get-BusinessDayBefore ([datetime]'2027-03-15') 7) -eq [datetime]'2027-03-04') 'business days skip the weekend'
 
-$onTime = Get-ReleaseTimeline ([pscustomobject]@{ date = '2027-03-15'; steamFeePaid = '2027-01-04'; comingSoon = '2026-12-01'; storePageSubmitted = '2026-11-16'
-        buildSubmitted = $null; nextFest = '2027-02-22'; demoSubmitted = '2027-01-25'; pressPreview = $false }) ([datetime]'2027-01-04')
+$onTime = Get-ReleaseTimeline ([pscustomobject]@{ date = '2027-07-05'; steamFeePaid = '2027-01-04'; comingSoon = '2026-12-01'; storePageSubmitted = '2026-11-10'
+        buildSubmitted = $null; nextFest = '2027-06-14'; demoSubmitted = '2027-05-24'; pressPreview = $false }) ([datetime]'2027-01-04')
 $t = $onTime.timeline
 Assert-True ($onTime.warnings.Count -eq 0) "a timeline that keeps every rule has no warnings: $($onTime.warnings -join ' | ')"
-Assert-True ($t.date -eq '2027-03-15' -and $t.daysLeft -eq 70 -and $t.businessDaysLeft -eq 50 -and -not $t.dateLocked) "days and business days left: $($t | ConvertTo-Json -Depth 10 -Compress)"
-Assert-True ($t.deadlines.steamFee -eq '2027-02-22' -and $t.deadlines.comingSoon -eq '2027-03-01' -and $t.deadlines.buildReview -eq '2027-03-04' -and
-    $t.deadlines.storePageReview -eq '2026-11-20' -and $t.deadlines.dateLock -eq '2027-03-01' -and $t.deadlines.demoReview -eq '2027-02-01') "deadlines: $($t.deadlines | ConvertTo-Json -Depth 10 -Compress)"
+Assert-True ($t.date -eq '2027-07-05' -and $t.daysLeft -eq 182 -and $t.businessDaysLeft -eq 130 -and -not $t.dateLocked) "days and business days left: $($t | ConvertTo-Json -Depth 10 -Compress)"
+Assert-True ($t.deadlines.steamFee -eq '2027-06-14' -and $t.deadlines.comingSoon -eq '2027-06-21' -and $t.deadlines.buildReview -eq '2027-06-14' -and
+    $t.deadlines.storePageReview -eq '2026-11-10' -and $t.deadlines.dateLock -eq '2027-06-21' -and $t.deadlines.demoReview -eq '2027-05-24') "deadlines: $($t.deadlines | ConvertTo-Json -Depth 10 -Compress)"
 
 $late = Get-ReleaseTimeline ([pscustomobject]@{ date = '2027-03-15'; steamFeePaid = '2027-03-01'; comingSoon = '2027-03-05'; storePageSubmitted = '2027-03-01'
         nextFest = '2027-02-22'; demoSubmitted = '2027-02-10' }) ([datetime]'2027-03-08')
@@ -94,11 +94,18 @@ foreach ($expected in @(
         @('Coming Soon page goes live on 2027-03-05, 10 days before release.*at least 2 weeks', 'Coming Soon 10 days before release warns'),
         @('store page was submitted for review 4 business day\(s\) before its Coming Soon date', 'a store page submitted 4 business days ahead warns'),
         @('^5 business day\(s\) left before release and release\.buildSubmitted is not set', 'no build submitted with 5 business days left warns'),
+        @('^release\.nextFest is 2027-02-22: Valve cancelled the February 2027 Next Fest', 'an edition Valve cancelled warns'),
         @('Next Fest demo was submitted on 2027-02-10, after the 2027-02-01 deadline \(3 weeks', 'a demo submitted after the 3-week deadline warns'))) {
     Assert-True (@($late.warnings | Where-Object { $_ -match $expected[0] }).Count -eq 1) $expected[1]
 }
-Assert-True ($late.warnings.Count -eq 5) "nothing else: $($late.warnings -join ' | ')"
+Assert-True ($late.warnings.Count -eq 6) "nothing else: $($late.warnings -join ' | ')"
 Assert-True ($late.timeline.dateLocked -and @($late.notes | Where-Object { $_ -match 'is locked' }).Count -eq 1) 'a week before release the date is locked (a note, not a warning)'
+
+# The limit itself: 15 business days ahead is enough, 14 is not (a review can take 12, #666).
+foreach ($case in @(@('2027-06-14', 0), @('2027-06-15', 1))) {
+    $edge = Get-ReleaseTimeline ([pscustomobject]@{ date = '2027-07-05'; steamFeePaid = '2027-01-04'; comingSoon = '2027-02-01'; buildSubmitted = $case[0] }) ([datetime]'2027-06-16')
+    Assert-True (@($edge.warnings | Where-Object { $_ -match 'build was submitted for review 14 business day\(s\) before release.*takes up to 12, so submit 15 ahead' }).Count -eq $case[1]) "a build submitted on $($case[0]) for 2027-07-05 gives $($case[1]) warning(s): $($edge.warnings -join ' | ')"
+}
 
 $unset = Get-ReleaseTimeline ([pscustomobject]@{ date = '2027-03-15'; comingSoon = 'next week' }) ([datetime]'2027-03-08')
 foreach ($expected in "release.comingSoon 'next week' is not a date", 'release.steamFeePaid is not set', 'release.comingSoon is not set', 'release.buildSubmitted is not set') {

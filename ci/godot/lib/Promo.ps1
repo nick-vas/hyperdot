@@ -379,9 +379,9 @@ function Get-PromoUpcoming($Info, $Release, [string]$Stage, [datetime]$Today, [S
         $done = { param($Field) [bool](ConvertTo-PlanDate (Get-CalendarField $Release $Field)) }
         $steps = @(
             @('steamFee', 'steamFeePaid', "Pay Steam's app fee (21 days before release)"),
-            @('storePageReview', 'storePageSubmitted', 'Submit the store page for review (7 business days before Coming Soon)'),
+            @('storePageReview', 'storePageSubmitted', "Submit the store page for review ($script:SteamReviewLeadDays business days before Coming Soon)"),
             @('comingSoon', 'comingSoon', 'Put the Coming Soon page live (2 weeks before release)'),
-            @('buildReview', 'buildSubmitted', 'Submit the release build for review (7 business days before release)'),
+            @('buildReview', 'buildSubmitted', "Submit the release build for review ($script:SteamReviewLeadDays business days before release)"),
             @('demoReview', 'demoSubmitted', 'Submit the Next Fest demo for review'))
         foreach ($step in $steps) {
             if (-not $deadlines.Contains($step[0]) -or (& $done $step[1])) { continue }

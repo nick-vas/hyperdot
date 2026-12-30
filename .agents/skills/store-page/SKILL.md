@@ -85,10 +85,10 @@ Record them in plan.json's `release` block (`date`, `steamFeePaid`, `comingSoon`
 | Steam Direct fee | US$100 per game, recouped after US$1,000 of revenue |
 | Fee paid to release | at least 21 days (Valve words it as the wait "before you can release your first few titles") |
 | "Coming Soon" page live | at least 2 weeks before release; Zukowski advises months |
-| Store page review, build review | 3 to 5 business days each; submit 7 business days ahead; the page before the build. Adult-only content takes longer, and its page is reviewed only after the build is submitted too |
+| Store page review, build review | 3 to 5 business days each by Valve's documentation, up to 12 since November 2026: submit 15 business days ahead; the page before the build. Adult-only content takes longer, and its page is reviewed only after the build is submitted too |
 | Release date | change it up to 2 weeks before; inside that window the tool locks it, and a delay of more than 24 hours drops the game from the Personal Calendar (moving it earlier does not) |
 | Release | a manual "Release App" button; approved games do not release themselves |
-| Steam Next Fest | once per game; demo review submitted 3 weeks before (5 for the press preview); February 2027: register by January 10, runs February 22 to March 1 |
+| Steam Next Fest | once per game; demo review submitted 3 weeks before (5 for the press preview); February 2027 is cancelled (Valve, November 30, 2026), the next one runs June 14 to 21, 2027. Check Valve's page before planning on an edition |
 
 ## 4. Wishlists (Zukowski's data, not rules)
 
