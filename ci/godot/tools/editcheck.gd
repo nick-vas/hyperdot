@@ -1,7 +1,7 @@
 # Loads one script, scene, resource or shader and checks that a script or shader compiles. A scene is loaded, not instantiated: loading
-# compiles its scripts and reports a missing reference, and instantiating would run the project's own code (_init) from a
-# hook that starts without being asked. Run by the
-# plugin's edit hook (hooks/edit-check.ps1) after each edit, so a broken file is reported when it breaks and not at the end
+# compiles its scripts and reports a missing reference, and instantiating would run their _init and _ready from a hook that
+# starts without being asked. Some project code runs all the same: Godot starts the autoloads (whose names the scripts need to
+# compile), and loading a script runs its static initialisers. Run by the plugin's edit hook (hooks/edit-check.ps1) after each edit, so a broken file is reported when it breaks and not at the end
 # of the turn:
 #   godot --headless --path <project> -s <this file> -- res://path/to/file.gd
 # It is validate.gd for one file (the same loads and script check, without instantiating scenes or the stale-key and
