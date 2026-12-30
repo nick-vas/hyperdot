@@ -191,8 +191,9 @@ sidechain compressor on Music keyed from Voice):
 - Autoloads are in the tree when the wrapper starts, and their `_ready` runs before the main scene loads. The scene is
   started with `change_scene_to_packed`, so `current_scene` is set in its `_ready` and an early scene change frees it, as
   in a normal run. A first version added the scene itself and set `current_scene` a frame late, which the review caught.
-- Godot mixes a send only into a bus earlier in the list: a bus added at the end and sent to from an earlier one stays
-  silent, and so does what is sent to it. The kit counts such a chain as not heard.
+- Godot mixes a send only into a bus earlier in the list. One to a later bus, or to a name no bus has, goes to Master
+  instead: the later bus stays silent, and the sound is heard without its effects and fader (measured on 4.8.0). The kit
+  follows it to Master, as the player hears it, and names the send (`bus-send`).
 - The capture sits after the bus's effects and before its fader: Music read -21.1 dBFS while Master read -27.1. A bus's
   level in the mix is its capture plus its fader and every fader on its way to Master (each bus sends to one other).
 - Ducking shows: under the voice, Music fell from -21.1 to -44.4 and came back.
