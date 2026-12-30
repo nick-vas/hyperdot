@@ -664,6 +664,16 @@ try {
         Assert-True ((& $readSettings $localGame).extraKnownMarketplaces['hyperdot'].source.source -eq 'directory' -and @($kept.steps | Where-Object { $_.message -match 'already enables the hyperdot plugin \(from directory; -PluginSource github switches it\)' }).Count -eq 1) 'a game on the local folder keeps it without -PluginSource'
         pwsh -NoProfile -NonInteractive -File $ci init -Agents -PluginSource github -Project $localGame 2>$null | Out-Null
         Assert-True ((& $readSettings $localGame).extraKnownMarketplaces['hyperdot'].source.source -eq 'github' -and (Test-Path -LiteralPath (Join-Path $localGame '.claude/settings.json.bak'))) '-PluginSource github switches it and keeps a .bak'
+        # A .bak that is there already stays as it was: the next copies are .bak1 and .bak2 (#668).
+        $bak = { param([string]$Name) $path = Join-Path $localGame $Name; if (Test-Path -LiteralPath $path) { (Get-Content -LiteralPath $path -Raw).Trim() } else { '(none)' } }
+        $firstCopy = & $bak '.claude/settings.json.bak'
+        Set-Content -LiteralPath (Join-Path $localGame '.mcp.json') -Value '{"mcpServers":{}}'
+        Set-Content -LiteralPath (Join-Path $localGame '.mcp.json.bak') -Value 'mine'
+        Set-Content -LiteralPath (Join-Path $localGame '.mcp.json.bak1') -Value 'mine too'
+        $beforeSwitch = & $bak '.claude/settings.json'
+        pwsh -NoProfile -NonInteractive -File $ci init -Agents -PluginSource local -Mcp godot-mcp -Project $localGame 2>$null | Out-Null
+        Assert-True ((& $bak '.mcp.json.bak') -eq 'mine' -and (& $bak '.mcp.json.bak1') -eq 'mine too' -and (& $bak '.mcp.json.bak2') -eq '{"mcpServers":{}}' -and (& $bak '.mcp.json') -match 'godot-mcp') "init -Mcp keeps the backups that are there: $(& $bak '.mcp.json.bak') | $(& $bak '.mcp.json.bak1') | $(& $bak '.mcp.json.bak2')"
+        Assert-True ((& $bak '.claude/settings.json.bak') -eq $firstCopy -and (& $bak '.claude/settings.json.bak1') -eq $beforeSwitch) "init -Agents keeps the backup that is there: $(& $bak '.claude/settings.json.bak1')"
         Remove-Item -LiteralPath $localGame -Recurse -Force
         # -CopySkills copies for a host without plugins, and never into a game that enables the plugin.
         $copyGame = & $newGame 'init-copy'

@@ -32,7 +32,7 @@ as the `uvx` Aseprite server below does, so a new release cannot reach a project
 newest of each from the npm registry and the weekly canary proposes the bump; to move one by hand, edit the version in
 `ci/godot/lib/Init.ps1` and here. Entries already in a project's `.mcp.json` are never edited: change the version there yourself.
 
-`init` never edits an existing server entry and backs up `.mcp.json` as `.mcp.json.bak` before adding one. It then prints the steps it
+`init` never edits an existing server entry and backs up `.mcp.json` as `.mcp.json.bak` before adding one (`.bak1`, `.bak2` and so on when that name is taken). It then prints the steps it
 does not run: install the addon (`npx @satelliteoflove/godot-mcp@4.1.11 --install-addon <project>`), enable it under
 Project Settings > Plugins, restart the agent. `-Mcp godot-ai` prints the manual steps, because that server configures clients from its own dock.
 

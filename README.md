@@ -367,22 +367,27 @@ and [docs/plan.md](docs/plan.md).
 <summary><b>Does it edit my files?</b></summary>
 
 It never changes your scripts or scenes. These commands write into the project:
-- `init`: the additions above. It never overwrites a file, but it edits some: the export presets, `.gitignore`,
-  `.mcp.json` and `.claude/settings.json` (each backed up first) and, in a C# game, `project.godot` (`solution_directory`) and the
+- `init`: the additions above, and with `-Agents` `.claude/settings.local.json` (where the kit is on this computer). It never overwrites
+  a file, but it edits some: `.mcp.json` and `.claude/settings.json` (copied to `.bak` first, or to `.bak1`, `.bak2` and so on when you have
+  one); and without a copy the export presets (test folders left out), `.gitignore` (lines added at the end), a workflow that
+  calls the kit by its old name (`godot-ci.yml` also becomes `hyperdot.yml`) and, in a C# game, `project.godot` (`solution_directory`) and the
   project file (the test packages, and a `Compile Remove` for a kit kept inside the game);
 - `export -GameVersion`: the version in `project.godot` and `export_presets.cfg` while it exports, then both as they were (after a
   killed export, the next command puts them back);
 - `plan`: `plan/plan.json` and `plan/PLAN.md`, and `docs/MILESTONES.md` from its template;
 - `test` and `export -Run`: when a passing run closes a phase of the plan, the next phase's start date (`startedAt`) in the same two files;
+- `status -SaveStructure`: `plan/structure.json`;
 - `brief`: your answers, then `docs/GDD.md` and `docs/STYLE.md`;
 - `palette`: the palette files in `style/palette`;
-- `test`, `build` and the other commands that build: GUT into `addons/gut` when the project has GUT tests and no GUT of its own;
+- `test`, `build` and the other commands that build: GUT into `addons/gut` when the project has GUT tests and no GUT of its own, and
+  Godot's own `.uid` and `.import` files beside your scripts and assets;
+- `test` in a C# game with gdUnit4Net tests: `gdunit4_testadapter_v5/GdUnit4TestRunnerScene.cs`, which gdUnit4Net's adapter writes;
 - `sfx`: WAV and `.bfxr` files in `sounds/sfx` and, when the project has an `assets.json`, an entry in it;
 - `credits`: `CREDITS.md`, `credits.json` and `THIRD-PARTY-NOTICES.txt` (it stops rather than replace one you wrote yourself).
 
 Results, logs and exports go to folders in the current directory (`test-results`, `build`, `screenshots`...), and the run
 history to the project's `.godot/` folder. Run `detect` or
-`doctor` first to see before anything is written.
+`doctor` first to see before any of your files change; `doctor` adds its own line to that history (`.godot/hyperdot-history.jsonl`).
 
 </details>
 <details>
