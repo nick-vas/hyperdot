@@ -107,6 +107,16 @@ try {
     $found = @(Get-ReviewPromptProblems $review)
     Assert-True ($found.Count -eq 2 -and @($found | Where-Object { $_[1] -match '^ui/credits\.gd:3 ' }).Count -eq 1 -and @($found | Where-Object { $_[1] -match '^ui/end\.cs:1 ' }).Count -eq 1) "two review prompts are named with their lines: $(@($found | ForEach-Object { $_[1] }) -join ' | ')"
     Assert-True ($found[0][0] -eq 'WARN') 'and only warn'
+    # Through doctor, with two, one and no such line: one problem must stay one problem, not its three texts.
+    Set-Content (Join-Path $review 'project.godot') "config_version=5`n[application]`nconfig/name=`"Review`"`nconfig/features=PackedStringArray(`"4.8`")"
+    New-Item -ItemType Directory -Force (Join-Path $review 'addons/godotsteam') | Out-Null
+    foreach ($case in @(@(2, $null), @(1, 'ui/end.cs'), @(0, 'ui/credits.gd'))) {
+        if ($case[1]) { Remove-Item -LiteralPath (Join-Path $review $case[1]) }
+        $d = pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') doctor -Json -Project $review 2>$null | ConvertFrom-Json
+        $prompts = @($d.checks | Where-Object { $_.status -eq 'WARN' -and $_.message -match 'asks the player for a review' })
+        $code = $d.PSObject.Properties['error'] -and $d.error ? $d.error.code : ''
+        Assert-True ($prompts.Count -eq $case[0] -and $code -ne 'unexpected-error') "doctor gives $($case[0]) warning(s) for $($case[0]) review prompt(s): $($prompts.Count), error '$code'"
+    }
     Assert-True (@(Get-ReviewPromptProblems (Join-Path $root 'examples/gdscript')).Count -eq 0) 'the GDScript example asks for none'
 } finally {
     Remove-Item -LiteralPath $review -Recurse -Force -ErrorAction SilentlyContinue
