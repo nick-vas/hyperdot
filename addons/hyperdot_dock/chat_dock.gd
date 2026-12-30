@@ -140,14 +140,20 @@ func _on_shown() -> void:
 		await get_tree().process_frame
 		frames += 1
 	_is_settling = false
-	if not is_visible_in_tree():
+	# A message sent while it waited has started them.
+	if is_visible_in_tree() and not _was_shown:
+		_start()
+
+
+## What comes before the first start of Claude Code.
+func _set_up() -> void:
+	if _was_shown:
 		return
 	_was_shown = true
 	# Hyperdot, and Claude through it, test with the Godot that is open here.
 	if OS.get_environment("GODOT_BIN") == "":
 		OS.set_environment("GODOT_BIN", OS.get_executable_path())
 	_hyperdot.connect_to(ProgramLocator.find_pwsh(_setting(SETTING_PWSH)), _setting(SETTING_HYPERDOT))
-	_start()
 
 
 func shutdown() -> void:
@@ -705,6 +711,7 @@ func _stop() -> void:
 
 ## Starts Claude Code; `extra` says which chat to go on with, else the one that is open.
 func _start(extra := PackedStringArray()) -> bool:
+	_set_up()
 	var program := ProgramLocator.find_claude(_setting(SETTING_PATH))
 	if program == "":
 		_transcript.add_note("Claude Code was not found on this computer. Install it (https://claude.com/claude-code), run \"claude auth login\" once in a terminal, then try again. If it is in an unusual place, set Editor Settings > Hyperdot Dock > Claude Path.", "error_color")

@@ -23,7 +23,7 @@ func _run() -> void:
 	await _until(func() -> bool: return get_tree().root.find_child("Hyperdot", true, false) != null)
 	_dock = _find_dock(get_tree().root)
 	await get_tree().create_timer(2.0).timeout
-	var is_hidden_first := OS.get_environment("DOCK_TEST_PARTS") == "hidden"
+	var is_hidden_first := OS.get_environment("DOCK_TEST_PARTS") in ["hidden", "early"]
 	if is_hidden_first:
 		await get_tree().create_timer(3.0).timeout
 		_check("the tab is closed", not _dock.is_visible_in_tree())
@@ -118,6 +118,18 @@ func _test_hidden() -> void:
 		tabs.current_tab = index
 		await get_tree().create_timer(0.5).timeout
 	_check("and not again when it is closed and opened", _dock.is_visible_in_tree() and _starts() == 1, _starts())
+
+
+## A message sent at once, before the dock has started anything itself.
+func _test_early() -> void:
+	_check("nothing runs yet", not _dock._was_shown and not _dock._claude.is_running())
+	_dock._prompt_box.text = "EARLY"
+	_dock._send()
+	_check("Hyperdot is connected before Claude Code starts", _dock._was_shown and _dock._claude.is_running())
+	await _until(func() -> bool: return _starts() > 0)
+	await get_tree().create_timer(1.0).timeout
+	_check("a message before the dock settled starts Claude Code once", _starts() == 1, _starts())
+	_check("and no error is shown", _transcript().contains("EARLY") and not _transcript().contains("Could not start"), _transcript())
 
 
 func _starts() -> int:

@@ -61,7 +61,7 @@ if (-not $isBare) { [System.IO.File]::WriteAllText((Join-Path $userHome '.claude
 $version = (& $Godot --version).Split('.')
 $lines = @('[gd_resource type="EditorSettings" format=3]', '', '[resource]', 'interface/editor/display/single_window_mode = true', 'run/window_placement/game_embed_mode = -1',
     'text_editor/behavior/files/auto_reload_scripts_on_external_change = true')
-if ($Parts -eq 'hidden') {
+if ($Parts -in 'hidden', 'early') {
     $standIn = Join-Path $Out 'claude'
     [System.IO.File]::WriteAllText($standIn, "#!/bin/sh`necho started >> '$(Join-Path $Out 'starts.txt')'`nexec sleep 100`n", $utf8)
     & chmod +x $standIn

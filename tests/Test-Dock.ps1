@@ -23,7 +23,7 @@ $oldGodot = if (-not $Parts.Count -or $Parts -contains 'hidden') {
 }
 
 $groups = @(if ($Parts.Count) { $Parts -join ',' } else {
-    'hidden', 'menus,attach,picture', 'model,queue', 'permission', 'sync', 'question,markdown', 'plan,form', 'complete', 'chats', 'undo', 'work', 'clear', 'stop',
+    'hidden', 'early', 'menus,attach,picture', 'model,queue', 'permission', 'sync', 'question,markdown', 'plan,form', 'complete', 'chats', 'undo', 'work', 'clear', 'stop',
     'teststop', 'update', 'bare', 'tests', 'screenshot', 'conflict', 'saving', 'details', 'flood', 'rapid', 'killed', 'toggle', 'garbage', 'soak'
 })
 $out = Join-Path ([System.IO.Path]::GetTempPath()) "hyperdot-dock-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
