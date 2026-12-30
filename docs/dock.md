@@ -100,8 +100,8 @@ Editor Settings > Hyperdot Dock:
 ## What it starts
 
 When the dock is first shown it starts `claude`, and `pwsh` for Hyperdot's `help` and `status`. Only the update arrow runs `git` or
-fetches anything from the internet itself. An editor in which the dock stays hidden starts nothing. Nothing is sent to Claude
-before your first message. Your login stays with Claude Code; the dock never reads it.
+fetches anything from the internet itself. An editor in which the dock stays hidden starts nothing (tested on
+Godot 4.4 and 4.8). Nothing is sent to Claude before your first message. Your login stays with Claude Code; the dock never reads it.
 
 Claude Code runs the hooks of the project as soon as it starts, such as a `SessionStart` hook in `.claude/settings.json`, and in the
 dock it does not ask first whether you trust the folder. Look through a project from someone else before you open it in Godot with

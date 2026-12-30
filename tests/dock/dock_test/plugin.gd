@@ -23,6 +23,11 @@ func _run() -> void:
 	await _until(func() -> bool: return get_tree().root.find_child("Hyperdot", true, false) != null)
 	_dock = _find_dock(get_tree().root)
 	await get_tree().create_timer(2.0).timeout
+	var is_hidden_first := OS.get_environment("DOCK_TEST_PARTS") == "hidden"
+	if is_hidden_first:
+		await get_tree().create_timer(3.0).timeout
+		_check("the tab is closed", not _dock.is_visible_in_tree())
+		_check("a closed dock starts nothing", _starts() == 0 and not _dock._was_shown, _starts())
 	var tab: Node = _dock
 	while tab and not tab.get_parent() is TabContainer:
 		tab = tab.get_parent()
@@ -100,8 +105,28 @@ func _test_model() -> void:
 	_check("a new chat is new", not _transcript().contains("THIRD") and str(_users()).contains("FOURTH") and not str(_users()).contains("THIRD"), _users())
 
 
+## The dock was closed until now (see _run), and Claude Code is a stand-in that writes a line each time it starts.
+func _test_hidden() -> void:
+	await _until(func() -> bool: return _starts() > 0)
+	await get_tree().create_timer(1.0).timeout
+	_check("an opened dock starts Claude Code once", _starts() == 1, _starts())
+	var tab: Node = _dock
+	while not tab.get_parent() is TabContainer:
+		tab = tab.get_parent()
+	var tabs := tab.get_parent() as TabContainer
+	for index in [0 if tabs.current_tab > 0 else 1, tabs.get_tab_idx_from_control(tab)]:
+		tabs.current_tab = index
+		await get_tree().create_timer(0.5).timeout
+	_check("and not again when it is closed and opened", _dock.is_visible_in_tree() and _starts() == 1, _starts())
+
+
+func _starts() -> int:
+	return FileAccess.get_file_as_string(_out.path_join("starts.txt")).count("\n")
+
+
 ## On a computer without Claude Code, PowerShell or Hyperdot: each says what is missing, and nothing breaks.
 func _test_bare() -> void:
+	await _until(func() -> bool: return _dock._was_shown)
 	_check("says Claude Code is missing", _transcript().contains("Claude Code was not found"), _transcript())
 	_check("says Hyperdot is missing", _dock._hyperdot.problem.begins_with("Hyperdot was not found"), _dock._hyperdot.problem)
 	_dock._prompt_box.text = "hello"

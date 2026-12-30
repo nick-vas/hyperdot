@@ -44,6 +44,8 @@ const REFRESH_SECONDS := 0.5
 const HIDDEN_TOOLS := ["ToolSearch"]
 ## How long Claude gets to stop by itself before it is ended.
 const STOP_SECONDS := 5.0
+## How many frames the dock must stay in view before it starts its programs.
+const SETTLE_FRAMES := 10
 const DIFF_LINES := 14
 const OUTPUT_LINES := 6
 
@@ -52,6 +54,7 @@ const SYSTEM_NOTE := "You are running inside a chat dock in the Godot editor. Th
 var _claude := Claude.new()
 var _hyperdot := Hyperdot.new()
 var _was_shown := false
+var _is_settling := false
 var _is_busy := false
 var _is_stopping := false
 ## Claude Code has begun this chat, so that it can be continued.
@@ -126,9 +129,18 @@ func _ready() -> void:
 	_on_shown()
 
 
-## Starts the programs once the dock is first seen, so an editor that never shows it runs nothing.
+## Starts the programs once the dock is first seen, so an editor that never shows it runs nothing. Godot 4.4 shows every dock for a
+## moment while it lays out the editor, so being shown counts only when it lasts.
 func _on_shown() -> void:
-	if _was_shown or not is_visible_in_tree():
+	if _was_shown or _is_settling or not is_visible_in_tree():
+		return
+	_is_settling = true
+	var frames := 0
+	while frames < SETTLE_FRAMES and is_visible_in_tree():
+		await get_tree().process_frame
+		frames += 1
+	_is_settling = false
+	if not is_visible_in_tree():
 		return
 	_was_shown = true
 	# Hyperdot, and Claude through it, test with the Godot that is open here.
