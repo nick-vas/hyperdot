@@ -374,7 +374,7 @@ function Get-PromoUpcoming($Info, $Release, [string]$Stage, [datetime]$Today, [S
     }
     if ($releaseDay) {
         $line = Get-ReleaseTimeline $Release $Today
-        foreach ($warning in @($line.warnings | Where-Object { $_ -match 'is not a date' })) { $Warnings.Add("Coming up: $warning") }
+        foreach ($warning in @($line.warnings | Where-Object { $_ -match 'is not a date|^release\.nextFest is ' })) { $Warnings.Add("Coming up: $warning") }
         $deadlines = $line.timeline.deadlines
         $done = { param($Field) [bool](ConvertTo-PlanDate (Get-CalendarField $Release $Field)) }
         $steps = @(

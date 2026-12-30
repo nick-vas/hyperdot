@@ -303,6 +303,10 @@ try {
     Assert-True (-not @($up | Where-Object { $_.kind -eq 'next-fest' -and $_.task }).Count) 'a Next Fest after release is not one to enter'
     $up = @(Get-PromoUpcoming $info ([pscustomobject]@{ date = (& $dayOf 49); comingSoon = (& $dayOf 5) }) 'store-page' $now $notes)
     Assert-True (-not @($up | Where-Object { $_.what -like "Pay Steam's app fee*" }).Count) 'a deadline exactly 28 days out is beyond "the next 28 days"'
+    # A Next Fest Valve cancelled is a warning, not a demo to submit (#666).
+    $notes.Clear()
+    $up = @(Get-PromoUpcoming $info ([pscustomobject]@{ date = '2027-07-05'; comingSoon = '2026-12-01'; nextFest = '2027-02-22' }) 'store-page' ([datetime]'2027-01-20') $notes)
+    Assert-True (@($notes | Where-Object { $_ -match 'Valve cancelled the February 2027 Next Fest' }).Count -eq 1 -and -not @($up | Where-Object { $_.what -match 'Submit the Next Fest demo' }).Count) "a cancelled Next Fest warns and asks for no demo: $($notes -join ' | ')"
     $notes.Clear()
     $up = @(Get-PromoUpcoming $info ([pscustomobject]@{ date = (& $dayOf 40); steamFeePaid = 'soon' }) 'store-page' $now $notes)
     Assert-True (@($notes | Where-Object { $_ -match "^Coming up: release.steamFeePaid 'soon' is not a date" }).Count -eq 1 -and @($up | Where-Object { $_.what -like "Pay Steam's app fee*" }).Count -eq 1) 'a plan date that is not a date is a warning, and the step counts as not done'

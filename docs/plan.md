@@ -253,8 +253,8 @@ Steam's dates depend on each other, and a missed one moves the release. `plan.js
 | `date` | The planned release day; nothing is checked without it | - |
 | `steamFeePaid` | When the Steam Direct fee was paid | fewer than 21 days before `date`, or unset with fewer than 21 days left |
 | `comingSoon` | When the Coming Soon page went (or goes) live | fewer than 14 days before `date`, or unset with fewer than 14 days left |
-| `storePageSubmitted` | When the store page went to review | fewer than 15 business days before `comingSoon`, or unset with fewer left |
-| `buildSubmitted` | When the build went to review | fewer than 15 business days before `date`, or unset with fewer left; before `storePageSubmitted` (the page is reviewed first) |
+| `storePageSubmitted` | When the store page went to review | fewer than 15 business days before a `comingSoon` that is still ahead, or unset with fewer left |
+| `buildSubmitted` | When the build went to review | fewer than 15 business days before a `date` that is still ahead, or unset with fewer left; before `storePageSubmitted` (the page is reviewed first) |
 | `nextFest` | The first day of the Steam Next Fest the game takes part in | on or after `date` (do the last Next Fest before launch), or an edition Valve cancelled (February 2027) |
 | `demoSubmitted` | When the Next Fest demo went to review | after 3 weeks before `nextFest` (5 with `pressPreview`), or unset once that day has passed |
 | `pressPreview` | `true` when the demo is in the press preview | - |

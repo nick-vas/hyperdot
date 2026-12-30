@@ -87,19 +87,26 @@ Assert-True ($t.date -eq '2027-07-05' -and $t.daysLeft -eq 182 -and $t.businessD
 Assert-True ($t.deadlines.steamFee -eq '2027-06-14' -and $t.deadlines.comingSoon -eq '2027-06-21' -and $t.deadlines.buildReview -eq '2027-06-14' -and
     $t.deadlines.storePageReview -eq '2026-11-10' -and $t.deadlines.dateLock -eq '2027-06-21' -and $t.deadlines.demoReview -eq '2027-05-24') "deadlines: $($t.deadlines | ConvertTo-Json -Depth 10 -Compress)"
 
-$late = Get-ReleaseTimeline ([pscustomobject]@{ date = '2027-03-15'; steamFeePaid = '2027-03-01'; comingSoon = '2027-03-05'; storePageSubmitted = '2027-03-01'
-        nextFest = '2027-02-22'; demoSubmitted = '2027-02-10' }) ([datetime]'2027-03-08')
+$late = Get-ReleaseTimeline ([pscustomobject]@{ date = '2027-03-15'; steamFeePaid = '2027-03-01'; comingSoon = '2027-03-10'; storePageSubmitted = '2027-03-04'
+        nextFest = '2027-03-01'; demoSubmitted = '2027-02-10' }) ([datetime]'2027-03-08')
 foreach ($expected in @(
         @('app fee was paid on 2027-03-01, 14 days before release.*at least 21 days', 'a fee paid 14 days before release warns'),
-        @('Coming Soon page goes live on 2027-03-05, 10 days before release.*at least 2 weeks', 'Coming Soon 10 days before release warns'),
+        @('Coming Soon page goes live on 2027-03-10, 5 days before release.*at least 2 weeks', 'Coming Soon 5 days before release warns'),
         @('store page was submitted for review 4 business day\(s\) before its Coming Soon date', 'a store page submitted 4 business days ahead warns'),
         @('^5 business day\(s\) left before release and release\.buildSubmitted is not set', 'no build submitted with 5 business days left warns'),
-        @('^release\.nextFest is 2027-02-22: Valve cancelled the February 2027 Next Fest', 'an edition Valve cancelled warns'),
-        @('Next Fest demo was submitted on 2027-02-10, after the 2027-02-01 deadline \(3 weeks', 'a demo submitted after the 3-week deadline warns'))) {
+        @('Next Fest demo was submitted on 2027-02-10, after the 2027-02-08 deadline \(3 weeks', 'a demo submitted after the 3-week deadline warns'))) {
     Assert-True (@($late.warnings | Where-Object { $_ -match $expected[0] }).Count -eq 1) $expected[1]
 }
-Assert-True ($late.warnings.Count -eq 6) "nothing else: $($late.warnings -join ' | ')"
+Assert-True ($late.warnings.Count -eq 5) "nothing else: $($late.warnings -join ' | ')"
 Assert-True ($late.timeline.dateLocked -and @($late.notes | Where-Object { $_ -match 'is locked' }).Count -eq 1) 'a week before release the date is locked (a note, not a warning)'
+
+# An edition Valve cancelled (#666) is one warning, with no demo deadline for plan, calendar or promo to ask for.
+$gone = Get-ReleaseTimeline ([pscustomobject]@{ date = '2027-07-05'; steamFeePaid = '2027-01-04'; comingSoon = '2027-06-01'; nextFest = '2027-02-22' }) ([datetime]'2027-02-10')
+Assert-True ($gone.warnings.Count -eq 1 -and $gone.warnings[0] -match '^release\.nextFest is 2027-02-22: Valve cancelled the February 2027 Next Fest' -and
+    -not $gone.timeline.deadlines.Contains('demoReview')) "a cancelled Next Fest warns and has no demo deadline: $($gone.warnings -join ' | ')"
+# A page that is live and a game that is out: a short lead was enough, and nothing can be done about it.
+$out = Get-ReleaseTimeline ([pscustomobject]@{ date = '2026-09-15'; steamFeePaid = '2026-06-01'; comingSoon = '2026-07-01'; storePageSubmitted = '2026-06-19'; buildSubmitted = '2026-09-03' }) ([datetime]'2026-12-30')
+Assert-True ($out.warnings.Count -eq 0) "reviews that are over do not warn: $($out.warnings -join ' | ')"
 
 # The limit itself: 15 business days ahead is enough, 14 is not (a review can take 12, #666).
 foreach ($case in @(@('2027-06-14', 0), @('2027-06-15', 1))) {

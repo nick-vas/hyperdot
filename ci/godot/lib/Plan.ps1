@@ -510,13 +510,14 @@ function Get-ReleaseTimeline($Release, [datetime]$Today) {
         $warnings.Add("Release is $daysLeft days away and release.comingSoon is not set; Steam wants the Coming Soon page live at least 2 weeks before release $source.")
     }
 
-    # Reviews: submitted $SteamReviewLeadDays business days ahead; the store page before the build.
+    # Reviews: submitted $SteamReviewLeadDays business days ahead; the store page before the build. A page that is live and a game
+    # that is out have passed their review: how early it was sent no longer matters.
     if ($dates.ContainsKey('comingSoon')) {
         $comingSoon = $dates['comingSoon']
         $deadlines['storePageReview'] = & $format (Get-BusinessDayBefore $comingSoon $script:SteamReviewLeadDays)
         if ($dates.ContainsKey('storePageSubmitted')) {
             $lead = Get-BusinessDayCount $dates['storePageSubmitted'] $comingSoon
-            if ($lead -lt $script:SteamReviewLeadDays) { $warnings.Add("The store page was submitted for review $lead business day(s) before its Coming Soon date ($(& $format $comingSoon)); $script:SteamReviewAdvice $source.") }
+            if ($comingSoon -gt $today -and $lead -lt $script:SteamReviewLeadDays) { $warnings.Add("The store page was submitted for review $lead business day(s) before its Coming Soon date ($(& $format $comingSoon)); $script:SteamReviewAdvice $source.") }
         } elseif ($comingSoon -gt $today) {
             $lead = Get-BusinessDayCount $today $comingSoon
             if ($lead -lt $script:SteamReviewLeadDays) { $warnings.Add("$lead business day(s) left before the Coming Soon date ($(& $format $comingSoon)) and release.storePageSubmitted is not set; $script:SteamReviewAdvice $source.") }
@@ -524,7 +525,7 @@ function Get-ReleaseTimeline($Release, [datetime]$Today) {
     }
     if ($dates.ContainsKey('buildSubmitted')) {
         $lead = Get-BusinessDayCount $dates['buildSubmitted'] $releaseDay
-        if ($lead -lt $script:SteamReviewLeadDays) { $warnings.Add("The build was submitted for review $lead business day(s) before release; $script:SteamReviewAdvice $source.") }
+        if ($upcoming -and $lead -lt $script:SteamReviewLeadDays) { $warnings.Add("The build was submitted for review $lead business day(s) before release; $script:SteamReviewAdvice $source.") }
         if ($dates.ContainsKey('storePageSubmitted') -and $dates['buildSubmitted'] -lt $dates['storePageSubmitted']) {
             $warnings.Add("The build was submitted for review before the store page; Steam reviews the store page first $source.")
         }
@@ -538,15 +539,17 @@ function Get-ReleaseTimeline($Release, [datetime]$Today) {
     if ($locked) { $notes.Add("The release date ($(& $format $releaseDay)) is locked: Steam freezes it 2 weeks before release, and an approved game still goes out with the Release App button.") }
 
     # Steam Next Fest: the demo is submitted for review 3 weeks before the festival, 5 for the press preview.
-    if ($dates.ContainsKey('nextFest')) {
+    $cancelled = $dates.ContainsKey('nextFest') ? $script:CancelledNextFests[(& $format $dates['nextFest'])] : $null
+    if ($cancelled) {
+        # No demo deadline: there is nothing to submit for.
+        if ($upcoming) { $warnings.Add("release.nextFest is $(& $format $dates['nextFest']): $cancelled $source.") }
+    } elseif ($dates.ContainsKey('nextFest')) {
         $fest = $dates['nextFest']
         $press = $Release.PSObject.Properties['pressPreview'] -and $Release.pressPreview -eq $true
         $weeks = $press ? 5 : 3
         $demoDeadline = $fest.AddDays(-7 * $weeks)
         $deadlines['demoReview'] = & $format $demoDeadline
         $which = $press ? ' with the press preview' : ''
-        $cancelled = $script:CancelledNextFests[(& $format $fest)]
-        if ($cancelled) { $warnings.Add("release.nextFest is $(& $format $fest): $cancelled $source.") }
         if ($dates.ContainsKey('demoSubmitted')) {
             if ($dates['demoSubmitted'] -gt $demoDeadline) { $warnings.Add("The Next Fest demo was submitted on $(& $format $dates['demoSubmitted']), after the $(& $format $demoDeadline) deadline ($weeks weeks before the festival$which) $source.") }
         } elseif ($today -gt $demoDeadline -and $today -lt $fest) {
