@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-# Self-test of Invoke-GodotRetried: a crash (exit 134, or a negative Windows code) is repeated up to twice and the file
+# Self-test of Invoke-GodotRetried and of the repeat of a dotnet test whose Godot crashed before the tests: a crash (exit 134, or a negative Windows code) is repeated up to twice and the file
 # the crashed run left is deleted first; an ordinary failure, a hang's 124 and a crash on every run are not hidden.
 # pwsh stands in for Godot, counting its runs in a file, so this runs on every OS without Godot.
 Set-StrictMode -Version 3.0
@@ -58,6 +58,45 @@ foreach ($case in @(@{ Name = 'game'; Kept = $true }, @{ Name = 'Game.app'; Kept
     $null = Invoke-GodotRetried @('-NoProfile', '-Command', 'exit 134') $log 'export' $folder $pwshPath
     if ((Test-Path -LiteralPath (Join-Path $folder 'plan.txt')) -ne $case.Kept) { $failures += "a retry should $(if ($case.Kept) { 'keep' } else { 'delete' }) the folder $($case.Name)" }
     Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# gdUnit4Net opens Godot's editor before the tests; when that crashes nothing runs, and dotnet test is repeated (#663). In a
+# child pwsh a function stands in for Invoke-Logged: per run it writes the .trx and the log that gdUnit4Net leaves.
+$rebuild = Join-Path $dir 'rebuild'
+$child = Join-Path $dir 'rebuild.ps1'
+Set-Content -LiteralPath $child -Value @'
+param([string]$Kit, [string]$Results, [string]$Exits)
+Set-StrictMode -Version 3.0
+$ErrorActionPreference = 'Stop'
+foreach ($lib in 'Common', 'Detect', 'Report', 'Runners') { . (Join-Path $Kit "ci/godot/lib/$lib.ps1") }
+$script:runs = 0
+function Invoke-Logged([string]$FilePath, [string[]]$ArgumentList, [string]$LogFile) {
+    # '134' is a rebuild that crashed before any test, '134+' one with results all the same, '1' an ordinary failure of it, '0' a good run.
+    $all = @($Exits -split ',')
+    $exit = $all[[Math]::Min($script:runs, $all.Count - 1)]
+    $script:runs++
+    $result = $exit -in '0', '134+' ? '<UnitTestResult testName="T" outcome="Passed" />' : ''
+    Set-Content -LiteralPath (Join-Path $Results "run$($script:runs).trx") -Value "<TestRun><Results>$result</Results><StdOut>Rebuild Godot Project ends with exit code: $($exit.TrimEnd('+'))</StdOut></TestRun>"
+    Set-Content -LiteralPath $LogFile -Value "run $($script:runs)"
+    if (-not (Test-Path -LiteralPath $ArgumentList[3])) { throw 'the run settings are gone' }
+    return $exit -eq '0' ? 0 : 1
+}
+New-Item -ItemType Directory -Force $Results | Out-Null
+Set-Content -LiteralPath (Join-Path $Results '.gdignore') -Value ''
+$code = Invoke-DotnetTest 'Game.csproj' $Results '' $false 'gdunit4' 0 '4.8.0'
+$left = @(Get-ChildItem -LiteralPath $Results -File -Force | Where-Object { $_.Name -ne 'godot.runsettings' } | Sort-Object Name | ForEach-Object Name) -join ' '
+"RESULT $code $($script:runs) $left"
+'@
+foreach ($case in @(
+        @{ Name = 'a rebuild that crashed once'; Exits = '134,0'; Want = '0 2 .gdignore gdunit4.log run2.trx' }
+        @{ Name = 'a rebuild that crashes every time'; Exits = '134'; Want = '1 3 .gdignore gdunit4.log run3.trx' }
+        @{ Name = 'a crashed rebuild with results'; Exits = '134+'; Want = '1 1 .gdignore gdunit4.log run1.trx' }
+        @{ Name = 'a rebuild that failed without a crash'; Exits = '1'; Want = '1 1 .gdignore gdunit4.log run1.trx' }
+        @{ Name = 'a good run'; Exits = '0'; Want = '0 1 .gdignore gdunit4.log run1.trx' })) {
+    if (Test-Path -LiteralPath $rebuild) { Remove-Item -LiteralPath $rebuild -Recurse -Force }
+    $out = @(& $pwshPath -NoProfile -NonInteractive -File $child (Split-Path $PSScriptRoot) $rebuild $case.Exits 2>&1 | ForEach-Object { "$_" })
+    $got = @($out | Where-Object { $_ -like 'RESULT *' }) -join ' '
+    if ($got -ne "RESULT $($case.Want)") { $failures += "$($case.Name): '$got', expected 'RESULT $($case.Want)' (exit code, runs, files left): $($out -join ' | ')" }
 }
 
 # The build's import judges errors after one more import: a stand-in Godot (a shell script) that prints an error only on its
@@ -189,5 +228,5 @@ if ($failures) {
     foreach ($failure in $failures) { Write-Host "FAIL $failure" }
     exit 1
 }
-Write-Host 'Invoke-GodotRetried repeats a crashed import or export up to twice, deletes what the crash left, and never repeats a failure or a hang'
+Write-Host 'Invoke-GodotRetried repeats a crashed import or export up to twice, deletes what the crash left, repeats a dotnet test whose rebuild crashed, and never repeats a failure or a hang'
 exit 0

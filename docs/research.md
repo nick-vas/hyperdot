@@ -293,7 +293,10 @@ Godot 4.7.2 mono, gdUnit4.api 5.0.0, a 4-core Linux container, December 2026. Be
 runner scene into the project and opens the project in Godot's editor with `-e --headless --quit-after 1000`, so that
 the scene is compiled. An idle editor sleeps `interface/editor/timers/low_processor_mode_sleep_usec` (6900 µs by
 default) on every main-loop iteration, so the 1000 iterations are a wait of about 7 s. `test` on Linux now gives the test
-host an editor config of its own (XDG_CONFIG_HOME in the run's temp folder) that sets the sleep to 100 µs.
+host an editor config of its own (XDG_CONFIG_HOME in the run's temp folder) that sets the sleep. It was
+100 µs when the table was measured and is 1 ms since 30 December 2026: at 100 µs, Godot 4.8.0's editor aborted (exit 134) in 12 of 65
+rebuilds on one busy machine and no test ran, against 0 of 25 at 1 ms and 0 of 40 at the default. A second machine saw no abort in 50
+editor starts at either setting, so the kit also repeats a rebuild that crashed. 1 ms costs about 1.2 s more a run (#663).
 
 | Run | Default sleep | 100 µs |
 |---|---|---|
