@@ -289,8 +289,7 @@ function Get-ReviewPromptProblems([string]$ProjectDir) {
             }
         }
     }
-    # One item each: a returned list of one would be unrolled into its three texts.
-    foreach ($problem in $problems) { , $problem }
+    return @($problems)
 }
 
 function Get-SteamworksProblems([string]$ProjectDir, [string[]]$CodeDirs = @()) {

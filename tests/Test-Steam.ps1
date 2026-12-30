@@ -107,7 +107,7 @@ try {
     $found = @(Get-ReviewPromptProblems $review)
     Assert-True ($found.Count -eq 2 -and @($found | Where-Object { $_[1] -match '^ui/credits\.gd:3 ' }).Count -eq 1 -and @($found | Where-Object { $_[1] -match '^ui/end\.cs:1 ' }).Count -eq 1) "two review prompts are named with their lines: $(@($found | ForEach-Object { $_[1] }) -join ' | ')"
     Assert-True ($found[0][0] -eq 'WARN') 'and only warn'
-    # Through doctor, with two, one and no such line: one problem must stay one problem, not its three texts.
+    # Through doctor, with two, one and no such line: its loop needs @() around the call, or one problem is read as its three texts.
     Set-Content (Join-Path $review 'project.godot') "config_version=5`n[application]`nconfig/name=`"Review`"`nconfig/features=PackedStringArray(`"4.8`")"
     New-Item -ItemType Directory -Force (Join-Path $review 'addons/godotsteam') | Out-Null
     foreach ($case in @(@(2, $null), @(1, 'ui/end.cs'), @(0, 'ui/credits.gd'))) {
