@@ -386,11 +386,11 @@ function Measure-MixBuses([string[]]$Lines, $Order = $script:MixOrder) {
         if ($line -match '^@@mix window (?<ms>\d+)') { $windowMs = [int]$Matches['ms'] }
         elseif ($line -match '^@@mix bus (?<rest>.*)$') {
             $parts = $Matches['rest'] -split '\|'
-            if ($parts.Count -ne 8) { continue }
+            if ($parts.Count -ne 9) { continue }
             $raw.Add([ordered]@{
                 name = & $decode $parts[0]; volumeDb = $(if ($parts[1] -eq 'gone') { $null } else { ConvertFrom-FfmpegNumber $parts[1] }); gone = $parts[1] -eq 'gone'
                 send = & $decode $parts[2]; effects = @($parts[3] -split ' ' | Where-Object { $_ }); receives = $parts[4] -eq '1'
-                levels = & $numbers $parts[5]; faders = & $numbers $parts[6]; fallsBack = $parts[7] -eq '1'
+                levels = & $numbers $parts[5]; faders = & $numbers $parts[6]; fallsBack = $parts[7] -eq '1'; fell = @($parts[8] -split ',')
             })
         } elseif ($line -match '^@@mix player (?<rest>.*)$') {
             $parts = $Matches['rest'] -split '\|'
@@ -421,17 +421,19 @@ function Measure-MixBuses([string[]]$Lines, $Order = $script:MixOrder) {
         }
     })
     # A kind's level per window: the power of its source buses added up, leaving out a bus that sends into another bus of
-    # the same kind (its sound is already in that one).
+    # the same kind (its sound is already in that one) in the windows where Godot did not send it to Master instead.
+    $fell = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
+    foreach ($bus in $raw) { $fell[$bus.name] = $bus.fell }
     $kindLevels = {
         param([string]$Kind)
         $members = @($buses | Where-Object { $_.role -eq 'source' -and $_.category -eq $Kind })
         $names = @($members | ForEach-Object { $_.name })
-        $top = @($members | Where-Object { $_.sendFallsBack -or $names -notcontains $_.send })
+        $top = @($members | Where-Object { $names -notcontains $_.send -or $fell[$_.name] -contains '1' })
         if (-not $top.Count) { return $null }
         $length = [System.Linq.Enumerable]::Max([int[]]@($top | ForEach-Object { $_.levels.Count }))
         $levels = @(for ($w = 0; $w -lt $length; $w++) {
             $power = 0.0
-            foreach ($b in $top) { if ($w -lt $b.levels.Count -and $null -ne $b.levels[$w]) { $power += [math]::Pow(10, $b.levels[$w] / 10) } }
+            foreach ($b in $top) { if (($names -notcontains $b.send -or $fell[$b.name][$w] -eq '1') -and $w -lt $b.levels.Count -and $null -ne $b.levels[$w]) { $power += [math]::Pow(10, $b.levels[$w] / 10) } }
             if ($power -gt 0) { 10 * [math]::Log10($power) } else { $null }
         })
         return @{ Names = @($top | ForEach-Object { $_.name }); Levels = $levels }
@@ -454,8 +456,11 @@ function Measure-MixBuses([string[]]$Lines, $Order = $script:MixOrder) {
     })
     foreach ($bus in $buses) {
         if ($bus.sendFallsBack) {
-            $why = if (@($buses | Where-Object { $_.name -eq $bus.send -and -not $_.gone }).Count) { 'which does not come before it in the bus list' } else { 'and there is no such bus' }
-            $warnings.Add([ordered]@{ file = 'mix'; rule = 'bus-send'; message = "bus $($bus.name) sends to $($bus.send), $($why): Godot sends it to Master instead, past the effects and the fader of $($bus.send). $(if ($why -match 'no such') { 'Correct the name' } else { "Move $($bus.send) above $($bus.name) in the Audio panel" })" })
+            $target = $bus.send
+            $say = if ($target -ceq $bus.name) { "to itself, so Godot sends it to Master: choose Master or a bus above it in the Audio panel" }
+                elseif (@($buses | Where-Object { $_.name -ceq $target -and -not $_.gone }).Count) { "to $target, which does not come before it in the bus list, so Godot sends it to Master, past the effects and the fader of $($target): move $target above $($bus.name) in the Audio panel" }
+                else { "to $target, and there is no such bus, so Godot sends it to Master: correct the name" }
+            $warnings.Add([ordered]@{ file = 'mix'; rule = 'bus-send'; message = "bus $($bus.name) sends $say" })
         }
         # game-audio: the player-facing buses stay at 0 dB in the layout and carry only the player's setting.
         if ($bus.role -eq 'source' -and $null -ne $bus.faderWhilePlayingDb -and [math]::Abs($bus.faderWhilePlayingDb) -gt 0.01) {

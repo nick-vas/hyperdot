@@ -322,7 +322,7 @@ if ($Mix) {
     }
     # A send to a later bus, or to a name no bus has, goes to Master (#669): the same mix as talk's, with the send named.
     # VoiceGroup is a voice bus as well: Voice's sound is not in it, and is still the one to compare.
-    foreach ($case in @(@{ Name = 'late'; Send = 'VoiceGroup'; Why = 'does not come before it' }, @{ Name = 'lost'; Send = 'Nowhere'; Why = 'no such bus' })) {
+    foreach ($case in @(@{ Name = 'late'; Send = 'VoiceGroup'; Why = 'does not come before it' }, @{ Name = 'lost'; Send = 'music'; Why = 'no such bus' })) {
         Set-Content -LiteralPath (Join-Path $game "$($case.Name).gd") -Value @('extends "res://talk.gd"', '', 'func _ready() -> void:', "`tsuper()",
             "`tAudioServer.add_bus()", "`tAudioServer.set_bus_name(AudioServer.bus_count - 1, `"VoiceGroup`")", "`tAudioServer.set_bus_volume_db(AudioServer.bus_count - 1, -30.0)",
             "`tAudioServer.set_bus_send(AudioServer.get_bus_index(`"Voice`"), `"$($case.Send)`")")
@@ -335,10 +335,18 @@ if ($Mix) {
         $named = @($found | Where-Object rule -eq 'bus-send')
         if ($voice.Count -ne 1 -or $voiceBus.Count -ne 1 -or $voice[0].activePercent -ne $voiceBus[0].activePercent -or $voice[0].medianDb -ne $voiceBus[0].medianDb -or -not $voice[0].sendFallsBack -or $voiceBus[0].sendFallsBack -or
             $over.Count -ne 1 -or $over[0].holds -or $over[0].gapDb -ne $pair[0].gapDb -or -not @($found | Where-Object rule -eq 'mix-order').Count -or
-            $named.Count -ne 1 -or $named[0].message -notmatch "^bus Voice sends to $($case.Send), .*$($case.Why)") {
+            $named.Count -ne 1 -or $named[0].message -cnotmatch "^bus Voice sends to $($case.Send), .*$($case.Why)") {
             $failures += "Voice sending to $($case.Send) should measure as it does sending to Master, and be named: $(@($voice) + @($over) + @($found) | Select-Object -ExcludeProperty levels | ConvertTo-Json -Depth 4 -Compress)"
         }
     }
+    # A send that worked until its bus was removed: Voice counts beside VoiceGroup only from there, not twice before it.
+    Set-Content -LiteralPath (Join-Path $game 'removed.gd') -Value @('extends "res://talk.gd"', '', 'func _ready() -> void:', "`tsuper()",
+        "`tAudioServer.add_bus(1)", "`tAudioServer.set_bus_name(1, `"VoiceGroup`")", "`tAudioServer.set_bus_send(1, `"Master`")", "`tAudioServer.set_bus_send(AudioServer.get_bus_index(`"Voice`"), `"VoiceGroup`")",
+        "`tawait get_tree().create_timer(1.6).timeout", "`tAudioServer.remove_bus(AudioServer.get_bus_index(`"VoiceGroup`"))")
+    Set-Content -LiteralPath (Join-Path $game 'removed.tscn') -Value ((Get-Content -LiteralPath (Join-Path $game 'talk.tscn') -Raw).Replace('res://talk.gd', 'res://removed.gd')) -NoNewline
+    $d = Invoke-Kit @('audio', '-Mix', '-Seconds', '2', '-Scene', 'res://removed.tscn', '-TargetLufs', '-20', '-Results', (Join-Path $game 'mix-removed'))
+    $over = @(if ($d -and $d.PSObject.Properties['audio'] -and $d.audio.mix) { $d.audio.mix.order | Where-Object { $_.louder -like '*Voice*' -and $_.quieter -eq 'Music' } })
+    if ($over.Count -ne 1 -or $over[0].windows -lt 18 -or [math]::Abs($over[0].gapDb - $pair[0].gapDb) -gt 0.5) { $failures += "a bus whose group is removed while it plays should be counted once: $($over | ConvertTo-Json -Compress) against $($pair[0].gapDb) dB" }
     # The players heard are the static rows of talk.tscn, marked, not added again.
     $rows = @(if ($d -and $d.PSObject.Properties['audio']) { (Get-Content -LiteralPath $d.audio.usage.file -Raw | ConvertFrom-Json).players | Where-Object { $_.scene -eq 'res://talk.tscn' -or ($_.PSObject.Properties['heard'] -and $_.heard) } })
     $seen = @($rows | ForEach-Object { "$($_.node)>$(if ($_.PSObject.Properties['heardAs']) { $_.heardAs } else { '-' })" } | Sort-Object) -join ' '

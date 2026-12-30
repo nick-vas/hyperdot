@@ -720,7 +720,7 @@ of `mix.windowMs` (100) ms of game time, in the mix: times its fader and every f
 silent while one of them is muted. A send to a later bus or to a name no bus has counts as one to Master, where Godot sends it. `mix.buses[]`:
 `name`, `category` (a `source` bus's kind, from its name as for files), `role` (`master`; `return`, a bus others send
 to that has a reverb, delay or similar effect or is named FX, Reverb, Room, Echo or Return; `source`, a bus named for a
-kind of sound; or `other`), `volumeDb` (at the end; `null` and `gone` true for a bus the game removed), `send`, `sendFallsBack` (true when Godot sends it to Master instead), `effects`
+kind of sound; or `other`), `volumeDb` (at the end; `null` and `gone` true for a bus the game removed), `send`, `sendFallsBack` (at the end, Godot sends it to Master instead), `effects`
 (by class), `faderWhilePlayingDb` (its own fader's median over the windows it played), `activePercent` (windows within
 60 dB of full scale), `medianDb` (its median level in the mix while active) and `levels` (each window's level in the mix,
 `null` for silence). `mix.order[]`: `louder` and `quieter` (the source buses of each kind, joined with `+`; a bus sending
