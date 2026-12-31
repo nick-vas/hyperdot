@@ -63,8 +63,8 @@ try {
 
     # What Godot printed during the tests stands in the output behind ':: ', without its indent. An error there fails the run
     # although every test passed, and names the project's file under it.
-    $printed = @('.. ERROR: the editor of the rebuild, not the tests', ':: Godot Engine v4.8.stable.mono', ':: ERROR: planted engine error', ':: at: push_error (core/variant/variant_utility.cpp:1024)', ':: C# backtrace (most recent call first):',
-        ':: [0] void Hud.OnHit() (res://ui/Hud.cs:12)', ':: ERROR: System.NullReferenceException: Object reference not set to an instance of an object.', ':: at: void Hud.Draw() (res://ui/Hud.cs:30)',
+    $printed = @('Set current working directory to: /home/jane/My Game', '.. ERROR: the editor of the rebuild, not the tests', ':: Godot Engine v4.8.stable.mono', ':: ERROR: planted engine error', ':: at: push_error (core/variant/variant_utility.cpp:1024)', ':: C# backtrace (most recent call first):',
+        ':: [0] void Hud.OnHit() (/home/jane/My Game/ui/Hud.cs:12)', ':: ERROR: System.NullReferenceException: Object reference not set to an instance of an object.', ':: at: void Hud.Draw() (res://ui/Hud.cs:30)',
         ':: [0] void Godot.Bridge.ScriptManagerBridge.FrameCallback() (/root/godot/ScriptManagerBridge.cs:82)')
     $t = Read-One (New-Trx 'engine-errors.trx' @('Passed', 'Passed', 'Passed') (@($found) + $printed -join "`n"))
     if ($t.Passed -ne 3 -or $t.Failed -ne 1) { $failures += "engine errors beside 3 passed tests should be one failure, got $($t.Passed) passed, $($t.Failed) failed" }

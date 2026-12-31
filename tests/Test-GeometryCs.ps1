@@ -27,9 +27,36 @@ try {
         "$($run[0].passed) of $($run[0].total) passed$(if (@($run[0].failures).Count) { ': ' + (@($run[0].failures | ForEach-Object { "$($_.name) $($_.message)" }) -join '; ') })"
     } else { "no runner result: $(if ($json -and $json.PSObject.Properties['error']) { "$($json.error.code) $($json.error.message)" })`n$(@(Get-Content -LiteralPath $stderr -Tail 15) -join "`n")" }
     Assert-True ($null -ne $json -and [bool]$json.ok -and $run.Count -eq 1 -and $run[0].total -eq 4 -and $run[0].passed -eq 4) "C#: Impostor's box, headless bake, quad and swap ($summary)"
+    # On the same project, a real run of a test that passes while Godot prints errors (#716): red, each error with its place.
+    Set-Content -LiteralPath (Join-Path $game 'test/QuietErrors.cs') -Value @'
+using GdUnit4;
+using Godot;
+
+[TestSuite]
+public class QuietErrors
+{
+    [TestCase, RequireGodotRuntime]
+    public void PassesWhileGodotPrintsErrors()
+    {
+        var node = new Node();
+        node.Renamed += () => { string text = null!; _ = text.Length; };
+        ((SceneTree)Engine.GetMainLoop()).Root.AddChild(node);
+        GD.PushError("planted engine error");
+        _ = node.GetNode("Misspelt");
+        node.Name = "Other";
+        node.Free();
+        Assertions.AssertInt(1).IsEqual(1);
+    }
+}
+'@
+    $raw = @(pwsh -NoProfile -NonInteractive -File $kit test -Json -Quiet -Project $game -Runners gdunit4 -Results $results 2>$stderr) -join "`n"
+    $run = @(($raw | ConvertFrom-Json).runnerResults)[0]
+    $said = @($run.failures | Where-Object name -eq 'gdUnit4 (engine errors)' | ForEach-Object details) -join ''
+    Assert-True (-not $run.ok -and $run.passed -eq 5 -and $run.failed -eq 1) "C#: 5 of 5 tests pass, and the errors Godot printed fail the run ($($run.passed) passed, $($run.failed) failed)"
+    foreach ($place in 'planted engine error at res://test/QuietErrors.cs:13', 'Misspelt.* at res://test/QuietErrors.cs:14', 'NullReferenceException.* at res://test/QuietErrors.cs:11') { Assert-True ($said -match $place) "C#: the failure says '$place': $said" }
 } finally {
     if (Test-Path -LiteralPath $game) { Remove-Item -LiteralPath $game -Recurse -Force }
 }
 if ($failures.Count) { Write-Host "$($failures.Count) check(s) failed"; exit 1 }
-Write-Host 'geometry C#: Impostor works as the GDScript twin does'
+Write-Host 'geometry C#: Impostor works as the GDScript twin does; an engine error during passing tests fails the run'
 exit 0

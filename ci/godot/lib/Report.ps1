@@ -58,8 +58,11 @@ function Read-Trx([string]$Path, $Totals, [bool]$Filtered = $false) {
     # What the Godot that ran the tests printed stands only here, each line behind ":: " and without its indent (the editor's lines of
     # the rebuild are behind ".. "): put the indent back under an error, where Get-GodotErrorDetails looks for its file and line.
     if ($out) {
+        # A C# frame has the file's full path: under the project's folder, which gdUnit4Net names, it is a res:// path.
+        $folder = $out.InnerText -match '(?m)^Set current working directory to: (.+?)[\\/]?\r?$' ? [regex]::Escape($Matches[1]) : '\z.'
         $printed = @($out.InnerText -split '\r?\n' | Where-Object { $_ -match '^\s*:: ' } |
-            ForEach-Object { $_ -replace '^\s*:: (?=at: |\[\d+\] |\S+ backtrace )', '   ' -replace '^\s*:: ', '' })
+            ForEach-Object { $_ -replace '^\s*:: (?=at: |\[\d+\] |\S+ backtrace )', '   ' -replace '^\s*:: ', '' } |
+            ForEach-Object { [regex]::Replace($_, "(?<=\()$folder[\\/]([^()]+:\d+\))", { param($m) 'res://' + $m.Groups[1].Value.Replace('\', '/') }) })
         $engine = @(Get-GodotErrorDetails $printed)
         # Godot's own C# bindings: no test caused them, and a rerun usually passes (see EngineInternalPattern).
         foreach ($d in $engine) { if ($d.Text -match $script:EngineInternalPattern) { Write-CiLog "WARN: an error of Godot's C# bindings during the tests, not counted: $($d.Text)" } }
