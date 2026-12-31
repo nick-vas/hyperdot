@@ -233,9 +233,13 @@ function Get-VerdictGate($Info, [string]$Path) {
     $placeholder = $null
     for ($i = 0; $i -lt $lines.Count; $i++) {
         if ($lines[$i] -notmatch '(?i)^\s*(?:[-*+]\s+|#+\s*)?[*_]*verdict[*_]*\s*:(?<rest>.*)$') { continue }
-        # The verdict word first; a list of them right after it ("PROCEED, PIVOT or KILL", "PROCEED / PIVOT") is the template's
-        # wording, not a decision. Later prose may name another ("PROCEED, though we may pivot the art").
-        if ($Matches.rest -match '(?i)^[\s*_]*(?<v>proceed|pivot|kill)\b(?![\s*_]*(?:,|/|\bor\b)[\s*_]*(?:proceed|pivot|kill)\b)') {
+        # The verdict word first; a list of them right after it ("PROCEED, PIVOT or KILL", "PROCEED | PIVOT", "PROCEED, or
+        # PIVOT") is the template's wording, not a decision. Later prose may name another ("PROCEED, though we may pivot the
+        # art"), and so may a reason after a dash ("PROCEED - pivot the art"): a dash makes a list only when no prose follows.
+        $word = '(?:proceed|pivot|kill)\b'
+        $separator = '(?:[,;/|]|\bor\b)(?:[\s*_]*\bor\b)?'
+        $dash = "[-\u2013\u2014]+(?=[\s*_]*$word[\s*_]*(?:`$|[-\u2013\u2014,;/|(]|or\b))"
+        if ($Matches.rest -match "(?i)^[\s*_]*(?<v>proceed|pivot|kill)\b(?![\s*_]*(?:$separator|$dash)[\s*_]*$word)") {
             return [ordered]@{ met = $true; detail = "Verdict: $($Matches.v.ToUpperInvariant()) ($Path line $($i + 1))" }
         }
         if ($null -eq $placeholder) { $placeholder = $i + 1 }
@@ -276,10 +280,10 @@ function Test-PlanGate($Gate, $Info) {
         '^test-framework$' { return @($Info.Runners | Where-Object { $_ -in $script:TestFrameworkRunners }).Count -gt 0 }
         '^preset$' { return $Info.Presets.Count -gt 0 }
         '^runner:(?<runner>[a-z0-9]+)$' { return (Get-RunnerGate $Info $Matches.runner).met }
-        # A GitHub workflow that calls the kit's reusable workflow or composite action.
+        # A GitHub workflow that calls the kit's reusable workflow or composite action, not in a comment.
         '^ci$' {
             $files = @(Get-ChildItem -LiteralPath (Join-Path $root '.github/workflows') -File -ErrorAction SilentlyContinue)
-            return @($files | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match '(hyperdot|Godot_TestSuite)/\.github/(workflows/godot\.yml|actions/godot)' }).Count -gt 0
+            return @($files | Where-Object { ((Get-Content -LiteralPath $_.FullName -Raw) -replace '(?m)(^|\s)#.*$', '') -match '(hyperdot|Godot_TestSuite)/\.github/(workflows/godot\.yml|actions/godot)' }).Count -gt 0
         }
         # A folder, or a file with something in it: an empty docs/RISKS.md is not a risk log.
         '^file:(?<path>.+)$' {
@@ -331,10 +335,20 @@ function Get-PlanPlaceholders([string]$Root, [string]$ProjectDir) {
         $sources.Add($debt)
         $section = [regex]::Match((Get-Content -LiteralPath $debt -Raw), '(?ms)^##\s+Placeholders\s*$(?<body>.*?)(?=^##\s|\z)')
         if (-not $section.Success) { continue }
-        $rows = @([regex]::Matches($section.Groups['body'].Value, '(?m)^\s*\|(?<cells>.*)\|\s*$') | ForEach-Object { $_.Groups['cells'].Value })
-        # The first row is the header, the second the |---| line.
-        foreach ($row in @($rows | Select-Object -Skip 2)) {
-            $first = ($row -split '\|')[0].Trim()
+        # The rows are below the |---| line; Markdown lets a row leave out its outer pipes, up to the first empty line. A line
+        # that starts with a pipe counts anywhere below. Without a |---| line every such line but the first, the header, counts.
+        $lines = @($section.Groups['body'].Value -split '\r?\n')
+        $line = 0
+        while ($line -lt $lines.Count -and $lines[$line] -notmatch '^(?=.*\|)[\s|:-]*-[\s|:-]*$') { $line++ }
+        $inTable = $line -lt $lines.Count
+        $rows = @(if ($inTable) {
+                foreach ($text in @($lines | Select-Object -Skip ($line + 1))) {
+                    if ($text -notmatch '\S') { $inTable = $false }
+                    elseif ($text -match '^\s*\|' -or ($inTable -and $text.Contains('|'))) { $text }
+                }
+            } else { $lines | Where-Object { $_ -match '^\s*\|' } | Select-Object -Skip 1 })
+        foreach ($row in $rows) {
+            $first = (($row -replace '^\s*\|', '') -split '(?<!\\)\|')[0].Trim()
             if ($first) { $items.Add("docs/TECH-DEBT.md: $first") }
         }
         break
