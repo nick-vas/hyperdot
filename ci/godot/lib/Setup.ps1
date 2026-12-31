@@ -408,10 +408,14 @@ function Install-GodotTools {
                 $tpz = Join-Path (Get-ToolsDir) $paths.TemplatesFile
                 Save-RequiredDownload "$($paths.BaseUrl)/$($paths.TemplatesFile)" $tpz
                 Confirm-DownloadChecksum $paths.BaseUrl $paths.TemplatesFile $tpz
-                $tmp = Join-Path ([IO.Path]::GetTempPath()) "godot-templates-$([guid]::NewGuid())"
+                # Unpacked beside the final folder and moved in file by file, version.txt last: a stopped install has no version.txt, so
+                # the next one starts over, and templates of the user's own in the folder stay.
+                $tmp = "$($paths.TemplatesDir).part"
+                if (Test-Path -LiteralPath $tmp) { Remove-Item -Recurse -Force -LiteralPath $tmp }
                 Expand-Zip $tpz $tmp
                 New-Item -ItemType Directory -Force $paths.TemplatesDir | Out-Null
-                Copy-Item -Recurse -Force -Destination $paths.TemplatesDir -LiteralPath @(Get-ChildItem -LiteralPath (Join-Path $tmp 'templates') -Force | ForEach-Object FullName)
+                $files = @(Get-ChildItem -LiteralPath (Join-Path $tmp 'templates') -Force | Sort-Object { $_.Name -eq 'version.txt' })
+                foreach ($file in $files) { Move-Item -Force -LiteralPath $file.FullName -Destination $paths.TemplatesDir }
                 Remove-Item -Recurse -Force -LiteralPath $tmp, $tpz
             }
         }
