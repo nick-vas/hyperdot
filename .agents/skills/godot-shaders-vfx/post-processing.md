@@ -87,15 +87,16 @@ ISO 100, from `exposure_aperture`, `exposure_shutter_speed` and `CameraAttribute
 
 | Sun | f/16 1/100 ISO 100 | two stops more light (f/8, 1/25 s or ISO 400) |
 |---|---|---|
-| 100,000 lux (a sunny day) | 255 | |
-| 10,000 lux | 91 | |
-| 1,000 lux | 26 | 57 |
+| 100,000 lux (a sunny day) | 120 | |
+| 10,000 lux | 37 | |
+| 1,000 lux | 6 | 21 |
 
-- Each stop doubles the light: f/8, 1/25 s and ISO 400 are each two stops, four times (26 becomes 57), on every renderer.
-- The photographer's sunny-16 rule does not hold: at f/16 1/100 a 100,000 lux sun turns the grey card white. Expose with
-  the grey card (above) or auto exposure, not from a camera manual.
+- Each stop doubles the light: f/8, 1/25 s and ISO 400 are each two stops, four times. Mobile shows the darkest
+  card, 1,000 lux at f/16, as 0, and 18 at two stops more.
+- The photographer's sunny-16 rule holds: 100,000 lux at f/16, 1/100 s, ISO 100 shows the grey card at about 120 (118 is
+  right). Indoors and at dusk open up from there by the camera manual's stops, then check with the grey card (above).
 - With the units on and no CameraAttributes anywhere the picture is white (`doctor` warns). A `CameraAttributesPractical`
-  exposes like the default physical camera (26 at 1,000 lux).
+  exposes like the default physical camera (6 at 1,000 lux).
 - `CameraAttributesPhysical.frustum_focal_length` sets the field of view as a full-frame camera would, with a 24 mm tall
   sensor: 35 mm gives 37.85 degrees vertically, 50 mm gives 26.99 degrees, and `Camera3D.fov` is overwritten. There is no
   sensor size setting. `frustum_focus_distance` is where depth of field is sharp.

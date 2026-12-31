@@ -145,7 +145,7 @@ section names is checked to exist in 4.8, and its tonemapping and glow tables ar
   18% card at 118 as linear does. Mobile keeps scene values only up to 2.
 - **Exposure:** `tonemap_exposure` and `exposure_multiplier` 2 take the grey card from 118 to 162 on every renderer;
   ISO and the physical camera do nothing with physical light units off. With them on, the card at f/16 1/100 ISO 100
-  reads 255, 91 and 26 in suns of 100,000, 10,000 and 1,000 lux, and each of f/8, 1/25 s and ISO 400 gives four times
+  reads about 120, 37 and 6 in suns of 100,000, 10,000 and 1,000 lux (Mobile 0 in the last), and each of f/8, 1/25 s and ISO 400 gives four times
   the light. The physical camera's focal length implies a 24 mm tall sensor.
 - **Glow:** Compatibility glows from emissive surfaces only; a lit card brighter than the threshold does not glow there,
   and Godot does not warn.
