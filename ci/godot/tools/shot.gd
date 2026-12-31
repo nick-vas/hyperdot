@@ -74,6 +74,8 @@ var _start_size := Vector2i.ZERO
 var _start_scale := Vector2i.ZERO
 var _force_size := Vector2i.ZERO
 var _force_scale := Vector2i.ZERO
+# The children of the root window before the scene being pictured: whatever the game adds there later is its own.
+var _before: Array[Node] = []
 
 
 func _initialize() -> void:
@@ -143,6 +145,7 @@ func _initialize() -> void:
 			var scale_before := root.content_scale_size
 			# As a normal start does it: current_scene is set before the scene's _enter_tree and _ready run. It enters the tree at
 			# the end of this frame.
+			_before = root.get_children()
 			var changed := change_scene_to_packed(packed)
 			if changed != OK:
 				print("@@shot error %s: cannot start (%s)" % [scene_path, error_string(changed)])
@@ -157,15 +160,13 @@ func _initialize() -> void:
 					_restore_size()
 			await _wait()
 			# A boot or splash scene hands over to another: that one is the picture. Between two scenes there is none for a frame or
-			# two; a game that changes scenes by hand may never set current_scene, and is pictured as it is.
+			# two.
 			for n in 10:
-				if _in_tree(scene) or current_scene != null:
+				scene = _showing(scene)
+				if scene != null:
 					break
 				await process_frame
-			if not _in_tree(scene):
-				scene = current_scene
-			var moved := "" if scene != null and scene.scene_file_path == packed.resource_path else _name_of(scene)
-			await _take(scene, scene_path, str(names[scene_path]) + ("." + pass_name if pass_name != "" else ""), pass_name, size_before, scale_before, "", "", moved)
+			await _take(scene, scene_path, str(names[scene_path]) + ("." + pass_name if pass_name != "" else ""), pass_name, size_before, scale_before, "", "", packed.resource_path)
 			_count_down()
 			# Both, when the game handed over while the picture was measured.
 			for node: Variant in [scene, current_scene]:
@@ -180,14 +181,25 @@ func _initialize() -> void:
 	quit(0)
 
 
-func _in_tree(node: Variant) -> bool:
-	return is_instance_valid(node) and (node as Node).is_inside_tree()
+# The scene on screen: the one shot started while it is in the tree, else the one the game went to, null between two. A game that
+# changes scenes by hand may never set current_scene: then it is the newest node it added to the root window.
+func _showing(started: Variant) -> Node:
+	if is_instance_valid(started) and (started as Node).is_inside_tree():
+		return started
+	if current_scene != null:
+		return current_scene
+	var children := root.get_children()
+	children.reverse()
+	for child in children:
+		if not child in _before and not child.is_queued_for_deletion():
+			return child
+	return null
 
 
 # A scene the game went to, by its file, or by its root's name when it was built in code.
 func _name_of(scene: Node) -> String:
 	if scene == null:
-		return "a scene that is not current_scene"
+		return "no scene"
 	return scene.scene_file_path if scene.scene_file_path != "" else str(scene.name)
 
 
@@ -201,7 +213,7 @@ func _wait() -> void:
 
 # Takes the picture of the scene as it is now and measures it; returns whether it was saved. For a "shot" step of a flow
 # (--shot-flow), flow is its file and step the name it gives the picture.
-func _take(scene: Node, scene_path: String, stem: String, pass_name: String, size_before: Vector2i, scale_before: Vector2i, flow := "", step := "", moved := "") -> bool:
+func _take(scene: Node, scene_path: String, stem: String, pass_name: String, size_before: Vector2i, scale_before: Vector2i, flow := "", step := "", asked := "") -> bool:
 	var saved := false
 	var force := _force_size != Vector2i.ZERO
 	# --shot-hide=<group,...> (#465): what the game draws over the subject (the hud group by default) is hidden
@@ -213,6 +225,10 @@ func _take(scene: Node, scene_path: String, stem: String, pass_name: String, siz
 		await process_frame
 	await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()
+	# asked: the file of the scene this picture is for ("" in a flow). Looked at only now: the game can change scenes up to this frame.
+	if asked != "":
+		scene = _showing(scene)
+	var moved := asked != "" and (scene == null or scene.scene_file_path != asked)
 	# A flow goes on after this picture from the moment it shows: the game waits while the picture is measured, paused and at time
 	# scale 0, which also stops the timers of create_timer() (they run on while the tree is paused).
 	var was_paused := paused
@@ -233,8 +249,8 @@ func _take(scene: Node, scene_path: String, stem: String, pass_name: String, siz
 			print("@@shot ok %s|%s|%d|%d|%s" % [scene_path, file, image.get_width(), image.get_height(), pass_name])
 			if flow != "":
 				print("@@shot flow %s|%s" % [flow, step])
-			if moved != "":
-				print("@@shot moved %s" % moved)
+			if moved:
+				print("@@shot moved %s" % _name_of(scene))
 			# The sizes before the scene and at the picture, so shot can tell which scene changed them (#463).
 			print("@@shot window %s|%s|%s|%s" % [_size_text(size_before), _size_text(root.size), _size_text(scale_before), _size_text(root.content_scale_size)])
 			_print_expected()

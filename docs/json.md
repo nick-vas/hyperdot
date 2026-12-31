@@ -536,7 +536,7 @@ pictures taken the same way). With a fixed aspect ratio (`keep`), the
 picture is the game area without the black bars, so it can be smaller than `-Resolution`. Each shot has `window`: `before`
 and `atPicture` (the window size before its scene was added and when the picture was taken), `contentScaleBefore` and
 `contentScaleAtPicture` (`content_scale_size`, the same way), all `WxH`. A shot has `movedTo` (absent otherwise) when its scene had handed over
-to another one before the picture, as a boot or splash scene does: the scene in the picture, by its file. `-Scene` that one to picture it from its start. With `-Resolution`, a shot that is not that size also has
+to another one before the picture, as a boot or splash scene does: the scene in the picture, by its file, or by its root's name when it was built in code. `-Scene` that one to picture it from its start. With `-Resolution`, a shot that is not that size also has
 `sizeCause`: `kind` `scene` (this scene changed the window or the content scale), `carried` (it started at a size an earlier
 scene set, as every scene is taken in one Godot; the latest such change is named), `startup` (the window was already off when the first scene started: an autoload or a project setting) or
 `stretch` (nothing changed the size: the stretch aspect keeps the base size), with `scene`, `what` (`window` or `content scale`),

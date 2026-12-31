@@ -12,7 +12,7 @@ function Assert-True([bool]$Condition, [string]$What) {
 }
 $temp = Join-Path ([System.IO.Path]::GetTempPath()) "shotscene-$([guid]::NewGuid().ToString('n').Substring(0, 8))"
 $err = Join-Path $temp 'stderr.txt'
-$scenes = 'current', 'boot', 'late', 'by_hand', 'forever'
+$scenes = 'current', 'boot', 'late', 'by_hand', 'blank', 'last_frame', 'forever'
 $limit = $env:HYPERDOT_TIMEOUT
 try {
     New-Item -ItemType Directory -Force $temp | Out-Null
@@ -27,19 +27,22 @@ try {
     foreach ($shot in @($result.shots)) { $shots[[IO.Path]::GetFileNameWithoutExtension($shot.file)] = $shot }
     Assert-True ($shots.Count -eq $scenes.Count) "one picture each: $($shots.Keys -join ', ')"
     $moved = { param($Name) if ($shots.ContainsKey($Name) -and $shots[$Name].PSObject.Properties['movedTo']) { $shots[$Name].movedTo } }
-    foreach ($name in 'current', 'forever') { Assert-True ($null -eq (& $moved $name)) "${name}.tscn stayed, or came back: no movedTo ($(& $moved $name))" }
-    foreach ($name in 'boot', 'late') {
+    foreach ($name in 'current', 'blank', 'forever') { Assert-True ($null -eq (& $moved $name)) "${name}.tscn stayed, or came back: no movedTo ($(& $moved $name))" }
+    foreach ($name in 'boot', 'late', 'by_hand', 'last_frame') {
         Assert-True ((& $moved $name) -eq 'res://menu.tscn') "${name}.tscn went to the menu: movedTo '$(& $moved $name)'"
         Assert-True ($log -match "WARN: $name\.png: res://$name\.tscn had handed over to res://menu\.tscn") "and the log warns about $name.png"
     }
-    Assert-True ("$(& $moved 'by_hand')" -match 'not current_scene') "by_hand.tscn is gone and nothing took its place in current_scene: movedTo '$(& $moved 'by_hand')'"
+    # The menu's label is off screen: its text is checked too, however the game went there.
+    foreach ($name in 'boot', 'by_hand') { Assert-True ($shots.ContainsKey($name) -and @($shots[$name].text | Where-Object problem -eq 'off screen').Count -eq 1) "$name.png: the menu's text is checked" }
     # The menu fills the window with red, the boot scenes are empty.
     foreach ($lib in 'Common', 'Palette') { . (Join-Path $root "ci/godot/lib/$lib.ps1") }
     Import-PaletteCheck
-    foreach ($name in 'boot', 'late', 'by_hand') {
+    foreach ($name in 'boot', 'late', 'by_hand', 'last_frame', 'blank') {
         if (-not $shots.ContainsKey($name)) { continue }
         $stats = [GodotCi.PictureValues]::Measure([GodotCi.PngImage]::Read($shots[$name].file))
-        Assert-True ($stats.ChromaticPercent -gt 99) "$name.png shows the menu ($($stats.ChromaticPercent)% in colour)"
+        # blank.tscn comes after by_hand.tscn, whose menu must be gone by then.
+        if ($name -eq 'blank') { Assert-True ($stats.ChromaticPercent -lt 1) "blank.png shows nothing of the menu before it ($($stats.ChromaticPercent)% in colour)" }
+        else { Assert-True ($stats.ChromaticPercent -gt 99) "$name.png shows the menu ($($stats.ChromaticPercent)% in colour)" }
     }
 } finally {
     $env:HYPERDOT_TIMEOUT = $limit
