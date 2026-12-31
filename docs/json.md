@@ -719,10 +719,10 @@ With `-Mix` (#356) the game is started by `tools/mix.gd` (with `change_scene_to_
 come by environment, so the game's arguments are its own). Every frame each bus without one gets an `AudioEffectCapture`
 at the end of its effects (buses the game adds, renames or loads later too), and each bus's power is measured in windows
 of `mix.windowMs` (100) ms of game time, in the mix: times its fader and every fader on its way to Master at that moment,
-silent while one of them is muted or the chain does not reach Master (Godot drops a send to a later bus). `mix.buses[]`:
+silent while one of them is muted. A send to a later bus or to a name no bus has counts as one to Master, where Godot sends it. `mix.buses[]`:
 `name`, `category` (a `source` bus's kind, from its name as for files), `role` (`master`; `return`, a bus others send
 to that has a reverb, delay or similar effect or is named FX, Reverb, Room, Echo or Return; `source`, a bus named for a
-kind of sound; or `other`), `volumeDb` (at the end; `null` and `gone` true for a bus the game removed), `send`, `effects`
+kind of sound; or `other`), `volumeDb` (at the end; `null` and `gone` true for a bus the game removed), `send`, `sendFallsBack` (at the end, Godot sends it to Master instead), `effects`
 (by class), `faderWhilePlayingDb` (its own fader's median over the windows it played), `activePercent` (windows within
 60 dB of full scale), `medianDb` (its median level in the mix while active) and `levels` (each window's level in the mix,
 `null` for silence). `mix.order[]`: `louder` and `quieter` (the source buses of each kind, joined with `+`; a bus sending
@@ -733,7 +733,8 @@ played in, in the order they came: `scene` (`null` while Godot had no current sc
 `mix-menu` (no `-Scene`, and it never left the UI) or `mix-scene` (the `-Scene` played for less than half of it) warns, `file` the
 scene, and never fails the run (#472). So does `mix-short` (`file` `mix`): the game quit by itself and under 95% of `-Seconds` was
 recorded, so the figures are of that part alone (#574). Warnings with a `rule` and `file` `mix`:
-`mix-order` (a pair that does not hold) and `bus-not-zero` (a source bus whose fader was off 0 dB while it played). The
+`mix-order` (a pair that does not hold), `bus-not-zero` (a source bus whose fader was off 0 dB while it played) and `bus-send`
+(a bus whose send Godot replaces with Master). The
 players heard (polled every third frame, so a sound under about 50 ms can be missed) mark their static row in
 `sound-usage.json` with `heardAs` (their path from the root), or are added with `heard: true` (players made in code); a
 stereo file one of them played in 2D or 3D is a `positional-stereo` finding, and `files[]` counts them.

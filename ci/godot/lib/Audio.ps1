@@ -386,11 +386,11 @@ function Measure-MixBuses([string[]]$Lines, $Order = $script:MixOrder) {
         if ($line -match '^@@mix window (?<ms>\d+)') { $windowMs = [int]$Matches['ms'] }
         elseif ($line -match '^@@mix bus (?<rest>.*)$') {
             $parts = $Matches['rest'] -split '\|'
-            if ($parts.Count -ne 7) { continue }
+            if ($parts.Count -ne 9) { continue }
             $raw.Add([ordered]@{
                 name = & $decode $parts[0]; volumeDb = $(if ($parts[1] -eq 'gone') { $null } else { ConvertFrom-FfmpegNumber $parts[1] }); gone = $parts[1] -eq 'gone'
                 send = & $decode $parts[2]; effects = @($parts[3] -split ' ' | Where-Object { $_ }); receives = $parts[4] -eq '1'
-                levels = & $numbers $parts[5]; faders = & $numbers $parts[6]
+                levels = & $numbers $parts[5]; faders = & $numbers $parts[6]; fallsBack = $parts[7] -eq '1'; fell = @($parts[8] -split ',')
             })
         } elseif ($line -match '^@@mix player (?<rest>.*)$') {
             $parts = $Matches['rest'] -split '\|'
@@ -413,7 +413,7 @@ function Measure-MixBuses([string[]]$Lines, $Order = $script:MixOrder) {
         })
         [ordered]@{
             name = $bus.name; category = $(if ($role -eq 'source') { $kind }); role = $role; volumeDb = $bus.volumeDb; gone = $bus.gone
-            send = $(if ($bus.name -ne 'Master') { $bus.send }); effects = $bus.effects
+            send = $(if ($bus.name -ne 'Master') { $bus.send }); sendFallsBack = $bus.fallsBack; effects = $bus.effects
             faderWhilePlayingDb = $(if ($playedFaders.Count) { [math]::Round((Get-Median $playedFaders), 2) })
             activePercent = $(if ($bus.levels.Count) { [math]::Round(100.0 * $active.Count / $bus.levels.Count, 1) } else { 0 })
             medianDb = $(if ($active.Count) { [math]::Round((Get-Median $active), 1) })
@@ -421,17 +421,19 @@ function Measure-MixBuses([string[]]$Lines, $Order = $script:MixOrder) {
         }
     })
     # A kind's level per window: the power of its source buses added up, leaving out a bus that sends into another bus of
-    # the same kind (its sound is already in that one).
+    # the same kind (its sound is already in that one) in the windows where Godot did not send it to Master instead.
+    $fell = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
+    foreach ($bus in $raw) { $fell[$bus.name] = $bus.fell }
     $kindLevels = {
         param([string]$Kind)
         $members = @($buses | Where-Object { $_.role -eq 'source' -and $_.category -eq $Kind })
         $names = @($members | ForEach-Object { $_.name })
-        $top = @($members | Where-Object { $names -notcontains $_.send })
+        $top = @($members | Where-Object { $names -notcontains $_.send -or $fell[$_.name] -contains '1' })
         if (-not $top.Count) { return $null }
         $length = [System.Linq.Enumerable]::Max([int[]]@($top | ForEach-Object { $_.levels.Count }))
         $levels = @(for ($w = 0; $w -lt $length; $w++) {
             $power = 0.0
-            foreach ($b in $top) { if ($w -lt $b.levels.Count -and $null -ne $b.levels[$w]) { $power += [math]::Pow(10, $b.levels[$w] / 10) } }
+            foreach ($b in $top) { if (($names -notcontains $b.send -or $fell[$b.name][$w] -eq '1') -and $w -lt $b.levels.Count -and $null -ne $b.levels[$w]) { $power += [math]::Pow(10, $b.levels[$w] / 10) } }
             if ($power -gt 0) { 10 * [math]::Log10($power) } else { $null }
         })
         return @{ Names = @($top | ForEach-Object { $_.name }); Levels = $levels }
@@ -453,6 +455,13 @@ function Measure-MixBuses([string[]]$Lines, $Order = $script:MixOrder) {
         [ordered]@{ louder = $louder; louderKind = $pair.Louder; quieter = $quieter; quieterKind = $pair.Quieter; minDb = $pair.MinDb; windows = $gaps.Count; gapDb = $gap; holds = $(if ($null -ne $gap) { $gap -ge $pair.MinDb }) }
     })
     foreach ($bus in $buses) {
+        if ($bus.sendFallsBack) {
+            $target = $bus.send
+            $say = if ($target -ceq $bus.name) { "to itself, so Godot sends it to Master: choose Master or a bus above it in the Audio panel" }
+                elseif (@($buses | Where-Object { $_.name -ceq $target -and -not $_.gone }).Count) { "to $target, which does not come before it in the bus list, so Godot sends it to Master, past the effects and the fader of $($target): move $target above $($bus.name) in the Audio panel" }
+                else { "to $target, and there is no such bus, so Godot sends it to Master: correct the name" }
+            $warnings.Add([ordered]@{ file = 'mix'; rule = 'bus-send'; message = "bus $($bus.name) sends $say" })
+        }
         # game-audio: the player-facing buses stay at 0 dB in the layout and carry only the player's setting.
         if ($bus.role -eq 'source' -and $null -ne $bus.faderWhilePlayingDb -and [math]::Abs($bus.faderWhilePlayingDb) -gt 0.01) {
             $warnings.Add([ordered]@{ file = 'mix'; rule = 'bus-not-zero'; message = "bus $($bus.name) played with its fader at $($bus.faderWhilePlayingDb) dB (median while it played): keep the player-facing buses at 0 dB for the volume settings and balance on sub-buses or players (game-audio)" })

@@ -6,10 +6,10 @@
 # environment, so the game's own arguments are untouched. Every frame each bus gets an AudioEffectCapture at the end of its
 # effects if it has none of the wrapper's (buses the game adds, renames or loads with set_bus_layout too), and the captured
 # power is added to the bus's window in the mix: times its fader and every fader on its way to Master at that moment, zero
-# while it or one of them is muted or the chain does not reach Master. As the frame after the last measured one starts (every
+# while it or one of them is muted. As the frame after the last measured one starts (every
 # measured frame's sound mixed), it prints, names and paths URI-encoded, then "@@mix done" and quits:
 #   @@mix window <ms>
-#   @@mix bus <name>|<volume dB at the end, or "gone">|<send>|<effects>|<receives sends: 1 or 0>|<dB in the mix per window>|<own fader dB per window>
+#   @@mix bus <name>|<volume dB at the end, or "gone">|<send>|<effects>|<receives sends: 1 or 0>|<dB in the mix per window>|<own fader dB per window>|<its send falls back to Master: 1 or 0>|<the same per window>
 #   @@mix player <node path>|<class>|<bus>|<stream class>|<stream path>|<files under it, comma-separated>
 #   @@mix scene <path, or node name, empty for none>|<asked for: 1 or 0>|<its root is a Control: 1 or 0>|<frames>    in the order they came
 #   @@mix done
@@ -22,6 +22,7 @@ var _captures := {}         # bus name -> AudioEffectCapture
 var _power := {}            # bus name -> Array of float (power in the mix, summed per window)
 var _counts := {}           # bus name -> Array of int (samples per window)
 var _faders := {}           # bus name -> Array of float (own fader dB, summed per window)
+var _fell := {}             # bus name -> Array of int (1 where its send fell back to Master at the end of the window)
 var _frames := {}           # bus name -> Array of int (frames per window, for the fader mean)
 var _window_frames := 6
 var _window_ms := 100
@@ -83,27 +84,33 @@ func _attach() -> void:
 			_power[name] = []
 			_counts[name] = []
 			_faders[name] = []
+			_fell[name] = []
 			_frames[name] = []
+
+
+# The bus a bus's sound goes to. Godot mixes a send only into a bus before it in the list; one to a later bus, to itself or to
+# a name no bus has goes to Master instead ("Invalid, send to master" in servers/audio/audio_server.cpp).
+func _target_of(bus: int) -> int:
+	var target := AudioServer.get_bus_index(AudioServer.get_bus_send(bus))
+	return 0 if target < 0 or target >= bus else target
+
+
+func _falls_back(bus: int) -> bool:
+	var send := str(AudioServer.get_bus_send(bus))
+	return bus > 0 and send != "" and AudioServer.get_bus_name(_target_of(bus)) != send
 
 
 # The gain from a bus's capture to the speakers now: its fader and every one on its way to Master, 0 when one is muted.
 func _gain_to_master(bus: int) -> float:
 	var gain := 1.0
-	var guard := 0
-	while bus >= 0 and guard < 32:
+	while true:
 		if AudioServer.is_bus_mute(bus):
 			return 0.0
 		gain *= db_to_linear(AudioServer.get_bus_volume_db(bus))
 		if bus == 0:
-			return gain
-		# Godot mixes a send only into a bus before it in the list; one to a later bus is dropped.
-		var target := AudioServer.get_bus_index(AudioServer.get_bus_send(bus))
-		if target < 0 or target >= bus:
-			return 0.0
-		bus = target
-		guard += 1
-	# The chain ends before Master (a bus that sends nowhere): nothing of it is heard.
-	return 0.0
+			break
+		bus = _target_of(bus)
+	return gain
 
 
 func _drain(window: int) -> void:
@@ -121,15 +128,18 @@ func _drain(window: int) -> void:
 		var power: Array = _power[name]
 		var counts: Array = _counts[name]
 		var faders: Array = _faders[name]
+		var fell: Array = _fell[name]
 		var frames: Array = _frames[name]
 		while power.size() <= window:
 			power.append(0.0)
 			counts.append(0)
 			faders.append(0.0)
+			fell.append(0)
 			frames.append(0)
 		power[window] += sum * gain * gain
 		counts[window] += available
 		faders[window] += AudioServer.get_bus_volume_db(bus)
+		fell[window] = 1 if _falls_back(bus) else 0
 		frames[window] += 1
 
 
@@ -224,7 +234,7 @@ func _report() -> void:
 	var receivers := {}
 	for bus in AudioServer.bus_count:
 		if bus > 0:
-			receivers[str(AudioServer.get_bus_send(bus))] = true
+			receivers[AudioServer.get_bus_name(_target_of(bus))] = true
 	print("@@mix window %d" % _window_ms)
 	for key in _scenes:
 		print("@@mix scene %s|%d|%d|%d" % [str(key).uri_encode(), 1 if key == _asked else 0, 1 if _scenes[key][0] else 0, _scenes[key][1]])
@@ -242,15 +252,17 @@ func _report() -> void:
 		var effects := PackedStringArray()
 		var volume := "gone"
 		var send := ""
+		var falls_back := false
 		if bus >= 0:
 			volume = "%.2f" % AudioServer.get_bus_volume_db(bus)
 			send = str(AudioServer.get_bus_send(bus)) if bus > 0 else ""
+			falls_back = _falls_back(bus)
 			for e in AudioServer.get_bus_effect_count(bus):
 				var effect := AudioServer.get_bus_effect(bus, e)
 				if not (effect is AudioEffectCapture) and AudioServer.is_bus_effect_enabled(bus, e):
 					effects.append(effect.get_class())
-		print("@@mix bus %s|%s|%s|%s|%d|%s|%s" % [str(name).uri_encode(), volume, send.uri_encode(), " ".join(effects),
-			1 if receivers.has(name) else 0, ",".join(levels), ",".join(faders)])
+		print("@@mix bus %s|%s|%s|%s|%d|%s|%s|%d|%s" % [str(name).uri_encode(), volume, send.uri_encode(), " ".join(effects),
+			1 if receivers.has(name) else 0, ",".join(levels), ",".join(faders), 1 if falls_back else 0, ",".join(PackedStringArray(_fell[name].map(str)))])
 	for key in _players:
 		print("@@mix player %s" % _players[key])
 	print("@@mix done")
