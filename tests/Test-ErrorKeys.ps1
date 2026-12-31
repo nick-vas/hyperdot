@@ -193,6 +193,16 @@ try {
     Remove-Item -LiteralPath $game -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# With -Quiet the text output still says where a script does not parse: Godot's own lines, which say it, are not shown.
+$game = Join-Path ([IO.Path]::GetTempPath()) "errorkeys-quiet-$PID"
+New-Item -ItemType Directory -Force $game | Out-Null
+try {
+    Set-Content -LiteralPath (Join-Path $game 'project.godot') -Value "config_version=5`n`n[application]`n`nconfig/name=`"Quiet`"`n`n[autoload]`n`nBroken=`"*res://broken.gd`""
+    Set-Content -LiteralPath (Join-Path $game 'broken.gd') -Value "extends Node`n`n`nfunc _ready()`n`tpass"
+    $text = @(& pwsh -NoProfile -NonInteractive -File $kit test -Quiet -Project $game -Results (Join-Path $game 'r') 2>&1 | ForEach-Object { "$_" })
+    Assert-True (@($text | Where-Object { $_ -match 'Parse Error.* at res://broken\.gd:\d+$' }).Count -gt 0) "test -Quiet names the file and line of a parse error: $(@($text | Where-Object { $_ -match 'rror' }) -join ' / ')"
+} finally { Remove-Item -LiteralPath $game -Recurse -Force -ErrorAction SilentlyContinue }
+
 if ($failures.Count -gt 0) { Write-Host "$($failures.Count) check(s) failed" -ForegroundColor Red; exit 1 }
 Write-Host 'error keys group a run''s errors across runs; the history records them with the commit; status shows recurrence and what predates the change'
 exit 0
