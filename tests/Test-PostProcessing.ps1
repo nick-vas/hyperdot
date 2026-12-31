@@ -132,6 +132,8 @@ try {
 
         # §4: glow, the adjustments and the LUTs.
         Assert-True ([int]$run.glow.unshaded.'8'[1] -gt 20 -and ([int]$run.glow.unshaded_2.'8'[1] -gt 0) -eq ($name -ne 'gl_compatibility')) "${name}: an unshaded ALBEDO of 4 glows; one of 2 glows only outside Compatibility ($($run.glow.unshaded.'8'[1]), $($run.glow.unshaded_2.'8'[1]))"
+        Assert-True (Test-Near $run.glow.emission_half $(if ($name -eq 'gl_compatibility') { 128 } else { 188 }) 2) "${name}: emission of energy 0.5 shows as the skill says ($($run.glow.emission_half))"
+        Assert-True ([int]$run.glow.lit_8.'8'[1] -gt 4) "${name}: a card lit to 8 glows ($($run.glow.lit_8.'8'[1]))"
         Assert-True ([int]$run.glow.unshaded_emission.'8'[1] -eq 0 -and [int]$run.glow.unshaded_emission.centre -eq 0) "${name}: EMISSION in an unshaded shader draws nothing ($($run.glow.unshaded_emission.centre))"
         foreach ($row in $glowTable) {
             if (-not $glowRows.ContainsKey($row[0]) -or $glowRows[$row[0]][0] -ne $name) { continue }

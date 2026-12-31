@@ -65,7 +65,7 @@ shader_type spatial;
 uniform vec4 albedo : source_color = vec4(0.6, 0.6, 0.6, 1.0);
 uniform vec4 rim_color : source_color = vec4(0.3, 0.7, 1.0, 1.0);
 uniform float rim_power : hint_range(0.5, 8.0) = 3.0;
-uniform float rim_strength : hint_range(0.0, 4.0) = 1.5;
+uniform float rim_strength : hint_range(0.0, 8.0) = 1.5;
 
 void fragment() {
 	ALBEDO = albedo.rgb;
@@ -97,7 +97,8 @@ crosshatch, paper tint, grain and vignette all work there, and cheerful assets u
 cheaply (posterize under soft fog bands: `godot-pitfalls`).
 
 With glow on, a rim glows only when its colour goes well above the glow threshold: at `rim_strength` 1.5 it glows on no
-renderer; raise it to about 4 for Compatibility, whose glow is weaker (post-processing.md).
+renderer; Compatibility, whose glow is weaker, needs about 4 for a rim large on screen and more for a small one
+(post-processing.md).
 
 ## 3. What a shader costs
 
@@ -166,7 +167,7 @@ What each renderer has (4.8, measured by the kit's tests):
 | Effect | Compatibility | Mobile | Forward+ |
 |---|---|---|---|
 | Tonemap, exposure, adjustments, LUT, fog, MSAA | yes | yes | yes |
-| Glow (bloom) | emissive and bright unshaded surfaces, not lit ones | yes | yes |
+| Glow (bloom) | emissive and unshaded surfaces above 2; lit ones only when very bright | yes | yes |
 | SSAO | yes (radius, intensity) | no | yes |
 | SSR, SSIL, SDFGI, volumetric fog, TAA, FSR | no | no | yes |
 | Depth of field, FXAA, SMAA, Compositor effects | no | yes | yes |

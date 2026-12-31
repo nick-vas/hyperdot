@@ -120,7 +120,7 @@ try {
     Set-Content -LiteralPath (Join-Path $overridden 'export_presets.cfg') "[preset.0]`n`nname=`"Android`"`nplatform=`"Android`"`n`n[preset.1]`n`nname=`"Web`"`nplatform=`"Web`"`n" -NoNewline
     $overriddenPost = @(Get-DoctorChecks $overridden)
     Assert-True ([bool]($overriddenPost -match '^WARN TAA and FSR upscaling are Forward\+ only, but the Android preset draws with Mobile, which draws without them \(FSR as bilinear\): project\.godot FSR 1\.0 \(scaling_3d/mode\)$') -and -not ($overriddenPost -match 'TAA \(anti_aliasing|Web preset draws with Compatibility, which|draws no FXAA')) "feature-tag overrides (.mobile, .web) turn TAA, FSR and FXAA off for those presets, and .android wins over .mobile: $($overriddenPost -match 'TAA|FXAA')"
-    Assert-True ($compatPost.Count -eq 1 -and $compatPost[0] -match 'project\.godot FXAA' -and $compatPost[0] -match 'res://view\.tscn:\d+ Environment glow_enabled \(not from lit surfaces\)' -and $compatPost[0] -match 'res://view\.tscn:\d+ CameraAttributesPractical dof_blur_far_enabled') "FXAA, far blur and glow are noted for the Web preset: $compatPost"
+    Assert-True ($compatPost.Count -eq 1 -and $compatPost[0] -match 'project\.godot FXAA' -and $compatPost[0] -match 'res://view\.tscn:\d+ Environment glow_enabled \(hardly from lit surfaces\)' -and $compatPost[0] -match 'res://view\.tscn:\d+ CameraAttributesPractical dof_blur_far_enabled') "FXAA, far blur and glow are noted for the Web preset: $compatPost"
 
     # Set in scripts (#481), as a quality tier does: the reproduction warns once a Web preset draws with Compatibility and names
     # the script's line; false, a comment, a string, a comparison, the script's own variable and an add-on are no uses.

@@ -147,8 +147,8 @@ section names is checked to exist in 4.8, and its tonemapping and glow tables ar
   ISO and the physical camera do nothing with physical light units off. With them on, the card at f/16 1/100 ISO 100
   reads 255, 91 and 26 in suns of 100,000, 10,000 and 1,000 lux, and each of f/8, 1/25 s and ISO 400 gives four times
   the light. The physical camera's focal length implies a 24 mm tall sensor.
-- **Glow:** Compatibility glows from emissive surfaces and from an unshaded shader's `ALBEDO` above the threshold; a lit card brighter than the threshold does not glow there,
-  and Godot does not warn.
+- **Glow:** Compatibility glows from emission and an unshaded shader's `ALBEDO` well above 2, and from lit surfaces
+  only when very bright: a card lit to 4 does not glow there, one lit to 8 does. Godot does not warn.
 - **Grading:** brightness, saturation, a 1D LUT, a 3D LUT built in code, and the kit's neutral LUT
   (`templates/post/neutral_lut_32.png`) imported as a Texture3D, which moves each channel by (v - 0.5) / 31: Godot
   samples a LUT without a half-texel offset.
