@@ -364,9 +364,15 @@ function Get-BusinessDayBefore([datetime]$Date, [int]$Count) {
 
 # Steam's release timeline from plan.json's optional "release" block, against the rules docs/store-and-legal.md and
 # store-page quote (Steamworks pages read 2026-10-21): at least 21 days between paying the app fee and releasing,
-# a Coming Soon page live at least 2 weeks before release, 3 to 5 business days per review so submit 7 business days
-# ahead (the store page before the build), the release date locked 2 weeks before it, and a Next Fest demo submitted for
-# review 3 weeks before the festival (5 for the press preview). Dates are yyyy-MM-dd. Only warnings: plans are advice.
+# a Coming Soon page live at least 2 weeks before release, a review submitted $SteamReviewLeadDays business days ahead (the
+# store page before the build), the release date locked 2 weeks before it, and a Next Fest demo submitted for review 3 weeks
+# before the festival (5 for the press preview). Dates are yyyy-MM-dd. Only warnings: plans are advice.
+# Valve aims at 3 to 5 business days a review and its documentation says to submit 7 ahead, but on 2026-11-03 it announced that
+# reviews take up to 12: 15 leaves room for one answer. Checked 2026-12-30 (docs/store-and-legal.md); Promo.ps1 uses it too.
+$script:SteamReviewLeadDays = 15
+$script:SteamReviewAdvice = "Valve aims at 3 to 5 business days a review but said in November 2026 that it takes up to 12, so submit $script:SteamReviewLeadDays ahead"
+# Next Fest editions Valve called off, by their first day. Checked 2026-12-30.
+$script:CancelledNextFests = @{ '2027-02-22' = 'Valve cancelled the February 2027 Next Fest on 2026-11-30; the next one is June 14 to 21, 2027' }
 $script:ReleaseDateFields = 'date', 'steamFeePaid', 'comingSoon', 'storePageSubmitted', 'buildSubmitted', 'nextFest', 'demoSubmitted'
 
 # Steam's discounting rules (Steamworks "Discounting", read 2026-11-16; docs/store-and-legal.md): no discount for 30 days
@@ -484,7 +490,7 @@ function Get-ReleaseTimeline($Release, [datetime]$Today) {
     $deadlines = [ordered]@{
         steamFee = & $format $releaseDay.AddDays(-21)
         comingSoon = & $format $releaseDay.AddDays(-14)
-        buildReview = & $format (Get-BusinessDayBefore $releaseDay 7)
+        buildReview = & $format (Get-BusinessDayBefore $releaseDay $script:SteamReviewLeadDays)
         dateLock = & $format $releaseDay.AddDays(-14)
     }
 
@@ -504,27 +510,28 @@ function Get-ReleaseTimeline($Release, [datetime]$Today) {
         $warnings.Add("Release is $daysLeft days away and release.comingSoon is not set; Steam wants the Coming Soon page live at least 2 weeks before release $source.")
     }
 
-    # Reviews: 3 to 5 business days each, so submit 7 business days ahead; the store page before the build.
+    # Reviews: submitted $SteamReviewLeadDays business days ahead; the store page before the build. A page that is live and a game
+    # that is out have passed their review: how early it was sent no longer matters.
     if ($dates.ContainsKey('comingSoon')) {
         $comingSoon = $dates['comingSoon']
-        $deadlines['storePageReview'] = & $format (Get-BusinessDayBefore $comingSoon 7)
+        $deadlines['storePageReview'] = & $format (Get-BusinessDayBefore $comingSoon $script:SteamReviewLeadDays)
         if ($dates.ContainsKey('storePageSubmitted')) {
             $lead = Get-BusinessDayCount $dates['storePageSubmitted'] $comingSoon
-            if ($lead -lt 7) { $warnings.Add("The store page was submitted for review $lead business day(s) before its Coming Soon date ($(& $format $comingSoon)); a review takes 3 to 5 business days, so submit 7 ahead $source.") }
+            if ($comingSoon -gt $today -and $lead -lt $script:SteamReviewLeadDays) { $warnings.Add("The store page was submitted for review $lead business day(s) before its Coming Soon date ($(& $format $comingSoon)); $script:SteamReviewAdvice $source.") }
         } elseif ($comingSoon -gt $today) {
             $lead = Get-BusinessDayCount $today $comingSoon
-            if ($lead -lt 7) { $warnings.Add("$lead business day(s) left before the Coming Soon date ($(& $format $comingSoon)) and release.storePageSubmitted is not set; a review takes 3 to 5 business days, so submit 7 ahead $source.") }
+            if ($lead -lt $script:SteamReviewLeadDays) { $warnings.Add("$lead business day(s) left before the Coming Soon date ($(& $format $comingSoon)) and release.storePageSubmitted is not set; $script:SteamReviewAdvice $source.") }
         }
     }
     if ($dates.ContainsKey('buildSubmitted')) {
         $lead = Get-BusinessDayCount $dates['buildSubmitted'] $releaseDay
-        if ($lead -lt 7) { $warnings.Add("The build was submitted for review $lead business day(s) before release; a review takes 3 to 5 business days, so submit 7 ahead $source.") }
+        if ($upcoming -and $lead -lt $script:SteamReviewLeadDays) { $warnings.Add("The build was submitted for review $lead business day(s) before release; $script:SteamReviewAdvice $source.") }
         if ($dates.ContainsKey('storePageSubmitted') -and $dates['buildSubmitted'] -lt $dates['storePageSubmitted']) {
             $warnings.Add("The build was submitted for review before the store page; Steam reviews the store page first $source.")
         }
     } elseif ($upcoming) {
         $lead = Get-BusinessDayCount $today $releaseDay
-        if ($lead -lt 7) { $warnings.Add("$lead business day(s) left before release and release.buildSubmitted is not set; a review takes 3 to 5 business days, so submit 7 ahead $source.") }
+        if ($lead -lt $script:SteamReviewLeadDays) { $warnings.Add("$lead business day(s) left before release and release.buildSubmitted is not set; $script:SteamReviewAdvice $source.") }
     }
 
     # The release date is locked 2 weeks before it.
@@ -532,7 +539,11 @@ function Get-ReleaseTimeline($Release, [datetime]$Today) {
     if ($locked) { $notes.Add("The release date ($(& $format $releaseDay)) is locked: Steam freezes it 2 weeks before release, and an approved game still goes out with the Release App button.") }
 
     # Steam Next Fest: the demo is submitted for review 3 weeks before the festival, 5 for the press preview.
-    if ($dates.ContainsKey('nextFest')) {
+    $cancelled = $dates.ContainsKey('nextFest') ? $script:CancelledNextFests[(& $format $dates['nextFest'])] : $null
+    if ($cancelled) {
+        # No demo deadline: there is nothing to submit for.
+        if ($upcoming) { $warnings.Add("release.nextFest is $(& $format $dates['nextFest']): $cancelled $source.") }
+    } elseif ($dates.ContainsKey('nextFest')) {
         $fest = $dates['nextFest']
         $press = $Release.PSObject.Properties['pressPreview'] -and $Release.pressPreview -eq $true
         $weeks = $press ? 5 : 3

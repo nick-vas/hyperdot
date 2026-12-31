@@ -253,16 +253,17 @@ Steam's dates depend on each other, and a missed one moves the release. `plan.js
 | `date` | The planned release day; nothing is checked without it | - |
 | `steamFeePaid` | When the Steam Direct fee was paid | fewer than 21 days before `date`, or unset with fewer than 21 days left |
 | `comingSoon` | When the Coming Soon page went (or goes) live | fewer than 14 days before `date`, or unset with fewer than 14 days left |
-| `storePageSubmitted` | When the store page went to review | fewer than 7 business days before `comingSoon`, or unset with fewer left |
-| `buildSubmitted` | When the build went to review | fewer than 7 business days before `date`, or unset with fewer left; before `storePageSubmitted` (the page is reviewed first) |
-| `nextFest` | The first day of the Steam Next Fest the game takes part in | on or after `date` (do the last Next Fest before launch) |
+| `storePageSubmitted` | When the store page went to review | fewer than 15 business days before a `comingSoon` that is still ahead, or unset with fewer left |
+| `buildSubmitted` | When the build went to review | fewer than 15 business days before a `date` that is still ahead, or unset with fewer left; before `storePageSubmitted` (the page is reviewed first) |
+| `nextFest` | The first day of the Steam Next Fest the game takes part in | on or after `date` (do the last Next Fest before launch), or an edition Valve cancelled (February 2027) |
 | `demoSubmitted` | When the Next Fest demo went to review | after 3 weeks before `nextFest` (5 with `pressPreview`), or unset once that day has passed |
 | `pressPreview` | `true` when the demo is in the press preview | - |
 | `launchDiscount` | `{ "percent": 10, "days": 7 }`, the optional launch discount, or `null` | outside 10 to 40%, or 7 to 14 days |
 | `discounts` | The planned discounts: `{ "name", "start", "end", "percent", "seasonal" }` each, `seasonal` for a seasonal sale's own discount. A discount lasts `end` minus `start` days, as Valve counts them (its 7-day launch discount runs November 15 to 22): a 1-day discount ends the day after it starts | below; a bad entry (dates that do not parse, an `end` on or before `start`) is skipped with a warning and left out of `calendar.ics` |
 | `comparables` | LootRadar slugs of comparable games (`lootradar.gg/game/<slug>`), for `calendar` | - |
 
-Reviews take 3 to 5 business days, so the kit asks for 7; business days are Monday to Friday (public holidays are not
+Valve aims at 3 to 5 business days a review, but since November 2026 it says up to 12, so the kit asks for 15 (`$SteamReviewLeadDays` in
+`ci/godot/lib/Plan.ps1`, checked 2026-12-30); business days are Monday to Friday (public holidays are not
 known to it). From two weeks before `date` the release date is locked on Steam, which `plan` notes. `plan -Json` returns
 the timeline as `release` ([json.md](json.md)): days and business days left and each deadline.
 

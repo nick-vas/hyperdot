@@ -32,11 +32,11 @@ source that fails is a warning; only all of them failing is `calendar-unavailabl
 
 ```json
 "release": {
-  "date": "2027-04-20",
-  "nextFest": "2027-02-22",
+  "date": "2027-08-17",
+  "nextFest": "2027-06-14",
   "launchDiscount": { "percent": 10, "days": 7 },
   "discounts": [
-    { "name": "Summer Sale", "start": "2027-06-24", "end": "2027-07-08", "percent": 20, "seasonal": true }
+    { "name": "October discount", "start": "2027-10-04", "end": "2027-10-11", "percent": 20, "seasonal": false }
   ],
   "comparables": ["hades-ii", "dead-cells"]
 }
@@ -66,7 +66,8 @@ together. A deep discount weeks after launch tells the people who paid full pric
   on December 17). Released inside a sale, the game cannot discount in it and shares the front page with every discount on Steam.
 - **Next Fest:** one per game, the last one before launch (`store-page` section 4 has Zukowski's wishlist numbers). With no
   `release.nextFest`, `calendar` names the last edition before release and its demo deadline (3 weeks before; 5 for the press
-  preview). Register from the event's `registration` link.
+  preview). Register from the event's `registration` link. Valve can cancel an edition (February 2027 was, on November 30,
+  2026): keep a release plan that works without it.
 - **Themed fests:** read each fest's `notes` (Valve's eligibility text) against the GDD's genre and features; propose only the ones
   the game plainly fits. Games in Coming Soon and games with demos may take part; discounted games are prioritised, and a fest
   discount starts the 30 days before the next one.
