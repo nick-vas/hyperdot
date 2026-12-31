@@ -1,6 +1,7 @@
 #nullable enable
 namespace PhysicsCs.Tests;
 
+using System.Linq;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using GdUnit4;
@@ -167,13 +168,13 @@ public class PhysicsTest
         world.Free();
     }
 
-    static Vehicle Car(Node3D world, float roll = 0.1f, float stiffness = 40.0f, float steerAtSpeed = 0.4f)
+    static Vehicle Car(Node3D world, float roll = 0.1f, float stiffness = 40.0f, float steerAtSpeed = 0.4f, float mass = 1200.0f)
     {
-        var car = new Vehicle { Mass = 1200, RollInfluence = roll, Stiffness = stiffness, SteerAtSpeed = steerAtSpeed, Position = new Vector3(0, 1, 0) };
+        var car = new Vehicle { Mass = mass, RollInfluence = roll, Stiffness = stiffness, SteerAtSpeed = steerAtSpeed, Position = new Vector3(0, 1, 0) };
         car.AddChild(Box(new Vector3(1.8f, 0.8f, 4.2f)));
         foreach (float x in new[] { -0.8f, 0.8f })
             foreach (float z in new[] { -1.4f, 1.4f })
-                car.AddChild(new VehicleWheel3D { Position = new Vector3(x, -0.3f, z), WheelRadius = 0.35f, UseAsTraction = z > 0, UseAsSteering = z < 0 });
+                car.AddChild(new VehicleWheel3D { Position = new Vector3(x, -0.3f, z), WheelRadius = 0.35f, UseAsTraction = z < 0, UseAsSteering = z > 0 });
         world.AddChild(car);
         return car;
     }
@@ -205,7 +206,7 @@ public class PhysicsTest
     {
         var asIs = await Turn(40.0f, 0.4f);
         AssertThat(Mathf.Abs(asIs.Height - 0.7f)).IsLess(0.01f);
-        AssertThat(Mathf.Abs(asIs.Roll - 2.8f)).IsLess(0.5f);
+        AssertThat(Mathf.Abs(asIs.Roll - 3.0f)).IsLess(0.5f);
         AssertThat(asIs.Righted).IsEqual(0);
         var noNarrowing = await Turn(40.0f, 1.0f);
         AssertThat(noNarrowing.Roll).IsGreater(80.0f);
@@ -213,7 +214,15 @@ public class PhysicsTest
         var soft = await Turn(5.88f, 0.4f);
         AssertThat(soft.Height).IsLessEqual(0.4f);
 
+        // A heavy car: Godot's SuspensionMaxForce cannot lift it, Vehicle raises it with the mass.
         var world = World();
+        var heavy = Car(world, mass: 3000.0f);
+        await Ticks(120);
+        AssertThat(Mathf.Abs(heavy.Position.Y - 0.7f)).IsLess(0.01f);
+        AssertThat(Mathf.Abs(heavy.GetChildren().OfType<VehicleWheel3D>().First().SuspensionMaxForce - 29400.0f)).IsLess(100.0f);
+        world.Free();
+
+        world = World();
         var upside = Car(world);
         upside.RotateZ(Mathf.Pi);
         upside.Position = new Vector3(0, 1.5f, 0);

@@ -15,8 +15,8 @@ repeats exactly (lockstep, rollback, replays): the determinism skill, section 3;
 ## 1. Which engine runs
 
 - `physics/3d/physics_engine` in `project.godot` picks it. **No setting, or `DEFAULT`, runs GodotPhysics3D**: a car
-  scraping its body along the floor in a turn rolled over under `"GodotPhysics3D"`, the same way with the setting
-  missing and with `DEFAULT`, and stayed upright under `"Jolt Physics"`. Read the setting before saying which engine a
+  scraping its body along the floor in a turn leaned 12 degrees under `"GodotPhysics3D"`, the same with the setting
+  missing and with `DEFAULT`, and stayed level under `"Jolt Physics"`. Read the setting before saying which engine a
   game uses; never assume Jolt because the project is new. `doctor` notes (INFO) a project with 3D bodies and no
   explicit engine.
 - Set it: Project Settings > Physics > 3D > Physics Engine, `3d/physics_engine="Jolt Physics"` under `[physics]`.
@@ -58,29 +58,37 @@ are on the body; mark wheels `use_as_traction` and `use_as_steering`.
 - **Godot's suspension cannot hold a car up.** A 1,200 kg car (a box 1.8 x 0.8 x 4.2 m, wheels of 0.35 m at 0.3 m
   below its middle) on the default `suspension_stiffness` 5.88 sat on its body (its middle at 0.39 m, the box's
   half-height 0.4) and touched the ground every tick of a straight run; at 20 it rode at 0.6 m and still touched; at 40
-  it rode at 0.7 m and never touched. The force scales with the mass, so the stiffness does not depend on it.
+  it rode at 0.7 m and never touched. The spring scales with the mass, so the stiffness does not depend on it.
+- **A heavy car needs more `suspension_max_force`.** 6,000 N a wheel does not scale: on stiffness 40 a car
+  touched the ground when driven from about 1,600 kg, and sat on its body from 2,500 kg. Give each wheel three to
+  four times its share of the weight (3,000 kg on four wheels: 22,000 to 29,000 N); `vehicle.gd` does.
 
-The car on stiffness 40 at 20 m/s, steering from the fifth second; most roll, the same under both engines:
+The car on stiffness 40 at 20 m/s, its front wheels (+Z) steering from the fifth second, rear drive; most roll, the
+same under both engines:
 
 | `wheel_roll_influence` | Steering 0.15 | Steering 0.3 |
 |---|---|---|
 | 0 | 0 degrees | 0.2 degrees |
-| 0.1 (default) | 2.4 degrees | 5.1 degrees |
-| 0.2 | 4.5 degrees | on its roof |
-| 0.5 | 11 degrees | on its roof |
-| 1.0 | on its roof | on its roof |
+| 0.05 | 1.3 degrees | 2.4 degrees |
+| 0.1 (default) | 2.5 degrees | on its roof |
+| 0.2 | 4.3 degrees | on its roof |
+| 0.5 | 5.8 degrees | on its roof |
+| 1.0 | 6.7 degrees | on its roof |
 
-- **Keep roll influence at 0.1 or lower:** raising it rolled the car over, the opposite of what its name suggests.
-- `wheel_friction_slip` 2 (from 10.5) halved the roll at roll influence 0.1 (2.4 degrees at steering 0.3): the tyres
+- **Hard steering at speed needs a roll influence of 0.05 or lower**, or steering that narrows with speed: Godot's 0.1
+  held only in the gentle turn.
+- `wheel_friction_slip` 2 (from 10.5) kept the car up at roll influence 0.1 (1.3 degrees at steering 0.3): the tyres
   slide before the car tips.
-- **Do not lower the centre of mass for stability:** 0.3 m lower (`center_of_mass_mode` custom, `center_of_mass`
-  (0, -0.3, 0)) rolled the car 15 degrees instead of 5.
+- **A lower centre of mass keeps the car up in a hard turn and leans it more in a gentle one:** 0.3 m lower
+  (`center_of_mass_mode` custom, `center_of_mass` (0, -0.3, 0)), at roll influence 0.1, it rolled 12 degrees at steering
+  0.3 instead of landing on its roof, but 7 at 0.15 instead of 2.5.
 - `vehicle.gd` (`Vehicle`) does the rest: every wheel at `stiffness` 40 and `roll_influence` 0.1, steering that eases in
   (`steer_speed` 2 radians a second) and narrows to `steer_at_speed` 0.4 of `max_steer` (0.45) at `top_speed`
   (20 m/s), and a car on its side or roof slower than 1 m/s for `righting_time` 2 s put back on its wheels
-  (`righted`). At full lock at speed it rolled 2.8 degrees; without the narrowing it rolled over and was righted.
+  (`righted`). At full lock at speed it rolled 3 degrees; without the narrowing it rolled over and was righted.
   Dropped on its roof, it was righted 2.5 s later. Full braking (`brake_strength` 0.03 per kg) stopped it from 20 m/s
-  in 2.4 s and 24 m.- Arcade cars that must never flip: a `CharacterBody3D` or a ray-cast car of your own instead of `VehicleBody3D`.
+  in 2.4 s and 24 m.
+- Arcade cars that must never flip: a `CharacterBody3D` or a ray-cast car of your own instead of `VehicleBody3D`.
 
 ## 4. Debris and destruction
 
