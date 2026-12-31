@@ -298,7 +298,7 @@ function Get-CalendarCachePath([string]$ProjectDir, [string]$Name) { return Join
 # success. A failed fetch falls back to an older cached copy, marked stale. Never throws: the error is in the result.
 function Get-CalendarDocument([string]$Url, [string]$CacheFile, [bool]$Offline) {
     $result = [ordered]@{ body = $null; fetchedAt = $null; cached = $false; stale = $false; error = $null }
-    $cachedAt = (Test-Path -LiteralPath $CacheFile) ? (Get-Item -LiteralPath $CacheFile).LastWriteTimeUtc : $null
+    $cachedAt = (Test-Path -LiteralPath $CacheFile) ? (Get-Item -LiteralPath $CacheFile -Force).LastWriteTimeUtc : $null
     $fresh = $null -ne $cachedAt -and ([datetime]::UtcNow - $cachedAt).TotalHours -lt $script:CalendarCacheHours
     if ($null -ne $cachedAt -and ($fresh -or $Offline)) {
         $result.body = Get-Content -LiteralPath $CacheFile -Raw -Encoding utf8

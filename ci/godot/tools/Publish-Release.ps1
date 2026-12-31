@@ -41,7 +41,7 @@ foreach ($dir in Get-ChildItem -LiteralPath $Dist -Directory | Where-Object Name
     } else {
         Compress-Archive -LiteralPath @(Get-ChildItem -LiteralPath $dir.FullName | ForEach-Object FullName) -DestinationPath $zip -Force
     }
-    Write-Host ("Packed {0} ({1:N1} MB)" -f (Split-Path $zip -Leaf), ((Get-Item -LiteralPath $zip).Length / 1MB))
+    Write-Host ("Packed {0} ({1:N1} MB)" -f (Split-Path $zip -Leaf), ((Get-Item -LiteralPath $zip -Force).Length / 1MB))
     $zips += $zip
 }
 if (-not $zips) { throw "No exported builds found in $Dist; set the workflow's exports input" }

@@ -150,7 +150,7 @@ function Get-PictureBlock([string]$ProjectDir, [string]$Cwd, [object[]]$Replies)
         foreach ($name in Get-NamedPictures $reply) {
             $path = Resolve-NamedPicture $name $ProjectDir $Cwd
             if (-not $path) { continue }
-            $item = Get-Item -LiteralPath $path
+            $item = Get-Item -LiteralPath $path -Force
             $made = if ($item.CreationTimeUtc -gt $item.LastWriteTimeUtc) { $item.CreationTimeUtc } else { $item.LastWriteTimeUtc }
             if ($made -gt $from) { $failed.Add($name) }
         }
@@ -186,7 +186,7 @@ function Find-GateProjects([string]$Cwd) {
         $level = $next.ToArray()
     }
     if ($found.Count -gt 0) { return $found.ToArray() }
-    $dir = (Get-Item -LiteralPath $Cwd).Parent
+    $dir = (Get-Item -LiteralPath $Cwd -Force).Parent
     while ($dir) {
         if (Test-Path -LiteralPath (Join-Path $dir.FullName '.gdignore')) { break }
         if (Test-Path -LiteralPath (Join-Path $dir.FullName 'project.godot')) { return @($dir.FullName) }

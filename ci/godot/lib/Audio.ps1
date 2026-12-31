@@ -495,7 +495,7 @@ function New-AudioSoundSetCopy([string]$ProjectDir, [string]$SoundSet, [string]$
             Copy-Item -LiteralPath $file.FullName -Destination $target -Force
             # Godot reimports a file only when its time differs from the cache's; a copy keeps the set file's time, which
             # after a checkout can be the very second of the original's. A new time makes the import look.
-            (Get-Item -LiteralPath $target).LastWriteTimeUtc = [datetime]::UtcNow
+            (Get-Item -LiteralPath $target -Force).LastWriteTimeUtc = [datetime]::UtcNow
         }
         if (-not $replaced.Count) { Stop-GodotCi "-SoundSet $SoundSet replaces none of the game's sound files: lay it out like the project (sfx/hit.wav for res://sfx/hit.wav)" 'invalid-arguments' }
         $import = Invoke-GodotRetried -ArgumentList @('--headless', '--path', $copy, '--import') -LogFile $LogFile -What 'the import of the sound set'

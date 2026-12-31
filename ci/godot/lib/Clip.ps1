@@ -182,7 +182,7 @@ function Invoke-Clip($Info, [string]$Scene, [double]$Seconds, [double]$Skip, [st
         scaled = $(if ($size -and $source) { $size.width -ne $source.width -or $size.height -ne $source.height } else { $null }); padded = $scale.padded
         renderer = $drawn; projectRenderer = $wanted
         content = $content
-        mp4Bytes = (Get-Item -LiteralPath $mp4).Length; gifBytes = (Get-Item -LiteralPath $gif).Length
+        mp4Bytes = (Get-Item -LiteralPath $mp4 -Force).Length; gifBytes = (Get-Item -LiteralPath $gif -Force).Length
     }
     # A clip is footage, not a test: errors the game printed are reported, and the clip is kept.
     $errors = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Where-Object { $_ -match '^(ERROR|SCRIPT ERROR|USER ERROR):' } | Select-Object -First 3)

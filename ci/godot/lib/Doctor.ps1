@@ -4,7 +4,7 @@
 # .gitignore files that apply to the project: its own and those above it, up to the repository root.
 function Get-GitignoreFiles([string]$ProjectDir) {
     $root = Get-GitRoot $ProjectDir
-    $dir = Get-Item -LiteralPath $ProjectDir
+    $dir = Get-Item -LiteralPath $ProjectDir -Force
     while ($dir) {
         $file = Join-Path $dir.FullName '.gitignore'
         if (Test-Path -LiteralPath $file) { $file }
@@ -941,7 +941,7 @@ function Get-UncommittedKitFiles([string]$ProjectDir) {
         if ($prefix -and $path.StartsWith($prefix)) { $path = $path.Substring($prefix.Length) }
         $full = Join-Path $ProjectDir $path
         $machine = $false
-        if ((Test-Path -LiteralPath $full -PathType Leaf) -and (Get-Item -LiteralPath $full).Length -lt 200KB) {
+        if ((Test-Path -LiteralPath $full -PathType Leaf) -and (Get-Item -LiteralPath $full -Force).Length -lt 200KB) {
             $machine = [System.IO.File]::ReadAllText($full) -match '(?i)\b[A-Z]:[\\/]|/home/[^/\s"'']+/|/Users/[^/\s"'']+/'
         }
         $found.Add([pscustomobject]@{ path = $path; status = $(if ($state -eq '??') { 'untracked' } else { 'modified' }); machinePath = [bool]$machine })

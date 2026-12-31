@@ -197,6 +197,19 @@ esac
 & git -C $kit -c user.name=t -c user.email=t@example.com commit -q -m kit
 $d = Invoke-DoctorJson $kit ''
 if (@($d.uncommittedKitFiles).Count -or @($d.checks | Where-Object message -match 'kit wrote are not committed').Count) { $failures += 'committed kit files were still reported' }
+# Names that start with a dot are hidden on Linux and macOS: .mcp.json as init writes it, untracked, staged, then modified.
+$null = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') init -Mcp godot-mcp -Json -Project $kit 2>$null
+foreach ($state in 'untracked', 'staged', 'modified') {
+    if ($state -eq 'staged') { & git -C $kit add -- .mcp.json }
+    if ($state -eq 'modified') {
+        & git -C $kit -c user.name=t -c user.email=t@example.com commit -q -m mcp -- .mcp.json
+        Add-Content -LiteralPath (Join-Path $kit '.mcp.json') ''
+    }
+    $d = Invoke-DoctorJson $kit ''
+    $mcp = @(if ($d.PSObject.Properties['uncommittedKitFiles']) { $d.uncommittedKitFiles | Where-Object path -eq '.mcp.json' })
+    $expected = $state -eq 'untracked' ? 'untracked' : 'modified'
+    if ($mcp.Count -ne 1 -or $mcp[0].status -ne $expected) { $failures += "doctor should list the $state .mcp.json as ${expected}: $($d | ConvertTo-Json -Depth 5 -Compress)" }
+}
 $flag = (& pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') test -ReportIssue -Json 2>$null | Out-String | ConvertFrom-Json)
 if ($flag.error.code -ne 'invalid-arguments') { $failures += "-ReportIssue on another command should be invalid-arguments: $($flag.error | ConvertTo-Json -Depth 5 -Compress)" }
 

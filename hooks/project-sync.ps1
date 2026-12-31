@@ -17,7 +17,7 @@ if (-not $projectDir) {
     try { $projectDir = ([Console]::In.ReadToEnd() | ConvertFrom-Json).cwd } catch { Exit-Quiet }
 }
 if (-not $projectDir -or -not (Test-Path -LiteralPath $projectDir -PathType Container)) { Exit-Quiet }
-$projectDir = (Get-Item -LiteralPath $projectDir).FullName
+$projectDir = (Get-Item -LiteralPath $projectDir -Force).FullName
 $planPath = Join-Path $projectDir 'plan/plan.json'
 if (-not (Test-Path -LiteralPath $planPath -PathType Leaf)) { Exit-Quiet }
 
