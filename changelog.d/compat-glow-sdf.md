@@ -1,0 +1,1 @@
+Fixed: the skills said that a rim cannot glow in the Compatibility renderer and that only emissive surfaces do. A rim glows there from a strength of about 4, and so does an unshaded shader's `ALBEDO` well above 1, where `EMISSION` does nothing; `doctor` says so too. The particles page says that SDF colliders and vector field attractors work on Forward+ and Mobile only (#673).

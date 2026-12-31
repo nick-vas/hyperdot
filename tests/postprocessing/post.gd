@@ -210,12 +210,13 @@ func _units() -> Dictionary:
 	return out
 
 # Glow at Godot's defaults: a small card of scene value 4 on black, lit by a sun of 4 and then giving off light at
-# energy 4 instead; the light beside it, 8 to 40 pixels from its centre (it is 12 pixels across), glow off and on.
+# energy 4 instead, then as an unshaded shader whose ALBEDO is 4, one of 2, and one with EMISSION 4 only; the light beside it, 8 to 40 pixels from its centre (it is 12 pixels across), glow off and on.
 func _glow() -> Dictionary:
 	var out := {}
 	_reset()
 	var card := _card(Color(4, 4, 4), 2.0, 0.2)
-	for source in ["lit", "emissive"]:
+	var codes := {"unshaded": "ALBEDO = vec3(4.0);", "unshaded_2": "ALBEDO = vec3(2.0);", "unshaded_emission": "ALBEDO = vec3(0.0); EMISSION = vec3(4.0);"}
+	for source in ["lit", "emissive"] + codes.keys():
 		if source == "emissive":
 			sun.light_energy = 0.0
 			var material: StandardMaterial3D = card.material_override
@@ -223,11 +224,17 @@ func _glow() -> Dictionary:
 			material.emission_enabled = true
 			material.emission = Color.WHITE
 			material.emission_energy_multiplier = 4.0
+		elif codes.has(source):
+			var shader := Shader.new()
+			shader.code = "shader_type spatial;\nrender_mode unshaded;\nvoid fragment() { %s }\n" % codes[source]
+			var unshaded := ShaderMaterial.new()
+			unshaded.shader = shader
+			card.material_override = unshaded
 		environment.glow_enabled = false
 		var off := await _picture()
 		environment.glow_enabled = true
 		var on := await _picture(12)
-		var profile := {}
+		var profile := {"centre": _byte(_centre(on).r)}
 		for d in [8, 12, 16, 24, 40]:
 			var at := Vector2i(on.get_width() / 2 + d, on.get_height() / 2)
 			profile[str(d)] = [_byte(off.get_pixelv(at).r), _byte(on.get_pixelv(at).r)]

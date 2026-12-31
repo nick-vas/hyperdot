@@ -35,7 +35,9 @@ default). A white transparent quad standing in a dark floor, fade distance 0.5 m
 ## 3. GPU particle collision and attractors
 
 `GPUParticles3D` cannot see physics bodies. They collide with `GPUParticlesCollision*3D` nodes (box, sphere, a height
-field for terrain, an SDF baked from meshes) and are pulled by `GPUParticlesAttractor*3D` nodes. Set the
+field for terrain, an SDF baked from meshes) and are pulled by `GPUParticlesAttractor*3D` nodes (box, sphere, a vector
+field). The SDF collider and the vector field attractor work on Forward+ and Mobile only: on Compatibility particles
+ignored both, with a warning in the log. Set the
 `ParticleProcessMaterial`'s `collision_mode` (Rigid, or Hide On Contact; Disabled by default); `CPUParticles3D` has no
 collision.
 

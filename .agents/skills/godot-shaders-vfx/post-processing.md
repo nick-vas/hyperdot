@@ -12,7 +12,7 @@ white one in a sun of 4 is 4.0. Templates: `${CLAUDE_PLUGIN_ROOT}/ci/godot/templ
 | Tonemapping, exposure, adjustments, colour-correction LUT | yes | yes | yes |
 | Scene values above 1 | yes | clipped at 2 | yes |
 | Glow from lit surfaces | no | yes | yes |
-| Glow from emissive surfaces | yes | yes | yes |
+| Glow from emissive surfaces and unshaded `ALBEDO` | yes | yes | yes |
 | MSAA (`msaa_3d`) | yes | yes | yes |
 | FXAA, SMAA (`screen_space_aa`) | no | yes | yes |
 | TAA (`use_taa`) | no | no | yes |
@@ -116,9 +116,12 @@ A 12-pixel card of scene value 4 on black, at Godot's defaults, lights the black
 | Forward+ | 70 | 55 | 39 | 15 | 3 |
 | Mobile | 39 | 27 | 14 | 3 | 0 |
 | Compatibility, emissive | 32 | 25 | 15 | 0 | 0 |
+| Compatibility, unshaded `ALBEDO` | 32 | 25 | 15 | 0 | 0 |
 | Compatibility, lit | 0 | 0 | 0 | 0 | 0 |
 
-For bloom that looks the same everywhere, make what should glow emissive (`emission_enabled`, energy above 1).
+For bloom on every renderer, give what should glow a colour of its own well above the threshold: emission on a lit
+material (`emission_enabled`, or `EMISSION` in a shader), `ALBEDO` in an unshaded shader, where `EMISSION` draws nothing.
+Compatibility needs the most: a card of 2 did not glow there, one of 4 did.
 
 Grading: `Environment.adjustment_enabled`, then `adjustment_brightness`, `adjustment_contrast`, `adjustment_saturation`
 (0 makes the picture grey) and `adjustment_color_correction`, a LUT, which applies to displayed values after tonemapping,

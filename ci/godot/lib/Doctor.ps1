@@ -419,7 +419,7 @@ function Get-ScriptRenderEffects([string]$ProjectDir) {
 #   more than one ReflectionProbe updating every frame in one scene file (#408), which Godot's reference advises against;
 #   post-processing a target's renderer skips (#414, tests/Test-PostProcessing.ps1): TAA and FSR 1.0/2.2 upscaling under
 #   Mobile or Compatibility (both draw without them, bilinear for FSR), and under Compatibility FXAA, SMAA and depth of
-#   field (not drawn) and glow (lit surfaces brighter than its threshold do not glow there, emissive ones do) (INFO).
+#   field (not drawn) and glow (lit surfaces brighter than its threshold do not glow there, emissive and bright unshaded ones do) (INFO).
 function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
     $problems = [System.Collections.Generic.List[object]]::new()
     $physical = $ProjectGodot -match '(?m)^lights_and_shadows/use_physical_light_units=true\s*$'
@@ -488,7 +488,7 @@ function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
             if ($type -eq 'CameraAttributesPractical') {
                 foreach ($p in 'dof_blur_far_enabled', 'dof_blur_near_enabled') { if ($props[$p] -eq 'true') { $notInCompatibilityPost.Add("res://${path}:$start CameraAttributesPractical $p") } }
             }
-            if ($type -eq 'Environment' -and $props['glow_enabled'] -eq 'true') { $notInCompatibilityPost.Add("res://${path}:$start Environment glow_enabled (emissive surfaces only)") }
+            if ($type -eq 'Environment' -and $props['glow_enabled'] -eq 'true') { $notInCompatibilityPost.Add("res://${path}:$start Environment glow_enabled (not from lit surfaces)") }
             if ($type -match 'Light3D$') {
                 if (-not $physical) { foreach ($p in 'light_temperature', 'light_intensity_lux', 'light_intensity_lumens') { if ($props.ContainsKey($p)) { $unitProps.Add("res://${path}:$start $name $p") } } }
                 if ($props.ContainsKey('light_projector')) { $notInCompatibility.Add("res://${path}:$start $name light_projector") }
@@ -564,8 +564,8 @@ function Get-LightingProblems([string]$ProjectDir, [string]$ProjectGodot) {
                 Fix = 'Use MSAA there, with FXAA or SMAA on Mobile: override the setting for those targets (use_taa.mobile=false, scaling_3d/mode.web=0) or set the quality tier per renderer at run time (godot-shaders-vfx, post-processing.md)' })
     }
     if ($compatibility.Count -and $notInCompatibilityPost.Count) {
-        $problems.Add([pscustomobject]@{ Status = 'INFO'; Message = "Compatibility ($((@($compatibility | ForEach-Object Name)) -join ', ')) draws no FXAA, SMAA or depth of field, and its glow takes only emissive surfaces, not lit ones: $(& $list $notInCompatibilityPost)"
-                Fix = 'Use MSAA for edges; for bloom there, make what should glow emissive (godot-shaders-vfx, post-processing.md)' })
+        $problems.Add([pscustomobject]@{ Status = 'INFO'; Message = "Compatibility ($((@($compatibility | ForEach-Object Name)) -join ', ')) draws no FXAA, SMAA or depth of field, and its glow takes only surfaces bright by themselves (emission, or an unshaded colour above 1), not lit ones: $(& $list $notInCompatibilityPost)"
+                Fix = 'Use MSAA for edges; for bloom there, make what should glow emissive, or bright in an unshaded shader (godot-shaders-vfx, post-processing.md)' })
     }
     $mobile = @($targets | Where-Object Renderer -eq 'mobile')
     if ($mobile.Count -and $notInMobile.Count) {

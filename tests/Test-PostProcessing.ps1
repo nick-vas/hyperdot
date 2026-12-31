@@ -5,7 +5,7 @@
 #     unshaded shader's ALBEDO as displayed;
 #   - exposure: tonemap_exposure and exposure_multiplier double the light, ISO and the physical camera do nothing with
 #     physical light units off; with them on (a second run, with an override.cfg) the lux table and each stop;
-#   - glow from lit and emissive surfaces (the skill's table), the adjustments, a 1D and a 3D LUT, and the kit's neutral
+#   - glow from lit, emissive and unshaded surfaces (the skill's table), the adjustments, a 1D and a 3D LUT, and the kit's neutral
 #     LUT imported as a Texture3D moving each channel by (v - 0.5) / 31;
 #   - the physical camera's field of view; which renderer draws MSAA, FXAA, SMAA, TAA, FSR and depth of field, and that
 #     Godot warns about the ones it does not; a Compositor effect's callback;
@@ -72,8 +72,8 @@ try {
     Assert-True ($tonemapTable.Count -eq 8 -and @($tonemapTable | Where-Object { -not $tonemapRows.ContainsKey($_[0]) }).Count -eq 0) "the skill's tonemapping table has its eight rows ($(@($tonemapTable | ForEach-Object { $_[0] }) -join ', '))"
     $glowTable = Get-SkillTable 'Pixels from its centre'
     $glowColumns = @(8, 12, 16, 24, 40)
-    $glowRows = @{ 'Forward+' = @('forward_plus', 'lit'); 'Mobile' = @('mobile', 'lit'); 'Compatibility, emissive' = @('gl_compatibility', 'emissive'); 'Compatibility, lit' = @('gl_compatibility', 'lit') }
-    Assert-True ($glowTable.Count -eq 4) "the skill's glow table has its four rows ($($glowTable.Count))"
+    $glowRows = @{ 'Forward+' = @('forward_plus', 'lit'); 'Mobile' = @('mobile', 'lit'); 'Compatibility, emissive' = @('gl_compatibility', 'emissive'); 'Compatibility, unshaded `ALBEDO`' = @('gl_compatibility', 'unshaded'); 'Compatibility, lit' = @('gl_compatibility', 'lit') }
+    Assert-True ($glowTable.Count -eq 5) "the skill's glow table has its five rows ($($glowTable.Count))"
 
     $ran = @{}
     foreach ($renderer in @(@('forward_plus', 'vulkan'), @('mobile', 'vulkan'), @('gl_compatibility', 'opengl3'))) {
@@ -131,6 +131,8 @@ try {
         Assert-True ((Test-Near $focal.'35'.fov 37.85 0.02) -and (Test-Near $focal.'50'.fov 26.99 0.02) -and (Test-Near $focal.'35'.sensor_mm 24 0.01) -and (Test-Near $focal.camera_fov_property 26.99 0.02)) "${name}: the physical camera's 35 mm and 50 mm give 37.85 and 26.99 degrees, a 24 mm sensor, and overwrite Camera3D.fov ($($focal.'35'.fov), $($focal.'50'.fov), $($focal.camera_fov_property))"
 
         # §4: glow, the adjustments and the LUTs.
+        Assert-True ([int]$run.glow.unshaded.'8'[1] -gt 20 -and ([int]$run.glow.unshaded_2.'8'[1] -gt 0) -eq ($name -ne 'gl_compatibility')) "${name}: an unshaded ALBEDO of 4 glows; one of 2 glows only outside Compatibility ($($run.glow.unshaded.'8'[1]), $($run.glow.unshaded_2.'8'[1]))"
+        Assert-True ([int]$run.glow.unshaded_emission.'8'[1] -eq 0 -and [int]$run.glow.unshaded_emission.centre -eq 0) "${name}: EMISSION in an unshaded shader draws nothing ($($run.glow.unshaded_emission.centre))"
         foreach ($row in $glowTable) {
             if (-not $glowRows.ContainsKey($row[0]) -or $glowRows[$row[0]][0] -ne $name) { continue }
             $glowProfile = $run.glow.($glowRows[$row[0]][1])

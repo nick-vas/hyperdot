@@ -134,6 +134,9 @@ try {
         Assert-True ($c.none.below -gt 30 -and $c.none.above -eq 0 -and $c.collider.below -eq 0 -and $c.collider.above -gt 30) "${name}: particles fall through the floor line without a collider and none do over a GPUParticlesCollisionBox3D (without: $($c.none.below) below, $($c.none.above) above; with: $($c.collider.below) below, $($c.collider.above) above)"
         $ratio = [double]$f.attractor.attractor / [math]::Max([double]$f.attractor.none, 1)
         Assert-True ($ratio -ge 0.4 -and $ratio -le 0.65) "${name}: the attractor about halves the particles' mean distance ($($f.attractor.none) to $($f.attractor.attractor) pixels)"
+        Assert-True ($(if ($compat) { $c.sdf.below -gt 30 -and $c.sdf.above -eq 0 } else { $c.sdf.below -eq 0 -and $c.sdf.above -gt 30 })) "${name}: particles $(if ($compat) { 'ignore' } else { 'land on' }) a GPUParticlesCollisionSDF3D ($($c.sdf.below) below, $($c.sdf.above) above)"
+        $ratio = [double]$f.attractor.vector / [math]::Max([double]$f.attractor.none, 1)
+        Assert-True ($(if ($compat) { $ratio -gt 0.95 } else { $ratio -lt 0.65 })) "${name}: particles $(if ($compat) { 'ignore' } else { 'follow' }) a GPUParticlesAttractorVectorField3D ($($f.attractor.none) to $($f.attractor.vector) pixels)"
         Assert-True ($f.decal.r -eq 1 -and $f.decal.g -eq 0) "${name}: a red Decal draws on the floor"
     }
 
@@ -171,7 +174,7 @@ try {
     }
     foreach ($quote in '`anim_offset` 0 showed only red, 0.75 only green, on GPU and CPU particles and all three renderers', 'drew the whole sheet (half red, half green)',
         '`proximity_fade_distance` (1 m by default)', '| With it | 0.49 | 0.26 |', '0.8 m up it stayed 1.0', 'over a `GPUParticlesCollisionBox3D` none did, in all three renderers',
-        'mean distance from it had about halved', '2 x 2 x 2 m by default', 'A red decal on a white floor drew red in all three renderers',
+        'mean distance from it had about halved', 'The SDF collider and the vector field attractor work on Forward+ and Mobile only', '2 x 2 x 2 m by default', 'A red decal on a white floor drew red in all three renderers',
         'the default, (1, 0, 0), sprays sideways', '`particles_anim_h_frames` / `particles_anim_v_frames` set to the grid (both 1 by default)', '0 by default, a still frame') {
         Assert-True ($page.Contains($quote)) "the particles page says: $quote"
     }

@@ -96,7 +96,8 @@ In a 3D game, put that `CanvasLayer` at layer -1: it grades the 3D world but not
 crosshatch, paper tint, grain and vignette all work there, and cheerful assets under a stark grade give a distinctive look
 cheaply (posterize under soft fog bands: `godot-pitfalls`).
 
-In the Compatibility renderer colours above 1.0 are clamped, so an edge or rim cannot glow through bloom there.
+With glow on, a rim glows only when its colour goes well above the glow threshold: at `rim_strength` 1.5 it glows on no
+renderer; raise it to about 4 for Compatibility, whose glow is weaker (post-processing.md).
 
 ## 3. What a shader costs
 
@@ -165,7 +166,7 @@ What each renderer has (4.8, measured by the kit's tests):
 | Effect | Compatibility | Mobile | Forward+ |
 |---|---|---|---|
 | Tonemap, exposure, adjustments, LUT, fog, MSAA | yes | yes | yes |
-| Glow (bloom) | emissive surfaces only | yes | yes |
+| Glow (bloom) | emissive and bright unshaded surfaces, not lit ones | yes | yes |
 | SSAO | yes (radius, intensity) | no | yes |
 | SSR, SSIL, SDFGI, volumetric fog, TAA, FSR | no | no | yes |
 | Depth of field, FXAA, SMAA, Compositor effects | no | yes | yes |
