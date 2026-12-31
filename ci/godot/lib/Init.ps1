@@ -11,6 +11,14 @@ function Write-InitStep([string]$Status, [string]$Message) {
     Write-Console $Message
 }
 
+# Copies a file init is about to rewrite beside it: .bak, or .bak1, .bak2 ... when that name is taken, so no earlier copy is lost (#668).
+function Copy-InitBackup([string]$File) {
+    if (-not (Test-Path -LiteralPath $File)) { return }
+    $backup = "$File.bak"
+    for ($n = 1; Test-Path -LiteralPath $backup; $n++) { $backup = "$File.bak$n" }
+    Copy-Item -LiteralPath $File -Destination $backup
+}
+
 function Add-GitignoreEntries([string]$ProjectDir, [string[]]$Entries) {
     $file = Join-Path $ProjectDir '.gitignore'
     $existing = (Get-GitignoreFiles $ProjectDir | ForEach-Object { Get-Content -LiteralPath $_ }) | ForEach-Object { $_.Trim() }
@@ -486,7 +494,7 @@ function Add-PluginSettings([string]$Root, [string]$SuiteRoot, [string]$Source =
             return
         }
     }
-    if (Test-Path -LiteralPath $file) { Copy-Item -LiteralPath $file "$file.bak" -Force }
+    Copy-InitBackup $file
     $marketplaces['hyperdot'] = [ordered]@{ source = $wanted }
     $enabled['hyperdot@hyperdot'] = $true
     $settings['extraKnownMarketplaces'] = $marketplaces
@@ -555,7 +563,7 @@ function Add-McpConfig($Info, [string]$Server, [bool]$Diagnostics, [string]$Asep
     $changed = $false
     foreach ($name in $wanted.Keys) {
         if ($config['mcpServers'].Contains($name)) { Write-InitStep skipped ".mcp.json already has $name"; continue }
-        if (-not $changed -and (Test-Path -LiteralPath $file)) { Copy-Item -LiteralPath $file -Destination "$file.bak" -Force }
+        if (-not $changed) { Copy-InitBackup $file }
         $config['mcpServers'][$name] = $wanted[$name]
         $changed = $true
         Write-InitStep added ".mcp.json: $name"
