@@ -1137,13 +1137,10 @@ function Get-KeystoreHint([string]$Preset, [string]$Kind) {
     return "Export '$Preset' needs a debug keystore: $vars, or set export/android/debug_keystore in the editor settings"
 }
 
-# One of Get-GodotErrorDetails as a line of text: the error, then "at res://x.gd:20" when it names a place.
-function Format-GodotError($Detail) { return $Detail.File ? "$($Detail.Text) at $($Detail.File):$($Detail.Line)" : $Detail.Text }
-
 # The error lines of a log (Get-GodotLogErrors), each followed by where Godot said it happened ("at res://x.gd:20") when the
 # backtrace under it names a file; an error from an autoload at startup then carries its place into the failure.
 function Get-GodotErrorsLocated([string[]]$Lines) {
-    @(foreach ($d in Get-GodotErrorDetails $Lines) { Format-GodotError $d })
+    @(foreach ($d in Get-GodotErrorDetails $Lines) { if ($d.File) { "$($d.Text) at $($d.File):$($d.Line)" } else { $d.Text } })
 }
 
 # Always wrap calls in @(...): an empty result comes back as nothing.
@@ -1247,7 +1244,14 @@ function Assert-GodotLogClean([string]$LogFile, [string]$What, [string[]]$Expect
     if ($errors.Count -gt 0) {
         Write-Console '[hyperdot] Godot reported errors:' -ForegroundColor Red
         $details = @(Get-GodotErrorDetails @(Get-Content -LiteralPath $LogFile) | Where-Object { $_.Text -notin $Expected })
-        $details | Select-Object -First 30 | ForEach-Object { Write-Console "  $(Format-GodotError $_)" }
+        # Each error as Godot printed it, its place on a line of its own under it: this goes to the run log too, where one error must
+        # not become a second key (Get-RunErrorKeys).
+        foreach ($d in $details | Select-Object -First 30) {
+            $line, $why = $d.Text -split '(?<=configuration errors:) ', 2
+            Write-Console "  $line"
+            if ($why) { Write-Console "      $why" }
+            if ($d.File -and -not $d.Text.Contains("$($d.File):$($d.Line)")) { Write-Console "      at: $($d.File):$($d.Line)" }
+        }
         Set-EngineErrors $details
         Stop-GodotCi "$What produced errors (set HYPERDOT_IGNORE_ERRORS to ignore a known message)$Hint" 'engine-errors'
     }
