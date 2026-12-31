@@ -74,9 +74,13 @@ try {
     Set-Content -LiteralPath (Join-Path $game 'broken_syntax.gd') -Value "extends Node`nfunc f(:`n"
     Set-Content -LiteralPath (Join-Path $game 'broken_name.gd') -Value "extends Node`nfunc f() -> int:`n`treturn undefined_thing`n"
     Set-Content -LiteralPath (Join-Path $game 'broken_ref.tscn') -Value "[gd_scene format=3]`n[ext_resource type=`"Script`" path=`"res://nope.gd`" id=`"1`"]`n[node name=`"X`" type=`"Node`"]`nscript = ExtResource(`"1`")`n"
-    # A scene whose script writes a file in _init: the hook loads the scene and must not run that code.
-    Set-Content -LiteralPath (Join-Path $game 'side_effect.gd') -Value "extends Node`nfunc _init() -> void:`n`tvar f := FileAccess.open(`"res://ran.txt`", FileAccess.WRITE)`n`tf.store_string(`"ran`")`n"
+    # What of the project runs from the hook, as docs/reference.md and SECURITY.md say it: each script writes a file named for the function that ran.
+    $traces = "static func ran(what: String) -> int:`n`tFileAccess.open(`"res://ran_%NAME%_`" + what + `".txt`", FileAccess.WRITE).store_string(`"x`")`n`treturn 1`nstatic var value := ran(`"static_var`")`nstatic func _static_init() -> void:`n`tran(`"static_init`")`nfunc _init() -> void:`n`tran(`"init`")`nfunc _enter_tree() -> void:`n`tran(`"enter_tree`")`nfunc _ready() -> void:`n`tran(`"ready`")`nfunc _process(_delta: float) -> void:`n`tran(`"process`")`nfunc _exit_tree() -> void:`n`tran(`"exit_tree`")`n"
+    Set-Content -LiteralPath (Join-Path $game 'side_effect.gd') -Value "@tool`nextends Node`n$($traces.Replace('%NAME%', 'edited'))"
     Set-Content -LiteralPath (Join-Path $game 'side_effect.tscn') -Value "[gd_scene format=3]`n[ext_resource type=`"Script`" path=`"res://side_effect.gd`" id=`"1`"]`n[node name=`"X`" type=`"Node`"]`nscript = ExtResource(`"1`")`n"
+    Set-Content -LiteralPath (Join-Path $game 'side_resource.gd') -Value "extends Resource`n@export var amount := 0:`n`tset(value):`n`t`tran(`"setter`")`nstatic func ran(what: String) -> void:`n`tFileAccess.open(`"res://ran_resource_`" + what + `".txt`", FileAccess.WRITE).store_string(`"x`")`nfunc _init() -> void:`n`tran(`"init`")`n"
+    Set-Content -LiteralPath (Join-Path $game 'side_resource.tres') -Value "[gd_resource type=`"Resource`" format=3]`n[ext_resource type=`"Script`" path=`"res://side_resource.gd`" id=`"1`"]`n[resource]`nscript = ExtResource(`"1`")`namount = 5`n"
+    Set-Content -LiteralPath (Join-Path $game 'side_sub.tscn') -Value "[gd_scene format=3]`n[ext_resource type=`"Script`" path=`"res://side_resource.gd`" id=`"1`"]`n[sub_resource type=`"Resource`" id=`"2`"]`nscript = ExtResource(`"1`")`namount = 5`n[node name=`"X`" type=`"Node`"]`nmetadata/held = SubResource(`"2`")`n"
     Set-Content -LiteralPath (Join-Path $game 'good.gdshader') -Value "shader_type canvas_item;`nuniform float amount = 1.0;`nvoid fragment() { COLOR = vec4(amount); }`n"
     Set-Content -LiteralPath (Join-Path $game 'broken_name.gdshader') -Value "shader_type canvas_item;`nvoid fragment() { COLOR = vec4(undefined_var); }`n"
     Set-Content -LiteralPath (Join-Path $game 'broken_syntax.gdshader') -Value "shader_type canvas_item;`nvoid fragment() { COLOR = vec4(1.0) }`n"
@@ -111,8 +115,22 @@ try {
         Assert-Note (Invoke-Hook (New-EditInput $game (Join-Path $game 'broken_syntax.gd')) @{ GODOT_BIN = $found[0].FullName }) 'GODOT_BIN' @('res://broken_syntax.gd')
     }
 
-    Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'side_effect.tscn')) $noGodot) 'a scene with an _init side effect'
-    if (Test-Path -LiteralPath (Join-Path $game 'ran.txt')) { $failures += 'the hook instantiated a scene and ran the project''s _init' }
+    $project = Join-Path $game 'project.godot'
+    $plain = Get-Content -LiteralPath $project -Raw
+    Set-Content -LiteralPath (Join-Path $game 'side_autoload.gd') -Value "extends Node`n$($traces.Replace('%NAME%', 'autoload'))"
+    Set-Content -LiteralPath $project -Value "$plain`n[autoload]`n`nSideAutoload=`"*res://side_autoload.gd`"`n"
+    $autoload = 'autoload_enter_tree autoload_exit_tree autoload_init autoload_process autoload_ready autoload_static_init autoload_static_var'
+    $expected = [ordered]@{
+        'side_effect.gd' = "$autoload edited_static_init edited_static_var"; 'side_effect.tscn' = "$autoload edited_static_init edited_static_var"
+        'side_resource.tres' = "$autoload resource_init resource_setter"; 'side_sub.tscn' = "$autoload resource_init resource_setter"
+    }
+    foreach ($file in $expected.Keys) {
+        Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game $file)) $noGodot) "$file, whose script leaves traces"
+        $ran = @(Get-ChildItem -LiteralPath $game -Filter 'ran_*.txt' | ForEach-Object { $_.BaseName -replace '^ran_' } | Sort-Object) -join ' '
+        if ($ran -ne $expected[$file]) { $failures += "after an edit of $file the hook should run what docs/reference.md and SECURITY.md say ($($expected[$file])), and ran: $ran" }
+        Get-ChildItem -LiteralPath $game -Filter 'ran_*.txt' | Remove-Item
+    }
+    Set-Content -LiteralPath $project -Value $plain -NoNewline
 
     # A script that compiles and names a method or property nothing has (editcheck_names.gd). One that only a subtype has, one that
     # another script declares and one on an untyped value say nothing.
