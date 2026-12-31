@@ -8,7 +8,7 @@ $root = Split-Path $PSScriptRoot
 $failures = @()
 $game = Join-Path ([IO.Path]::GetTempPath()) "validate-old-$PID"
 $saved = @{}
-foreach ($name in 'GODOT_BIN', 'HYPERDOT_INSTALLED', 'EVAL_GODOT_BIN', 'GODOT_TOOLS_DIR') { $saved[$name] = [Environment]::GetEnvironmentVariable($name); [Environment]::SetEnvironmentVariable($name, $null) }
+foreach ($name in 'GODOT_BIN', 'HYPERDOT_INSTALLED', 'EVAL_GODOT_BIN', 'GODOT_TOOLS_DIR', 'GITHUB_ENV', 'GITHUB_PATH') { $saved[$name] = [Environment]::GetEnvironmentVariable($name); [Environment]::SetEnvironmentVariable($name, $null) }
 $env:GODOT_TOOLS_DIR = "$game-tools"
 try {
     New-Item -ItemType Directory -Force $game | Out-Null
