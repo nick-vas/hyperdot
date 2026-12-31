@@ -180,6 +180,8 @@ failure also carries those lines, so a failed runner always names a reason. The 
 flow that has no `assert`, `wait_until` or `wait_signal` step (`file` is the flow): it passes whatever the game does. The `gut` runner warns with rule `test-without-assert` about each
 test that GUT ran and calls risky because it asserted nothing (`file` is the test script, `message` starts with the test's name); `passed` counts it. `pending()` skips a test, and `pass_test()` counts as an assert. gdUnit4Net and GoDotTest do not report such a test, so
 their runners do not warn. A `simulation` entry of `architecture.json` that matches no script is a `nondeterministic-sim` warning on `architecture.json`, also when the rule is an `error`. A rule set to `error` in the project's `architecture.json` reports its findings as `failures` instead.
+The `dotnet` and `gdunit4` runners have a warning with rule `rebuild-crash` (`file` and `line` `null`) when Godot crashed while gdUnit4Net compiled its
+test scene, so its tests did not run, and the kit repeated `dotnet test` (up to twice, and not when another project of the solution had a failed test).
 Any runner that starts Godot has a warning with rule `late-exit` (`file` and `line` `null`, `message` naming the cause) when its Godot
 did not exit within 10 s of its done line and the kit stopped it (#471): the line each prints once it has nothing
 left to do (`@@validate done N`, `@@flow done N`, `@@textsize done`, `@@layout done`, `@@placement done`, `@@glyphs done`, `@@mesh done`,

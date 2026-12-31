@@ -27,7 +27,7 @@ try {
     $config = New-TestEditorConfig $work '4.7.2'
     if ($IsLinux) {
         $file = Join-Path $config 'godot/editor_settings-4.7.tres'
-        Assert-True ((Test-Path -LiteralPath $file) -and (Get-Content -LiteralPath $file -Raw) -match 'low_processor_mode_sleep_usec = 100\b') "on Linux Godot 4.7.2 gets editor_settings-4.7.tres with a 0.1 ms idle sleep: $file"
+        Assert-True ((Test-Path -LiteralPath $file) -and (Get-Content -LiteralPath $file -Raw) -match 'low_processor_mode_sleep_usec = 1000\b') "on Linux Godot 4.7.2 gets editor_settings-4.7.tres with a 1 ms idle sleep: $file"
         $withConfig = [xml](Get-Content -LiteralPath (New-RunSettings $work '' 0 $config) -Raw)
         Assert-True ($withConfig.RunSettings.RunConfiguration.EnvironmentVariables.XDG_CONFIG_HOME -eq $config) "the run settings make it the test host's XDG_CONFIG_HOME: $($withConfig.RunSettings.RunConfiguration.EnvironmentVariables.XDG_CONFIG_HOME)"
     } else {

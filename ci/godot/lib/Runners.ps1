@@ -78,9 +78,10 @@ function New-DotnetTempDir {
 # (`-e --headless --quit-after 1000`), to compile the runner scene it adds. An idle editor sleeps
 # interface/editor/timers/low_processor_mode_sleep_usec (6.9 ms) each iteration, so that wait alone is 7 s of every C#
 # test run. On Linux, where Godot reads its editor settings from XDG_CONFIG_HOME, the test host gets a config folder of its
-# own in the run's temp folder whose settings lower the sleep to 0.1 ms: the editor's work is the same, the wait about 0.1
-# s (11.9 s to 4.9 s for the editor on a C# game). The user's own editor settings are never read or changed. Returns the
-# folder, or nothing where it does not apply (no temp folder, not Linux, no Godot version).
+# own in the run's temp folder whose settings lower the sleep to 1 ms: the editor's work is the same, the wait about 1 s. Not
+# lower: at 0.1 ms, Godot 4.8.0's editor aborted in 12 of 65 rebuilds on one busy machine, at 1 ms in 0 of 25 (#663). The user's
+# own editor settings are never read or changed. Returns the folder, or nothing where it does not apply (no temp folder, not
+# Linux, no Godot version).
 function New-TestEditorConfig([string]$TempDir, [string]$GodotVersion) {
     if (-not $TempDir -or -not $IsLinux -or $GodotVersion -notmatch '^(\d+)\.(\d+)') { return $null }
     $dir = Join-Path $TempDir 'config/godot'
@@ -89,7 +90,7 @@ function New-TestEditorConfig([string]$TempDir, [string]$GodotVersion) {
 [gd_resource type="EditorSettings" format=3]
 
 [resource]
-interface/editor/timers/low_processor_mode_sleep_usec = 100
+interface/editor/timers/low_processor_mode_sleep_usec = 1000
 '@
     return (Join-Path $TempDir 'config')
 }
@@ -102,6 +103,24 @@ function Test-GdUnitBesideOthers([string]$Target) {
     if ($Target -notmatch '\.slnx?$') { return $false }
     $tests = @(Find-ProjectFiles -Root (Split-Path $Target) -Filter '*.csproj' | Where-Object { Test-ContainsText @($_) 'Microsoft\.NET\.Test\.Sdk|gdUnit4\.test\.adapter' })
     return $tests.Count -gt 1 -and (Test-ContainsText $tests 'gdUnit4\.test\.adapter')
+}
+
+# The exit code of a gdUnit4Net rebuild (the editor step above) that crashed and left its project's tests not run, or 0. Godot's
+# headless editor can abort as it quits (exit 134, 'Parameter "singleton" is null' in is_cmdline_mode); gdUnit4Net then runs
+# nothing. Each test project writes a .trx, which holds both the rebuild's exit code and the results. 0 too when another project
+# of the solution has a failed test: the run is red for a reason of its own, which a repeat could hide.
+$script:RunRebuildCrashes = [System.Collections.Generic.List[int]]::new()
+function Get-RebuildCrash([string]$ResultsDir) {
+    $crash = 0
+    foreach ($file in @(Get-ChildItem -LiteralPath $ResultsDir -File -Filter '*.trx' -Recurse)) {
+        $text = [System.IO.File]::ReadAllText($file.FullName)
+        if ($text -match '<UnitTestResult [^>]*\boutcome="(Failed|Error|Timeout|Aborted)"') { return 0 }
+        if ($text -match 'Rebuild Godot Project ends with exit code: (-?\d+)') {
+            $code = [int]$Matches[1]
+            if ((Test-GodotCrashCode $code) -and -not $text.Contains('<UnitTestResult ')) { $crash = $code }
+        }
+    }
+    return $crash
 }
 
 function Invoke-DotnetTest([string]$Target, [string]$ResultsDir, [string]$Filter, [bool]$Coverage, [string]$Prefix, [int]$FixedFps = 0, [string]$GodotVersion) {
@@ -118,7 +137,16 @@ function Invoke-DotnetTest([string]$Target, [string]$ResultsDir, [string]$Filter
         if ($oneAtATime) { $arguments += '-m:1' }
         Start-LogGroup "dotnet test $Target"
         # The output is kept in the results folder: a build that cannot write its dll leaves no test result, and the report names the locked file from it.
-        $code = Invoke-Logged dotnet $arguments (Join-Path $ResultsDir "$Prefix.log")
+        $log = Join-Path $ResultsDir "$Prefix.log"
+        $code = Invoke-Logged dotnet $arguments $log
+        # A crash of the engine's, not the game's, before any test: run again, up to twice, as the import is (Invoke-GodotRetried).
+        for ($retry = 1; $retry -le 2 -and ($crash = Get-RebuildCrash $ResultsDir); $retry++) {
+            Write-CiLog "Godot crashed while gdUnit4Net compiled its test scene (exit $crash), so its tests did not run; retry $retry of 2"
+            $script:RunRebuildCrashes.Add($crash)
+            # The results of the crashed run would count beside the repeat's.
+            Get-ChildItem -LiteralPath $ResultsDir -Force | Where-Object { $_.Name -ne '.gdignore' -and $_.FullName -ne $settings } | Remove-Item -Recurse -Force
+            $code = Invoke-Logged dotnet $arguments $log
+        }
         Stop-LogGroup
         return $code
     } finally {
@@ -357,6 +385,7 @@ function Invoke-TestRunner {
     $code = 0
     # Late exits of this runner's Godot runs (Get-LateExit), added to its warnings below (#471).
     $script:RunLateExits.Clear()
+    $script:RunRebuildCrashes.Clear()
 
     switch ($Runner) {
         'dotnet' {
@@ -545,6 +574,11 @@ function Invoke-TestRunner {
     $warnings += @(foreach ($late in $script:RunLateExits) {
         [pscustomobject]@{ rule = 'late-exit'; severity = 'warning'; file = $null; line = $null; message = $late.message }
     })
+    # A dotnet test repeated because Godot crashed before the tests (#663): never a silent green.
+    if ($script:RunRebuildCrashes.Count) {
+        $warnings += [pscustomobject]@{ rule = 'rebuild-crash'; severity = 'warning'; file = $null; line = $null
+            message = "Godot crashed (exit $($script:RunRebuildCrashes -join ', ')) while gdUnit4Net compiled its test scene, before its tests; dotnet test was repeated $($script:RunRebuildCrashes.Count) time(s). Godot 4.8's headless editor does this now and then on Linux; if it comes back often, look for a [Tool] script, an autoload or an editor plugin that crashes the editor" }
+    }
     $summary | Add-Member -NotePropertyName Warnings -NotePropertyValue $warnings
     # The l10n runner's glyph check, per locale and font, for -Json (runnerResults[].glyphs).
     $glyphs = Join-Path $ResultsDir 'glyphs.json'
