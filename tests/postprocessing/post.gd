@@ -184,7 +184,9 @@ func _exposure() -> Dictionary:
 func _units() -> Dictionary:
 	var out := {}
 	_reset()
-	_card(Color(0.18, 0.18, 0.18))
+	# A real grey albedo: _card's colour puts the brightness into the sun's energy and keeps the albedo white.
+	var card := _card(Color.WHITE)
+	(card.material_override as StandardMaterial3D).albedo_color = Color(0.18, 0.18, 0.18).linear_to_srgb()
 	sun.light_energy = 1.0
 	var physical := CameraAttributesPhysical.new()
 	camera.attributes = physical

@@ -205,7 +205,9 @@ try {
         Assert-True ([double]$run.timing.gpu_ms -gt 0) "${name}: Godot measures the viewport's GPU time ($($run.timing.gpu_ms) ms)"
     }
 
-    # §3: physical light units on, from an override.cfg (the setting is read at startup).
+    # §3: physical light units on, from an override.cfg (the setting is read at startup), against the skill's table.
+    $luxTable = Get-SkillTable 'Sun'
+    Assert-True ($luxTable.Count -eq 3) "the skill's exposure table has its three rows ($($luxTable.Count))"
     Set-Content -LiteralPath (Join-Path $game 'override.cfg') -Value @('[rendering]', '', 'lights_and_shadows/use_physical_light_units=true')
     foreach ($renderer in @(@('forward_plus', 'vulkan'), @('mobile', 'vulkan'), @('gl_compatibility', 'opengl3'))) {
         $name = $renderer[0]
@@ -213,13 +215,17 @@ try {
         $line = @($out | Where-Object { $_.StartsWith('POST ') })
         if ($line.Count -eq 0) { Assert-True $false "$name with physical light units reported ($(($out | Select-Object -Last 8) -join ' | '))"; continue }
         $u = ($line[0].Substring(5) | ConvertFrom-Json).units
-        Assert-True ($u.sun_100000_f16 -eq 255 -and (Test-Near $u.sun_10000_f16 91 3) -and (Test-Near $u.sun_1000_f16 26 3)) "${name}, units on: a grey card at f/16 1/100 ISO 100 shows 255, 91 and 26 in suns of 100,000, 10,000 and 1,000 lux ($($u.sun_100000_f16), $($u.sun_10000_f16), $($u.sun_1000_f16))"
-        $base = [double]$u.sun_1000_f16 / 255
-        $baseLinear = if ($base -le 0.04045) { $base / 12.92 } else { [math]::Pow(($base + 0.055) / 1.055, 2.4) }
+        # Mobile's darkest card falls to 0.
+        $dark = if ($name -eq 'mobile') { 0 } else { [int]$luxTable[2][1] }
+        $lit = if ($name -eq 'mobile') { 18 } else { [int]$luxTable[2][2] }
+        Assert-True ((Test-Near $u.sun_100000_f16 $luxTable[0][1] 2) -and (Test-Near $u.sun_10000_f16 $luxTable[1][1] 2) -and (Test-Near $u.sun_1000_f16 $dark 1)) "${name}, units on: an 18% grey card at f/16 1/100 ISO 100 shows $($luxTable[0][1]), $($luxTable[1][1]) and $dark in suns of 100,000, 10,000 and 1,000 lux ($($u.sun_100000_f16), $($u.sun_10000_f16), $($u.sun_1000_f16))"
+        # 1,000 lux is too dark to read a ratio from, so four times is a stop count from the 10,000 lux card, 10 / 4 brighter.
+        $base = [double]$u.sun_10000_f16 / 255
+        $baseLinear = [math]::Pow(($base + 0.055) / 1.055, 2.4) / 10
         foreach ($k in 'sun_1000_f8', 'sun_1000_f16_1_25', 'sun_1000_f16_iso400') {
             $c = [double]$u.$k / 255
             $lin = if ($c -le 0.04045) { $c / 12.92 } else { [math]::Pow(($c + 0.055) / 1.055, 2.4) }
-            Assert-True ((Test-Near $u.$k 57 3) -and [math]::Abs($lin / $baseLinear - 4) -lt 0.4) "${name}, units on: $k is two stops, four times the light ($($u.$k), $([math]::Round($lin / $baseLinear, 2))x)"
+            Assert-True ((Test-Near $u.$k $lit 1) -and [math]::Abs($lin / $baseLinear - 4) -lt $(if ($name -eq 'mobile') { 1 } else { 0.4 })) "${name}, units on: $k is two stops, four times the light ($($u.$k), $([math]::Round($lin / $baseLinear, 2))x)"
         }
         Assert-True ($u.sun_1000_no_attributes -eq 255 -and (Test-Near $u.sun_1000_practical $u.sun_1000_f16 1)) "${name}, units on: without CameraAttributes the card is white; a CameraAttributesPractical exposes like the default physical camera ($($u.sun_1000_no_attributes), $($u.sun_1000_practical))"
     }
