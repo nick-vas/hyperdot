@@ -88,6 +88,7 @@ try {
 param([int]`$StopAt, [string]`$Tools = '$dir', [int]`$SlowMs)
 `$ErrorActionPreference = 'Stop'
 `$env:GODOT_TOOLS_DIR = `$Tools
+`$env:GITHUB_ENV = `$null; `$env:GITHUB_PATH = `$null  # In CI setup would pass this stand-in on to the steps after this one.
 . '$root/ci/godot/lib/Common.ps1'
 . '$root/ci/godot/lib/Setup.ps1'
 function Get-GodotPaths { [pscustomobject]@{ Tag = 'test'; ToolsDir = '$dir/godot-test'; Bin = '$pwshPath'; TemplatesDir = '$dir/templates/0.0.test'; TemplatesFile = 'templates.tpz'; BaseUrl = '' } }
