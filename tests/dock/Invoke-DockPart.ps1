@@ -61,6 +61,12 @@ if (-not $isBare) { [System.IO.File]::WriteAllText((Join-Path $userHome '.claude
 $version = (& $Godot --version).Split('.')
 $lines = @('[gd_resource type="EditorSettings" format=3]', '', '[resource]', 'interface/editor/display/single_window_mode = true', 'run/window_placement/game_embed_mode = -1',
     'text_editor/behavior/files/auto_reload_scripts_on_external_change = true')
+if ($Parts -in 'hidden', 'early') {
+    $standIn = Join-Path $Out 'claude'
+    [System.IO.File]::WriteAllText($standIn, "#!/bin/sh`necho started >> '$(Join-Path $Out 'starts.txt')'`nexec sleep 100`n", $utf8)
+    & chmod +x $standIn
+    $lines += "hyperdot_dock/claude_path = `"$standIn`""
+}
 if ($isBare) { $lines += 'hyperdot_dock/claude_path = "/none/claude"', 'hyperdot_dock/pwsh_path = "/none/pwsh"' }
 [System.IO.File]::WriteAllText((Join-Path $userHome ".config/godot/editor_settings-$($version[0]).$($version[1]).tres"), (($lines -join "`n") + "`n"), $utf8)
 $offers = & pwsh -NoProfile -NonInteractive -File (Join-Path $kit 'ci/godot/hyperdot.ps1') help -Json 2>$null | ConvertFrom-Json
