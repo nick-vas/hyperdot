@@ -839,9 +839,8 @@ function Get-PhysicsSources([string]$ProjectDir) {
 }
 
 # A project whose scenes or scripts make 3D rigid, vehicle, soft or ragdoll bodies with physics/3d/physics_engine unset or
-# DEFAULT runs GodotPhysics3D, whatever an agent assumes: a car scraping its body along the floor that rolled over under
-# "GodotPhysics3D" rolled over the same way with the setting missing and with DEFAULT, and stayed upright under "Jolt
-# Physics"; Jolt took under half the time for a heap of 1,600 boxes and for a cloth (tests/Test-Physics.ps1).
+# DEFAULT runs GodotPhysics3D, whatever an agent assumes: a car scraping its body along the floor in a turn leaned 12 degrees
+# under "GodotPhysics3D", the same with the setting missing and with DEFAULT, and stayed level under "Jolt Physics"; Jolt took under half the time for a heap of 1,600 boxes and for a cloth (tests/Test-Physics.ps1).
 # INFO: both engines are supported; the note says which one runs.
 function Get-PhysicsEngineProblem([string]$ProjectGodot, $Sources) {
     $engine = if ($ProjectGodot -match '(?m)^3d/physics_engine="(?<v>[^"]*)"') { $Matches.v } else { '' }

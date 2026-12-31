@@ -2,7 +2,8 @@
 // UseAsSteering, driven ones UseAsTraction) and a CollisionShape3D; +Z is forward. Set Throttle, Steer and Braking from
 // input each frame. It gives every wheel SuspensionStiffness = Stiffness (Godot's 5.88 lets the body rest on the ground)
 // and WheelRollInfluence = RollInfluence, and a SuspensionMaxForce of at least four times its share of the weight (Godot's
-// 6,000 N a wheel cannot lift a car over about 2,400 kg). It eases the steering in and narrows it with speed (the test car's
+// 6,000 N a wheel cannot lift a car over about 2,400 kg), all on the wheels it has on ready; for stronger gravity raise
+// Stiffness in proportion. It eases the steering in and narrows it with speed (the test car's
 // front wheels turned 0.3 radians at 20 m/s put it on its roof), and puts a car that has been on its side or roof for
 // RightingTime seconds back on its wheels. A centre of mass 0.3 m lower kept the car on its wheels in that turn, but made
 // it lean more in a gentle one. .agents/skills/physics/SKILL.md.

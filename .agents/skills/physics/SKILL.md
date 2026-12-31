@@ -59,8 +59,8 @@ are on the body; mark wheels `use_as_traction` and `use_as_steering`.
   below its middle) on the default `suspension_stiffness` 5.88 sat on its body (its middle at 0.39 m, the box's
   half-height 0.4) and touched the ground every tick of a straight run; at 20 it rode at 0.6 m and still touched; at 40
   it rode at 0.7 m and never touched. The spring scales with the mass, so the stiffness does not depend on it.
-- **A heavy car needs more `suspension_max_force`.** 6,000 N a wheel does not scale: on stiffness 40 a 2,000 kg car
-  rode at 0.72 m but touched the ground when driven, and from 2,600 kg it sat on its body. Give each wheel three to
+- **A heavy car needs more `suspension_max_force`.** 6,000 N a wheel does not scale: on stiffness 40 a car
+  touched the ground when driven from about 1,600 kg, and sat on its body from 2,500 kg. Give each wheel three to
   four times its share of the weight (3,000 kg on four wheels: 22,000 to 29,000 N); `vehicle.gd` does.
 
 The car on stiffness 40 at 20 m/s, its front wheels (+Z) steering from the fifth second, rear drive; most roll, the

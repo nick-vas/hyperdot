@@ -5,6 +5,7 @@
 ##     `stiffness` (40: the 1,200 kg test car rode 0.3 m clear; the spring scales with the mass, so any mass does);
 ##   - suspension_max_force, 6,000 N a wheel, does not scale with the mass: four wheels cannot lift a car over about
 ##     2,400 kg. Every wheel gets at least four times its share of the weight, so a heavy car rides as high;
+##   (all three are set on the wheels it has on ready; for stronger gravity raise `stiffness` in proportion)
 ##   - the front wheels turned 0.3 radians at 20 m/s put the car on its roof from wheel_roll_influence 0.1 up, not at
 ##     0.05: every wheel gets roll_influence (0.1, which the narrowed steering below allows);
 ##   - steering eases in (steer_speed) and narrows with speed (steer_at_speed), so a full lock at speed cannot snap;

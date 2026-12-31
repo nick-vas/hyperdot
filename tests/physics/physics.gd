@@ -28,7 +28,7 @@ func _initialize() -> void:
 	out["slip_turn"] = await _car({"steer": 0.3, "slip": 2.0})
 	# The car on Godot's default suspension, its body on the ground, with roll influence 1: the engines part here.
 	out["scrape_turn"] = await _car({"stiff": 5.88, "steer": 0.3, "roll": 1.0})
-	out["heavy"] = {"2000": await _car({"mass": 2000.0}), "2600": await _car({"mass": 2600.0}), "3000": await _car({"mass": 3000.0})}
+	out["heavy"] = {"1600": await _car({"mass": 1600.0}), "2500": await _car({"mass": 2500.0}), "3000": await _car({"mass": 3000.0})}
 	out["vehicle"] = await _vehicle_template()
 	out["cost"] = {"pile_100": await _pile(100), "pile_1600": await _pile(1600), "soft_16": await _soft(16), "soft_64": await _soft(64)}
 	out["pool"] = await _pool()
@@ -162,8 +162,9 @@ func _layers() -> Dictionary:
 
 ## A 1,200 kg car (box 1.8 x 0.8 x 4.2, wheels of 0.35 m at x 0.8, y -0.3, z 1.4; +Z is forward: the front wheels steer,
 ## the rear ones drive) on a 2 km floor: 2 s to settle, then 15 s at 6 m/s² up to 20 m/s, steering from the fifth
-## second. Options: mass, steer, roll, slip, stiff (suspension_stiffness, 40 unless given: Godot's 5.88 lets the body rest on the floor), low (metres the centre of mass
-## drops), template (a Vehicle from vehicle.gd, which sets its wheels' stiffness and roll influence itself).
+## second. Options: mass, steer, roll, slip, stiff (suspension_stiffness, 40 unless given: Godot's 5.88 lets the body
+## rest on the floor), low (metres the centre of mass drops), template (a Vehicle from vehicle.gd, which sets its wheels'
+## stiffness and roll influence itself).
 func _build_car(o: Dictionary) -> VehicleBody3D:
 	_fresh()
 	_floor()
