@@ -83,8 +83,7 @@ function Confirm-DownloadChecksum([string]$BaseUrl, [string]$File, [string]$Path
 # Two runs installing the same Godot at once (parallel jobs on one machine, two agent sessions) would share the zip, and
 # one could start a half-extracted editor. An exclusive lock on a file serialises them; the system releases it when a
 # run dies, so a crash never leaves it held. The wait is bounded by HYPERDOT_TIMEOUT, like any program the kit runs.
-function Use-InstallLock([string]$Name, [scriptblock]$Body) {
-    $dir = Get-ToolsDir
+function Use-InstallLock([string]$Name, [scriptblock]$Body, [string]$Dir = (Get-ToolsDir)) {
     New-Item -ItemType Directory -Force $dir | Out-Null
     $path = Join-Path $dir "$Name.lock"
     $limit = Get-ProcessTimeout
@@ -408,15 +407,20 @@ function Install-GodotTools {
                 $tpz = Join-Path (Get-ToolsDir) $paths.TemplatesFile
                 Save-RequiredDownload "$($paths.BaseUrl)/$($paths.TemplatesFile)" $tpz
                 Confirm-DownloadChecksum $paths.BaseUrl $paths.TemplatesFile $tpz
-                # Unpacked beside the final folder and moved in file by file, version.txt last: a stopped install has no version.txt, so
-                # the next one starts over, and templates of the user's own in the folder stay.
-                $tmp = "$($paths.TemplatesDir).part"
-                if (Test-Path -LiteralPath $tmp) { Remove-Item -Recurse -Force -LiteralPath $tmp }
-                Expand-Zip $tpz $tmp
-                New-Item -ItemType Directory -Force $paths.TemplatesDir | Out-Null
-                $files = @(Get-ChildItem -LiteralPath (Join-Path $tmp 'templates') -Force | Sort-Object { $_.Name -eq 'version.txt' })
-                foreach ($file in $files) { Move-Item -Force -LiteralPath $file.FullName -Destination $paths.TemplatesDir }
-                Remove-Item -Recurse -Force -LiteralPath $tmp, $tpz
+                # The templates are in the user's home, the lock above in the tools folder: runs with tools folders of their own share these.
+                Use-InstallLock (Split-Path -Leaf $paths.TemplatesDir) -Dir (Split-Path $paths.TemplatesDir) {
+                    if (Test-Path -LiteralPath (Join-Path $paths.TemplatesDir 'version.txt')) { Write-CiLog 'Export templates already installed'; return }
+                    # Unpacked beside the final folder and moved in file by file, version.txt last: a stopped install has no version.txt, so
+                    # the next one starts over, and templates of the user's own in the folder stay.
+                    $tmp = "$($paths.TemplatesDir).part"
+                    if (Test-Path -LiteralPath $tmp) { Remove-Item -Recurse -Force -LiteralPath $tmp }
+                    Expand-Zip $tpz $tmp
+                    New-Item -ItemType Directory -Force $paths.TemplatesDir | Out-Null
+                    $files = @(Get-ChildItem -LiteralPath (Join-Path $tmp 'templates') -Force | Sort-Object { $_.Name -eq 'version.txt' })
+                    foreach ($file in $files) { Move-Item -Force -LiteralPath $file.FullName -Destination $paths.TemplatesDir }
+                    Remove-Item -Recurse -Force -LiteralPath $tmp
+                }
+                Remove-Item -Force -LiteralPath $tpz
             }
         }
     }

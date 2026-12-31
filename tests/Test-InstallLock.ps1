@@ -85,9 +85,9 @@ try {
     # An install of the export templates that is stopped halfway is not taken for a finished one: the next run installs all of them.
     # The download and the unpacking are stand-ins; the first run stops at its third file.
     $install = @"
-param([int]`$StopAt)
+param([int]`$StopAt, [string]`$Tools = '$dir', [int]`$SlowMs)
 `$ErrorActionPreference = 'Stop'
-`$env:GODOT_TOOLS_DIR = '$dir'
+`$env:GODOT_TOOLS_DIR = `$Tools
 . '$root/ci/godot/lib/Common.ps1'
 . '$root/ci/godot/lib/Setup.ps1'
 function Get-GodotPaths { [pscustomobject]@{ Tag = 'test'; ToolsDir = '$dir/godot-test'; Bin = '$pwshPath'; TemplatesDir = '$dir/templates/0.0.test'; TemplatesFile = 'templates.tpz'; BaseUrl = '' } }
@@ -95,7 +95,7 @@ function Save-RequiredDownload(`$Url, `$File) { Set-Content -LiteralPath `$File 
 function Confirm-DownloadChecksum { }
 function Expand-Zip(`$Archive, `$To) {
     `$null = New-Item -ItemType Directory -Force "`$To/templates"
-    foreach (`$n in 'version.txt', 'android_debug.apk', 'linux_release.x86_64', 'web_release.zip', 'windows_release_x86_64.exe') { Set-Content -LiteralPath "`$To/templates/`$n" -Value 'new' }
+    foreach (`$n in 'version.txt', 'android_debug.apk', 'linux_release.x86_64', 'web_release.zip', 'windows_release_x86_64.exe') { Set-Content -LiteralPath "`$To/templates/`$n" -Value 'new'; Start-Sleep -Milliseconds `$SlowMs }
 }
 `$script:Moves = 0
 function Move-Item { `$script:Moves++; if (`$script:Moves -eq `$StopAt) { [Environment]::Exit(9) }; Microsoft.PowerShell.Management\Move-Item @args }
@@ -115,6 +115,17 @@ Install-GodotTools -Version '0.0' -Mono `$false -Templates
     if (Test-Path -LiteralPath "$templates.part") { $failures += 'the folder the templates are unpacked in should be gone' }
     $said = & $pwshPath -NoProfile -File $file 2>&1 | Out-String
     if ($said -notmatch 'already installed') { $failures += "a finished install should be used as it is: $said" }
+
+    # Two runs with tools folders of their own share the templates folder, in the user's home: they take turns there too.
+    Remove-Item -LiteralPath $templates -Recurse -Force
+    $runs = @(foreach ($n in 1, 2) {
+        Start-Process -FilePath $pwshPath -ArgumentList @('-NoProfile', '-File', "`"$file`"", '-Tools', "`"$dir/tools$n`"", '-SlowMs', '400') -PassThru `
+            -RedirectStandardError (Join-Path $dir "both$n.err") -RedirectStandardOutput (Join-Path $dir "both$n.out")
+        Start-Sleep -Milliseconds 900
+    })
+    foreach ($run in $runs) { $run.WaitForExit() }
+    $now = @(Get-ChildItem -LiteralPath $templates -File | ForEach-Object Name)
+    if (@($runs | Where-Object ExitCode -ne 0).Count -or $now.Count -ne 5) { $failures += "two installs with tools folders of their own should both end well with five templates: exit $(@($runs | ForEach-Object ExitCode) -join ' and '), $($now -join ', ')" }
 } finally {
     Remove-Item -Recurse -Force -LiteralPath $dir -ErrorAction SilentlyContinue
 }
