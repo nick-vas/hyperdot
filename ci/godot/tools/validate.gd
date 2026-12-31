@@ -25,13 +25,13 @@ func _initialize() -> void:
 	for path in files:
 		if capture:
 			capture.take()  # drop anything logged before this file
-		print("@@validate begin %s" % path)
+		_mark(capture, "@@validate begin %s" % path)
 		var problem := _check(path, capture)
 		if capture:
 			for line in capture.take():
 				print("@@validate error %s" % line)  # filtered by the runner like any engine error
-		print("@@validate end %s %s" % [path, problem if problem else "ok"])
-	print("@@validate done %d" % files.size())
+		_mark(capture, "@@validate end %s %s" % [path, problem if problem else "ok"])
+	_mark(capture, "@@validate done %d" % files.size())
 	if capture:
 		OS.call("remove_logger", capture)
 	quit(0)
@@ -46,6 +46,14 @@ func _collect(dir: String, files: Array[String]) -> void:
 	for file in DirAccess.get_files_at(dir):
 		if file.get_extension() in EXTENSIONS:
 			files.append(dir.path_join(file))
+
+
+# Without a logger (before Godot 4.5) errors reach the log only on stderr, which has no order with stdout: mark files there.
+func _mark(capture: Object, text: String) -> void:
+	if capture:
+		print(text)
+	else:
+		printerr(text)
 
 
 func _check(path: String, capture: Object) -> String:

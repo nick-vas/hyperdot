@@ -999,6 +999,10 @@ jobs:
         if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-StaleTres.ps1
+      - name: validate names a broken shader on Godot 4.4, which has no logger
+        if: matrix.part == 'screens'
+        shell: pwsh
+        run: ./tests/Test-ValidateOldGodot.ps1
       - name: validate fails a scene that lost a node, a change or a signal connection, and passes good ones
         if: matrix.part == 'screens'
         shell: pwsh
