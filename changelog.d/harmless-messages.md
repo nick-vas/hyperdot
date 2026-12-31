@@ -1,0 +1,1 @@
+Fixed: two harmless Godot messages no longer turn a healthy game red: an editor setting read at shutdown in a C# game with an Android preset (in Godot 4.5.1's wording), and a shader that hands `TEXTURE` to a function of its own, which only the renderer without a display complains about.

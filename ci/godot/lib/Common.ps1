@@ -976,7 +976,11 @@ $script:KnownNoise = @(
     # The godot-mcp editor bridge starts a server on a fixed port; with the editor open on the same project the port is taken.
     '^\s*ERROR: \[godot-mcp\] Failed to start server on 127\.0\.0\.1:\d+: Already in use',
     # 4.7.2 Android exports of a project without application/config/icon: the build uses Godot's icon. doctor warns.
-    '^\s*ERROR: No project icon specified'
+    '^\s*ERROR: No project icon specified',
+    # 4.5.1 .NET with an Android preset: the same settings read at shutdown as above, in other words.
+    '^\s*ERROR: Condition "!EditorSettings::get_singleton\(\) \|\| ',
+    # The headless renderer has no custom samplers: a shader that hands TEXTURE to its own function is fine with a display.
+    '^\s*ERROR: Condition "!actions\.custom_samplers\.has\('
 )
 
 # Godot's own prefixes, matched case-sensitively (-cmatch): a game that prints "Error: no save file yet" is not an engine error.

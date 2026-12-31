@@ -60,6 +60,14 @@ $game = @('Error: no save file found, starting a new game', 'warning: failed to 
 Assert-True (@(Select-GodotErrors $game).Count -eq 0 -and @(Get-GodotErrorDetails $game).Count -eq 0) 'a game printing "Error:" or "failed to load script" is not an engine error'
 Assert-True (@(Select-GodotErrors @('USER ERROR: x', 'Unhandled exception. boom')).Count -eq 2) "Godot's prefixes and .NET's unhandled exception still count"
 
+# --- Harmless messages of the engine, each beside a real error that still counts -------------------------------------------
+foreach ($noise in @(
+        'ERROR: Condition "!EditorSettings::get_singleton() || !EditorSettings::get_singleton()->has_setting(p_setting)" is true. Returning: Variant()',
+        'ERROR: Condition "!actions.custom_samplers.has(function->arguments[j].tex_builtin)" is true. Continuing.')) {
+    $kept = @(Select-GodotErrors @($noise, '   at: x (y.cpp:1)', "SHADER ERROR: Expected valid type hint after ':'.", '          at: (null) (res://a.gdshader:2)'))
+    Assert-True ($kept.Count -eq 1 -and $kept[0] -like 'SHADER ERROR*') "left out, and the shader error beside it kept: $noise"
+}
+
 # --- No Vulkan: Godot falls back to OpenGL 3 (issue 303) -----------------------------------------------------------------
 # As Godot 4.7.2 printed them for a Forward+ project under Xvfb with no Vulkan: two errors from drivers/vulkan/, then the
 # switch to OpenGL 3. They are the machine's, not the project's, but only with the switch in the same log.
@@ -192,6 +200,19 @@ try {
     Remove-Item Env:ERROR_KEYS_FIXTURE -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $game -Recurse -Force -ErrorAction SilentlyContinue
 }
+
+# A shader that hands TEXTURE to a function of its own is fine, and only Godot's renderer without a display complains; the broken one
+# beside it still fails.
+$game = Join-Path ([IO.Path]::GetTempPath()) "errorkeys-shader-$PID"
+New-Item -ItemType Directory -Force $game | Out-Null
+try {
+    Set-Content -LiteralPath (Join-Path $game 'project.godot') -Value "config_version=5`n`n[application]`n`nconfig/name=`"Shaders`""
+    Set-Content -LiteralPath (Join-Path $game 'fine.gdshader') -Value "shader_type canvas_item;`nfloat a(sampler2D tex, vec2 uv) { return texture(tex, uv).a; }`nvoid fragment() { COLOR.a = a(TEXTURE, UV); }"
+    Set-Content -LiteralPath (Join-Path $game 'broken.gdshader') -Value "shader_type canvas_item;`nvoid fragment() { COLOR.a = missing; }"
+    $r = & pwsh -NoProfile -NonInteractive -File $kit test -Runners validate -Project $game -Results (Join-Path $game 'r') -Json 2>$null | Out-String | ConvertFrom-Json
+    $names = @($r.runnerResults[0].failures | ForEach-Object name)
+    Assert-True ($names.Count -eq 1 -and $names[0] -like '*broken.gdshader') "validate passes a shader that hands TEXTURE to its own function and fails the broken one: $($names -join ', ')"
+} finally { Remove-Item -LiteralPath $game -Recurse -Force -ErrorAction SilentlyContinue }
 
 if ($failures.Count -gt 0) { Write-Host "$($failures.Count) check(s) failed" -ForegroundColor Red; exit 1 }
 Write-Host 'error keys group a run''s errors across runs; the history records them with the commit; status shows recurrence and what predates the change'
