@@ -1,1 +1,0 @@
-Added: `templates/determinism/sync_test.gd`, GGPO's SyncTest for GDScript simulations; it names the tick, the field and both values. In C#, `DeterminismCheck.SyncTest` takes `describe` and fills `Divergence.Fields`.

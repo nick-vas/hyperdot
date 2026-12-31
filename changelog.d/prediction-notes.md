@@ -1,1 +1,0 @@
-Added: the `multiplayer` skill's `prediction.md` (lost taps, smoothing corrections, effects under rollback, soak metric names, PurrNet Cheetah), and shorter additions to `anti-cheat`, `determinism` and `godot-pitfalls` (the abort at the first import of a GDExtension, reproduced on 4.7.2 and 4.8.0).

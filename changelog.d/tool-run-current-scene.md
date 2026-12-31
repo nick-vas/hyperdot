@@ -1,1 +1,0 @@
-Fixed: `l10n` failed on `missing glyphs` with every glyph there when an autoload printed an error in the check, such as one that reads `current_scene` in `_ready`, which is null there: only errors of the check itself count now (Godot 4.5 and later). The `late-exit` warning of `validate`, `l10n`, `art` and `credits` no longer says that a player waits for the hang.

@@ -1,1 +1,0 @@
-Added: the `multiplayer` skill covers turn-based and room-based games (`rooms.md`: full snapshots, seats, WebSocket traps, limits) and its checklist says which model each check is for. New templates: `netsim/lag_proxy.gd`, a TCP relay with latency, blackouts and cuts for WebSocket games, and `soak/soak_bot.gd`, a GDScript bot to extend for `soak`.

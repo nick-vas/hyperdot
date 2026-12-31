@@ -1,2 +1,0 @@
-Added: `DeterminismCheck.RollbackTest` and `DeterminismCheck.Reduce` in the C# example, for games with rollback netcode.
-`RollbackTest` steps wrong inputs before the real ones, as a rollback does, and so finds a table filled on a wrong guess, which `SyncTest` cannot see. `Reduce` cuts a failing run down to a short one, for most faults a few dozen ticks. The example now checks 100 seeded matches with both instead of one with `SyncTest`.

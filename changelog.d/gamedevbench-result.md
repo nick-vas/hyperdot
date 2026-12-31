@@ -1,1 +1,0 @@
-Added: The result of GameDevBench with and without the plugin: 329 tasks on Haiku 5.5 and Sonnet 5.6, no difference shown in the tasks solved, and 35% and 42% higher cost with the plugin (`benchmark/gamedevbench/README.md`).
