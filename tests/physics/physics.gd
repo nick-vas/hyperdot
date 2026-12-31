@@ -19,14 +19,16 @@ func _initialize() -> void:
 		stiffness[str(s)] = await _car({"stiff": s})
 	out["stiffness"] = stiffness
 	var rolls := {}
-	for r in [0.0, 0.1, 0.2, 0.5, 1.0]:
+	for r in [0.0, 0.05, 0.1, 0.2, 0.5, 1.0]:
 		for steer in [0.15, 0.3]:
 			rolls["%s_%s" % [r, steer]] = await _car({"steer": steer, "roll": r})
 	out["roll"] = rolls
 	out["low_turn"] = await _car({"steer": 0.3, "low": 0.3})
+	out["low_gentle"] = await _car({"steer": 0.15, "low": 0.3})
 	out["slip_turn"] = await _car({"steer": 0.3, "slip": 2.0})
 	# The car on Godot's default suspension, its body on the ground, with roll influence 1: the engines part here.
 	out["scrape_turn"] = await _car({"stiff": 5.88, "steer": 0.3, "roll": 1.0})
+	out["heavy"] = {"2000": await _car({"mass": 2000.0}), "2600": await _car({"mass": 2600.0}), "3000": await _car({"mass": 3000.0})}
 	out["vehicle"] = await _vehicle_template()
 	out["cost"] = {"pile_100": await _pile(100), "pile_1600": await _pile(1600), "soft_16": await _soft(16), "soft_64": await _soft(64)}
 	out["pool"] = await _pool()
@@ -158,16 +160,16 @@ func _layers() -> Dictionary:
 	return out
 
 
-## A 1,200 kg car (box 1.8 x 0.8 x 4.2, wheels of 0.35 m at x 0.8, y -0.3, z 1.4, rear drive) on a 2 km floor: 2 s to
-## settle, then 15 s at 6 m/s² up to 20 m/s, steering from the fifth second. Options: steer, roll, slip, stiff
-## (suspension_stiffness, 40 unless given: Godot's 5.88 lets the body rest on the floor), low (metres the centre of mass
+## A 1,200 kg car (box 1.8 x 0.8 x 4.2, wheels of 0.35 m at x 0.8, y -0.3, z 1.4; +Z is forward: the front wheels steer,
+## the rear ones drive) on a 2 km floor: 2 s to settle, then 15 s at 6 m/s² up to 20 m/s, steering from the fifth
+## second. Options: mass, steer, roll, slip, stiff (suspension_stiffness, 40 unless given: Godot's 5.88 lets the body rest on the floor), low (metres the centre of mass
 ## drops), template (a Vehicle from vehicle.gd, which sets its wheels' stiffness and roll influence itself).
 func _build_car(o: Dictionary) -> VehicleBody3D:
 	_fresh()
 	_floor()
 	var template: bool = o.get("template", false)
 	var car: VehicleBody3D = (load("res://vehicle.gd").new() as VehicleBody3D) if template else VehicleBody3D.new()
-	car.mass = 1200.0
+	car.mass = o.get("mass", 1200.0)
 	car.add_child(_box_shape(Vector3(1.8, 0.8, 4.2)))
 	if o.has("low"):
 		car.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
@@ -184,8 +186,8 @@ func _build_car(o: Dictionary) -> VehicleBody3D:
 			w.wheel_roll_influence = o.get("roll", 0.1)
 			w.wheel_friction_slip = o.get("slip", 10.5)
 			w.suspension_stiffness = o.get("stiff", 40.0)
-			w.use_as_traction = z > 0
-			w.use_as_steering = z < 0
+			w.use_as_traction = z < 0
+			w.use_as_steering = z > 0
 			car.add_child(w)
 	car.position = Vector3(0, 1.0, 0)
 	car.contact_monitor = true
@@ -204,7 +206,7 @@ func _car(o: Dictionary) -> Dictionary:
 	var top := 0.0
 	var touched := 0
 	for i in 900:
-		car.engine_force = 1200.0 * 6.0 if car.linear_velocity.length() < 20.0 else 0.0
+		car.engine_force = car.mass * 6.0 if car.linear_velocity.length() < 20.0 else 0.0
 		car.steering = o.get("steer", 0.0) if i > 300 else 0.0
 		await physics_frame
 		if car.get_contact_count() > 0:
@@ -235,6 +237,10 @@ func _vehicle_template() -> Dictionary:
 			await physics_frame
 			roll = maxf(roll, absf(rad_to_deg(asin(clampf(car.global_basis.x.y, -1, 1)))))
 		out[name] = {"rest": snappedf(rest, 0.01), "roll": snappedf(roll, 0.1), "up": snappedf(car.global_basis.y.y, 0.01), "righted": righted[0]}
+	# A heavy car: Godot's suspension_max_force, 6,000 N a wheel, cannot lift it; vehicle.gd raises it with the mass.
+	var heavy := _build_car({"template": true, "mass": 3000.0})
+	await _ticks(120)
+	out["heavy"] = {"rest": snappedf(heavy.position.y, 0.01), "max_force": snappedf((heavy.get_child(1) as VehicleWheel3D).suspension_max_force, 1.0)}
 	var upside := _build_car({"template": true})
 	upside.rotate_z(PI)
 	upside.position = Vector3(0, 1.5, 0)

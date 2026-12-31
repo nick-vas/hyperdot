@@ -1,10 +1,13 @@
 // A VehicleBody3D that stays on its wheels (#416), the C# twin of vehicle.gd. Add VehicleWheel3D children (front ones
 // UseAsSteering, driven ones UseAsTraction) and a CollisionShape3D; +Z is forward. Set Throttle, Steer and Braking from
 // input each frame. It gives every wheel SuspensionStiffness = Stiffness (Godot's 5.88 lets the body rest on the ground)
-// and WheelRollInfluence = RollInfluence (above 0.1 rolled the test car over in a fast turn), eases the steering in and
-// narrows it with speed, and puts a car that has been on its side or roof for RightingTime seconds back on its wheels.
-// Do not lower the centre of mass for stability: in the test it made the car roll more. .agents/skills/physics/SKILL.md.
+// and WheelRollInfluence = RollInfluence, and a SuspensionMaxForce of at least four times its share of the weight (Godot's
+// 6,000 N a wheel cannot lift a car over about 2,400 kg). It eases the steering in and narrows it with speed (the test car's
+// front wheels turned 0.3 radians at 20 m/s put it on its roof), and puts a car that has been on its side or roof for
+// RightingTime seconds back on its wheels. A centre of mass 0.3 m lower kept the car on its wheels in that turn, but made
+// it lean more in a gentle one. .agents/skills/physics/SKILL.md.
 #nullable enable
+using System.Linq;
 using Godot;
 
 [GlobalClass]
@@ -43,11 +46,13 @@ public partial class Vehicle : VehicleBody3D
 
     public override void _Ready()
     {
-        foreach (var child in GetChildren())
+        var wheels = GetChildren().OfType<VehicleWheel3D>().ToList();
+        float weight = Mass * GravityScale * ProjectSettings.GetSetting("physics/3d/default_gravity").AsSingle();
+        foreach (var wheel in wheels)
         {
-            if (child is not VehicleWheel3D wheel) continue;
             wheel.SuspensionStiffness = Stiffness;
             wheel.WheelRollInfluence = RollInfluence;
+            wheel.SuspensionMaxForce = Mathf.Max(wheel.SuspensionMaxForce, 4.0f * weight / wheels.Count);
         }
     }
 

@@ -2,11 +2,14 @@
 ## use_as_traction) and a CollisionShape3D; +Z is forward. Set throttle, steer and braking from input each frame.
 ## What it fixes, measured in tests/Test-Physics.ps1 (GodotPhysics and Jolt gave the same numbers):
 ##   - Godot's suspension_stiffness, 5.88, cannot hold a car up: the body rests on the ground. Every wheel gets
-##     `stiffness` (40: the 1,200 kg test car rode 0.3 m clear; the force scales with the mass, so any mass does);
-##   - wheel_roll_influence above 0.1 rolled the car over in a 20 m/s turn: every wheel gets roll_influence (0.1);
+##     `stiffness` (40: the 1,200 kg test car rode 0.3 m clear; the spring scales with the mass, so any mass does);
+##   - suspension_max_force, 6,000 N a wheel, does not scale with the mass: four wheels cannot lift a car over about
+##     2,400 kg. Every wheel gets at least four times its share of the weight, so a heavy car rides as high;
+##   - the front wheels turned 0.3 radians at 20 m/s put the car on its roof from wheel_roll_influence 0.1 up, not at
+##     0.05: every wheel gets roll_influence (0.1, which the narrowed steering below allows);
 ##   - steering eases in (steer_speed) and narrows with speed (steer_at_speed), so a full lock at speed cannot snap;
 ##   - a car on its side or roof for righting_time seconds, slower than 1 m/s, is put back on its wheels.
-## Do not lower the centre of mass for stability: in the test it made the car roll more.
+## A centre of mass 0.3 m lower kept the car on its wheels in that turn, but made it lean more in a gentle one.
 ## Vehicle.cs is the C# twin. .agents/skills/physics/SKILL.md.
 class_name Vehicle
 extends VehicleBody3D
@@ -43,10 +46,12 @@ var _upset := 0.0
 
 
 func _ready() -> void:
-	for child in get_children():
-		if child is VehicleWheel3D:
-			(child as VehicleWheel3D).suspension_stiffness = stiffness
-			(child as VehicleWheel3D).wheel_roll_influence = roll_influence
+	var wheels := get_children().filter(func(child: Node) -> bool: return child is VehicleWheel3D)
+	var weight := mass * gravity_scale * float(ProjectSettings.get_setting("physics/3d/default_gravity"))
+	for wheel: VehicleWheel3D in wheels:
+		wheel.suspension_stiffness = stiffness
+		wheel.wheel_roll_influence = roll_influence
+		wheel.suspension_max_force = maxf(wheel.suspension_max_force, 4.0 * weight / wheels.size())
 
 
 func _physics_process(delta: float) -> void:
