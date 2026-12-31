@@ -346,7 +346,7 @@ if ($Mix) {
     Set-Content -LiteralPath (Join-Path $game 'removed.tscn') -Value ((Get-Content -LiteralPath (Join-Path $game 'talk.tscn') -Raw).Replace('res://talk.gd', 'res://removed.gd')) -NoNewline
     $d = Invoke-Kit @('audio', '-Mix', '-Seconds', '2', '-Scene', 'res://removed.tscn', '-TargetLufs', '-20', '-Results', (Join-Path $game 'mix-removed'))
     $over = @(if ($d -and $d.PSObject.Properties['audio'] -and $d.audio.mix) { $d.audio.mix.order | Where-Object { $_.louder -like '*Voice*' -and $_.quieter -eq 'Music' } })
-    if ($over.Count -ne 1 -or $over[0].windows -lt 18 -or [math]::Abs($over[0].gapDb - $pair[0].gapDb) -gt 0.5) { $failures += "a bus whose group is removed while it plays should be counted once: $($over | ConvertTo-Json -Compress) against $($pair[0].gapDb) dB" }
+    if ($over.Count -ne 1 -or $over[0].windows -lt 18 -or [math]::Abs($over[0].gapDb - $pair[0].gapDb) -gt 0.5) { $failures += "a bus whose group is removed while it plays should be counted once: $($over | ConvertTo-Json -Depth 4 -Compress) against $($pair[0].gapDb) dB" }
     # The players heard are the static rows of talk.tscn, marked, not added again.
     $rows = @(if ($d -and $d.PSObject.Properties['audio']) { (Get-Content -LiteralPath $d.audio.usage.file -Raw | ConvertFrom-Json).players | Where-Object { $_.scene -eq 'res://talk.tscn' -or ($_.PSObject.Properties['heard'] -and $_.heard) } })
     $seen = @($rows | ForEach-Object { "$($_.node)>$(if ($_.PSObject.Properties['heardAs']) { $_.heardAs } else { '-' })" } | Sort-Object) -join ' '
