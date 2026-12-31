@@ -1248,7 +1248,7 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
     $steamworksProblems = Get-DoctorScan 'Steamworks files' { Get-SteamworksProblems $project @($solutionDir) }
     foreach ($problem in $steamworksProblems) { Add-Check $problem[0] $problem[1] $problem[2] }
     if (Test-UsesSteam $project) {
-        foreach ($problem in (Get-ReviewPromptProblems $project)) { Add-Check $problem[0] $problem[1] $problem[2] }
+        foreach ($problem in @(Get-ReviewPromptProblems $project)) { Add-Check $problem[0] $problem[1] $problem[2] }
     }
 
     # Store art for Steam, if the project keeps it in store/steam: sizes, formats, screenshots, the short description.
