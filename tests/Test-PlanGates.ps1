@@ -1,10 +1,11 @@
 #!/usr/bin/env pwsh
-# Self-test of the plan gates that read as results (#483): `tests` (the newest full test run passed on the current files, with
-# the gate's minCoverage) and `runner:<name>` (that runner passed in its last run), and `test-framework`, which only wants one
-# set up; and that `verdict:`, `ci` and `placeholders`
-# do not pass on a template's wording, a commented-out call or a table without outer pipes (#674). First from made-up history lines in a small git repository, then with real runs of a copy of examples/gdscript: a
-# failing GUT test leaves the gates open with the reason, a green full run closes them, an edit opens tests again. -NoGodot
-# leaves the real runs out. Needs git, and Godot (GODOT_BIN, or the kit installs it) for the real runs.
+# Self-test of the plan gates that read as results (#483): `tests` (the newest full test run passed on the current files,
+# with the gate's minCoverage) and `runner:<name>` (that runner passed in its last run), and `test-framework`, which only
+# wants one set up; and that `verdict:`, `ci` and `placeholders` do not pass on a template's wording, a commented-out call
+# or a table without outer pipes (#674). First from made-up history lines in a small git repository, then with real runs
+# of a copy of examples/gdscript: a failing GUT test leaves the gates open with the reason, a green full run closes them,
+# an edit opens tests again. -NoGodot leaves the real runs out. Needs git, and Godot (GODOT_BIN, or the kit installs it)
+# for the real runs.
 param([switch]$NoGodot)
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
@@ -242,16 +243,16 @@ try {
     $textInfo = [pscustomobject]@{ ProjectDir = $texts; Solution = ''; Runners = @(); Presets = @() }
     foreach ($case in @(
             @('PROCEED | PIVOT | KILL', $false), @('PROCEED; PIVOT; KILL', $false), @('PROCEED - PIVOT - KILL', $false), @('PROCEED, or PIVOT, or KILL', $false),
-            @("PROCEED $([char]0x2013) PIVOT", $false), @('**PROCEED** | **PIVOT** | **KILL**', $false), @('PROCEED - PIVOT (owner to pick)', $false),
+            @("PROCEED $([char]0x2013) PIVOT", $false), @('**PROCEED** | **PIVOT** | **KILL**', $false), @('PROCEED - PIVOT (owner to pick)', $false), @('PROCEED - PIVOT?', $false), @('PROCEED - PIVOT and KILL', $false),
             @('PROCEED', $true), @('PROCEED, though we may pivot the art', $true), @('**KILL** - not fun', $true), @('PROCEED - the core works', $true),
-            @('PROCEED - pivot the art, keep the loop', $true), @('PIVOT; the boss is not fun', $true))) {
+            @('PROCEED - pivot the art, keep the loop', $true), @('PIVOT; the boss is not fun', $true), @('KILL; pivot was considered and rejected', $true), @('PROCEED, kill the second boss', $true))) {
         Set-Content -LiteralPath (Join-Path $texts 'docs/DECISIONS.md') -Value "Verdict: $($case[0])"
         Assert-True ((Get-VerdictGate $textInfo 'docs/DECISIONS.md').met -eq $case[1]) "verdict '$($case[0])' $($case[1] ? 'is a decision' : 'is still a placeholder')"
     }
     $ciGate = [pscustomobject]@{ id = 'x.ci'; check = 'ci' }
     $call = 'uses: nick-vas/hyperdot/.github/workflows/godot.yml@v1'
     foreach ($case in @(@("  test:`n    # $call", $false, 'a commented-out call'), @("  test:`n    runs-on: ubuntu-latest # was $call", $false, 'a call in a comment after a value'),
-            @("  # the kit's workflow`n  test:`n    $call # pinned", $true, 'a call between comments'))) {
+            @("  # the kit's workflow`n  test:`n    $call # pinned", $true, 'a call between comments'), @("  test: { name: `"Build #1`", $call }", $true, 'a call after a # in quotes'))) {
         Set-Content -LiteralPath (Join-Path $texts '.github/workflows/test.yml') -Value "jobs:`n$($case[0])"
         Assert-True ((Test-PlanGate $ciGate $textInfo) -eq $case[1]) "ci, $($case[2]) $($case[1] ? 'counts' : 'does not count')"
     }
@@ -259,6 +260,8 @@ try {
             @("File | Replaces it`n--- | ---`nhero.png | the final hero`nsong.ogg | a mix", 'hero.png,song.ogg', 'rows without outer pipes'),
             @("File | Replaces it`n:-- | --:`n`nAsk Ana | Bob about the rest.", '', 'prose with a pipe below an empty table'),
             @("Stand-ins | see below.`n`n| File | Replaces it |`n|---|---|`n| hero.png | the final hero |", 'hero.png', 'prose with a pipe above the table'),
+            @("File | Replaces it`n---|---`nhero.png`n- see a | b", 'hero.png', 'a row without any pipe, then a list'),
+            @("| File | Due |`n|---|---|`n| | |`n`n| Text | Due |`n|---|---|`n| intro | beta |", 'intro', 'two tables'),
             @("| File | Replaces it |`n|---|---|`n| | |", '', 'the empty row of the template'),
             @("| File | Replaces it |`n| hero.png | the final hero |", 'hero.png', 'a table without its |---| line'))) {
         Set-Content -LiteralPath (Join-Path $texts 'docs/TECH-DEBT.md') -Value "# Debt`n`n## Placeholders`n`n$($case[0])`n`n## Other`n`na | b"
