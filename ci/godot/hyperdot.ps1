@@ -532,7 +532,12 @@ function Invoke-Build {
         $code = Invoke-Logged dotnet (@('build', $info.Solution, '-c', 'Debug') + @(if (Test-NoInstall) { '--no-restore' })) $buildLog
         Stop-LogGroup
         if ($code -ne 0) {
-            Set-JsonField diagnostics @(Get-DotnetDiagnostics $buildLog)
+            $diagnostics = @(Get-DotnetDiagnostics $buildLog)
+            Set-JsonField diagnostics $diagnostics
+            # Without -Quiet the compiler's own output, just above, says where.
+            if ($Quiet) {
+                foreach ($d in $diagnostics | Select-Object -First 10) { Write-Console "  $($d.file)$(if ($d.line) { ":$($d.line)" }): $($d.code) $($d.message)" }
+            }
             $locked = Get-LockedFileProblem @(Get-Content -LiteralPath $buildLog)
             Stop-GodotCi "dotnet build exited with $code$(if ($locked) { ": $locked" })" 'build-failed'
         }
