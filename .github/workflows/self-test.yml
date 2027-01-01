@@ -1023,6 +1023,10 @@ jobs:
         if: matrix.part == 'screens'
         shell: pwsh
         run: ./tests/Test-ShotFlow.ps1
+      - name: shot starts a scene as the game does and pictures the one a boot scene hands over to
+        if: matrix.part == 'screens'
+        shell: pwsh
+        run: ./tests/Test-ShotScene.ps1
       - name: shot-size names the scene that set the window size, and -ForceResolution puts it back
         if: matrix.part == 'screens'
         shell: pwsh
