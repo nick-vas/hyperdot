@@ -1,0 +1,1 @@
+Fixed: `shot` starts a scene as the game does, with `current_scene` set before its `_ready`, so a game that uses it there no longer fails with errors it does not have. A boot or splash scene that hands over to another no longer hangs `shot` until its time limit: the picture shows the scene the game went to, `shots[].movedTo` names it and the log warns.

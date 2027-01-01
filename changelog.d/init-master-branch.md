@@ -1,0 +1,1 @@
+Fixed: the workflow `init` writes also runs on pushes to `master`, the default branch of some Git installs. Before, such a push started no tests and nothing said so. A workflow that is already there is not changed: write `branches: [main, master]` in it.

@@ -214,6 +214,24 @@ try {
     Assert-True ($names.Count -eq 1 -and $names[0] -like '*broken.gdshader') "validate passes a shader that hands TEXTURE to its own function and fails the broken one: $($names -join ', ')"
 } finally { Remove-Item -LiteralPath $game -Recurse -Force -ErrorAction SilentlyContinue }
 
+# With -Quiet the text output still says where a script does not parse: Godot's own lines, which say it, are not shown.
+$game = Join-Path ([IO.Path]::GetTempPath()) "errorkeys-quiet-$PID"
+New-Item -ItemType Directory -Force $game | Out-Null
+try {
+    Set-Content -LiteralPath (Join-Path $game 'project.godot') -Value "config_version=5`n`n[application]`n`nconfig/name=`"Quiet`"`n`n[autoload]`n`nBroken=`"*res://broken.gd`""
+    Set-Content -LiteralPath (Join-Path $game 'broken.gd') -Value "extends Node`n`n`nfunc _ready()`n`tpass"
+    $text = @(& pwsh -NoProfile -NonInteractive -File $kit test -Quiet -Project $game -Results (Join-Path $game 'r') 2>&1 | ForEach-Object { "$_" })
+    Assert-True (@($text | Where-Object { $_ -match '^\s+at: res://broken\.gd:\d+$' }).Count -gt 0) "test -Quiet names the file and line of a parse error: $(@($text | Where-Object { $_ -match 'rror|at:' }) -join ' / ')"
+    # What the kit prints again is not a second error in the history, also when the error's own text names its file.
+    Set-Content -LiteralPath (Join-Path $game 'broken.gd') -Value 'extends Node'
+    Set-Content -LiteralPath (Join-Path $game 'hud.tscn') -Value "[gd_scene format=3]`n`n[node name=`"Hud`" type=`"Node`"]`nscript = ExtResource(`"9`")"
+    (Get-Content -LiteralPath (Join-Path $game 'project.godot') -Raw).Replace('broken.gd', 'hud.tscn') | Set-Content -LiteralPath (Join-Path $game 'project.godot')
+    $null = & pwsh -NoProfile -NonInteractive -File $kit test -Quiet -Project $game -Results (Join-Path $game 'r') 2>&1
+    $keys = @((@(Get-Content -LiteralPath (Join-Path $game '.godot/hyperdot-history.jsonl'))[-1] | ConvertFrom-Json).errorKeys)
+    $twice = @($keys | Where-Object { $key = $_; @($keys | Where-Object { $_ -cne $key -and $key.StartsWith("$_ at ") }).Count })
+    Assert-True ($keys.Count -gt 0 -and @($keys | Where-Object { $_ -match 'hud\.tscn' }).Count -gt 0 -and -not $twice.Count) "each error has one key in the history ($($keys.Count)): $($twice -join ' / ')"
+} finally { Remove-Item -LiteralPath $game -Recurse -Force -ErrorAction SilentlyContinue }
+
 if ($failures.Count -gt 0) { Write-Host "$($failures.Count) check(s) failed" -ForegroundColor Red; exit 1 }
 Write-Host 'error keys group a run''s errors across runs; the history records them with the commit; status shows recurrence and what predates the change'
 exit 0

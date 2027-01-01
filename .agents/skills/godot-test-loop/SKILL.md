@@ -144,7 +144,8 @@ Full contract: `docs/json.md`. Logs are on stderr; never parse them when the JSO
 
 - A run with zero tests fails on purpose. Do not "fix" that by lowering expectations; wire the framework.
 - Godot exits 0 after printing `ERROR:`. The kit scans for it; `HYPERDOT_IGNORE_ERRORS` (a regex) is for
-  a known engine message only, never for your own errors.
+  a known engine message only, never for your own errors, except one a C# test causes on purpose (keep the regex narrow: it
+  holds for every command).
 - Never skip, delete or loosen a test to get green. Fix the code or ask.
 - New bug -> first a regression test that fails, then the fix.
 - Objects placed in levels (AI points, interactables, zip lines, landmarks) are checked in every run, not by hand:

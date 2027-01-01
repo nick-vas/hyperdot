@@ -72,12 +72,12 @@ function New-CiWorkflow([string]$ProjectDir) {
 name: Godot
 
 # Each run uses the account's Actions minutes when the repository is private. A change to documents or the plan alone
-# starts no run. A push to main still runs: it checks the merge, and it saves the caches (Godot, templates, the import)
+# starts no run. A push to main or master still runs: it checks the merge, and it saves the caches (Godot, templates, the import)
 # that pull requests read. If branch protection requires this check, a skipped pull request waits for it forever:
 # remove paths-ignore under pull_request, or do not require the check (https://github.com/nick-vas/hyperdot/blob/main/docs/usage.md).
 on:
   push:
-    branches: [main]
+    branches: [main, master]
     paths-ignore:
       - 'docs/**'
       - 'plan/**'
@@ -104,7 +104,7 @@ jobs:
     with:$projectInput
       coverage: true
 "@
-    Write-InitStep added ".github/workflows/hyperdot.yml (tests on pull requests and pushes to main, except changes to documents or the plan alone)"
+    Write-InitStep added ".github/workflows/hyperdot.yml (tests on pull requests and pushes to main or master, except changes to documents or the plan alone)"
 }
 
 # init -Promo: the weekly marketing brief. The caller of the kit's promo.yml, which must grant the permissions itself (a reusable

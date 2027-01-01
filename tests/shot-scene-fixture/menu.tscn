@@ -1,0 +1,13 @@
+[gd_scene format=3]
+
+[node name="Menu" type="ColorRect"]
+offset_right = 4000.0
+offset_bottom = 4000.0
+color = Color(1, 0, 0, 1)
+
+[node name="Off" type="Label" parent="."]
+offset_left = -40.0
+offset_top = 10.0
+offset_right = 100.0
+offset_bottom = 40.0
+text = "Off screen"

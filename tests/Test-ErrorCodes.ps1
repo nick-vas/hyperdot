@@ -174,6 +174,9 @@ try {
     $source = @(Get-ChildItem -LiteralPath (Join-Path $broken 'game') -Filter '*.cs' -Recurse | Where-Object { $_.FullName -notmatch '[\\/](test|\.godot)[\\/]' })[0].FullName
     Add-Content -LiteralPath $source -Value 'this is not C#'
     Assert-Code 'build-failed' @('build', '-Project', (Join-Path $broken 'game'))
+    # For a person, with -Quiet: the compiler's own output is not shown, so the kit names the file and line.
+    $quiet = @(& pwsh -NoProfile -NonInteractive -File $kit build -Quiet -Project (Join-Path $broken 'game') 2>&1 | ForEach-Object { "$_" })
+    if (-not @($quiet | Where-Object { $_ -match "$([regex]::Escape((Split-Path $source -Leaf))):\d+: CS\d+ " }).Count) { $failures += "build -Quiet should name the file and line of a compiler error, got: $($quiet -join ' / ')" }
     $covered = Copy-Example 'cov-cs' 'examples/csharp'
     git -C $covered init -q 2>$null
     Assert-Code 'coverage-below-minimum' @('test', '-Project', (Join-Path $covered 'game'), '-Runners', 'dotnet', '-Filter', 'FullyQualifiedName~RunState', '-MinCoverage', '99.9')

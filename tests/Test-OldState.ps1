@@ -61,6 +61,15 @@ try {
     pwsh -NoProfile -NonInteractive -File $kit detect -Json -Project $game 2>$null | Out-Null
     Assert-True ((Get-Content -LiteralPath $history | Select-Object -First 1) -eq $line) 'an existing hyperdot-history.jsonl is not overwritten'
 
+    # A new workflow runs on pushes to main and to master, still the default branch of some Git installs.
+    $new = Join-Path $temp 'new'
+    New-Item -ItemType Directory -Force $new | Out-Null
+    Copy-Item -LiteralPath (Join-Path $game 'project.godot') -Destination $new
+    git -C $new init -q -b master
+    pwsh -NoProfile -NonInteractive -File $kit init -Json -Project $new 2>$null | Out-Null
+    $written = Join-Path $new '.github/workflows/hyperdot.yml'
+    Assert-True ((Test-Path -LiteralPath $written) -and (Get-Content -LiteralPath $written -Raw) -match '(?m)^  push:\r?\n    branches: \[main, master\]') 'a new workflow runs on pushes to main and master'
+
     # A game that has both an old-name workflow and a hyperdot.yml (an older init wrote the second): init must not rewrite the old one into a copy of the
     # new one, or the two run on every push in one concurrency group and cancel each other (Export and Release failed after 0 seconds for a week).
     $both = Join-Path $temp 'both'
