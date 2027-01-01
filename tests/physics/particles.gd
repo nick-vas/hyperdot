@@ -183,12 +183,19 @@ func _soft() -> Dictionary:
 ## (nothing is drawn there): the share of particle pixels below the floor line, with and without the collider.
 func _collision() -> Dictionary:
 	var out := {}
-	for collide in [false, true]:
+	# The same floor as a box and as a signed distance field, which Compatibility does not draw with.
+	for collide in ["none", "collider", "sdf"]:
 		# Seeing 7 m below the floor: the fall is 4.5 m.
 		_fresh(Vector3(0, 0, 10), Vector3.ZERO)
 		var p := _falling(200)
 		_world.add_child(p)
-		if collide:
+		if collide == "sdf":
+			var slab := GPUParticlesCollisionSDF3D.new()
+			slab.size = Vector3(10, 4, 10)
+			slab.position = Vector3(0, -1, 0)
+			slab.texture = _field(func(at: Vector3) -> Color: return Color(at.y * 4.0 - 3.0, 0, 0), Image.FORMAT_RF)
+			_world.add_child(slab)
+		elif collide == "collider":
 			var box := GPUParticlesCollisionBox3D.new()
 			box.size = Vector3(10, 1, 10)
 			box.position = Vector3(0, -0.5, 0)
@@ -202,8 +209,22 @@ func _collision() -> Dictionary:
 			seen = _split(await _shot(), line)
 		p.restart()
 		await _wait(1.5)
-		out["collider" if collide else "none"] = _split(await _shot(), line)
+		out[collide] = _split(await _shot(), line)
 	return out
+
+
+## A 16 x 16 x 16 Texture3D of value.call(place), the place 0 to 1 on each axis.
+func _field(value: Callable, format: Image.Format) -> ImageTexture3D:
+	var slices: Array[Image] = []
+	for z in 16:
+		var image := Image.create(16, 16, false, format)
+		for y in 16:
+			for x in 16:
+				image.set_pixel(x, y, value.call((Vector3(x, y, z) + Vector3.ONE * 0.5) / 16.0))
+		slices.append(image)
+	var texture := ImageTexture3D.new()
+	texture.create(format, 16, 16, 16, false, slices)
+	return texture
 
 
 ## Red pixels above the floor's line on screen and more than 2 pixels below it.
@@ -252,7 +273,7 @@ func _falling(amount: int) -> GPUParticles3D:
 ## from the same places (a fixed seed): random ones alone moved the ratio between 0.49 and 0.58.
 func _attractor() -> Dictionary:
 	var out := {}
-	for attract in [false, true]:
+	for attract in ["none", "attractor", "vector"]:
 		_fresh(Vector3(0, 0, 6), Vector3.ZERO)
 		var p := _falling(200)
 		p.position = Vector3.ZERO
@@ -265,7 +286,16 @@ func _attractor() -> Dictionary:
 		process.damping_min = 2.0
 		process.damping_max = 2.0
 		_world.add_child(p)
-		if attract:
+		if attract == "vector":
+			# Every vector points to the middle: (0.5, 0.5, 0.5) in the texture is none.
+			var field := GPUParticlesAttractorVectorField3D.new()
+			field.size = Vector3(8, 8, 8)
+			field.strength = 30.0
+			field.texture = _field(func(at: Vector3) -> Color:
+				var pull := (Vector3.ONE * 0.5 - at).normalized() * 0.5 + Vector3.ONE * 0.5
+				return Color(pull.x, pull.y, pull.z), Image.FORMAT_RGBA8)
+			_world.add_child(field)
+		elif attract == "attractor":
 			var sphere := GPUParticlesAttractorSphere3D.new()
 			sphere.radius = 4.0
 			sphere.strength = 30.0
@@ -287,7 +317,7 @@ func _attractor() -> Dictionary:
 				if image.get_pixel(x, y).r > 0.5:
 					sum += (Vector2(x, y) - middle).length()
 					lit += 1
-		out["attractor" if attract else "none"] = snappedf(sum / maxi(lit, 1), 0.1)
+		out[attract] = snappedf(sum / maxi(lit, 1), 0.1)
 	return out
 
 

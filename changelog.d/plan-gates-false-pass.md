@@ -1,0 +1,1 @@
+Fixed: three `plan` gates no longer pass when they should not. `verdict:` read an unfilled `Verdict: PROCEED | PIVOT | KILL` (also with `;`, ` - ` or `, or`) as PROCEED, `ci` counted a commented-out call of the kit's workflow, and `placeholders` missed the rows of a table without outer pipes (#674).

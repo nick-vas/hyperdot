@@ -5,7 +5,7 @@
 #     unshaded shader's ALBEDO as displayed;
 #   - exposure: tonemap_exposure and exposure_multiplier double the light, ISO and the physical camera do nothing with
 #     physical light units off; with them on (a second run, with an override.cfg) the lux table and each stop;
-#   - glow from lit and emissive surfaces (the skill's table), the adjustments, a 1D and a 3D LUT, and the kit's neutral
+#   - glow from lit, emissive and unshaded surfaces (the skill's table), the adjustments, a 1D and a 3D LUT, and the kit's neutral
 #     LUT imported as a Texture3D moving each channel by (v - 0.5) / 31;
 #   - the physical camera's field of view; which renderer draws MSAA, FXAA, SMAA, TAA, FSR and depth of field, and that
 #     Godot warns about the ones it does not; a Compositor effect's callback;
@@ -72,8 +72,8 @@ try {
     Assert-True ($tonemapTable.Count -eq 8 -and @($tonemapTable | Where-Object { -not $tonemapRows.ContainsKey($_[0]) }).Count -eq 0) "the skill's tonemapping table has its eight rows ($(@($tonemapTable | ForEach-Object { $_[0] }) -join ', '))"
     $glowTable = Get-SkillTable 'Pixels from its centre'
     $glowColumns = @(8, 12, 16, 24, 40)
-    $glowRows = @{ 'Forward+' = @('forward_plus', 'lit'); 'Mobile' = @('mobile', 'lit'); 'Compatibility, emissive' = @('gl_compatibility', 'emissive'); 'Compatibility, lit' = @('gl_compatibility', 'lit') }
-    Assert-True ($glowTable.Count -eq 4) "the skill's glow table has its four rows ($($glowTable.Count))"
+    $glowRows = @{ 'Forward+' = @('forward_plus', 'lit'); 'Mobile' = @('mobile', 'lit'); 'Compatibility, emissive' = @('gl_compatibility', 'emissive'); 'Compatibility, unshaded `ALBEDO`' = @('gl_compatibility', 'unshaded'); 'Compatibility, lit' = @('gl_compatibility', 'lit') }
+    Assert-True ($glowTable.Count -eq 5) "the skill's glow table has its five rows ($($glowTable.Count))"
 
     $ran = @{}
     foreach ($renderer in @(@('forward_plus', 'vulkan'), @('mobile', 'vulkan'), @('gl_compatibility', 'opengl3'))) {
@@ -131,6 +131,10 @@ try {
         Assert-True ((Test-Near $focal.'35'.fov 37.85 0.02) -and (Test-Near $focal.'50'.fov 26.99 0.02) -and (Test-Near $focal.'35'.sensor_mm 24 0.01) -and (Test-Near $focal.camera_fov_property 26.99 0.02)) "${name}: the physical camera's 35 mm and 50 mm give 37.85 and 26.99 degrees, a 24 mm sensor, and overwrite Camera3D.fov ($($focal.'35'.fov), $($focal.'50'.fov), $($focal.camera_fov_property))"
 
         # §4: glow, the adjustments and the LUTs.
+        Assert-True ([int]$run.glow.unshaded.'8'[1] -gt 20 -and ([int]$run.glow.unshaded_2.'8'[1] -gt 0) -eq ($name -ne 'gl_compatibility')) "${name}: an unshaded ALBEDO of 4 glows; one of 2 glows only outside Compatibility ($($run.glow.unshaded.'8'[1]), $($run.glow.unshaded_2.'8'[1]))"
+        Assert-True (Test-Near $run.glow.emission_half $(if ($name -eq 'gl_compatibility') { 128 } else { 188 }) 2) "${name}: emission of energy 0.5 shows as the skill says ($($run.glow.emission_half))"
+        Assert-True ([int]$run.glow.lit_8.'8'[1] -gt 4) "${name}: a card lit to 8 glows ($($run.glow.lit_8.'8'[1]))"
+        Assert-True ([int]$run.glow.unshaded_emission.'8'[1] -eq 0 -and [int]$run.glow.unshaded_emission.centre -eq 0) "${name}: EMISSION in an unshaded shader draws nothing ($($run.glow.unshaded_emission.centre))"
         foreach ($row in $glowTable) {
             if (-not $glowRows.ContainsKey($row[0]) -or $glowRows[$row[0]][0] -ne $name) { continue }
             $glowProfile = $run.glow.($glowRows[$row[0]][1])
@@ -205,7 +209,9 @@ try {
         Assert-True ([double]$run.timing.gpu_ms -gt 0) "${name}: Godot measures the viewport's GPU time ($($run.timing.gpu_ms) ms)"
     }
 
-    # §3: physical light units on, from an override.cfg (the setting is read at startup).
+    # §3: physical light units on, from an override.cfg (the setting is read at startup), against the skill's table.
+    $luxTable = Get-SkillTable 'Sun'
+    Assert-True ($luxTable.Count -eq 3) "the skill's exposure table has its three rows ($($luxTable.Count))"
     Set-Content -LiteralPath (Join-Path $game 'override.cfg') -Value @('[rendering]', '', 'lights_and_shadows/use_physical_light_units=true')
     foreach ($renderer in @(@('forward_plus', 'vulkan'), @('mobile', 'vulkan'), @('gl_compatibility', 'opengl3'))) {
         $name = $renderer[0]
@@ -213,13 +219,17 @@ try {
         $line = @($out | Where-Object { $_.StartsWith('POST ') })
         if ($line.Count -eq 0) { Assert-True $false "$name with physical light units reported ($(($out | Select-Object -Last 8) -join ' | '))"; continue }
         $u = ($line[0].Substring(5) | ConvertFrom-Json).units
-        Assert-True ($u.sun_100000_f16 -eq 255 -and (Test-Near $u.sun_10000_f16 91 3) -and (Test-Near $u.sun_1000_f16 26 3)) "${name}, units on: a grey card at f/16 1/100 ISO 100 shows 255, 91 and 26 in suns of 100,000, 10,000 and 1,000 lux ($($u.sun_100000_f16), $($u.sun_10000_f16), $($u.sun_1000_f16))"
-        $base = [double]$u.sun_1000_f16 / 255
-        $baseLinear = if ($base -le 0.04045) { $base / 12.92 } else { [math]::Pow(($base + 0.055) / 1.055, 2.4) }
+        # Mobile's darkest card falls to 0.
+        $dark = if ($name -eq 'mobile') { 0 } else { [int]$luxTable[2][1] }
+        $lit = if ($name -eq 'mobile') { 18 } else { [int]$luxTable[2][2] }
+        Assert-True ((Test-Near $u.sun_100000_f16 $luxTable[0][1] 2) -and (Test-Near $u.sun_10000_f16 $luxTable[1][1] 2) -and (Test-Near $u.sun_1000_f16 $dark 1)) "${name}, units on: an 18% grey card at f/16 1/100 ISO 100 shows $($luxTable[0][1]), $($luxTable[1][1]) and $dark in suns of 100,000, 10,000 and 1,000 lux ($($u.sun_100000_f16), $($u.sun_10000_f16), $($u.sun_1000_f16))"
+        # 1,000 lux is too dark to read a ratio from, so four times is a stop count from the 10,000 lux card, 10 / 4 brighter.
+        $base = [double]$u.sun_10000_f16 / 255
+        $baseLinear = [math]::Pow(($base + 0.055) / 1.055, 2.4) / 10
         foreach ($k in 'sun_1000_f8', 'sun_1000_f16_1_25', 'sun_1000_f16_iso400') {
             $c = [double]$u.$k / 255
             $lin = if ($c -le 0.04045) { $c / 12.92 } else { [math]::Pow(($c + 0.055) / 1.055, 2.4) }
-            Assert-True ((Test-Near $u.$k 57 3) -and [math]::Abs($lin / $baseLinear - 4) -lt 0.4) "${name}, units on: $k is two stops, four times the light ($($u.$k), $([math]::Round($lin / $baseLinear, 2))x)"
+            Assert-True ((Test-Near $u.$k $lit 1) -and [math]::Abs($lin / $baseLinear - 4) -lt $(if ($name -eq 'mobile') { 1 } else { 0.4 })) "${name}, units on: $k is two stops, four times the light ($($u.$k), $([math]::Round($lin / $baseLinear, 2))x)"
         }
         Assert-True ($u.sun_1000_no_attributes -eq 255 -and (Test-Near $u.sun_1000_practical $u.sun_1000_f16 1)) "${name}, units on: without CameraAttributes the card is white; a CameraAttributesPractical exposes like the default physical camera ($($u.sun_1000_no_attributes), $($u.sun_1000_practical))"
     }
