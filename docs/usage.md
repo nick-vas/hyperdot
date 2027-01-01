@@ -39,9 +39,9 @@ one. A kit in a folder whose name starts with a dot (`.hyperdot/`) needs nothing
   name in it, and `godot-ci.yml` becomes `hyperdot.yml`); `doctor` warns when two
   workflows call the kit, since two runs on every push in one concurrency group cancel each other.
 
-  The workflow runs on pull requests and on pushes to `main`, and not for a change to `docs/`, `plan/`, Markdown files or
+  The workflow runs on pull requests and on pushes to `main` or `master`, and not for a change to `docs/`, `plan/`, Markdown files or
   `.gitignore` alone (`paths-ignore`): on a private repository every run spends the account's Actions minutes, and a
-  status or plan update is not worth one. The push to `main` stays, because it checks the merge (two pull requests that
+  status or plan update is not worth one. That push stays, because it checks the merge (two pull requests that
   pass apart can fail together) and saves the caches (Godot, export templates, the import) that pull requests read: GitHub
   lets a pull request read the default branch's caches, and evicts a cache unused for 7 days. **If branch protection
   requires this check**, a pull request that changes only documents never gets it and cannot merge; then remove
