@@ -83,6 +83,15 @@ try {
 
     # The engine prints a missing reference or a broken script as an ERROR line, and a scene with a missing script still
     # exits 0, so the lines count as much as the exit code. Stack frames of the checking tool itself say nothing.
+    # Except the renderer without a display on a shader that hands TEXTURE to a function of its own, which is fine (KnownNoise in
+    # Common.ps1, which this hook does not load).
+    $harmless = $false
+    $lines = @(foreach ($line in $lines) {
+        if ($line -match '^ERROR: Condition "!actions\.custom_samplers\.has\(') { $harmless = $true; continue }
+        if ($harmless -and $line -match '^\s+at: ') { $harmless = $false; continue }
+        $harmless = $false
+        $line
+    })
     $errors = @($lines | Where-Object { $_ -match '^(SCRIPT ERROR|SHADER ERROR|ERROR|@@editcheck)' -or $_ -match '^\s+at: ' })
     # A script that compiled got a second look (editcheck_names.gd): only the names it found count, after the first look's own errors.
     $second = $lines -contains '@@editcheck second look'
