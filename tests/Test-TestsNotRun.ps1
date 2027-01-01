@@ -61,8 +61,24 @@ try {
         if ($totals.Failed -ne 1) { $failures += "a filtered run whose log says '$line' still fails, got $($totals.Failed)" }
     }
 
+    # What Godot printed during the tests stands in the output behind ':: ', without its indent. An error there fails the run
+    # although every test passed, and names the project's file under it.
+    $printed = @('Set current working directory to: /home/jane/My Game', '.. ERROR: the editor of the rebuild, not the tests', ':: Godot Engine v4.8.stable.mono', ':: ERROR: planted engine error', ':: at: push_error (core/variant/variant_utility.cpp:1024)', ':: C# backtrace (most recent call first):',
+        ':: [0] void Hud.OnHit() (/home/jane/My Game/ui/Hud.cs:12)', ':: ERROR: System.NullReferenceException: Object reference not set to an instance of an object.', ':: at: void Hud.Draw() (res://ui/Hud.cs:30)',
+        ':: [0] void Godot.Bridge.ScriptManagerBridge.FrameCallback() (/root/godot/ScriptManagerBridge.cs:82)')
+    $t = Read-One (New-Trx 'engine-errors.trx' @('Passed', 'Passed', 'Passed') (@($found) + $printed -join "`n"))
+    if ($t.Passed -ne 3 -or $t.Failed -ne 1) { $failures += "engine errors beside 3 passed tests should be one failure, got $($t.Passed) passed, $($t.Failed) failed" }
+    elseif ($t.Failures[0].Name -ne 'gdUnit4 (engine errors)' -or $t.Failures[0].Problems -ne 2 -or $t.Failures[0].Message -ne
+        "ERROR: planted engine error at res://ui/Hud.cs:12`nERROR: System.NullReferenceException: Object reference not set to an instance of an object. at res://ui/Hud.cs:30") { $failures += "the failure should name both errors and their places: $($t.Failures[0].Name), $($t.Failures[0].Problems): $($t.Failures[0].Message)" }
+    # An error a test causes on purpose can be named, and one of Godot's own C# bindings is not the game's.
+    $env:HYPERDOT_IGNORE_ERRORS = 'planted engine error|NullReferenceException'
+    try { $t = Read-One (Join-Path $dir 'engine-errors.trx') } finally { Remove-Item Env:HYPERDOT_IGNORE_ERRORS }
+    if ($t.Failed -ne 0) { $failures += "HYPERDOT_IGNORE_ERRORS should leave out an expected error of a C# test, got $($t.Failed) failed" }
+    $t = Read-One (New-Trx 'bindings.trx' @('Passed', 'Passed', 'Passed') "$found`n:: ERROR: System.InvalidOperationException: Handle is not initialized.") 6>$null
+    if ($t.Failed -ne 0) { $failures += "an error of Godot's C# bindings should not fail the tests, got $($t.Failed) failed" }
+
     # Other frameworks' TRX (xUnit, no discovery line) are read as before.
-    $t = Read-One (New-Trx 'xunit.trx' @('Passed', 'Passed') 'xUnit.net VSTest Adapter v2.8.2')
+    $t = Read-One (New-Trx 'xunit.trx' @('Passed', 'Passed') "xUnit.net VSTest Adapter v2.8.2`nERROR: a line of a test's own")
     if ($t.Total -ne 2 -or $t.Failed -ne 0) { $failures += "xUnit run: expected 2 passed, got $($t.Total) total, $($t.Failed) failed" }
 
     # The runner as a whole: exit code 0 and 291 passing core tests do not hide the in-Godot suite that never ran.

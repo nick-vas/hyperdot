@@ -338,8 +338,8 @@ arrays when there is nothing to list; `retry` is the `-Retry` value):
   `gut` (the kit's own checks cannot be quarantined); `name` is the test's name exactly as in `failures[].name`; `until`
   is a date (`2026-11-12`), included. A quarantined test that fails is moved from `failures[]` to `quarantined[]` (and
   from `failed`, so `total` is `passed + failed + skipped` plus the quarantined ones). The runner then passes only if no
-  other test failed, it reported tests and it exited 0 or 1: a crash, a time-out, `(runner)`, `gdUnit4 (tests not run)`
-  or any other test still fail it. After `until` the entry no longer applies and `doctor` reports a `FAIL` until the
+  other test failed, it reported tests and it exited 0 or 1: a crash, a time-out, `(runner)`, `gdUnit4 (tests not run)`,
+  `gdUnit4 (engine errors)` or any other test still fail it. After `until` the entry no longer applies and `doctor` reports a `FAIL` until the
   test is fixed or deleted and the entry removed; an entry more than 28 days away is a `WARN`.
 - Flaky and quarantined tests are in neither `failures` nor `failureDelta`'s lists, and a test that failed in the
   compared run and is flaky or quarantined now is not `fixed`. The policy is Rare's for Sea of Thieves

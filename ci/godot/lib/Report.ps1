@@ -55,6 +55,23 @@ function Read-Trx([string]$Path, $Totals, [bool]$Filtered = $false) {
     # and still exits 0. Its log says how many tests it discovered: count the ones that never ran as one failure. With a
     # -Filter, tests it found but the filter left out never run either, so only a rebuild that names its failure counts.
     $out = $doc.SelectSingleNode('/t:TestRun/t:ResultSummary/t:Output/t:StdOut', $ns)
+    # What the Godot that ran the tests printed stands only here, each line behind ":: " and without its indent (the editor's lines of
+    # the rebuild are behind ".. "): put the indent back under an error, where Get-GodotErrorDetails looks for its file and line.
+    if ($out) {
+        # A C# frame has the file's full path: under the project's folder, which gdUnit4Net names, it is a res:// path.
+        $folder = $out.InnerText -match '(?m)^Set current working directory to: (.+?)[\\/]?\r?$' ? [regex]::Escape($Matches[1]) : '\z.'
+        $printed = @($out.InnerText -split '\r?\n' | Where-Object { $_ -match '^\s*:: ' } |
+            ForEach-Object { $_ -replace '^\s*:: (?=at: |\[\d+\] |\S+ backtrace )', '   ' -replace '^\s*:: ', '' } |
+            ForEach-Object { [regex]::Replace($_, "(?<=\()$folder[\\/]([^()]+:\d+\))", { param($m) 'res://' + $m.Groups[1].Value.Replace('\', '/') }) })
+        $engine = @(Get-GodotErrorDetails $printed)
+        # Godot's own C# bindings: no test caused them, and a rerun usually passes (see EngineInternalPattern).
+        foreach ($d in $engine) { if ($d.Text -match $script:EngineInternalPattern) { Write-CiLog "WARN: an error of Godot's C# bindings during the tests, not counted: $($d.Text)" } }
+        $engine = @($engine | Where-Object { $_.Text -notmatch $script:EngineInternalPattern })
+        if ($engine.Count) {
+            $text = @($engine | Select-Object -First 10 | ForEach-Object { if ($_.File -and -not $_.Text.Contains($_.File)) { "$($_.Text) at $($_.File):$($_.Line)" } else { $_.Text } }) -join "`n"
+            Add-Failure $Totals 'gdUnit4 (engine errors)' $text '' $engine.Count $Path ($engine.Count -gt 10)
+        }
+    }
     if ($out -and $out.InnerText -match 'Discover tests done, \d+ TestSuites and total (\d+) Tests found') {
         $found = [int]$Matches[1]
         $ran = $doc.SelectNodes('/t:TestRun/t:Results/t:UnitTestResult', $ns).Count
@@ -624,7 +641,7 @@ function Format-FailureDelta($Delta) {
 # case: excusing one could hide anything.
 $script:QuarantineRunners = @('dotnet', 'gdunit4', 'godottest', 'gut')
 # Failures the kit makes up when a runner itself went wrong; they are never excused.
-$script:KitFailureNames = @('(runner)', 'gdUnit4 (tests not run)')
+$script:KitFailureNames = @('(runner)', 'gdUnit4 (tests not run)', 'gdUnit4 (engine errors)')
 
 # quarantine.json in the project: { "tests": [ { "runner", "name", "owner", "until": "yyyy-MM-dd", "reason" } ] }.
 # Entries are checked, not trusted: a problem is returned (test stops on it, doctor reports it, status warns), never
