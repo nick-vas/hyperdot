@@ -81,6 +81,52 @@ try {
     if ($code -ne 1 -or $doc.error.code -ne 'install-busy') {
         $failures += "setup behind a held lock: exit $code, code '$($doc.error.code)', expected 1 and install-busy ($($doc.error.message))"
     }
+
+    # An install of the export templates that is stopped halfway is not taken for a finished one: the next run installs all of them.
+    # The download and the unpacking are stand-ins; the first run stops at its third file.
+    $install = @"
+param([int]`$StopAt, [string]`$Tools = '$dir', [int]`$SlowMs)
+`$ErrorActionPreference = 'Stop'
+`$env:GODOT_TOOLS_DIR = `$Tools
+`$env:GITHUB_ENV = `$null; `$env:GITHUB_PATH = `$null  # In CI setup would pass this stand-in on to the steps after this one.
+. '$root/ci/godot/lib/Common.ps1'
+. '$root/ci/godot/lib/Setup.ps1'
+function Get-GodotPaths { [pscustomobject]@{ Tag = 'test'; ToolsDir = '$dir/godot-test'; Bin = '$pwshPath'; TemplatesDir = '$dir/templates/0.0.test'; TemplatesFile = 'templates.tpz'; BaseUrl = '' } }
+function Save-RequiredDownload(`$Url, `$File) { Set-Content -LiteralPath `$File -Value 'zip' }
+function Confirm-DownloadChecksum { }
+function Expand-Zip(`$Archive, `$To) {
+    `$null = New-Item -ItemType Directory -Force "`$To/templates"
+    foreach (`$n in 'version.txt', 'android_debug.apk', 'linux_release.x86_64', 'web_release.zip', 'windows_release_x86_64.exe') { Set-Content -LiteralPath "`$To/templates/`$n" -Value 'new'; Start-Sleep -Milliseconds `$SlowMs }
+}
+`$script:Moves = 0
+function Move-Item { `$script:Moves++; if (`$script:Moves -eq `$StopAt) { [Environment]::Exit(9) }; Microsoft.PowerShell.Management\Move-Item @args }
+Install-GodotTools -Version '0.0' -Mono `$false -Templates
+"@
+    $file = Join-Path $dir 'templates.ps1'
+    Set-Content -LiteralPath $file -Value $install
+    $templates = Join-Path $dir 'templates/0.0.test'
+    New-Item -ItemType Directory -Force $templates | Out-Null
+    Set-Content -LiteralPath (Join-Path $templates 'my_own.zip') -Value 'mine'
+    $null = & $pwshPath -NoProfile -File $file -StopAt 3 2>&1
+    $stopped = @(Get-ChildItem -LiteralPath $templates -File | ForEach-Object Name)
+    if ($LASTEXITCODE -ne 9 -or $stopped.Count -ne 3 -or $stopped -contains 'version.txt') { $failures += "a stopped install should leave two templates and no version.txt, got exit ${LASTEXITCODE}: $($stopped -join ', ')" }
+    $said = & $pwshPath -NoProfile -File $file 2>&1 | Out-String
+    $now = @(Get-ChildItem -LiteralPath $templates -File | ForEach-Object Name)
+    if ($now.Count -ne 6 -or $now -notcontains 'version.txt') { $failures += "the next run should install all five templates and keep the user's own, got: $($now -join ', ') ($said)" }
+    if (Test-Path -LiteralPath "$templates.part") { $failures += 'the folder the templates are unpacked in should be gone' }
+    $said = & $pwshPath -NoProfile -File $file 2>&1 | Out-String
+    if ($said -notmatch 'already installed') { $failures += "a finished install should be used as it is: $said" }
+
+    # Two runs with tools folders of their own share the templates folder, in the user's home: they take turns there too.
+    Remove-Item -LiteralPath $templates -Recurse -Force
+    $runs = @(foreach ($n in 1, 2) {
+        Start-Process -FilePath $pwshPath -ArgumentList @('-NoProfile', '-File', "`"$file`"", '-Tools', "`"$dir/tools$n`"", '-SlowMs', '400') -PassThru `
+            -RedirectStandardError (Join-Path $dir "both$n.err") -RedirectStandardOutput (Join-Path $dir "both$n.out")
+        Start-Sleep -Milliseconds 900
+    })
+    foreach ($run in $runs) { $run.WaitForExit() }
+    $now = @(Get-ChildItem -LiteralPath $templates -File | ForEach-Object Name)
+    if (@($runs | Where-Object ExitCode -ne 0).Count -or $now.Count -ne 5) { $failures += "two installs with tools folders of their own should both end well with five templates: exit $(@($runs | ForEach-Object ExitCode) -join ' and '), $($now -join ', ')" }
 } finally {
     Remove-Item -Recurse -Force -LiteralPath $dir -ErrorAction SilentlyContinue
 }
@@ -89,5 +135,5 @@ if ($failures) {
     foreach ($failure in $failures) { Write-Host "FAIL $failure" }
     exit 1
 }
-Write-Host 'Installs take turns, a dead run frees the lock, and a long wait stops with install-busy'
+Write-Host 'Installs take turns, a dead run frees the lock, a long wait stops with install-busy, and a stopped template install is repeated'
 exit 0
