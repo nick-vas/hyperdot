@@ -82,6 +82,7 @@ try {
     Set-Content -LiteralPath (Join-Path $game 'side_resource.tres') -Value "[gd_resource type=`"Resource`" format=3]`n[ext_resource type=`"Script`" path=`"res://side_resource.gd`" id=`"1`"]`n[resource]`nscript = ExtResource(`"1`")`namount = 5`n"
     Set-Content -LiteralPath (Join-Path $game 'side_sub.tscn') -Value "[gd_scene format=3]`n[ext_resource type=`"Script`" path=`"res://side_resource.gd`" id=`"1`"]`n[sub_resource type=`"Resource`" id=`"2`"]`nscript = ExtResource(`"1`")`namount = 5`n[node name=`"X`" type=`"Node`"]`nmetadata/held = SubResource(`"2`")`n"
     Set-Content -LiteralPath (Join-Path $game 'good.gdshader') -Value "shader_type canvas_item;`nuniform float amount = 1.0;`nvoid fragment() { COLOR = vec4(amount); }`n"
+    Set-Content -LiteralPath (Join-Path $game 'texture_argument.gdshader') -Value "shader_type canvas_item;`nfloat a(sampler2D tex, vec2 uv) { return texture(tex, uv).a; }`nvoid fragment() { COLOR.a = a(TEXTURE, UV); }`n"
     Set-Content -LiteralPath (Join-Path $game 'broken_name.gdshader') -Value "shader_type canvas_item;`nvoid fragment() { COLOR = vec4(undefined_var); }`n"
     Set-Content -LiteralPath (Join-Path $game 'broken_syntax.gdshader') -Value "shader_type canvas_item;`nvoid fragment() { COLOR = vec4(1.0) }`n"
     New-Item -ItemType Directory -Force (Join-Path $game 'water') | Out-Null
@@ -101,6 +102,7 @@ try {
     Assert-Note (Invoke-Hook (New-EditInput $game (Join-Path $game 'broken_ref.tscn')) $noGodot) 'a scene with a missing script' @('res://broken_ref.tscn', 'nope.gd')
     # Shaders compile only when asked for their uniforms; a good one says nothing, a broken one is named with the engine's words.
     Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'good.gdshader')) $noGodot) 'a working shader'
+    Assert-Silent (Invoke-Hook (New-EditInput $game (Join-Path $game 'texture_argument.gdshader')) $noGodot) 'a shader that hands TEXTURE to its own function (#729)'
     Assert-Note (Invoke-Hook (New-EditInput $game (Join-Path $game 'broken_name.gdshader')) $noGodot) 'a shader with an unknown identifier' @('res://broken_name.gdshader', 'undefined_var')
     Assert-Note (Invoke-Hook (New-EditInput $game (Join-Path $game 'broken_syntax.gdshader')) $noGodot) 'a shader with a syntax error' @('res://broken_syntax.gdshader', 'SHADER ERROR')
     # An include is looked for beside the shader, not in the project's root (#643); one that is missing is still named.

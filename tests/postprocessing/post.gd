@@ -184,7 +184,9 @@ func _exposure() -> Dictionary:
 func _units() -> Dictionary:
 	var out := {}
 	_reset()
-	_card(Color(0.18, 0.18, 0.18))
+	# A real grey albedo: _card's colour puts the brightness into the sun's energy and keeps the albedo white.
+	var card := _card(Color.WHITE)
+	(card.material_override as StandardMaterial3D).albedo_color = Color(0.18, 0.18, 0.18).linear_to_srgb()
 	sun.light_energy = 1.0
 	var physical := CameraAttributesPhysical.new()
 	camera.attributes = physical
@@ -209,13 +211,31 @@ func _units() -> Dictionary:
 	out["sun_1000_practical"] = await reads.call()
 	return out
 
-# Glow at Godot's defaults: a small card of scene value 4 on black, lit by a sun of 4 and then giving off light at
-# energy 4 instead; the light beside it, 8 to 40 pixels from its centre (it is 12 pixels across), glow off and on.
+# A StandardMaterial3D giving off light at energy 0.5, unlit.
+func _emission_half() -> int:
+	var card := _card(Color.WHITE, 1.9, 0.2)
+	sun.light_energy = 0.0
+	var material: StandardMaterial3D = card.material_override
+	material.albedo_color = Color.BLACK
+	material.emission_enabled = true
+	material.emission = Color.WHITE
+	material.emission_energy_multiplier = 0.5
+	var shown := _byte(_centre(await _picture()).r)
+	card.free()
+	sun.light_energy = 4.0
+	return shown
+
+# Glow at Godot's defaults: a small card of scene value 4 on black, lit by a sun of 4, then of 8, and then giving off light at
+# energy 4 instead, then as an unshaded shader whose ALBEDO is 4, one of 2, and one with EMISSION 4 only; the light beside it, 8 to 40 pixels from its centre (it is 12 pixels across), glow off and on.
 func _glow() -> Dictionary:
 	var out := {}
 	_reset()
 	var card := _card(Color(4, 4, 4), 2.0, 0.2)
-	for source in ["lit", "emissive"]:
+	var codes := {"unshaded": "ALBEDO = vec3(4.0);", "unshaded_2": "ALBEDO = vec3(2.0);", "unshaded_emission": "ALBEDO = vec3(0.0); EMISSION = vec3(4.0);"}
+	out["emission_half"] = await _emission_half()
+	for source in ["lit", "lit_8", "emissive"] + codes.keys():
+		if source == "lit_8":
+			sun.light_energy = 8.0
 		if source == "emissive":
 			sun.light_energy = 0.0
 			var material: StandardMaterial3D = card.material_override
@@ -223,11 +243,17 @@ func _glow() -> Dictionary:
 			material.emission_enabled = true
 			material.emission = Color.WHITE
 			material.emission_energy_multiplier = 4.0
+		elif codes.has(source):
+			var shader := Shader.new()
+			shader.code = "shader_type spatial;\nrender_mode unshaded;\nvoid fragment() { %s }\n" % codes[source]
+			var unshaded := ShaderMaterial.new()
+			unshaded.shader = shader
+			card.material_override = unshaded
 		environment.glow_enabled = false
 		var off := await _picture()
 		environment.glow_enabled = true
 		var on := await _picture(12)
-		var profile := {}
+		var profile := {"centre": _byte(_centre(on).r)}
 		for d in [8, 12, 16, 24, 40]:
 			var at := Vector2i(on.get_width() / 2 + d, on.get_height() / 2)
 			profile[str(d)] = [_byte(off.get_pixelv(at).r), _byte(on.get_pixelv(at).r)]

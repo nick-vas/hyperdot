@@ -853,6 +853,10 @@ function Invoke-Shot {
             # Printed right after its picture: the flow and the shot step that took it.
             $shots[-1]['flow'] = $Matches.flow; $shots[-1]['name'] = $Matches.name
             if ($Matches.name.EndsWith('.failed')) { $shots[-1]['failed'] = $true }
+        } elseif ($line -match '^@@shot moved (?<to>.+)$' -and $shots) {
+            # Printed right after its picture: the scene handed over to another one (a boot or splash scene), which is what the picture shows.
+            $shots[-1]['movedTo'] = $Matches.to
+            Write-CiLog "WARN: $(Split-Path $shots[-1].file -Leaf): $($shots[-1].scene) had handed over to $($Matches.to), which is what the picture shows"
         } elseif ($line -match '^@@shot flow-failed (?<flow>[^|]+)\|(?<why>.+)$') {
             $flowFailures += "$($Matches.flow): $($Matches.why)"
         } elseif ($line -match '^@@shot window (?<wb>\d+x\d+)\|(?<wa>\d+x\d+)\|(?<sb>\d+x\d+)\|(?<sa>\d+x\d+)$' -and $shots) {

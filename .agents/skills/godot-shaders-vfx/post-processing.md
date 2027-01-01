@@ -11,8 +11,8 @@ white one in a sun of 4 is 4.0. Templates: `${CLAUDE_PLUGIN_ROOT}/ci/godot/templ
 |---|---|---|---|
 | Tonemapping, exposure, adjustments, colour-correction LUT | yes | yes | yes |
 | Scene values above 1 | yes | clipped at 2 | yes |
-| Glow from lit surfaces | no | yes | yes |
-| Glow from emissive surfaces | yes | yes | yes |
+| Glow from lit surfaces | only when very bright (4 no, 8 yes) | yes | yes |
+| Glow from emissive surfaces and unshaded `ALBEDO` | yes | yes | yes |
 | MSAA (`msaa_3d`) | yes | yes | yes |
 | FXAA, SMAA (`screen_space_aa`) | no | yes | yes |
 | TAA (`use_taa`) | no | no | yes |
@@ -28,7 +28,8 @@ export preset, drawn by Mobile or Compatibility, and notes FXAA, SMAA, depth of 
 
 Two traps measured here:
 - Under Compatibility a custom `render_mode unshaded` shader's `ALBEDO` is taken as already displayed: `ALBEDO = vec3(0.5)`
-  shows as 128 there and 188 under Forward+ and Mobile. Lit materials, and `StandardMaterial3D`, agree on all three.
+  shows as 128 there and 188 under Forward+ and Mobile. Emission differs the same way, in a
+  `StandardMaterial3D` too (energy 0.5: 128 and 188); lit albedo agrees on all three.
 - Mobile keeps scene values only up to 2: a highlight at 4 or 16 looks the same as one at 2, so AgX and ACES reach their
   brightest sooner there, and glow is weaker.
 
@@ -87,15 +88,16 @@ ISO 100, from `exposure_aperture`, `exposure_shutter_speed` and `CameraAttribute
 
 | Sun | f/16 1/100 ISO 100 | two stops more light (f/8, 1/25 s or ISO 400) |
 |---|---|---|
-| 100,000 lux (a sunny day) | 255 | |
-| 10,000 lux | 91 | |
-| 1,000 lux | 26 | 57 |
+| 100,000 lux (a sunny day) | 120 | |
+| 10,000 lux | 37 | |
+| 1,000 lux | 6 | 21 |
 
-- Each stop doubles the light: f/8, 1/25 s and ISO 400 are each two stops, four times (26 becomes 57), on every renderer.
-- The photographer's sunny-16 rule does not hold: at f/16 1/100 a 100,000 lux sun turns the grey card white. Expose with
-  the grey card (above) or auto exposure, not from a camera manual.
+- Each stop doubles the light: f/8, 1/25 s and ISO 400 are each two stops, four times. Mobile shows the darkest
+  card, 1,000 lux at f/16, as 0, and 18 at two stops more.
+- The photographer's sunny-16 rule holds: 100,000 lux at f/16, 1/100 s, ISO 100 shows the grey card at about 120 (118 is
+  right). Indoors and at dusk open up from there by the camera manual's stops, then check with the grey card (above).
 - With the units on and no CameraAttributes anywhere the picture is white (`doctor` warns). A `CameraAttributesPractical`
-  exposes like the default physical camera (26 at 1,000 lux).
+  exposes like the default physical camera (6 at 1,000 lux).
 - `CameraAttributesPhysical.frustum_focal_length` sets the field of view as a full-frame camera would, with a 24 mm tall
   sensor: 35 mm gives 37.85 degrees vertically, 50 mm gives 26.99 degrees, and `Camera3D.fov` is overwritten. There is no
   sensor size setting. `frustum_focus_distance` is where depth of field is sharp.
@@ -116,9 +118,13 @@ A 12-pixel card of scene value 4 on black, at Godot's defaults, lights the black
 | Forward+ | 70 | 55 | 39 | 15 | 3 |
 | Mobile | 39 | 27 | 14 | 3 | 0 |
 | Compatibility, emissive | 32 | 25 | 15 | 0 | 0 |
+| Compatibility, unshaded `ALBEDO` | 32 | 25 | 15 | 0 | 0 |
 | Compatibility, lit | 0 | 0 | 0 | 0 | 0 |
 
-For bloom that looks the same everywhere, make what should glow emissive (`emission_enabled`, energy above 1).
+For bloom on every renderer, give what should glow a colour of its own well above the threshold: emission on a lit
+material (`emission_enabled`, or `EMISSION` in a shader), `ALBEDO` in an unshaded shader, where `EMISSION` draws nothing.
+Compatibility needs the most: a card of 2 did not glow there, one of 4 did, and a card lit to 4 did not either, one lit to
+8 did.
 
 Grading: `Environment.adjustment_enabled`, then `adjustment_brightness`, `adjustment_contrast`, `adjustment_saturation`
 (0 makes the picture grey) and `adjustment_color_correction`, a LUT, which applies to displayed values after tonemapping,

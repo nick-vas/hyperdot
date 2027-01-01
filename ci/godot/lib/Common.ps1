@@ -976,7 +976,11 @@ $script:KnownNoise = @(
     # The godot-mcp editor bridge starts a server on a fixed port; with the editor open on the same project the port is taken.
     '^\s*ERROR: \[godot-mcp\] Failed to start server on 127\.0\.0\.1:\d+: Already in use',
     # 4.7.2 Android exports of a project without application/config/icon: the build uses Godot's icon. doctor warns.
-    '^\s*ERROR: No project icon specified'
+    '^\s*ERROR: No project icon specified',
+    # 4.5.1 .NET with an Android preset: the same settings read at shutdown as above, in other words.
+    '^\s*ERROR: Condition "!EditorSettings::get_singleton\(\) \|\| ',
+    # The headless renderer has no custom samplers: a shader that hands TEXTURE to its own function is fine with a display.
+    '^\s*ERROR: Condition "!actions\.custom_samplers\.has\('
 )
 
 # Godot's own prefixes, matched case-sensitively (-cmatch): a game that prints "Error: no save file yet" is not an engine error.
@@ -1243,8 +1247,16 @@ function Assert-GodotLogClean([string]$LogFile, [string]$What, [string[]]$Expect
     $errors = @(Get-GodotLogErrors $LogFile | Where-Object { $_.Trim() -notin $Expected })
     if ($errors.Count -gt 0) {
         Write-Console '[hyperdot] Godot reported errors:' -ForegroundColor Red
-        $errors | Select-Object -First 30 | ForEach-Object { Write-Console "  $_" }
-        Set-EngineErrors @(Get-GodotErrorDetails @(Get-Content -LiteralPath $LogFile) | Where-Object { $_.Text -notin $Expected })
+        $details = @(Get-GodotErrorDetails @(Get-Content -LiteralPath $LogFile) | Where-Object { $_.Text -notin $Expected })
+        # Each error as Godot printed it, its place on a line of its own under it: this goes to the run log too, where one error must
+        # not become a second key (Get-RunErrorKeys).
+        foreach ($d in $details | Select-Object -First 30) {
+            $line, $why = $d.Text -split '(?<=configuration errors:) ', 2
+            Write-Console "  $line"
+            if ($why) { Write-Console "      $why" }
+            if ($d.File -and -not $d.Text.Contains("$($d.File):$($d.Line)")) { Write-Console "      at: $($d.File):$($d.Line)" }
+        }
+        Set-EngineErrors $details
         Stop-GodotCi "$What produced errors (set HYPERDOT_IGNORE_ERRORS to ignore a known message)$Hint" 'engine-errors'
     }
 }
