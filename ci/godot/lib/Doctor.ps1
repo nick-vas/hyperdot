@@ -1106,7 +1106,14 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
             } elseif ($IsWindows -and $env:GODOT_BIN -notmatch '_console\.exe$') {
                 Add-Check WARN "GODOT_BIN is not the _console.exe build, so the kit cannot read Godot's output: $env:GODOT_BIN" 'Use the _console.exe file next to it'
             } else {
-                Add-Check OK "Godot $reported from GODOT_BIN ($env:GODOT_BIN)"
+                # Accepted as the project's choice, but a Godot older than the oldest the kit supports cannot run its
+                # tests: there is no GUT release for it for the kit to install (#731). A warning, not an OK.
+                $oldestMinor = @($script:GodotPatchByMinor.Keys | Sort-Object { [version]$_ })[0]
+                if ($reported -match '^(?<maj>\d+)\.(?<min>\d+)' -and [version]"$($Matches.maj).$($Matches.min)" -lt [version]$oldestMinor) {
+                    Add-Check WARN "GODOT_BIN is Godot $reported, older than the oldest Godot this kit supports ($oldestMinor): no GUT release the kit can install runs on it, so test cannot run its tests" "Point GODOT_BIN at a Godot $oldestMinor or newer, or remove it to let the kit download its own"
+                } else {
+                    Add-Check OK "Godot $reported from GODOT_BIN ($env:GODOT_BIN)"
+                }
                 if (-not $isCSharp -and $reported -match '\.mono\.') {
                     Add-Check INFO 'GODOT_BIN is the .NET build and this project is GDScript-only: Godot adds [dotnet] to project.godot and writes a .cs.uid file for each C# file it finds' 'Commit those changes, or use the standard Godot build for a GDScript-only game'
                 }

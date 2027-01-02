@@ -358,10 +358,19 @@ try {
         Assert-True (-not ($minor -match 'GODOT_BIN is Godot')) "a pin of only 4.7 accepts GODOT_BIN 4.7.2: $($minor -match 'GODOT_BIN')"
         Assert-True ([bool]((Get-GodotBinChecks '4.6.1.stable.official.abcdef123') -match '^FAIL GODOT_BIN is Godot 4\.6\.1')) "a project saved by $savedBy refuses GODOT_BIN 4.6.1"
         # The user's own Godot is their choice on a game the kit has no version for: its own minor or the kit's, not a third.
-        foreach ($chosen in '4.3', $savedBy) {
-            $own = Get-GodotBinChecks "$chosen.stable.official.abcdef123" $saved43
-            Assert-True (-not ($own -match 'GODOT_BIN is Godot|was saved by Godot') -and [bool]($own -match "^OK Godot $([regex]::Escape($chosen))\.stable")) "a game saved by 4.3 accepts GODOT_BIN ${chosen}: $($own -match 'Godot')"
-        }
+        # But a Godot older than the oldest the kit supports cannot run its tests (no GUT release the kit can install
+        # runs on it, #731): that is a warning, not an OK.
+        $patchTable = [regex]::Match((Get-Content -LiteralPath (Join-Path $root 'ci/godot/lib/Detect.ps1') -Raw), '(?s)GodotPatchByMinor = @\{(?<t>[^}]*)\}').Groups['t'].Value
+        $oldestMinor = @([regex]::Matches($patchTable, "'(\d+\.\d+)'\s*=") | ForEach-Object { $_.Groups[1].Value } | Sort-Object { [version]$_ })[0]
+        Assert-True ($oldestMinor -and [version]$oldestMinor -gt [version]'4.3') "the fixture assumes an oldest supported minor above 4.3, got '$oldestMinor'"
+        $own43 = Get-GodotBinChecks '4.3.stable.official.abcdef123' $saved43
+        Assert-True ([bool]($own43 -match "^WARN GODOT_BIN is Godot 4\.3\.stable\S*, older than the oldest Godot this kit supports \($([regex]::Escape($oldestMinor))\)")) "a game saved by 4.3 accepts GODOT_BIN 4.3 with a warning: $own43"
+        Assert-True (-not ($own43 -match 'was saved by Godot') -and -not ($own43 -match '^OK Godot 4\.3')) 'the 4.3 warning stands alone, not as an OK'
+        $saved42 = New-FixtureCopy 'saved42' { param($t) $t -replace '(?m)^config/features=PackedStringArray\("\d+\.\d+"', 'config/features=PackedStringArray("4.2"' }
+        $own42 = Get-GodotBinChecks '4.2.2.stable.official.abcdef123' $saved42
+        Assert-True ([bool]($own42 -match "^WARN GODOT_BIN is Godot 4\.2\.2\.stable\S*, older than the oldest Godot this kit supports \($([regex]::Escape($oldestMinor))\)")) 'a game saved by 4.2 with GODOT_BIN 4.2.2 gets the same warning: ' + $own42
+        $ownKit = Get-GodotBinChecks "$savedBy.stable.official.abcdef123" $saved43
+        Assert-True (-not ($ownKit -match 'GODOT_BIN is Godot|was saved by Godot') -and [bool]($ownKit -match "^OK Godot $([regex]::Escape($savedBy))\.stable")) "a game saved by 4.3 accepts GODOT_BIN ${savedBy} with no warning: $($ownKit -match 'Godot')"
         Assert-True ([bool]((Get-GodotBinChecks '4.6.1.stable.official.abcdef123' $saved43) -match '^FAIL GODOT_BIN is Godot 4\.6\.1\S*, but the project needs 4\.3')) 'a game saved by 4.3 refuses GODOT_BIN 4.6.1'
         # A Godot the kit installed for another project (CI's setup on the examples, then a benchmark game on 4.7.2) is
         # not checked as this one's: the project's commands install its own.

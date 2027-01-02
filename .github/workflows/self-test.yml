@@ -249,6 +249,10 @@ jobs:
         if: matrix.part == 2
         shell: pwsh
         run: ./tests/Test-ProcessTimeout.ps1
+      - name: A GODOT_BIN older than the oldest Godot the kit supports stops test at once, not at the time limit (a stand-in Godot)
+        if: matrix.part == 2
+        shell: pwsh
+        run: ./tests/Test-OldGodotBin.ps1
       - name: A crashed import or export is repeated, a failure or a hang is not
         if: matrix.part == 2
         shell: pwsh
@@ -1413,6 +1417,9 @@ jobs:
       - name: A hung program is stopped after the time limit
         shell: pwsh
         run: ./tests/Test-ProcessTimeout.ps1
+      - name: A GODOT_BIN older than the oldest Godot the kit supports stops test at once, not at the time limit (a stand-in Godot)
+        shell: pwsh
+        run: ./tests/Test-OldGodotBin.ps1
       - name: A crashed import or export is repeated, a failure or a hang is not
         shell: pwsh
         run: ./tests/Test-CrashRetry.ps1

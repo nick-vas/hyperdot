@@ -505,13 +505,16 @@ function Unregister-KitChild($Tie) {
 # Get-ProcessTimeout is stopped with its child processes and returns 124, the exit code of coreutils' timeout.
 # -DoneLine (a regex) is the line after which the program has nothing left to do: from the first line that matches it,
 # the program gets -DoneGraceSec more to exit, then it is stopped with its children as on a timeout and returns 124 (#461:
-# a scene that blocks Godot's shutdown would otherwise hold the run for the whole time limit). $script:LastLoggedRun says
-# how the last run ended: Pid, DoneSeen, StoppedAfterDone (true when the grace ran out) and GraceSec. -Environment adds
+# a scene that blocks Godot's shutdown would otherwise hold the run for the whole time limit). -AbortLine (a regex) is the
+# line from which the run can never finish: the program is stopped at once and 125 is returned (#731: a GUT release that
+# does not run on the Godot errors in its own scripts before any test runs, and would otherwise hold the run for the whole
+# time limit); a line matching -DoneLine first wins, as the program was done. $script:LastLoggedRun says
+# how the last run ended: Pid, DoneSeen, Aborted, StoppedAfterDone (true when the grace ran out) and GraceSec. -Environment adds
 # variables to the program's environment only (the kit's own is left as it is). -TimeoutSec is a time limit of its own for a
 # program known to be short; HYPERDOT_TIMEOUT, when set, goes before it.
 $script:LastLoggedRun = $null
 function Invoke-Logged {
-    param([string]$FilePath, [string[]]$ArgumentList = @(), [string]$LogFile, [string]$DoneLine, [int]$DoneGraceSec = 10, [hashtable]$Environment = @{}, [int]$TimeoutSec = 0, [int]$OwnLimitSec = 0)
+    param([string]$FilePath, [string[]]$ArgumentList = @(), [string]$LogFile, [string]$DoneLine, [string]$AbortLine, [int]$DoneGraceSec = 10, [hashtable]$Environment = @{}, [int]$TimeoutSec = 0, [int]$OwnLimitSec = 0)
     $show = if ($script:QuietMode) { { Write-RunLog $_ } } else { { Write-Console $_ } }
     $command = @(Get-Command $FilePath -CommandType Application -ErrorAction SilentlyContinue)
     if ($command.Count -eq 0) { Stop-GodotCi "Program not found: $FilePath" }
@@ -531,7 +534,7 @@ function Invoke-Logged {
     try { $process = [System.Diagnostics.Process]::Start($info) }
     catch { Unregister-KitChild $tie; if ($writer) { $writer.Dispose() }; throw }
     Register-KitChild $tie $process
-    $run = [pscustomobject]@{ Pid = $process.Id; DoneSeen = $false; StoppedAfterDone = $false; GraceSec = $DoneGraceSec }
+    $run = [pscustomobject]@{ Pid = $process.Id; DoneSeen = $false; Aborted = $false; StoppedAfterDone = $false; GraceSec = $DoneGraceSec }
     $script:LastLoggedRun = $run
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     # When the program is stopped, in ms on the clock: the time limit, moved earlier by the grace after the done line; none: MaxValue.
@@ -541,6 +544,7 @@ function Invoke-Logged {
     $readers = @($process.StandardOutput, $process.StandardError)
     $pending = @($readers[0].ReadLineAsync(), $readers[1].ReadLineAsync())
     $timedOut = $false
+    $aborted = $false
     try {
         while ($null -ne $pending[0] -or $null -ne $pending[1]) {
             $wait = 1000
@@ -567,10 +571,19 @@ function Invoke-Logged {
                 $doneAtMs = $clock.ElapsedMilliseconds; $run.DoneSeen = $true
                 $deadlineMs = [Math]::Min($deadlineMs, $doneAtMs + [long]$DoneGraceSec * 1000)
             }
+            # A line from which the run can never finish (#731): stop the program at once, with its children, instead of
+            # holding the run for the whole time limit. Only before the done line: a program that said it was done is
+            # left to the grace above, however its last words read.
+            if ($AbortLine -and $doneAtMs -lt 0 -and $line -match $AbortLine) {
+                $aborted = $true; $run.Aborted = $true
+                try { $process.Kill($true) } catch [System.InvalidOperationException] { Write-Verbose 'It exited meanwhile.' }
+                if ($writer) { $writer.WriteLine("[hyperdot] $FilePath was stopped at a line matching $AbortLine") }
+                break
+            }
         }
         # Both pipes can close while the program runs on (it redirected its output elsewhere): wait only for the time left, and at
         # least a moment, so a program that closed its pipes as it exited, right at the limit, is not taken for one still running.
-        if (-not $timedOut -and $deadlineMs -ne [long]::MaxValue) {
+        if (-not $timedOut -and -not $aborted -and $deadlineMs -ne [long]::MaxValue) {
             $left = [Math]::Max(250, $deadlineMs - $clock.ElapsedMilliseconds)
             if (-not $process.WaitForExit([int][Math]::Min([int]::MaxValue, $left))) { $timedOut = $true }
         }
@@ -590,6 +603,7 @@ function Invoke-Logged {
     $process.WaitForExit()
     Unregister-KitChild $tie
     if ($timedOut) { return 124 }
+    if ($aborted) { return 125 }
     return $process.ExitCode
 }
 
@@ -1170,6 +1184,24 @@ function Get-ErrorKey([string]$Text, [string]$File) {
     return $key
 }
 
+# Engine bugs the kit knows by their error line: when Godot prints one, the error's Text says what it really is, so a run
+# does not end on a line that says nothing about the cause (#731: Godot 4.4.0 prints "Do not use progress dialog (task)
+# while flushing the message queue" for any project, an engine bug fixed in 4.4.1). Only the Text a human reads carries a
+# hint: keys are made from the raw line, and Select-/Split-GodotErrors never see one, so -Expected and HYPERDOT_IGNORE_ERRORS
+# compare as before.
+$script:EngineBugHints = @(
+    [pscustomobject]@{
+        Pattern = 'Do not use progress dialog \(task\) while flushing the message queue'
+        Hint = 'This is a Godot 4.4.0 engine bug, fixed in 4.4.1: use Godot 4.4.1 or newer, or let the kit install it'
+    }
+)
+function Add-EngineBugHint([string]$Text, [string]$Line) {
+    foreach ($hint in $script:EngineBugHints) {
+        if ($Line -match $hint.Pattern) { return "$Text ($($hint.Hint))" }
+    }
+    return $Text
+}
+
 # The Godot error lines of a log (Select-GodotErrors' lines, known noise left out without a word), each with Text (the line,
 # trimmed), File and Line (the res:// location on the line, or else the first one in the indented "at:"/backtrace lines
 # under it, frames in addons/ only when there is no other), Key (Get-ErrorKey) and Index (its line number in $Lines, from 0).
@@ -1203,6 +1235,7 @@ function Get-GodotErrorDetails([string[]]$Lines, [switch]$Lenient) {
             })
             if ($why) { $text = "$text $($why -join ' ')" }
         }
+        $text = Add-EngineBugHint $text $line
         [pscustomobject]@{ Text = $text; File = $file; Line = $at.Success ? [int]$at.Groups['line'].Value : $null; Key = (Get-ErrorKey $line $file); Index = $i }
     }
 }

@@ -445,9 +445,14 @@ function Invoke-TestRunner {
             $gutArgs = Get-GutArguments $project $ResultsDir $Filter
             Start-LogGroup 'GUT'
             # GUT prints "Results saved to <file>" once its JUnit file is written: Godot gets a short grace to exit after it, and
-            # one stopped then is judged on that file, with a warning (#471).
-            $code = Invoke-Logged $godot $gutArgs (Join-Path $ResultsDir 'gut.log') -DoneLine '^Results saved to '
+            # one stopped then is judged on that file, with a warning (#471). A script error in addons/gut before any test ran
+            # ends the runner at once (#731): this GUT release does not run on this Godot, and waiting for the time limit says
+            # nothing about it. Only before the done line: an error GUT reports during a run is judged on the results file.
+            $code = Invoke-Logged $godot $gutArgs (Join-Path $ResultsDir 'gut.log') -DoneLine '^Results saved to ' -AbortLine '^\s*at:.*addons[/\\]gut[/\\]'
             Stop-LogGroup
+            if ($code -eq 125) {
+                Stop-GodotCi 'GUT never ran: a script in addons/gut errored before any test ran, so this GUT release does not run on this Godot; point GODOT_BIN at a supported Godot, or commit addons/gut for this one yourself'
+            }
             if (Get-LateExit $code 'its results' 'the results are judged') { $code = 0 }
             $unloaded = @(Get-GutLoadFailures (Join-Path $ResultsDir 'gut.log') $project)
             if ($unloaded.Count -gt 0) { Write-JUnitCases (Join-Path $ResultsDir 'gut-load.junit.xml') 'gut' $unloaded }
