@@ -108,15 +108,20 @@ flag the script does not have (read from the script's own parameters, so `-Quite
 Lines a game kept unchanged from the kit's template are the kit's to keep right and are skipped. These are warnings: a
 stale line does not break the build, but every session follows it.
 
-It fails when the repository tracks a key: an API key (Anthropic, OpenAI, GitHub, AWS, Google, Slack, Stripe, Hugging
-Face) or a private key in any tracked text file, from the repository's root, or a `.env` file. It names the file and the
-line, never the key, and its fix starts with revoking the key, since a committed key stays in the git history. Keys are
-matched at their real lengths, so a short stand-in in a test is not one, and a documented example such as AWS's
-`AKIAIOSFODNN7EXAMPLE` is skipped. A private key header (PEM, OpenSSH, PGP, PuTTY) counts when its key text follows it on its
-line or within the next six, in any layout (a key file, a JSON string, a YAML block, code in pieces, a commented-out key);
-key text is recognised by how that kind of key begins, so a sentence, a sample, a URL or an image near the header is not
-one. A PEM key encoded in base64 (a Kubernetes secret) counts too. Every folder is scanned, `steam/` and
-`store/` too; the kit holds no whole key, so a copy of it inside the game passes.
+It fails when the repository tracks a key, or a file whose name alone says it is one: a signing key or Godot's own
+`.godot/export_credentials.cfg` (the list comes from `git ls-files`, so no folder is skipped — `addons/`, `.gdignore`,
+`.godot/` included). Keys are looked for in every tracked text file, UTF-16 included, from the repository's root, and in
+`.env` files. The kinds: Anthropic, OpenAI, GitHub, AWS access key, AWS secret access key, Google, Slack (token and
+webhook), Stripe, Hugging Face, GitLab, npm, Discord (token and webhook), SendGrid, Telegram, Steam web API key,
+itch.io, JWT, Azure storage key, EOS client secret, xAI, Groq, a password in a settings file, and private keys. It names
+the file and the line, never the key, and its fix starts with revoking the key, since a committed key stays in the git
+history. Keys are matched at their real lengths, so a short stand-in in a test is not one, and a documented example such
+as AWS's `AKIAIOSFODNN7EXAMPLE` is skipped. A private key header (PEM, OpenSSH, PGP, PuTTY) counts when its key text
+follows it on its line or within the next six, in any layout (a key file, a JSON string, a YAML block, code in pieces, a
+commented-out key); key text is recognised by how that kind of key begins, so a sentence, a sample, a URL or an image
+near the header is not one. A PEM key encoded in base64 (a Kubernetes secret) counts too. Every folder is scanned,
+`steam/` and `store/` too; the kit holds no whole key, so a copy of it inside the game passes. A file that is truly
+binary holds no text key to read, and git grep passes it over.
 
 ### 3. The same tests on a GitHub Linux runner, with a PR comment
 
