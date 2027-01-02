@@ -85,16 +85,13 @@ function Get-RepositoryHygiene([string]$ProjectDir) {
         }
     })
 
-    $secretPattern = '\.(keystore|jks|p12|pfx|p8|mobileprovision)$|(^|/)config\.vdf$|(^|/)export_credentials\.cfg$'
-    $candidates = @($relative | Where-Object { $_ -match $secretPattern })
+    # The list is git's, not the walk's: a folder the walk skips (.godot, addons/, one with a .gdignore) still holds a
+    # committed key (#723), and only git knows what is committed. -z leaves non-ASCII names unquoted.
+    $secretPattern = '\.(keystore|jks|p12|pfx|p8|mobileprovision|key)$|(^|/)config\.vdf$|(^|/)export_credentials\.cfg$'
     $gitRoot = Get-GitRoot $root
-    if ($candidates -and $gitRoot) {
-        # One call per file, checked for any output: git quotes non-ASCII names in what it prints (and the console's code
-        # page may not be UTF-8), so comparing its output with the names missed keys in a folder with an accented name.
-        $result.secrets = @(foreach ($candidate in $candidates) {
-            $listed = @((Invoke-GitBounded $root @('ls-files', '--', ":(literal)$candidate") 'committed key files').Lines)
-            if ($listed.Count) { $candidate }
-        })
+    if ($gitRoot) {
+        $listed = @((Invoke-GitBounded $gitRoot @('ls-files', '-z') 'committed key files').Lines -split "`0")
+        $result.secrets = @($listed | Where-Object { $_ -match $secretPattern })
     }
 
     $result.reserved = @($relative | Where-Object {
@@ -136,8 +133,30 @@ $script:KeyShapes = [ordered]@{
     'Slack token'        = 'xox[abposr]-[0-9]{8,}-[0-9A-Za-z-]{20,}|xoxe(\.xox[bp])?-[0-9]-[0-9A-Za-z]{140,}'
     'Stripe live key'    = '(sk|rk)_live_[0-9A-Za-z]{24,}'
     'Hugging Face token' = '(^|[^A-Za-z0-9_])hf_[A-Za-z0-9]{34}([^A-Za-z0-9]|$)'
+    # The kinds #723 listed. A JWT comes before the Discord token: a short header and payload could match the
+    # token's shape, and the eyJ headers say which one it is.
+    'JWT'                = 'eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{10,}'
+    'GitLab token'       = 'glpat-[A-Za-z0-9_-]{20,}'
+    'npm token'          = 'npm_[A-Za-z0-9]{36}'
+    'Discord token'      = '(^|[^A-Za-z0-9_.-])(MFA\.)?[A-Za-z0-9_-]{19,25}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,38}'
+    'Discord webhook'    = '(discord|discordapp)\.com/api/webhooks/[0-9]{17,20}/[A-Za-z0-9_-]{60,}'
+    'Slack webhook'      = 'hooks\.slack\.com/services/T[0-9A-Z_]+/B[0-9A-Z_]+/[A-Za-z0-9_]+'
+    'SendGrid key'       = 'SG\.[A-Za-z0-9_-]{16,32}\.[A-Za-z0-9_-]{32,64}'
+    'Telegram bot token' = '(^|[^0-9])[0-9]{8,10}:AA[A-Za-z0-9_-]{33}'
+    'xAI key'            = 'xai-[A-Za-z0-9_-]{20,}'
+    'Groq key'           = 'gsk_[A-Za-z0-9]{32,}'
     # A PEM private key encoded once more in base64, as a Kubernetes secret holds it: the encoded header is exact.
     'encoded private key' = 'LS0tLS1CRUdJTiB(SU0EgUFJJVkFURSBLRVkt|QUklWQVRFIEtFWS0t|FQyBQUklWQVRFIEtFWS0t|PUEVOU1NIIFBSSVZBVEUgS0VZLS0t|EU0EgUFJJVkFURSBLRVkt|FTkNSWVBURUQgUFJJVkFURSBLRVkt|QR1AgUFJJVkFURSBLRVkgQkxPQ0st)'
+}
+# Kinds without a shape of their own: a keyword beside the value. git grep runs them with -i, so neither the keyword
+# nor the value's case counts; the patterns are POSIX extended (as above), which have no inline (?i) of their own.
+$script:ContextKeys = [ordered]@{
+    'Steam web API key'    = 'steam.{0,40}[0-9a-f]{32}'
+    'itch.io API key'      = 'itch.{0,40}[0-9a-f]{60,}'
+    'Azure storage key'    = 'accountkey.{0,10}[a-z0-9+/=]{86,}'
+    'AWS secret access key' = '(aws_secret_access_key|secret_access_key).{0,40}[a-z0-9+/=]{40}'
+    'EOS client secret'    = 'eos.{0,60}secret.{0,20}[a-z0-9]{32,}'
+    'password in a settings file' = 'password.{0,5}[:=].{0,3}[A-Za-z0-9!@#$%^&*_.+-]{8,}'
 }
 # A private key header (PEM, OpenSSH, PGP, SSH2, PuTTY) counts when its key text follows: later on its line or on one of the
 # 6 lines after it, before the next BEGIN or END line, in any layout (a key file, a JSON or XML string, a YAML block, code in
@@ -160,19 +179,23 @@ function Get-KeyTextPattern([string]$Header, [bool]$Encrypted) {
     return "(^|[^A-Za-z0-9+/\\]|\\+[nr])$lead([A-Za-z0-9+/]|\\/){36,}"
 }
 
-# Keys in the repository's tracked text files, and tracked .env files, from the git root: anyone who can clone the
-# repository can use them. Every folder is scanned, steam/ and store/ with their .gdignore too, and a copy of the kit placed
-# in the game: the kit holds no whole key (its tests build theirs from pieces, and Test-RepoHygiene checks it stays so). An
-# .env.example, .env.sample or .env.template is a template (a key in one still counts), and a key with EXAMPLE in it is a
-# documented example (AWS's AKIAIOSFODNN7EXAMPLE); it is blanked before the line is read again, so a real key beside it is
-# still found. Returns @{ keys = @('path:line (kind)'); envFiles = @(path) }; the key itself is never kept or shown.
+# Keys in the repository's tracked files, from the git root: anyone who can clone the repository can use them. Every
+# folder is scanned, steam/ and store/ with their .gdignore too, and a copy of the kit placed in the game: the kit holds no
+# whole key (its tests build theirs from pieces, and Test-RepoHygiene checks it stays so). UTF-16 files, which git grep -I
+# passes over as binary, are decoded and read with the shapes. An .env.example, .env.sample or .env.template is a template
+# (a key in one still counts), and a key with EXAMPLE in it is a documented example (AWS's AKIAIOSFODNN7EXAMPLE); it is
+# blanked before the line is read again, so a real key beside it is still found. Returns @{ keys = @('path:line (kind)');
+# envFiles = @(path) }; the key itself is never kept or shown.
 function Get-TrackedKeys([string]$ProjectDir) {
     $result = [ordered]@{ keys = @(); envFiles = @() }
     $gitRoot = Get-GitRoot $ProjectDir
     if (-not $gitRoot) { return $result }
-    $dotenv = Invoke-GitBounded $gitRoot @('ls-files', '-z', '--', ':(glob)**/.env', ':(glob)**/.env.*') 'key scan'
-    $result.envFiles = @(foreach ($path in @($dotenv.Lines -split "`0")) {
-        if ($path -and $path -notmatch '(^|/)\.env\.(example|sample|template)$') { $path }
+    # Read directly, not as @( ... ).Lines: under strict mode the wrapped form throws "property not found" when the lines
+    # are empty, which a repository with no commits is (git ls-files answers nothing).
+    $tracked = Invoke-GitBounded $gitRoot @('ls-files', '-z') 'key scan'
+    $paths = @($tracked.Lines -split "`0" | Where-Object { $_ })
+    $result.envFiles = @($paths | Where-Object {
+        $_ -match '(^|/)\.env(\.|$)' -and $_ -notmatch '(^|/)\.env\.(example|sample|template)$'
     })
 
     $patterns = @(foreach ($shape in $script:KeyShapes.Values) { '-e'; $shape })
@@ -216,6 +239,47 @@ function Get-TrackedKeys([string]$ProjectDir) {
             $hasKey = $rows[$j].Text -cmatch $keyText
         }
         if ($hasKey) { $found.Add([pscustomobject]@{ Path = $rows[$i].Path; Line = $rows[$i].Line; Kind = 'private key' }) }
+    }
+
+    # Kinds whose keyword sits beside the value (Steam, Azure, a password in a settings file): git grep with -i, since
+    # the patterns stay case-insensitive themselves (POSIX expressions have no (?i)).
+    $contextPatterns = @(foreach ($shape in $script:ContextKeys.Values) { '-e'; $shape })
+    $ctx = Invoke-GitBounded $gitRoot (@('grep', '--no-color', '-z', '-n', '-I', '-i', '-E') + $contextPatterns + @('--', '.')) 'key scan'
+    foreach ($line in @($ctx.Lines)) {
+        $parts = $line -split "`0", 3
+        if ($parts.Count -lt 3) { continue }
+        foreach ($name in $script:ContextKeys.Keys) {
+            if ($parts[2] -match $script:ContextKeys[$name]) {
+                $found.Add([pscustomobject]@{ Path = $parts[0]; Line = [int]::Parse($parts[1], [cultureinfo]::InvariantCulture); Kind = $name })
+                break
+            }
+        }
+    }
+
+    # git grep -I skips what it takes for binary, which holds any UTF-16 text (a file saved as UTF-16 in Notepad):
+    # those are decoded here and read with the shapes. A truly binary file holds no text key to read (#723).
+    foreach ($path in $paths) {
+        $full = Join-Path $gitRoot ($path -replace '/', [System.IO.Path]::DirectorySeparatorChar)
+        if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { continue }
+        $length = (Get-Item -LiteralPath $full).Length
+        if ($length -lt 2 -or $length -gt 4MB) { continue }
+        $bytes = [System.IO.File]::ReadAllBytes($full)
+        $encoding = $null
+        $offset = 0
+        if ($bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) { $encoding = [System.Text.Encoding]::Unicode; $offset = 2 }
+        elseif ($bytes[0] -eq 0xFE -and $bytes[1] -eq 0xFF) { $encoding = [System.Text.Encoding]::BigEndianUnicode; $offset = 2 }
+        elseif ($bytes.Length -ge 4 -and $bytes[0] -eq 0 -and $bytes[2] -eq 0 -and $bytes[1] -ne 0 -and $bytes[3] -ne 0) { $encoding = [System.Text.Encoding]::Unicode }
+        if (-not $encoding) { continue }
+        $lines = $encoding.GetString($bytes, $offset, $bytes.Length - $offset) -split "`r?`n"
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            foreach ($name in $script:KeyShapes.Keys) {
+                $match = [regex]::Match($lines[$i], $script:KeyShapes[$name])
+                if ($match.Success -and -not $match.Value.Contains('EXAMPLE')) {
+                    $found.Add([pscustomobject]@{ Path = $path; Line = $i + 1; Kind = $name })
+                    break
+                }
+            }
+        }
     }
     # In git's order: by path, ordinal, then line.
     $found.Sort([Comparison[object]] { param($a, $b) $byPath = [string]::CompareOrdinal($a.Path, $b.Path); if ($byPath) { $byPath } else { $a.Line.CompareTo($b.Line) } })

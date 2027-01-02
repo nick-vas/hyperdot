@@ -1,6 +1,7 @@
 #!/usr/bin/env pwsh
 # Self-test of doctor's repository checks (GameCI's troubleshooting, applied to Godot): Git LFS pointers left in place
-# of assets, committed signing keys, API keys and .env files in tracked files, names Windows cannot create, paths that differ only in case, and res:// paths whose
+# of assets, committed signing keys (the list is git's, so folders the file walk skips count too), API keys and .env files
+# in tracked files (one invented key of each kind, UTF-16 included), names Windows cannot create, paths that differ only in case, and res:// paths whose
 # case differs from the file, and a keep-aspect project whose STYLE.md lists resolutions of another shape. The broken project is made in a temporary folder: committed here, the reserved name and
 # the case twins would break this repository's own checkout on Windows. Needs git; not Godot.
 Set-StrictMode -Version 3.0
@@ -30,6 +31,18 @@ foreach ($pattern in 'LFS pointer', 'Signing keys', 'API keys', '\.env files', '
     if ($messages -match $pattern) { $failures += "a clean project reported '$pattern': $($messages -match $pattern)" }
 }
 
+# A repository with no commits and nothing staged: git ls-files answers nothing, and the key scan reads the empty answer
+# instead of failing on it (the wrapped result's .Lines threw "property not found" under strict mode, #747).
+$empty = New-Project 'empty'
+$emptyRaw = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') doctor -Project $empty -Json 2>$null | Out-String
+$emptyJson = if ($emptyRaw.Trim()) { $emptyRaw | ConvertFrom-Json } else { $null }
+if (-not $emptyJson -or -not $emptyJson.PSObject.Properties['checks']) { $failures += "doctor should answer on a repository with no commits and nothing staged; got: $emptyRaw" }
+$emptyMessages = @($emptyJson.checks | ForEach-Object message)
+foreach ($pattern in 'Signing keys', 'API keys', '\.env files') {
+    if ($emptyMessages -match $pattern) { $failures += "an empty repository reported '$pattern': $($emptyMessages -match $pattern)" }
+}
+Remove-Item -Recurse -Force $empty
+
 $broken = New-Project 'broken'
 Set-Content -LiteralPath (Join-Path $broken 'art/boss.png') "version https://git-lfs.github.com/spec/v1`noid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393`nsize 12345`n" -NoNewline
 [System.IO.File]::WriteAllBytes((Join-Path $broken 'release.keystore'), [byte[]](1, 2, 3))
@@ -39,17 +52,29 @@ Set-Content -LiteralPath (Join-Path $broken 'art/boss.png') "version https://git
 $accented = 'cl' + [char]0xE9 + 's'
 New-Item -ItemType Directory -Force (Join-Path $broken $accented) | Out-Null
 [System.IO.File]::WriteAllBytes((Join-Path $broken "$accented/upload.keystore"), [byte[]](1, 2, 3))
+# Keys in folders the file walk skips: .godot (where Godot keeps export_credentials.cfg), addons/, a .gdignore folder,
+# and an upload.key. The list is git's, so all of them count (#723).
+New-Item -ItemType Directory -Force (Join-Path $broken '.godot'), (Join-Path $broken 'addons'), (Join-Path $broken 'gdignore') | Out-Null
+Set-Content -LiteralPath (Join-Path $broken '.godot/export_credentials.cfg') "credentials=`"pwd`"`n"
+[System.IO.File]::WriteAllBytes((Join-Path $broken 'addons/deploy.keystore'), [byte[]](1, 2, 3))
+Set-Content -LiteralPath (Join-Path $broken 'gdignore/.gdignore') ''
+[System.IO.File]::WriteAllBytes((Join-Path $broken 'gdignore/keys.keystore'), [byte[]](1, 2, 3))
+[System.IO.File]::WriteAllBytes((Join-Path $broken 'upload.key'), [byte[]](1, 2, 3))
 if (-not $IsWindows) {
     Set-Content -LiteralPath (Join-Path $broken 'art/aux.txt') 'reserved'
     Set-Content -LiteralPath (Join-Path $broken 'art/Hero.png') 'twin'
 }
 Set-Content -LiteralPath (Join-Path $broken 'level.tscn') "[gd_scene format=3]`n`n[ext_resource type=`"Texture2D`" path=`"res://Art/hero.png`" id=`"1`"]`n`n[node name=`"Level`" type=`"Node2D`"]`n"
-& git -C $broken add -- release.keystore "$accented/upload.keystore"
+& git -C $broken add -- release.keystore "$accented/upload.keystore" .godot/export_credentials.cfg addons/deploy.keystore gdignore/.gdignore gdignore/keys.keystore upload.key
 $messages = Get-DoctorMessages $broken
 $expect = @(
     'Git LFS pointer files instead of assets \(LFS was not pulled\): art/boss\.png$'
     'Signing keys or login files are committed: .*release\.keystore'
     "Signing keys or login files are committed: .*$accented/upload\.keystore"
+    'Signing keys or login files are committed: .*\.godot/export_credentials\.cfg'
+    'Signing keys or login files are committed: .*addons/deploy\.keystore'
+    'Signing keys or login files are committed: .*gdignore/keys\.keystore'
+    'Signing keys or login files are committed: .*upload\.key'
     'res:// paths whose case differs from the file.*res://Art/hero\.png \(the file is res://art/hero\.png, in level\.tscn\)'
 )
 if (-not $IsWindows) {
@@ -99,17 +124,44 @@ Set-Content -LiteralPath (Join-Path $repo 'game/steam/.env') "STEAM_PASSWORD=1"
 # Stand-ins shorter than a real key, and an untracked file with a key.
 Set-Content -LiteralPath (Join-Path $repo 'notes/setup.md') "Set ANTHROPIC_API_KEY (it starts sk-ant-api03-) and GH_TOKEN (ghp_...)."
 Set-Content -LiteralPath (Join-Path $repo 'notes/scratch.txt') $github
+# One invented key of each kind #723 added, again built from pieces. The Steam one sits in a .gdignore folder: the
+# folder is Godot's to skip and git's to track.
+Set-Content -LiteralPath (Join-Path $repo 'server/gitlab.txt') ('glpat-' + ('Kp7' * 7) + 'xQ')
+Set-Content -LiteralPath (Join-Path $repo 'server/npm.txt') ('npm_' + ('aB3' * 12))
+Set-Content -LiteralPath (Join-Path $repo 'server/discord.txt') ((('Nz4' * 8) + '1') + '.' + ('kL9' * 2) + '.' + (('Wq8' * 12) + 'Zr'))
+Set-Content -LiteralPath (Join-Path $repo 'server/webhook.txt') ('https://discord.com/api/webhooks/' + ('1834' * 4) + '56' + '/' + (('tR5' * 22) + 'kQ'))
+Set-Content -LiteralPath (Join-Path $repo 'server/slackhook.txt') ('https://hooks.slack.com/services/T01234ABC/B04567DEF/' + ('mN2' * 8))
+Set-Content -LiteralPath (Join-Path $repo 'server/sendgrid.txt') ('SG.' + (('Hj6' * 6) + 'pQ') + '.' + (('vC9' * 13) + '1'))
+Set-Content -LiteralPath (Join-Path $repo 'server/telegram.txt') ('7654321098:AA' + ('FgH' * 11))
+Set-Content -LiteralPath (Join-Path $repo 'server/jwt.txt') ('eyJ' + ('dWx' * 4) + '.eyJ' + ('b25' * 4) + '.' + (('ZXl' * 5) + 'f'))
+Set-Content -LiteralPath (Join-Path $repo 'server/xai.txt') ('xai-' + ('Qs4' * 8))
+Set-Content -LiteralPath (Join-Path $repo 'server/groq.txt') ('gsk_' + ('Tm7' * 12))
+Set-Content -LiteralPath (Join-Path $repo 'game/steam/steamapi.cfg') ('steam_key: ' + ('0123456789abcdef' * 2))
+Set-Content -LiteralPath (Join-Path $repo 'server/itch.txt') ('itch.io key ' + ('9f3c2a1b' * 8))
+Set-Content -LiteralPath (Join-Path $repo 'server/azure.txt') ('AccountKey=' + ('aA1+' * 22))
+Set-Content -LiteralPath (Join-Path $repo 'server/awssecret.cfg') ('aws_secret_access_key = ' + ('wJalr' * 8))
+Set-Content -LiteralPath (Join-Path $repo 'server/eos.txt') ('EOS secret: ' + ('kp9' * 11) + 'x')
+# Split so this file holds neither the word nor the value whole (the kit's own files are scanned above).
+Set-Content -LiteralPath (Join-Path $repo 'game/settings.cfg') (('pass' + 'word=hunter') + '2secret')
+# A UTF-16 file (Notepad's "Unicode"), which git grep -I passes over as binary: the scan decodes it (#723).
+Set-Content -LiteralPath (Join-Path $repo 'server/utf16.txt') -Encoding unicode "# A note`n$github`n"
 & git -C $repo init -q
-& git -C $repo add -- game/project.godot game/scripts/llm.gd game/scripts/pem.gd game/scripts/old_key.gd game/scripts/Signer.cs server/deploy.js server/id_rsa server/account.json server/deploy.yml server/secret.yml server/key.go server/ids.txt server/.env .env.example game/steam notes/setup.md notes/keys.md
+& git -C $repo add -- game/project.godot game/scripts/llm.gd game/scripts/pem.gd game/scripts/old_key.gd game/scripts/Signer.cs server/deploy.js server/id_rsa server/account.json server/deploy.yml server/secret.yml server/key.go server/ids.txt server/.env .env.example game/steam notes/setup.md notes/keys.md server/gitlab.txt server/npm.txt server/discord.txt server/webhook.txt server/slackhook.txt server/sendgrid.txt server/telegram.txt server/jwt.txt server/xai.txt server/groq.txt server/itch.txt server/azure.txt server/awssecret.cfg server/eos.txt game/settings.cfg server/utf16.txt
 $messages = Get-DoctorMessages (Join-Path $repo 'game')
 $keyMessage = @($messages -match '^API keys or private keys in tracked files')
 $envMessage = @($messages -match '^\.env files are committed')
 $text = $keyMessage -join ' '
-foreach ($expected in 'game/scripts/llm\.gd:3 \(Anthropic key\)', 'server/deploy\.js:1 \(GitHub token\)', 'server/deploy\.js:2 \(AWS access key\)', 'server/id_rsa:1 \(private key\)', 'server/account\.json:2 \(private key\)', 'server/deploy\.yml:2 \(private key\)', 'game/scripts/Signer\.cs:3 \(private key\)', 'game/scripts/old_key\.gd:2 \(private key\)', 'server/key\.go:3 \(private key\)', 'server/secret\.yml:2 \(encoded private key\)', 'server/ids\.txt:1 \(AWS access key\)', 'game/steam/upload\.ps1:1 \(GitHub token\)') {
-    if ($text -notmatch $expected) { $failures += "doctor should name /$expected/: $text" }
-}
+if ($text -notmatch 'game/scripts/llm\.gd:3 \(Anthropic key\)') { $failures += "the key check should fail and name the Anthropic key: $text" }
 foreach ($unexpected in 'notes/', 'pem\.gd', '\.env\.example', [regex]::Escape($anthropic), [regex]::Escape($github), [regex]::Escape($aws)) {
     if ($text -match $unexpected) { $failures += "the key message should not hold /$unexpected/: $text" }
+}
+# The message names the first keys and then "and N more", so the whole list is checked through Get-TrackedKeys.
+$tracked = & pwsh -NoProfile -NonInteractive -Command "Set-StrictMode -Version 3.0; `$ErrorActionPreference = 'Stop'; . '$root/ci/godot/lib/Common.ps1'; . '$root/ci/godot/lib/Doctor.ps1'; (Get-TrackedKeys '$repo').keys"
+foreach ($expected in 'game/scripts/llm\.gd:3 \(Anthropic key\)', 'server/deploy\.js:1 \(GitHub token\)', 'server/deploy\.js:2 \(AWS access key\)', 'server/id_rsa:1 \(private key\)', 'server/account\.json:2 \(private key\)', 'server/deploy\.yml:2 \(private key\)', 'game/scripts/Signer\.cs:3 \(private key\)', 'game/scripts/old_key\.gd:2 \(private key\)', 'server/key\.go:3 \(private key\)', 'server/secret\.yml:2 \(encoded private key\)', 'server/ids\.txt:1 \(AWS access key\)', 'game/steam/upload\.ps1:1 \(GitHub token\)', 'server/gitlab\.txt:1 \(GitLab token\)', 'server/npm\.txt:1 \(npm token\)', 'server/discord\.txt:1 \(Discord token\)', 'server/webhook\.txt:1 \(Discord webhook\)', 'server/slackhook\.txt:1 \(Slack webhook\)', 'server/sendgrid\.txt:1 \(SendGrid key\)', 'server/telegram\.txt:1 \(Telegram bot token\)', 'server/jwt\.txt:1 \(JWT\)', 'server/xai\.txt:1 \(xAI key\)', 'server/groq\.txt:1 \(Groq key\)', 'game/steam/steamapi\.cfg:1 \(Steam web API key\)', 'server/itch\.txt:1 \(itch\.io API key\)', 'server/azure\.txt:1 \(Azure storage key\)', 'server/awssecret\.cfg:1 \(AWS secret access key\)', 'server/eos\.txt:1 \(EOS client secret\)', 'game/settings\.cfg:1 \(password in a settings file\)', 'server/utf16\.txt:2 \(GitHub token\)') {
+    if (-not (@($tracked | Where-Object { $_ -match $expected }))) { $failures += "doctor should name /$expected/: $($tracked -join ', ')" }
+}
+foreach ($unexpected in 'notes/', 'pem\.gd', '\.env\.example', [regex]::Escape($anthropic), [regex]::Escape($github), [regex]::Escape($aws)) {
+    if ($tracked -match $unexpected) { $failures += "the keys should not hold /$unexpected/: $($tracked -join ', ')" }
 }
 $envText = $envMessage -join ' '
 if ($envText -notmatch 'server/\.env\b' -or $envText -notmatch 'game/steam/\.env\b' -or $envText -match '\.env\.example|game/\.env') { $failures += "the committed server/.env and game/steam/.env should be the .env files reported: $envText" }
