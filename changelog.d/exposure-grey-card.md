@@ -1,1 +1,0 @@
-Fixed: `godot-shaders-vfx`'s exposure table with physical light units measured a white card instead of an 18% grey one, and so said that the sunny-16 rule does not hold. It does: a grey card in 100,000 lux at f/16, 1/100 s and ISO 100 shows 120, where 118 is right (#672).

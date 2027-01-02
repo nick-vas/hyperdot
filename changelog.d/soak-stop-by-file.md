@@ -1,1 +1,0 @@
-Added: `soak -StopByFile` stops the server with a file it polls for instead of SIGTERM, which GDScript cannot catch, so `-RequireCleanStop` can pass for GDScript servers, on Windows too. The `servers` skill has the script that turns SIGTERM into that file.

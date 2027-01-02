@@ -2,6 +2,107 @@
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-31
+### Added
+- `ci/godot/templates/joins/`, nine short scripts that join GLoot, YARD, Sound Manager, Road Generator, PathMesh3D, Sky3D,
+  SaveFileBuilder, Nebula and godot-perfetto to the kit's checks, and `Invoke-AddonSmoke.ps1`, which runs the first eight on the real
+  add-ons when a person starts it (`docs/addons.md`).
+- `docs/addons.md` lists 18 add-ons and packages that were tried on Godot 4.8, with the faults they showed and a way around each
+  (Klotho, Nebula, YARD, GLoot, Road Generator, Sound Manager and others), and 13 skills say when one of them is worth it.
+  `docs/research.md` says how 2dog did on trial, `docs/modding.md` what to know before script mods run in godot-sandbox.
+- three `architecture` rules, all warnings: `save-to-res` (a save written under `res://`), `unknown-input-action` (an input action the project does not have) and `frame-dependent-step` (the same step every rendered frame, whatever the frame rate).
+  Each works in short tests on one machine and fails in an installed game or on a faster screen. An existing baseline is not affected. Set a rule to `off` in `architecture.json` to silence it.
+- `templates/balance/`, a balance simulation: it plays a game's own rules thousands of times with a bot and holds win rates,
+  lengths and the gap between choices to the bands in `balance.json`. Example.Core's `BalanceSim` is its C# twin (`docs/balance.md`).
+- the token benchmark compares two versions of one kit feature pair by pair (`benchmark/Compare-Profiles.ps1`): the saving and the change in pass rate, each with its 95% interval. Its rows count the test runs the Stop hook made and those the session made, and the workflow's `budget` now caps the staged programme too.
+- the design check (#626): the `godot-design-reviewer` subagent judges a finished task's change against the game's pillars, rejected ideas, `won't` features, "Out of scope" entries and accepted decisions, as they were before the task began. It is given the task id alone and works out the rest with `plan -Do check -Id t3`, so the conversation that wrote the change cannot frame it, and its answer (KEPT, BROKEN with file and line, or NOT RUN) is kept on the task in `plan.json`. It never blocks. In 40 trial runs on small, plain changes (Sonnet, 2026-12-28) it found all 20 planted breaks and raised 1 false alarm in 20 ordinary changes; on real tasks it is not measured. The trial is in `benchmark/design-check`.
+  `plan -Do move` records where a task's work began (`startCommit`), and says when a check is due.
+  `status -Json` has `designCheck`: the tasks in `verify` and the built milestones without a check, changed after it, or with a broken rule. A game with nothing to check against is told so.
+- the design gate (#625): the plugin's Stop hook shows, once each and with file and line, the changes to a game's design record, so that they reach the owner instead of passing with green tests. The record is the GDD's pillars, rejected ideas and `won't` features, the accepted decisions, the autoloads (a new one needs an accepted decision whose `Autoloads:` line names it) and the tagged tests of `must` features. It works by rule, without a model, and cannot tell who approved a change. A draft GDD is not protected, and a change that came by a pull, a merge or a branch switch is not reported. `status -Json` has the changes not shown yet in `design`, plus `gdd.pillars`, `decisions[].autoloads` and `decisions[].checks`.
+  `HYPERDOT_DESIGN_GATE=off` turns off this part of the hook alone.
+  `status` warns about an accepted decision whose `Check:` line keeps nothing, and lists the accepted decisions without one; the ADR template has both lines.
+- A benchmark for design drift: chains of ten sessions on one game, without and with the plugin, that count the design rules each chain breaks (`benchmark/Invoke-DriftBenchmark.ps1`, and the Token benchmark workflow's `programme: drift`). The pilot of eight chains on Haiku broke 0.75 rules a chain without the plugin and none with it, too few chains to show a difference.
+- after an edit, the plugin's hook also names a method or property that a value of a known type cannot have, such as `sprite.set_texure()` or Godot 3's `scene.instance()`.
+  Such a script compiles and fails only when the line runs. The hook says which name is meant when one is near. It needs Godot 4.5 or later and never blocks; `HYPERDOT_EDIT_CHECK=off` turns the whole check off, as before.
+- `flows` waits for a signal (`wait_signal`) and finds a control by the text the player reads (`"press": "text:Start"`).
+  `shot -Flow` adds a picture of the screen when a step fails (`test-flows-options.failed.png`, `failed: true` in `shots[]`), and takes one at the end of a flow without a `shot` step, which it refused before.
+- The Token benchmark workflow can run GameDevBench, an outside benchmark of Godot tasks, with and without the plugin, inside a budget (`programme: gamedevbench`, `benchmark/gamedevbench/`).
+- The result of GameDevBench with and without the plugin: 329 tasks on Haiku 5.5 and Sonnet 5.6, no difference shown in the tasks solved, and 35% and 42% higher cost with the plugin (`benchmark/gamedevbench/README.md`).
+- Hyperdot Dock (`addons/hyperdot_dock`, [docs/dock.md](docs/dock.md)), an editor add-on: a chat with Claude Code inside Godot, with permission questions, choices, plans and forms, pictures and attached files, the model, effort and tokens left, the last test result, menus of the kit's commands and skills, and a button that updates the kit. Tested on Linux; not yet on Windows or macOS, nor with a real login.
+- `docs/determinism.md` says when Klotho, a C# rollback framework, is the better choice, how a game adopts it and how the
+  kit's `DeterminismCheck` runs on it.
+- `sent_to` (GDScript) and `SentTo` (C#) in the netsim templates: what a peer was sent, so a test can play a match twice with only a secret changed and prove that nobody else could tell.
+- the `multiplayer` skill's `prediction.md` (lost taps, smoothing corrections, effects under rollback, soak metric names, PurrNet Cheetah), and shorter additions to `anti-cheat`, `determinism` and `godot-pitfalls` (the abort at the first import of a GDExtension, reproduced on 4.7.2 and 4.8.0).
+- `RollbackEvents` in the C# example reports each event of a rolled-back simulation as predicted, undone or confirmed, and says when a confirmed one had never been predicted.
+- `DeterminismCheck.RollbackTest` and `DeterminismCheck.Reduce` in the C# example, for games with rollback netcode.
+  `RollbackTest` steps wrong inputs before the real ones, as a rollback does, and so finds a table filled on a wrong guess, which `SyncTest` cannot see. `Reduce` cuts a failing run down to a short one, for most faults a few dozen ticks. The example now checks 100 seeded matches with both instead of one with `SyncTest`.
+- the `multiplayer` skill covers turn-based and room-based games (`rooms.md`: full snapshots, seats, WebSocket traps, limits) and its checklist says which model each check is for. New templates: `netsim/lag_proxy.gd`, a TCP relay with latency, blackouts and cuts for WebSocket games, and `soak/soak_bot.gd`, a GDScript bot to extend for `soak`.
+- `init -SceneMerge` (off by default) merges the scenes and resources git cannot with [gdmerge](https://github.com/hyprtuna/gdmerge), which you install, and makes a result that lost a node's parent a conflict. git merges first, so a merge that works today stays as it is. `doctor` warns in a clone that has the rule without the driver.
+- `init -Simulation <folders>` makes calls that differ between runs or machines (the clock, global random generators, per-process hashes, the C library's mathematics) build errors in the C# of those folders and nowhere else, for replays, rollback and lockstep. Folders inside the project also join `simulation` in `architecture.json`, so the `nondeterministic-sim` rule checks their GDScript. `doctor` points at simulation code that no build checks. The C# example uses it.
+- `soak -StopByFile` stops the server with a file it polls for instead of SIGTERM, which GDScript cannot catch, so `-RequireCleanStop` can pass for GDScript servers, on Windows too. The `servers` skill has the script that turns SIGTERM into that file.
+- `status` names what got worse in a game's code since a point you save (#628): `status -SaveStructure` writes `plan/structure.json`, to commit, and from then on `status` reports the `architecture` rules with more findings, also per 1,000 code lines, and the functions that became oversized or grew further, with their files (`structure` in `-Json`). It informs and never fails. Rules whose settings or scan changed since are left out, and it says so. The thresholds are choices, not measurements.
+  `architecture.json` takes `maxFunctionLines` (default 50 code lines, 0 for no limit).
+- `templates/determinism/sync_test.gd`, GGPO's SyncTest for GDScript simulations; it names the tick, the field and both values. In C#, `DeterminismCheck.SyncTest` takes `describe` and fills `Divergence.Fields`.
+
+### Changed
+- `doctor` warns about an add-on whose code no `assets.json` entry covers also when its folder has no licence file, and about one that sits outside `addons/` (a folder with a `.gdextension`).
+  Before, it said nothing about either, so `credits` left their notice out without a word. For an add-on of your own, add the entry the warning gives.
+  Asset Placer counts as an editor add-on, like GUT: `doctor` warns when an export preset ships it.
+- An agent builds what you ask for directly without first asking whether to add it to the GDD: it writes the feature in and says so. It still asks when the request goes against a pillar, a rejected idea, a `won't` feature, what is out of scope or an accepted decision, and before building an idea of its own (`AGENTS.md` template, `/game`). A game set up earlier keeps its own `AGENTS.md`: copy the two lines about `docs/GDD.md` and what only the owner changes from the template.
+- `test -Coverage` and `-MinCoverage` also cover GDScript that GUT tests run.
+  A game with C# and GUT tests gets its GDScript lines added to the total, so an existing `-MinCoverage` may fail. The GUT tests run a second time, on a marked throwaway copy; the verdict of the tests stays that of the normal run. A GDScript game needs the .NET SDK for the report.
+- the `architecture` rule `nondeterministic-sim` also finds `randomize()`, `shuffle()`, `pick_random()`, `Guid.NewGuid()`, system time, timers, threads, `get_instance_id()` and the vector functions built on sine and arctangent (`rotated()`, `angle()`, `slerp()`), in GDScript and C#. A project that sets the rule to `error` can fail on calls it missed before.
+  Calls named in a comment after code or in a string are no longer reported.
+- `test -PlantBugs` also takes out whole statements and swaps `true` and `false`, and works on several copies of the game at once.
+  They count within the number you give, so the same code gets other bugs than before. It uses half the processor's cores, at most 4; `HYPERDOT_PLANT_JOBS=1` keeps it to one copy, for tests that cannot run beside themselves.
+- the plugin's Stop hook runs the due tests itself instead of telling Claude to (#627): passing tests end the turn with one line for the user, failing ones go to Claude with name, file, line and message. **This runs the game's code outside Claude Code's permission prompts and Bash sandbox**; `HYPERDOT_STOP_RUN=off` leaves the run to Claude, as before.
+  It starts a run only when earlier passing ones say it fits (`HYPERDOT_STOP_RUN_SECONDS`, 120), downloads nothing, and takes Godot with it when it is stopped. In every other case Claude is asked, as before.
+  Measured on 314 pairs of Haiku sessions on small games, with prompts that do not ask for a test run: 18% cheaper than with `HYPERDOT_STOP_RUN=off` (95% interval 13.6 to 22.8%), with the work passing as often (`docs/research.md`).
+  Its runs are in the run history like any other, marked `by: "stop-hook"`.
+  New: `HYPERDOT_NO_INSTALL=1` keeps any kit run from downloading (`install-needed`). Plan commands that change `plan.json` take turns (`plan-busy` after 60 s), so the two Stop hooks cannot overwrite each other's change.
+- `validate` fails a scene that lost something, as a merge of two branches can leave it. Some games that pass today will fail.
+  It names, with file and line, a node whose parent is gone or stands later in the file, a change to a node that the
+  instanced or inherited scene no longer has, two nodes at one path (one may come from the inherited or instanced scene),
+  and a signal connection from or to a node that is gone. Godot only warns, or says nothing, and the next save in the
+  editor makes the loss permanent. To fix one, put the missing node back or remove the lines it names. The first two need
+  Godot 4.5 or later. A failure no longer names the kit's own `validate.gd`, or another file of the log, as its file.
+
+### Fixed
+- the skills said that a rim cannot glow in the Compatibility renderer and that lit surfaces never do. A large rim glows there from a strength of about 4, an unshaded shader's `ALBEDO` well above 2, and a lit surface when very bright (8). In an unshaded shader `EMISSION` does nothing. `doctor` says so too. The particles page says that SDF colliders and vector field attractors work on Forward+ and Mobile only (#673).
+- C# test runs on Linux came out red at random ("found N tests but ran 0") because Godot 4.8.0's headless editor aborted in gdUnit4Net's compile step. The kit now lets that editor idle 1 ms instead of 0.1 ms a turn, which costs about 1 s a run, and repeats the step up to twice when it still crashes before any test ran.
+- on Godot 4.4 the editor dock started Claude Code, and with it the project's SessionStart hooks, at every start of the editor, also
+  with its tab closed: that Godot shows each dock for a moment while it lays out the editor. The dock now starts its programs once it
+  has stayed in view for ten frames (dock 0.3.2, #670)
+- `doctor` failed a Web export with PurrNet Cheetah and advised excluding the add-on, which the game runs on. An entry of `addons-status.json` can now name platforms where an add-on needs no library (`noLibraryNeeded`).
+- `doctor` stopped with "Could not find item .mcp.json" on Linux while `.mcp.json` was new or changed in git, as it is right after `init -Mcp`. The kit's other lookups of one file or folder by name find such names now too.
+- `doctor` stopped with `unexpected-error` in a Steam project with exactly one line that asks the player for a review; it now gives that one warning.
+- the documentation said that no project code runs from the plugin's edit hook. Some does: Godot starts the game's
+  autoloads, loading a script runs its static variables' initialisers and `_static_init()`, and custom resources are created, which runs
+  their `_init()` and setters. `docs/reference.md` and `SECURITY.md` now
+  say what runs and how to turn it off, and `Test-EditCheck.ps1` holds it (#667)
+- `godot-shaders-vfx`'s exposure table with physical light units measured a white card instead of an 18% grey one, and so said that the sunny-16 rule does not hold. It does: a grey card in 100,000 lux at f/16, 1/100 s and ISO 100 shows 120, where 118 is right (#672).
+- the .NET SDK that `setup` installs on Linux and macOS (`~/.hyperdot/dotnet`) was not found by the next run: `doctor` failed and `test` downloaded it again. Later runs now use it when the `dotnet` on `PATH` lacks a version the game needs, the kit's has them all and its newest SDK is no older. `doctor` suggests `setup` there instead of `winget`, and `setup` installs the SDK also when `GODOT_BIN` names your own Godot.
+- `test` runs a solution's test projects one after another when one of them uses gdUnit4Net: the others slowed the build gdUnit4Net stops after 30 seconds, and it then ran none of its tests (seen on Windows).
+- `init` copied `.mcp.json` and `.claude/settings.json` over a `.bak` that was already there. It keeps it now and writes `.bak1`, `.bak2`
+  and so on. The README no longer says that the export presets and `.gitignore` are backed up, and lists the files it left out (#668)
+- `audio -Mix` counted a bus that sends to a later bus, or to a name no bus has, as silent, and its mix checks passed. Godot sends
+  such a bus to Master, so it is now measured as heard there, and a new warning, `bus-send`, names the send; `mix.buses[]` has `sendFallsBack` (#669)
+- `gdlint` and `gdformat` could not read the multiplayer template `net_sim.gd`.
+- a game that targets a newer .NET than its Godot was built for (`net10.0` on Godot 4.7) could not load its assembly when both runtimes were installed, as `setup` leaves them: Godot now gets `DOTNET_ROLL_FORWARD=LatestMajor` for such a game instead of `Major`.
+- three `plan` gates no longer pass when they should not. `verdict:` read an unfilled `Verdict: PROCEED | PIVOT | KILL` (also with `;`, ` - ` or `, or`) as PROCEED, `ci` counted a commented-out call of the kit's workflow, and `placeholders` missed the rows of a table without outer pipes (#674).
+- `test -PlantBugs` planted bugs inside a plain GDScript string that runs over several lines and counted them as missed by the tests.
+  The playtest and telemetry examples have four tests more, for two lines in each language that no test needed.
+- the C# example's `SaveStore.Save` replaced a save written by a newer version of the game, and the second save removed its backup. `Save` and `SaveResolved` now throw `SaveTooNewException` and leave the files as they are; copy `Saves/SaveStore.cs` again if your game uses it, and catch the exception where the game saves by itself.
+  `Load` and `Save` throw `IOException` when another program keeps the save locked, instead of taking it for a damaged one.
+- the C# example's `Server` let a `NaN` or infinite input into a player's position, and repeated a player's last input for ever when it fell silent or its inputs came numbered behind the server's guesses. Such an input now counts as standing still and in `InputsRejected`, and after `MaxRepeatTicks` (30) guesses in a row the player goes on from the newest inputs that arrived, or stands still.
+- `validate` and the edit hook no longer fail a shader in a subfolder that includes a file beside it (`#include "waves.gdshaderinc"`), such as the kit's own water shader. The failure of a broken shader names the shader as its file, not the kit's own `validate.gd`.
+- the `soak` self-test's rooms game no longer fails now and then with "the room is full": a bot that has taken a seat waits for its token before it drops its connection.
+- `soak` picks a port that is free for TCP as well as UDP, since a WebSocket server listens on TCP, and warns when `-JunkPps` floods a server that does not listen for UDP.
+- Steam's dates are current again. `plan`, `status` and `promo` ask for a store page or build 15 business days before its date instead of 7, as Valve said in November 2026 that reviews take up to 12, and `plan` warns when `release.nextFest` is the cancelled February 2027 edition.
+- `export` packed the results of an earlier `test` (`test-results/summary.json` and others) into the game: a results folder inside the project now gets a `.gdignore`, one left by an older kit on the next `test`.
+- `l10n` failed on `missing glyphs` with every glyph there when an autoload printed an error in the check, such as one that reads `current_scene` in `_ready`, which is null there: only errors of the check itself count now (Godot 4.5 and later). The `late-exit` warning of `validate`, `l10n`, `art` and `credits` no longer says that a player waits for the hang.
+- the `physics` skill's vehicle advice was measured on a car that steered with its rear wheels. Steered at the front, Godot's `wheel_roll_influence` 0.1 rolls the car over in a hard turn at 20 m/s and 0.05 does not, and a lower centre of mass keeps it up. `vehicle.gd` and `Vehicle.cs` now raise `suspension_max_force` with the mass: a car over about 2,400 kg rested on its body (#671).
+
 ## 0.8.0 - 2026-12-24
 ### Added
 - rigging for the `animation` skill (#415): rigging.md says which `SkeletonModifier3D` to use for arms, legs, spines, heads, ragdolls, hair and faces on Godot 4.8, with numbers measured headless (spring bones lag a teleport unless `reset()`, `LookAtModifier3D`'s limit is the whole range, ragdoll `influence` 0 gives the animation back), and what 4.8 lacks. Foot placement templates (`ci/godot/templates/animation`, GDScript and C#) keep both feet on slopes and steps around a `TwoBoneIK3D`, within 5 mm in the self-tests. `game-juice` gains attack cancel windows as data, with a tested `MoveRunner` in `examples/csharp`, and an easing table checked against `Tween`'s curves. `doctor` warns about the deprecated `SkeletonIK3D`, `Skeleton3D` pose override and `_process_modification`.

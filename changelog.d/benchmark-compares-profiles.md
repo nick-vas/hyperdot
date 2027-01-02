@@ -1,1 +1,0 @@
-Added: the token benchmark compares two versions of one kit feature pair by pair (`benchmark/Compare-Profiles.ps1`): the saving and the change in pass rate, each with its 95% interval. Its rows count the test runs the Stop hook made and those the session made, and the workflow's `budget` now caps the staged programme too.

@@ -1,2 +1,0 @@
-Added: three `architecture` rules, all warnings: `save-to-res` (a save written under `res://`), `unknown-input-action` (an input action the project does not have) and `frame-dependent-step` (the same step every rendered frame, whatever the frame rate).
-Each works in short tests on one machine and fails in an installed game or on a faster screen. An existing baseline is not affected. Set a rule to `off` in `architecture.json` to silence it.

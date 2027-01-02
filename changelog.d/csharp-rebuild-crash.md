@@ -1,1 +1,0 @@
-Fixed: C# test runs on Linux came out red at random ("found N tests but ran 0") because Godot 4.8.0's headless editor aborted in gdUnit4Net's compile step. The kit now lets that editor idle 1 ms instead of 0.1 ms a turn, which costs about 1 s a run, and repeats the step up to twice when it still crashes before any test ran.
