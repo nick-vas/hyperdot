@@ -1,10 +1,27 @@
 # Works out everything about a project that would otherwise be configuration.
 
 function Find-GodotProject([string]$Root = '.') {
-    # The shallowest project.godot under the folder (the current one by default).
-    $file = Find-ProjectFiles -Root $Root -Filter 'project.godot' | Select-Object -First 1
-    if (-not $file) { Stop-GodotCi "No project.godot found under $(if ($Root -eq '.') { $PWD } else { $Root }); pass -Project" }
-    return $file.DirectoryName
+    # The shallowest project.godot under the folder (the current one by default). Several at that depth are ambiguous:
+    # the first by name would be tested and the run end green about the wrong game (#721), so it stops and lists them.
+    # One below the current folder is used, and the notice says so (#721): a run in the wrong folder used to be silent.
+    $start = (Resolve-Path -LiteralPath $Root).Path
+    $found = @(Find-ProjectFiles -Root $start -Filter 'project.godot')
+    if ($found.Count -eq 0) { Stop-GodotCi "No project.godot found under $start; pass -Project" }
+    $best = [int]::MaxValue
+    $shallow = @()
+    foreach ($file in $found) {
+        $depth = @(([System.IO.Path]::GetRelativePath($start, $file.DirectoryName) -split '[\\/]')).Count - 1
+        if ($depth -lt $best) { $best = $depth; $shallow = @($file) }
+        elseif ($depth -eq $best) { $shallow += $file }
+    }
+    if ($shallow.Count -gt 1) {
+        $names = @($shallow | ForEach-Object { $_.DirectoryName } | Sort-Object) -join ', '
+        Stop-GodotCi "More than one project.godot at the shallowest level under $start ($names); pass -Project"
+    }
+    if ([System.IO.Path]::GetFullPath($shallow[0].DirectoryName) -ne $start) {
+        Write-CiLog "No project.godot in $start; using the one in $($shallow[0].DirectoryName)"
+    }
+    return $shallow[0].DirectoryName
 }
 
 # The nearest .sln at or above a C# project that includes the game's .csproj (an unrelated solution

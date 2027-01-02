@@ -87,11 +87,14 @@ worktree folder the script prints and send `/game`.
 ### 2. Run the tests locally, and check your setup
 
 ```powershell
-pwsh ci/godot/hyperdot.ps1            # build + every detected test
-pwsh ci/godot/hyperdot.ps1 doctor     # tools and project checks, each with a fix
-pwsh ci/godot/hyperdot.ps1 detect     # show what it found, change nothing
+pwsh ci/godot/hyperdot.ps1 -Project path/to/game           # build + every detected test
+pwsh ci/godot/hyperdot.ps1 doctor -Project path/to/game    # tools and project checks, each with a fix
+pwsh ci/godot/hyperdot.ps1 detect -Project path/to/game    # show what it found, change nothing
 Get-Help ci/godot/hyperdot.ps1 -Detailed
 ```
+Run from inside the game's folder `-Project` may be left out: the kit then takes the shallowest `project.godot`
+under the current folder, says when it is not the current one, and stops when several sit at the same depth
+(it never tests the first by name and ends green about the wrong game).
 `doctor` catches the mistakes that break CI or ship broken builds. Examples: no `solution_directory`
 (exports would silently drop your C# code), test packages or test folders going into release builds, GUT
 files that won't run, a GDExtension with no library for a build a preset exports (picked as Godot picks it,
