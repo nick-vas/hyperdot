@@ -507,7 +507,7 @@ function Unregister-KitChild($Tie) {
 # the program gets -DoneGraceSec more to exit, then it is stopped with its children as on a timeout and returns 124 (#461:
 # a scene that blocks Godot's shutdown would otherwise hold the run for the whole time limit). -AbortLine (a regex) is the
 # line from which the run can never finish: the program is stopped at once and 125 is returned (#731: a GUT release that
-# does not run on the Godot errors in its own scripts before any test runs, and would otherwise hold the run for the whole
+# does not run on the Godot errors in its own scripts while it loads, and would otherwise hold the run for the whole
 # time limit); a line matching -DoneLine first wins, as the program was done. $script:LastLoggedRun says
 # how the last run ended: Pid, DoneSeen, Aborted, StoppedAfterDone (true when the grace ran out) and GraceSec. -Environment adds
 # variables to the program's environment only (the kit's own is left as it is). -TimeoutSec is a time limit of its own for a

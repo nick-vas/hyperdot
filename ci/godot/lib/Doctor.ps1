@@ -1106,11 +1106,11 @@ function Invoke-Doctor($Info, [switch]$ReportIssue) {
             } elseif ($IsWindows -and $env:GODOT_BIN -notmatch '_console\.exe$') {
                 Add-Check WARN "GODOT_BIN is not the _console.exe build, so the kit cannot read Godot's output: $env:GODOT_BIN" 'Use the _console.exe file next to it'
             } else {
-                # Accepted as the project's choice, but a Godot older than the oldest the kit supports cannot run its
-                # tests: there is no GUT release for it for the kit to install (#731). A warning, not an OK.
+                # Accepted as the project's choice, but a Godot older than the oldest the kit supports has no GUT release
+                # the kit can install for it (#731), so GUT tests cannot run on it. A warning, not an OK.
                 $oldestMinor = @($script:GodotPatchByMinor.Keys | Sort-Object { [version]$_ })[0]
                 if ($reported -match '^(?<maj>\d+)\.(?<min>\d+)' -and [version]"$($Matches.maj).$($Matches.min)" -lt [version]$oldestMinor) {
-                    Add-Check WARN "GODOT_BIN is Godot $reported, older than the oldest Godot this kit supports ($oldestMinor): no GUT release the kit can install runs on it, so test cannot run its tests" "Point GODOT_BIN at a Godot $oldestMinor or newer, or remove it to let the kit download its own"
+                    Add-Check WARN "GODOT_BIN is Godot $reported, older than the oldest Godot this kit supports ($oldestMinor): the kit has no GUT release for it, so GUT tests cannot run on it" "Point GODOT_BIN at a Godot $oldestMinor or newer, or remove it to let the kit download its own"
                 } else {
                     Add-Check OK "Godot $reported from GODOT_BIN ($env:GODOT_BIN)"
                 }

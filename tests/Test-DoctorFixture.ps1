@@ -358,8 +358,8 @@ try {
         Assert-True (-not ($minor -match 'GODOT_BIN is Godot')) "a pin of only 4.7 accepts GODOT_BIN 4.7.2: $($minor -match 'GODOT_BIN')"
         Assert-True ([bool]((Get-GodotBinChecks '4.6.1.stable.official.abcdef123') -match '^FAIL GODOT_BIN is Godot 4\.6\.1')) "a project saved by $savedBy refuses GODOT_BIN 4.6.1"
         # The user's own Godot is their choice on a game the kit has no version for: its own minor or the kit's, not a third.
-        # But a Godot older than the oldest the kit supports cannot run its tests (no GUT release the kit can install
-        # runs on it, #731): that is a warning, not an OK.
+        # But a Godot older than the oldest the kit supports has no GUT release the kit can install for it (#731), so
+        # GUT tests cannot run on it: that is a warning, not an OK.
         $patchTable = [regex]::Match((Get-Content -LiteralPath (Join-Path $root 'ci/godot/lib/Detect.ps1') -Raw), '(?s)GodotPatchByMinor = @\{(?<t>[^}]*)\}').Groups['t'].Value
         $oldestMinor = @([regex]::Matches($patchTable, "'(\d+\.\d+)'\s*=") | ForEach-Object { $_.Groups[1].Value } | Sort-Object { [version]$_ })[0]
         Assert-True ($oldestMinor -and [version]$oldestMinor -gt [version]'4.3') "the fixture assumes an oldest supported minor above 4.3, got '$oldestMinor'"

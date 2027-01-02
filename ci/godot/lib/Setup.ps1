@@ -491,7 +491,8 @@ function Get-GutTag([string]$GodotVersion) {
 # The major.minor of the user's own GODOT_BIN, '' when there is none or it does not answer. The GUT the kit installs must
 # run on the Godot that will run the tests, not on the one the project was saved by (#731: a 4.2 GODOT_BIN got the GUT of
 # the kit's 4.8, which does not compile on 4.2, and test hung until the time limit). Never throws: a GODOT_BIN that does
-# not answer leaves the caller with the version it already had.
+# not answer leaves the caller with the version it already had. On Windows a GODOT_BIN that is not the _console.exe build
+# prints nothing to stdout, so it reads as no answer too; doctor warns about that build.
 function Get-OwnGodotBinMinor {
     if (-not (Test-OwnGodotBin)) { return '' }
     $answer = Invoke-ExternalBounded $env:GODOT_BIN @('--version')

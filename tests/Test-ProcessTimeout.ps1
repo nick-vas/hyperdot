@@ -40,8 +40,9 @@ if ((Get-Content -LiteralPath $log -Raw) -notmatch "printed that it was done but
 if (Get-Process -Id $run.Pid -ErrorAction SilentlyContinue) { $failures += "the program stopped after its done line is still alive ($($run.Pid))" }
 $code = Invoke-Logged $pwshPath @("-NoProfile", "-Command", "Write-Output finished; exit 5") $log -DoneLine "^finished$" -DoneGraceSec 2
 if ($code -ne 5 -or $script:LastLoggedRun.StoppedAfterDone -or -not $script:LastLoggedRun.DoneSeen) { $failures += "a program that exits after its done line should keep its code: $code" }
-# -AbortLine: a line from which the run can never finish (#731: GUT errors in its own scripts before any test ran) stops the
-# program at once with 125, however far from its time limit; a done line first wins, as the program was done.
+# -AbortLine: a line from which the run can never finish (#731: a GUT release that does not run on this Godot errors in its
+# own scripts as it loads) stops the program at once with 125, however far from its time limit; a done line first wins, as
+# the program was done.
 $env:HYPERDOT_TIMEOUT = "60"
 $clock.Restart()
 $abortLine = '^\s*at:.*addons[/\\]gut[/\\]'
