@@ -31,6 +31,18 @@ foreach ($pattern in 'LFS pointer', 'Signing keys', 'API keys', '\.env files', '
     if ($messages -match $pattern) { $failures += "a clean project reported '$pattern': $($messages -match $pattern)" }
 }
 
+# A repository with no commits and nothing staged: git ls-files answers nothing, and the key scan reads the empty answer
+# instead of failing on it (the wrapped result's .Lines threw "property not found" under strict mode, #747).
+$empty = New-Project 'empty'
+$emptyRaw = & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'ci/godot/hyperdot.ps1') doctor -Project $empty -Json 2>$null | Out-String
+$emptyJson = if ($emptyRaw.Trim()) { $emptyRaw | ConvertFrom-Json } else { $null }
+if (-not $emptyJson -or -not $emptyJson.PSObject.Properties['checks']) { $failures += "doctor should answer on a repository with no commits and nothing staged; got: $emptyRaw" }
+$emptyMessages = @($emptyJson.checks | ForEach-Object message)
+foreach ($pattern in 'Signing keys', 'API keys', '\.env files') {
+    if ($emptyMessages -match $pattern) { $failures += "an empty repository reported '$pattern': $($emptyMessages -match $pattern)" }
+}
+Remove-Item -Recurse -Force $empty
+
 $broken = New-Project 'broken'
 Set-Content -LiteralPath (Join-Path $broken 'art/boss.png') "version https://git-lfs.github.com/spec/v1`noid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393`nsize 12345`n" -NoNewline
 [System.IO.File]::WriteAllBytes((Join-Path $broken 'release.keystore'), [byte[]](1, 2, 3))

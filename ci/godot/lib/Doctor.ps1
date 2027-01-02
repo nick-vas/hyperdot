@@ -148,8 +148,8 @@ $script:KeyShapes = [ordered]@{
     # A PEM private key encoded once more in base64, as a Kubernetes secret holds it: the encoded header is exact.
     'encoded private key' = 'LS0tLS1CRUdJTiB(SU0EgUFJJVkFURSBLRVkt|QUklWQVRFIEtFWS0t|FQyBQUklWQVRFIEtFWS0t|PUEVOU1NIIFBSSVZBVEUgS0VZLS0t|EU0EgUFJJVkFURSBLRVkt|FTkNSWVBURUQgUFJJVkFURSBLRVkt|QR1AgUFJJVkFURSBLRVkgQkxPQ0st)'
 }
-# Kinds without a shape of their own: a keyword beside the value. Their case does not count, so git grep runs them
-# with -i and the pattern stays case-insensitive itself (POSIX extended expressions, as above, which have no (?i)).
+# Kinds without a shape of their own: a keyword beside the value. git grep runs them with -i, so neither the keyword
+# nor the value's case counts; the patterns are POSIX extended (as above), which have no inline (?i) of their own.
 $script:ContextKeys = [ordered]@{
     'Steam web API key'    = 'steam.{0,40}[0-9a-f]{32}'
     'itch.io API key'      = 'itch.{0,40}[0-9a-f]{60,}'
@@ -190,7 +190,9 @@ function Get-TrackedKeys([string]$ProjectDir) {
     $result = [ordered]@{ keys = @(); envFiles = @() }
     $gitRoot = Get-GitRoot $ProjectDir
     if (-not $gitRoot) { return $result }
-    $tracked = @(Invoke-GitBounded $gitRoot @('ls-files', '-z') 'key scan')
+    # Read directly, not as @( ... ).Lines: under strict mode the wrapped form throws "property not found" when the lines
+    # are empty, which a repository with no commits is (git ls-files answers nothing).
+    $tracked = Invoke-GitBounded $gitRoot @('ls-files', '-z') 'key scan'
     $paths = @($tracked.Lines -split "`0" | Where-Object { $_ })
     $result.envFiles = @($paths | Where-Object {
         $_ -match '(^|/)\.env(\.|$)' -and $_ -notmatch '(^|/)\.env\.(example|sample|template)$'
