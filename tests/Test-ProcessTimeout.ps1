@@ -1,6 +1,6 @@
 #!/usr/bin/env pwsh
-# Self-test of Invoke-Logged's time limit: a program that hangs is stopped, with its child processes, and returns 124;
-# one that finishes keeps its exit code and its output; a program started by a kit that is killed ends with it. And every program the kit starts sees HYPERDOT_RUN=1. pwsh itself is the test program, so this runs on every OS.
+# Self-test of Invoke-Logged's time limit: a program that hangs is stopped, with its child processes, and returns 124; one
+# stopped at an abort line returns 125 at once (#731); one that finishes keeps its exit code and its output; a program started by a kit that is killed ends with it. And every program the kit starts sees HYPERDOT_RUN=1. pwsh itself is the test program, so this runs on every OS.
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '../ci/godot/lib/Common.ps1')
@@ -40,6 +40,22 @@ if ((Get-Content -LiteralPath $log -Raw) -notmatch "printed that it was done but
 if (Get-Process -Id $run.Pid -ErrorAction SilentlyContinue) { $failures += "the program stopped after its done line is still alive ($($run.Pid))" }
 $code = Invoke-Logged $pwshPath @("-NoProfile", "-Command", "Write-Output finished; exit 5") $log -DoneLine "^finished$" -DoneGraceSec 2
 if ($code -ne 5 -or $script:LastLoggedRun.StoppedAfterDone -or -not $script:LastLoggedRun.DoneSeen) { $failures += "a program that exits after its done line should keep its code: $code" }
+# -AbortLine: a line from which the run can never finish (#731: a GUT release that does not run on this Godot errors in its
+# own scripts as it loads) stops the program at once with 125, however far from its time limit; a done line first wins, as
+# the program was done.
+$env:HYPERDOT_TIMEOUT = "60"
+$clock.Restart()
+$abortLine = '^\s*at:.*addons[/\\]gut[/\\]'
+$code = Invoke-Logged $pwshPath @("-NoProfile", "-Command", "Write-Output work; Write-Output '   at: GDScript::reload (res://addons/gut/test_base.gd:5)'; Start-Sleep 120") $log -DoneLine '^Results saved to ' -AbortLine $abortLine
+$seconds = $clock.Elapsed.TotalSeconds
+$run = $script:LastLoggedRun
+if ($code -ne 125 -or -not $run.Aborted -or $run.DoneSeen) { $failures += "a program that hit the abort line returned $code (aborted: $($run.Aborted), done seen: $($run.DoneSeen)), expected 125" }
+if ($seconds -gt 20) { $failures += "the abort line was acted on after $([int]$seconds) s, expected at once" }
+if ((Get-Content -LiteralPath $log -Raw) -notmatch 'was stopped at a line matching') { $failures += "the log should say why it was stopped: $(Get-Content -LiteralPath $log -Raw)" }
+$clock.Restart()
+$code = Invoke-Logged $pwshPath @("-NoProfile", "-Command", "Write-Output 'Results saved to x'; Write-Output '   at: GDScript::reload (res://addons/gut/test_base.gd:5)'; Start-Sleep 1; exit 7") $log -DoneLine '^Results saved to ' -AbortLine $abortLine -DoneGraceSec 2
+$seconds = $clock.Elapsed.TotalSeconds
+if ($code -ne 7 -or $script:LastLoggedRun.Aborted) { $failures += "a done line before the abort line should win: $code (aborted: $($script:LastLoggedRun.Aborted)), expected 7" }
 # -TimeoutSec: a limit of its own for a program known to be short (export -Run, #495); HYPERDOT_TIMEOUT, when set, goes before it.
 $code = Invoke-Logged $pwshPath @('-NoProfile', '-Command', 'Start-Sleep 4; exit 6') $log -TimeoutSec 1
 if ($code -ne 6) { $failures += "HYPERDOT_TIMEOUT should go before -TimeoutSec: $code, expected 6" }
@@ -130,4 +146,4 @@ if ($failures) {
     foreach ($failure in $failures) { Write-Host "FAIL $failure" }
     exit 1
 }
-Write-Host "Invoke-Logged stops a hung program after its time limit (code 124 in $([int]$seconds) s) and keeps a finished one's exit code; the programs the kit starts see HYPERDOT_RUN=1"
+Write-Host "Invoke-Logged stops a hung program after its time limit (code 124), stops one at an abort line at once (code 125) and keeps a finished one's exit code; the programs the kit starts see HYPERDOT_RUN=1"

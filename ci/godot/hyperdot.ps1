@@ -523,7 +523,14 @@ function Invoke-Build {
         # (GUT releases are tied to one Godot minor). One without a stamp is the user's own and is left alone.
         $gut = Join-Path $info.ProjectDir 'addons/gut'
         $userManaged = (Test-Path -LiteralPath (Join-Path $gut 'gut_cmdln.gd')) -and -not (Test-Path -LiteralPath (Join-Path $gut '.hyperdot-version'))
-        if (-not $userManaged) { Install-Addon $info.ProjectDir "gut@$(Get-GutTag $info.GodotVersion)" }
+        if (-not $userManaged) {
+            # The GUT must run on the Godot that will run the tests: the user's own GODOT_BIN when there is one, not the
+            # version the project was saved by (#731: a 4.2 GODOT_BIN got the GUT of the kit's 4.8, which does not compile
+            # on 4.2, and test hung until the time limit; Get-GutTag stops at once for a minor it has no release for).
+            $gutGodot = Get-OwnGodotBinMinor
+            if (-not $gutGodot) { $gutGodot = $info.GodotVersion }
+            Install-Addon $info.ProjectDir "gut@$(Get-GutTag $gutGodot)"
+        }
     }
     if ($info.Solution) {
         Start-LogGroup "dotnet build $($info.Solution)"
