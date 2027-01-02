@@ -1,0 +1,1 @@
+Added: Without -Project the kit says which project.godot it uses when it is not the current folder's, and stops with a message naming them all when several sit at the shallowest level, instead of testing the first by name and ending green about the wrong game (#721).

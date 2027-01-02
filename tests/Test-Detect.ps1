@@ -125,6 +125,41 @@ EndProject
     $detected = ($out -join "`n") | ConvertFrom-Json
     if ($detected.ok) { $failures += '-Project at a folder with no project.godot below it should still fail' }
 
+    # Without -Project the shallowest project.godot is used: several at one depth stop with a message naming them all
+    # and -Project, never the first by name (#721); one below the current folder is used and the notice says so.
+    $amb = Join-Path $dir 'ambiguous'
+    foreach ($g in 'alpha', 'beta') {
+        New-Item -ItemType Directory -Force -Path (Join-Path $amb $g) | Out-Null
+        Set-Content -LiteralPath (Join-Path $amb "$g/project.godot") "config_version=5`n"
+    }
+    $script:CatchStops = $true
+    try {
+        $null = Find-GodotProject $amb
+        $failures += 'two games at one depth should stop, not pick the first by name'
+    } catch {
+        $message = $_.Exception.Message
+        if ($message -notmatch 'alpha' -or $message -notmatch 'beta' -or $message -notmatch '-Project') {
+            $failures += "the ambiguous message should name both games and -Project: $message"
+        }
+    } finally { $script:CatchStops = $false }
+    # One game below the folder is used, and the notice names it (the run used to be silent about the wrong folder).
+    $one = Join-Path $dir 'one-game'
+    New-Item -ItemType Directory -Force -Path (Join-Path $one 'game') | Out-Null
+    Set-Content -LiteralPath (Join-Path $one 'game/project.godot') "config_version=5`n"
+    $cwd = $PWD.Path
+    Set-Location $one
+    try {
+        $logged = @()
+        $foundDir = ''
+        foreach ($item in @(& { Find-GodotProject } 6>&1)) {
+            if ($item -is [string]) { $foundDir = $item } else { $logged += "$item" }
+        }
+        if ((Split-Path -Leaf "$foundDir") -ne 'game') { $failures += "without -Project the shallowest project.godot should be found, got '$foundDir'" }
+        if (@($logged | Where-Object { $_ -match 'using the one in' }).Count -lt 1) {
+            $failures += "the notice should say which project.godot is used: $($logged -join ' / ')"
+        }
+    } finally { Set-Location $cwd }
+
     # The project file walk (Find-ProjectFiles): each folder's files by name (not by case), then its subfolders, breadth first. Folders that are never the
     # game's own are skipped: addons, bin, obj, test-results, node_modules, gdunit4_testadapter*, one with a .gdignore, and every dot folder (.git, .godot,
     # .claude, whose worktrees are whole copies of the game: they once showed up as the game's own architecture warnings). The filter ignores case and a
